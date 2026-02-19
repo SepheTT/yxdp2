@@ -6,6 +6,7 @@ Phase 1 bootstrap implementation is now in place with a runnable backend and UI 
 - Backend: FastAPI + SQLite workflow skeleton
 - Workflow: ingest -> parse -> chunk -> extract facts -> load skill -> run rules -> retrieve evidence -> bind evidence -> report -> audit -> finalize
 - Hard gate: non-`insufficient_info` findings without evidence are forced to `status=blocked`
+- LLM integration: `backend/app/llm` with layered prompts (`system/task/context`) and structured output validation
 - APIs: `/api/v1/files`, `/api/v1/reviews`, `/api/v1/skills`, `/api/v1/kb/documents`, `/api/v1/sandbox/runs`, `/api/v1/audits`
 - Frontend: reviewer/admin page scaffolds under `frontend/src/app`
 
@@ -36,6 +37,7 @@ npm run dev
 - This is the first engineering baseline, focused on closing the loop end-to-end.
 - OCR/Doc parsing, vector retrieval, and DSL engine are bootstrap placeholders and can be swapped with production integrations in next iterations.
 - Python runtime target is `>=3.9`.
+- Default LLM mode is mock (`LLM_MOCK_MODE=true`) to keep local development deterministic.
 
 ## Offline Verification
 When network is restricted and dependencies cannot be installed, you can still run workflow-level tests:

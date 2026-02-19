@@ -137,6 +137,7 @@ def _build_workflow_state(conn: sqlite3.Connection, run_id: str) -> GraphState:
         runtime_options=loads_json(run["runtime_options_json"], {}),
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,
+        llm_events=[],
         errors=[],
         flags={"insufficient_info": False, "blocked": False},
     )

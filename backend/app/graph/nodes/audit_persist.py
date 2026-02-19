@@ -21,6 +21,7 @@ def audit_persist(state: GraphState, conn: sqlite3.Connection) -> GraphState:
         report=report,
         trace=state.get("retrieval_trace", []),
         skill_versions=state.get("skill_versions_used", []),
+        llm_events=state.get("llm_events", []),
     )
 
     execute(

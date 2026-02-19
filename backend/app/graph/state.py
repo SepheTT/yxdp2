@@ -25,6 +25,7 @@ class GraphState(TypedDict, total=False):
     findings: list[dict[str, Any]]
     retrieval_trace: list[dict[str, Any]]
     report: dict[str, Any]
+    llm_events: list[dict[str, Any]]
 
     skill_versions_used: list[str]
     status: RunStatus

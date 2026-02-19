@@ -18,10 +18,22 @@ class Settings:
     sqlite_path: Path
     default_model_name: str
     default_model_version: str
+    llm_enabled: bool
+    llm_mock_mode: bool
+    llm_api_base: str
+    llm_api_key: str
+    llm_model_name: str
+    llm_temperature: float
+    llm_top_p: float
+    llm_max_tokens: int
+    llm_timeout_seconds: int
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    llm_enabled = os.getenv("LLM_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+    llm_mock_mode = os.getenv("LLM_MOCK_MODE", "true").lower() in {"1", "true", "yes", "on"}
+
     repo_root = Path(__file__).resolve().parents[3]
     storage_root = Path(os.getenv("STORAGE_ROOT", repo_root / "storage"))
     uploads_dir = storage_root / "uploads"
@@ -41,4 +53,13 @@ def get_settings() -> Settings:
         sqlite_path=sqlite_path,
         default_model_name="Qwen3 32B",
         default_model_version="phase1-mvp",
+        llm_enabled=llm_enabled,
+        llm_mock_mode=llm_mock_mode,
+        llm_api_base=os.getenv("LLM_API_BASE", "https://api.openai.com"),
+        llm_api_key=os.getenv("LLM_API_KEY", ""),
+        llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3-32b"),
+        llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
+        llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
+        llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),
+        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "45")),
     )
