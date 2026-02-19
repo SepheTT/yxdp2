@@ -31,7 +31,7 @@ export default function NewReviewPage(): JSX.Element {
 
   async function onFinish(values: NewReviewValues): Promise<void> {
     if (!uploadFilesState.length) {
-      messageApi.error("请先上传至少一个 PDF 病历文件");
+      messageApi.error("请先上传至少一个病历文件（支持 PDF/Word/文本）");
       return;
     }
 
@@ -111,10 +111,10 @@ export default function NewReviewPage(): JSX.Element {
           <Form.Item label="就诊日期" name="visit_date">
             <Input type="date" />
           </Form.Item>
-          <Form.Item label="病历文件（PDF）" required>
+          <Form.Item label="病历文件（支持 PDF/Word/文本）" required>
             <input
               type="file"
-              accept="application/pdf"
+              accept=".pdf,.doc,.docx,.txt,.md,.rtf"
               multiple
               onChange={(event) => {
                 const files = event.target.files ? Array.from(event.target.files) : [];

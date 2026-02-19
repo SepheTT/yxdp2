@@ -208,6 +208,7 @@ export default function KbPage(): JSX.Element {
                 <Form.Item label="上传文件" required>
                   <input
                     type="file"
+                    accept=".pdf,.doc,.docx,.txt,.md,.rtf"
                     multiple
                     onChange={(event) => {
                       const files = event.target.files ? Array.from(event.target.files) : [];
@@ -302,7 +303,7 @@ export default function KbPage(): JSX.Element {
             showIcon
             type="info"
             style={{ marginBottom: 12 }}
-            message="页总数/OCR页数在 Phase 1 为近似统计（基于 PDF 结构），并非完整 Docling+OCR 精确结果。"
+            message="页总数/OCR页数在 Phase 1 为近似统计（基于文档结构推断），并非完整 Docling+OCR 精确结果。"
           />
           <Table<KbDocument>
             rowKey="doc_id"

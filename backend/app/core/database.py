@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS kb_chunks (
   FOREIGN KEY(doc_id) REFERENCES kb_documents(doc_id)
 );
 
+CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(
+  kb_chunk_id UNINDEXED,
+  doc_id UNINDEXED,
+  chunk_text
+);
+
 CREATE TABLE IF NOT EXISTS skill_kb_bindings (
   binding_id TEXT PRIMARY KEY,
   skill_id TEXT NOT NULL,

@@ -15,10 +15,10 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
 
     for finding in state.get("findings", []):
         query = " ".join(finding.get("trigger_conditions", []))
-        kb_hits = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=120)
+        kb_hits = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=1500)
         evidence_source = "kb" if kb_hits else "case"
         source_chunks = kb_hits if kb_hits else case_chunks
-        hits = search_chunks(query=query, chunks=source_chunks, filters=None)
+        hits = search_chunks(query=query, chunks=source_chunks, filters=None, top_k=30)
 
         rerank_input = {
             "finding_id": finding.get("finding_id"),

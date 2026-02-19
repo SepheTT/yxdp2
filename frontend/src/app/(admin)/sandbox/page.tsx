@@ -147,10 +147,10 @@ export default function SandboxPage(): JSX.Element {
               </Form.Item>
             </Space>
 
-            <Form.Item label="测试病历文件（PDF）" required>
+            <Form.Item label="测试病历文件（支持 PDF/Word/文本）" required>
               <input
                 type="file"
-                accept="application/pdf"
+                accept=".pdf,.doc,.docx,.txt,.md,.rtf"
                 onChange={(event) => {
                   const file = event.target.files?.[0] ?? null;
                   setSelectedFile(file);

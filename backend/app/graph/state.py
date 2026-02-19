@@ -20,6 +20,7 @@ class GraphState(TypedDict, total=False):
     files: list[dict[str, Any]]
 
     parsed_text: str
+    parsed_pages: list[dict[str, Any]]
     chunks: list[dict[str, Any]]
     patient_facts: dict[str, Any]
     findings: list[dict[str, Any]]
