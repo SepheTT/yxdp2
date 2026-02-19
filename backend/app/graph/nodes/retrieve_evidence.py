@@ -1,21 +1,29 @@
 from __future__ import annotations
 
+import sqlite3
+
 from app.graph.state import GraphState
 from app.llm.integration import llm_rerank_evidence
+from app.services.kb_service import list_retrieval_chunks_for_skills
 from app.tools.search_chunks import search_chunks
 
 
-def retrieve_evidence(state: GraphState) -> GraphState:
-    chunks = state.get("chunks", [])
+def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState:
+    case_chunks = state.get("chunks", [])
+    skill_ids = state.get("skill_ids_used", [])
     trace: list[dict] = []
 
     for finding in state.get("findings", []):
         query = " ".join(finding.get("trigger_conditions", []))
-        hits = search_chunks(query=query, chunks=chunks, filters=None)
+        kb_hits = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=120)
+        evidence_source = "kb" if kb_hits else "case"
+        source_chunks = kb_hits if kb_hits else case_chunks
+        hits = search_chunks(query=query, chunks=source_chunks, filters=None)
 
         rerank_input = {
             "finding_id": finding.get("finding_id"),
             "finding_type": finding.get("finding_type"),
+            "evidence_source": evidence_source,
             "query": query,
             "candidates": [
                 {
@@ -23,6 +31,7 @@ def retrieve_evidence(state: GraphState) -> GraphState:
                     "page_no": item.get("page_no"),
                     "paragraph_id": item.get("paragraph_id"),
                     "text": item.get("text", "")[:300],
+                    "doc_title": item.get("doc_title"),
                 }
                 for item in hits
             ],
@@ -40,6 +49,7 @@ def retrieve_evidence(state: GraphState) -> GraphState:
             {
                 "finding_id": finding["finding_id"],
                 "query": query,
+                "evidence_source": evidence_source,
                 "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
                 "rerank_rationale": rerank_output.get("rationale", ""),
             }

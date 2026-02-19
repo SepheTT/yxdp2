@@ -90,6 +90,17 @@ CREATE TABLE IF NOT EXISTS kb_documents (
   FOREIGN KEY(source_file_id) REFERENCES files(file_id)
 );
 
+CREATE TABLE IF NOT EXISTS kb_chunks (
+  kb_chunk_id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL,
+  chunk_order INTEGER NOT NULL,
+  page_no INTEGER,
+  paragraph_id TEXT,
+  chunk_text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY(doc_id) REFERENCES kb_documents(doc_id)
+);
+
 CREATE TABLE IF NOT EXISTS skill_kb_bindings (
   binding_id TEXT PRIMARY KEY,
   skill_id TEXT NOT NULL,
@@ -199,6 +210,8 @@ CREATE INDEX IF NOT EXISTS idx_findings_run_id ON findings(run_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_links_finding_id ON evidence_links(finding_id);
 CREATE INDEX IF NOT EXISTS idx_audit_runs_run_id ON audit_runs(run_id);
 CREATE INDEX IF NOT EXISTS idx_sandbox_runs_skill_version_id ON sandbox_runs(skill_version_id);
+CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_id ON kb_chunks(doc_id);
+CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_order ON kb_chunks(doc_id, chunk_order);
 """
 
 

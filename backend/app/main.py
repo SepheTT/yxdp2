@@ -12,6 +12,7 @@ from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
 from app.core.database import get_conn, init_db
 from app.services.bootstrap import ensure_seed_data
+from app.services.kb_service import ensure_kb_chunk_index
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -29,6 +30,7 @@ def startup() -> None:
     init_db()
     with get_conn() as conn:
         ensure_seed_data(conn)
+        ensure_kb_chunk_index(conn)
         conn.commit()
 
 

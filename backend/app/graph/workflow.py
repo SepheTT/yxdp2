@@ -56,7 +56,7 @@ class ReviewWorkflow:
                 return self._finalize(state, started_at)
 
             state = run_rule_engine(state)
-            state = retrieve_evidence(state)
+            state = retrieve_evidence(state, self.conn)
             state = bind_evidence_node(state)
             state = generate_report(state)
 

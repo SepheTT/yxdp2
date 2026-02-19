@@ -9,8 +9,8 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
         bound.append(
             {
                 "evidence_id": f"ev_{finding['finding_id']}_{idx}",
-                "doc_title": "case_record.pdf",
-                "doc_version": "uploaded",
+                "doc_title": chunk.get("doc_title") or "case_record.pdf",
+                "doc_version": chunk.get("doc_version") or "uploaded",
                 "page_no": chunk.get("page_no"),
                 "paragraph_id": chunk.get("paragraph_id"),
                 "quote_text": chunk.get("text", "")[:180],

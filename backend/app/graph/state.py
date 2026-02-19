@@ -28,6 +28,7 @@ class GraphState(TypedDict, total=False):
     llm_events: list[dict[str, Any]]
 
     skill_versions_used: list[str]
+    skill_ids_used: list[str]
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]
