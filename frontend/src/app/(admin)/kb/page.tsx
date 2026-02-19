@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Form, Input, Select, Space, Table, Tag, message } from "antd";
+import { Button, Card, Col, Form, Input, Row, Select, Space, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { KbDocument, SkillItem, bindKbDocuments, listKbDocuments, listSkills, uploadKbDocuments } from "@/lib/api";
 
@@ -23,26 +23,59 @@ export default function KbPage(): JSX.Element {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [documents, setDocuments] = useState<KbDocument[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [loadingSkills, setLoadingSkills] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [binding, setBinding] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
-    void load();
+    void loadAll();
   }, []);
 
-  async function load(): Promise<void> {
-    setLoading(true);
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  async function loadSkillsOnly(): Promise<void> {
+    setLoadingSkills(true);
     try {
-      const [docs, skillList] = await Promise.all([listKbDocuments(), listSkills()]);
-      setDocuments(docs);
+      const skillList = await listSkills();
       setSkills(skillList);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载 KB 数据失败");
+      messageApi.error(error instanceof Error ? `加载 Skill 失败: ${error.message}` : "加载 Skill 失败");
     } finally {
-      setLoading(false);
+      setLoadingSkills(false);
     }
+  }
+
+  async function loadDocumentsOnly(): Promise<void> {
+    setLoadingDocs(true);
+    const attempts = 3;
+    let lastError: unknown = null;
+
+    for (let i = 1; i <= attempts; i += 1) {
+      try {
+        const docs = await listKbDocuments();
+        setDocuments(docs);
+        setLoadingDocs(false);
+        return;
+      } catch (error) {
+        lastError = error;
+        if (i < attempts) {
+          await sleep(350 * i);
+        }
+      }
+    }
+
+    messageApi.error(lastError instanceof Error ? `加载文档失败: ${lastError.message}` : "加载文档失败");
+    setLoadingDocs(false);
+  }
+
+  async function loadAll(): Promise<void> {
+    await Promise.allSettled([loadDocumentsOnly(), loadSkillsOnly()]);
   }
 
   async function onUpload(values: UploadValues): Promise<void> {
@@ -62,7 +95,7 @@ export default function KbPage(): JSX.Element {
       messageApi.success(`上传成功，新增 ${result.doc_ids.length} 份文档`);
       setSelectedFiles([]);
       uploadForm.resetFields();
-      await load();
+      await loadDocumentsOnly();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "上传失败");
     } finally {
@@ -128,94 +161,131 @@ export default function KbPage(): JSX.Element {
             onFinish={onUpload}
             initialValues={{ doc_type: "guideline" }}
           >
-            <Space wrap align="start">
-              <Form.Item label="文档类型" name="doc_type" rules={[{ required: true, message: "必填" }]}>
-                <Select
-                  style={{ width: 180 }}
-                  options={[
-                    { label: "指南 guideline", value: "guideline" },
-                    { label: "文献 paper", value: "paper" },
-                    { label: "共识 consensus", value: "consensus" }
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item label="版本号" name="version_label">
-                <Input style={{ width: 180 }} placeholder="可选" />
-              </Form.Item>
-              <Form.Item label="生效日期" name="effective_date">
-                <Input style={{ width: 180 }} type="date" />
-              </Form.Item>
-              <Form.Item label="上传文件" required>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(event) => {
-                    const files = event.target.files ? Array.from(event.target.files) : [];
-                    setSelectedFiles(files);
-                  }}
-                />
-              </Form.Item>
-              <Form.Item label=" ">
-                <Button type="primary" htmlType="submit" loading={uploading}>
-                  上传文档
-                </Button>
-              </Form.Item>
-            </Space>
+            <Row gutter={[16, 8]}>
+              <Col xs={24} sm={12} md={8}>
+                <Form.Item label="文档类型" name="doc_type" rules={[{ required: true, message: "必填" }]}>
+                  <Select
+                    style={{ width: "100%" }}
+                    options={[
+                      { label: "指南 guideline", value: "guideline" },
+                      { label: "文献 paper", value: "paper" },
+                      { label: "共识 consensus", value: "consensus" }
+                    ]}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12} md={8}>
+                <Form.Item label="版本号" name="version_label">
+                  <Input placeholder="可选" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12} md={8}>
+                <Form.Item label="生效日期" name="effective_date">
+                  <Input type="date" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={16}>
+                <Form.Item label="上传文件" required>
+                  <input
+                    type="file"
+                    multiple
+                    onChange={(event) => {
+                      const files = event.target.files ? Array.from(event.target.files) : [];
+                      setSelectedFiles(files);
+                    }}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item label=" ">
+                  <Button type="primary" htmlType="submit" loading={uploading} style={{ width: "100%" }}>
+                    上传文档
+                  </Button>
+                </Form.Item>
+              </Col>
+            </Row>
           </Form>
         </Card>
 
-        <Card title="Skill 绑定文档">
+        <Card
+          title="Skill 绑定文档"
+          extra={
+            <Button onClick={() => void loadSkillsOnly()} loading={loadingSkills}>
+              刷新 Skill 列表
+            </Button>
+          }
+        >
           <Form<BindValues>
             form={bindForm}
-            layout="inline"
+            layout="vertical"
             onFinish={onBind}
             initialValues={{ binding_scope: "specific_skill" }}
           >
-            <Form.Item label="Skill" name="skill_id" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 320 }}
-                showSearch
-                options={skills.map((item) => ({
-                  label: `${item.skill_name} (${item.skill_code})`,
-                  value: item.skill_id
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="文档" name="document_ids" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                mode="multiple"
-                style={{ width: 500 }}
-                options={documents.map((item) => ({
-                  label: `${item.doc_title} (${item.doc_id.slice(0, 8)})`,
-                  value: item.doc_id
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="范围" name="binding_scope" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 180 }}
-                options={[
-                  { label: "specific_skill", value: "specific_skill" },
-                  { label: "global", value: "global" }
-                ]}
-              />
-            </Form.Item>
-            <Form.Item>
-              <Button type="primary" htmlType="submit" loading={binding}>
-                绑定
-              </Button>
-            </Form.Item>
+            <Row gutter={[16, 8]}>
+              <Col xs={24} md={10}>
+                <Form.Item label="Skill" name="skill_id" rules={[{ required: true, message: "必选" }]}>
+                  <Select
+                    showSearch
+                    loading={loadingSkills}
+                    optionFilterProp="label"
+                    placeholder={skills.length ? "选择 Skill" : "暂无 Skill，可点右上角刷新"}
+                    options={skills.map((item) => ({
+                      label: `${item.skill_name} (${item.skill_code})`,
+                      value: item.skill_id
+                    }))}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={14}>
+                <Form.Item label="文档" name="document_ids" rules={[{ required: true, message: "必选" }]}>
+                  <Select
+                    mode="multiple"
+                    maxTagCount="responsive"
+                    placeholder="选择要绑定的文档"
+                    options={documents.map((item) => ({
+                      label: `${item.doc_title} (${item.doc_id.slice(0, 8)})`,
+                      value: item.doc_id
+                    }))}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item label="范围" name="binding_scope" rules={[{ required: true, message: "必选" }]}>
+                  <Select
+                    options={[
+                      { label: "specific_skill", value: "specific_skill" },
+                      { label: "global", value: "global" }
+                    ]}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item label=" ">
+                  <Button type="primary" htmlType="submit" loading={binding} style={{ width: "100%" }}>
+                    绑定
+                  </Button>
+                </Form.Item>
+              </Col>
+            </Row>
           </Form>
         </Card>
 
-        <Card title="知识库文档列表">
+        <Card
+          title={`知识库文档列表（${documents.length}）`}
+          extra={
+            <Button onClick={() => void loadDocumentsOnly()} loading={loadingDocs}>
+              刷新文档
+            </Button>
+          }
+        >
           <Table<KbDocument>
             rowKey="doc_id"
-            loading={loading}
+            loading={loadingDocs}
             dataSource={documents}
             columns={documentColumns}
             scroll={{ x: 1600 }}
             pagination={{ pageSize: 10 }}
+            locale={{ emptyText: "暂无文档，点击“刷新文档”重试" }}
           />
         </Card>
       </Space>

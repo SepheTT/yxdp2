@@ -8,8 +8,9 @@ from app.core.config import get_settings
 
 def get_db() -> Generator[sqlite3.Connection, None, None]:
     settings = get_settings()
-    conn = sqlite3.connect(settings.sqlite_path)
+    conn = sqlite3.connect(settings.sqlite_path, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
     try:
         yield conn
         conn.commit()

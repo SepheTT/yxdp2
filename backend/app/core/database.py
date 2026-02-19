@@ -209,7 +209,11 @@ def init_db() -> None:
     settings.parsed_dir.mkdir(parents=True, exist_ok=True)
     settings.reports_dir.mkdir(parents=True, exist_ok=True)
 
-    with sqlite3.connect(settings.sqlite_path) as conn:
+    with sqlite3.connect(settings.sqlite_path, timeout=30) as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA busy_timeout = 30000")
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(_schema_sql())
         conn.commit()
 
@@ -217,8 +221,10 @@ def init_db() -> None:
 @contextmanager
 def get_conn() -> Iterable[sqlite3.Connection]:
     settings = get_settings()
-    conn = sqlite3.connect(settings.sqlite_path)
+    conn = sqlite3.connect(settings.sqlite_path, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
     finally:
