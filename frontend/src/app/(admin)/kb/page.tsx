@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Col, Form, Input, Row, Select, Space, Table, Tag, message } from "antd";
+import { Alert, Button, Card, Col, Form, Input, Row, Select, Space, Table, Tag, Tooltip, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { KbDocument, SkillItem, bindKbDocuments, listKbDocuments, listSkills, uploadKbDocuments } from "@/lib/api";
 
@@ -142,6 +142,26 @@ export default function KbPage(): JSX.Element {
           </Space>
         )
       },
+      {
+        title: "已绑定 Skill",
+        dataIndex: "bound_skills",
+        key: "bound_skills",
+        width: 320,
+        render: (boundSkills: KbDocument["bound_skills"]) => {
+          if (!boundSkills?.length) {
+            return <Tag>未绑定</Tag>;
+          }
+          return (
+            <Space size={4} wrap>
+              {boundSkills.map((skill) => (
+                <Tooltip key={`${skill.skill_id}-${skill.skill_code}`} title={skill.skill_id}>
+                  <Tag color="blue">{skill.skill_name}</Tag>
+                </Tooltip>
+              ))}
+            </Space>
+          );
+        }
+      },
       { title: "总页数", dataIndex: "total_pages", key: "total_pages", width: 90 },
       { title: "OCR页数", dataIndex: "ocr_pages", key: "ocr_pages", width: 90 },
       { title: "失败页", dataIndex: "parse_failed_pages", key: "parse_failed_pages", width: 90 },
@@ -278,6 +298,12 @@ export default function KbPage(): JSX.Element {
             </Button>
           }
         >
+          <Alert
+            showIcon
+            type="info"
+            style={{ marginBottom: 12 }}
+            message="页总数/OCR页数在 Phase 1 为近似统计（基于 PDF 结构），并非完整 Docling+OCR 精确结果。"
+          />
           <Table<KbDocument>
             rowKey="doc_id"
             loading={loadingDocs}

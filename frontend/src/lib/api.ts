@@ -171,6 +171,12 @@ export type KbDocument = {
   ocr_pages?: number | null;
   parse_failed_pages?: number | null;
   quality_score?: number | null;
+  bound_skill_count?: number;
+  bound_skills?: Array<{
+    skill_id: string;
+    skill_name: string;
+    skill_code: string;
+  }>;
   created_at: string;
 };
 
