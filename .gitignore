@@ -4,6 +4,10 @@ __pycache__/
 *.pyo
 *.pyd
 .venv/
+build/
+*.egg-info/
+backend/build/
+backend/*.egg-info/
 
 # Node
 node_modules/

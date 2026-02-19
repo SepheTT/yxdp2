@@ -15,6 +15,8 @@ def is_insufficient_only(state: GraphState) -> bool:
 
 
 def compute_final_outcome(state: GraphState) -> str:
+    if state.get("flags", {}).get("blocked", False):
+        return "normal"
     if state.get("flags", {}).get("insufficient_info") or is_insufficient_only(state):
         return "insufficient_info"
     return "normal"
