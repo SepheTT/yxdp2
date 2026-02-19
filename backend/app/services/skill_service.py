@@ -8,6 +8,18 @@ from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
 
+def _hydrate_version(row: dict) -> dict:
+    item = dict(row)
+    item["input_schema"] = loads_json(item.pop("input_schema_json"), {})
+    item["output_schema"] = loads_json(item.pop("output_schema_json"), {})
+    item["rule_templates"] = loads_json(item.pop("rule_templates_json"), [])
+    item["risk_mapping_rules"] = loads_json(item.pop("risk_mapping_rules_json"), [])
+    item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
+    item["validation_messages"] = loads_json(item.pop("validation_messages_json"), [])
+    item["is_published"] = bool(item.get("is_published"))
+    return item
+
+
 def list_skills(conn, category: Optional[str] = None, status: Optional[str] = None, keyword: Optional[str] = None) -> list[dict]:
     query = "SELECT * FROM skills WHERE 1=1"
     params: list[str] = []
@@ -31,8 +43,70 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
             "SELECT version_label FROM skill_versions WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
             (row["skill_id"],),
         )
-        row["current_version"] = version["version_label"] if version else None
+        published = fetch_one(
+            conn,
+            """
+            SELECT version_label
+            FROM skill_versions
+            WHERE skill_id = ? AND is_published = 1
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (row["skill_id"],),
+        )
+        row["current_version"] = published["version_label"] if published else (version["version_label"] if version else None)
+        row["published_version"] = published["version_label"] if published else None
     return rows
+
+
+def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = ?", (skill_id,))
+    if not skill:
+        return None
+
+    published = fetch_one(
+        conn,
+        """
+        SELECT version_label
+        FROM skill_versions
+        WHERE skill_id = ? AND is_published = 1
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+    latest = fetch_one(
+        conn,
+        """
+        SELECT version_label
+        FROM skill_versions
+        WHERE skill_id = ?
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+
+    skill["current_version"] = published["version_label"] if published else (latest["version_label"] if latest else None)
+    skill["published_version"] = published["version_label"] if published else None
+    return skill
+
+
+def list_skill_versions(conn, skill_id: str) -> list[dict]:
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = ?", (skill_id,)):
+        raise ValueError("skill not found")
+
+    rows = fetch_all(
+        conn,
+        """
+        SELECT *
+        FROM skill_versions
+        WHERE skill_id = ?
+        ORDER BY created_at DESC
+        """,
+        (skill_id,),
+    )
+    return [_hydrate_version(row) for row in rows]
 
 
 def create_skill(conn, payload: dict) -> str:

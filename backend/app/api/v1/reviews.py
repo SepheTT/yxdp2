@@ -35,9 +35,17 @@ def get_review_jobs(
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
 ):
-    _ = (status, review_type, date_from, date_to, keyword, page, page_size)
-    rows = list_reviews(conn)
-    return ok(rows)
+    result = list_reviews(
+        conn,
+        status=status,
+        review_type=review_type,
+        date_from=date_from,
+        date_to=date_to,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+    return ok(result)
 
 
 @router.get("/{run_id}")

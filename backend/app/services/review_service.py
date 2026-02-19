@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -143,22 +144,91 @@ def _build_workflow_state(conn: sqlite3.Connection, run_id: str) -> GraphState:
     )
 
 
-def list_reviews(conn: sqlite3.Connection) -> list[dict]:
+def _normalize_date_filter(raw: Optional[str], *, is_end: bool) -> Optional[str]:
+    if not raw:
+        return None
+
+    value = raw.strip()
+    if not value:
+        return None
+
+    try:
+        if "T" in value:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        else:
+            day = date.fromisoformat(value)
+            dt = datetime.combine(day, time.max if is_end else time.min)
+
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.isoformat()
+    except ValueError:
+        return value
+
+
+def list_reviews(
+    conn: sqlite3.Connection,
+    *,
+    status: Optional[str] = None,
+    review_type: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    keyword: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    where_clauses: list[str] = []
+    params: list[str] = []
+
+    if status:
+        where_clauses.append("rr.status = ?")
+        params.append(status)
+    if review_type:
+        where_clauses.append("rr.review_types_json LIKE ?")
+        params.append(f'%"{review_type}"%')
+    if date_from:
+        where_clauses.append("rr.created_at >= ?")
+        params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
+    if date_to:
+        where_clauses.append("rr.created_at <= ?")
+        params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
+    if keyword:
+        where_clauses.append("(rr.run_id LIKE ? OR rc.case_name LIKE ? OR rc.patient_id_masked LIKE ?)")
+        like_value = f"%{keyword}%"
+        params.extend([like_value, like_value, like_value])
+
+    where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+    base_sql = """
+    FROM review_runs rr
+    JOIN review_cases rc ON rc.case_id = rr.case_id
+    """
+
+    total_row = fetch_one(conn, f"SELECT COUNT(1) AS total {base_sql}{where_sql}", tuple(params))
+    total = int(total_row["total"]) if total_row and total_row.get("total") is not None else 0
+
+    offset = (page - 1) * page_size
     rows = fetch_all(
         conn,
-        """
+        f"""
         SELECT rr.run_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
                rr.duration_ms, rc.case_name, rc.patient_id_masked
-        FROM review_runs rr
-        JOIN review_cases rc ON rc.case_id = rr.case_id
+        {base_sql}
+        {where_sql}
         ORDER BY rr.created_at DESC
+        LIMIT ? OFFSET ?
         """,
+        tuple([*params, page_size, offset]),
     )
 
     for row in rows:
         row["review_types"] = loads_json(row.pop("review_types_json"), [])
         row["operator"] = "system"
-    return rows
+    return {
+        "items": rows,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:

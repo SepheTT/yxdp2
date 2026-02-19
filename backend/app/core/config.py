@@ -27,6 +27,7 @@ class Settings:
     llm_top_p: float
     llm_max_tokens: int
     llm_timeout_seconds: int
+    cors_allow_origins: tuple[str, ...]
 
 
 @lru_cache(maxsize=1)
@@ -62,4 +63,12 @@ def get_settings() -> Settings:
         llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),
         llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "45")),
+        cors_allow_origins=tuple(
+            origin.strip()
+            for origin in os.getenv(
+                "CORS_ALLOW_ORIGINS",
+                "http://127.0.0.1:3000,http://localhost:3000",
+            ).split(",")
+            if origin.strip()
+        ),
     )

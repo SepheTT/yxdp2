@@ -18,7 +18,9 @@ from app.services.skill_service import (
     compile_version,
     create_skill,
     create_skill_version,
+    get_skill_detail,
     list_skills,
+    list_skill_versions,
     publish_version,
     rollback_skill,
     validate_version,
@@ -44,6 +46,23 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db)):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"skill_id": skill_id})
+
+
+@router.get("/{skill_id}")
+def get_skill_item(skill_id: str, conn=Depends(get_db)):
+    item = get_skill_detail(conn, skill_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="skill not found")
+    return ok(item)
+
+
+@router.get("/{skill_id}/versions")
+def get_skill_versions(skill_id: str, conn=Depends(get_db)):
+    try:
+        items = list_skill_versions(conn, skill_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ok(items)
 
 
 @router.post("/{skill_id}/versions")
