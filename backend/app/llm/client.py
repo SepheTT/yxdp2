@@ -12,6 +12,35 @@ from app.core.config import get_settings
 from app.llm.prompt_loader import load_prompt
 
 
+def _chat_completions_url(base: str) -> str:
+    normalized = base.rstrip("/")
+    if normalized.endswith("/chat/completions"):
+        return normalized
+    if normalized.endswith("/v1"):
+        return f"{normalized}/chat/completions"
+    return f"{normalized}/v1/chat/completions"
+
+
+def _extract_reasoning_details(message: Dict[str, Any]) -> List[str]:
+    items = message.get("reasoning_details")
+    if not items:
+        return []
+
+    details: List[str] = []
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str) and text.strip():
+                    details.append(text.strip())
+            elif isinstance(item, str) and item.strip():
+                details.append(item.strip())
+    elif isinstance(items, str) and items.strip():
+        details.append(items.strip())
+
+    return details
+
+
 class LLMClient:
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -40,12 +69,13 @@ class LLMClient:
 
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
+        reasoning_details: List[str] = []
 
         if not self.settings.llm_enabled or self.settings.llm_mock_mode or not self.settings.llm_api_key:
             raw = self._mock_response(task_name, context)
             tool_calls = [{"name": tool, "source": "mock"} for tool in allowed_tools]
         else:
-            raw, tool_calls = self._remote_response(
+            raw, tool_calls, reasoning_details = self._remote_response(
                 task_name=task_name,
                 context=context,
                 system_prompt=system_prompt,
@@ -68,6 +98,7 @@ class LLMClient:
             "prompt_hash": prompt_hash,
             "tool_calls": tool_calls,
             "allowed_tools": allowed_tools,
+            "reasoning_details": reasoning_details,
         }
         return parsed, meta
 
@@ -80,7 +111,7 @@ class LLMClient:
         task_prompt: str,
         template_prompt: str,
         allowed_tools: List[str],
-    ) -> tuple[dict[str, Any], List[dict[str, Any]]]:
+    ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
                 "type": "function",
@@ -107,12 +138,14 @@ class LLMClient:
             "max_tokens": self.settings.llm_max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.settings.llm_reasoning_split:
+            payload["extra_body"] = {"reasoning_split": True}
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
         req = urllib.request.Request(
-            url=f"{self.settings.llm_api_base.rstrip('/')}/v1/chat/completions",
+            url=_chat_completions_url(self.settings.llm_api_base),
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
@@ -142,7 +175,8 @@ class LLMClient:
                 }
             )
 
-        return parsed, tool_calls
+        reasoning_details = _extract_reasoning_details(message)
+        return parsed, tool_calls, reasoning_details
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
         if task_name == "extract_patient_facts":

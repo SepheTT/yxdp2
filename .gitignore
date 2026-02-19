@@ -23,5 +23,13 @@ storage/reports/*
 !storage/parsed/.gitkeep
 !storage/reports/.gitkeep
 
+# Local secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
 # macOS
 .DS_Store

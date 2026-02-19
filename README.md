@@ -39,6 +39,20 @@ npm run dev
 - Python runtime target is `>=3.9`.
 - Default LLM mode is mock (`LLM_MOCK_MODE=true`) to keep local development deterministic.
 
+## Real LLM Quick Config
+When switching from mock to a real OpenAI-compatible endpoint:
+
+```bash
+export LLM_MOCK_MODE=false
+export OPENAI_BASE_URL=https://api.minimaxi.com/v1
+export OPENAI_API_KEY=your_api_key
+# optional
+export LLM_MODEL_NAME=qwen3-32b
+export LLM_REASONING_SPLIT=true
+```
+
+`OPENAI_BASE_URL` / `OPENAI_API_KEY` are accepted as aliases of `LLM_API_BASE` / `LLM_API_KEY`.
+
 ## Offline Verification
 When network is restricted and dependencies cannot be installed, you can still run workflow-level tests:
 
