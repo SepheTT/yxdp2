@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from typing import Any, Literal, TypedDict
+
+RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
+FinalOutcome = Literal["normal", "insufficient_info"]
+
+
+class GraphFlags(TypedDict, total=False):
+    insufficient_info: bool
+    blocked: bool
+
+
+class GraphState(TypedDict, total=False):
+    run_id: str
+    case_id: str
+    review_types: list[str]
+    runtime_options: dict[str, Any]
+    patient_context: dict[str, Any]
+    files: list[dict[str, Any]]
+
+    parsed_text: str
+    chunks: list[dict[str, Any]]
+    patient_facts: dict[str, Any]
+    findings: list[dict[str, Any]]
+    retrieval_trace: list[dict[str, Any]]
+    report: dict[str, Any]
+
+    skill_versions_used: list[str]
+    status: RunStatus
+    final_outcome: FinalOutcome
+    errors: list[dict[str, Any]]
+    flags: GraphFlags

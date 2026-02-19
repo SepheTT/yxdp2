@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import hashlib
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+
+from app.api.deps import get_db
+from app.core.config import get_settings
+from app.core.database import execute, utc_now_iso
+from app.schemas.common import ok
+
+router = APIRouter(prefix="/files", tags=["files"])
+
+
+@router.post("")
+def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
+    if not files:
+        raise HTTPException(status_code=400, detail="files is required")
+
+    settings = get_settings()
+    file_ids: list[str] = []
+
+    for file in files:
+        content = file.file.read()
+        if not content:
+            continue
+
+        file_id = str(uuid.uuid4())
+        suffix = Path(file.filename or "uploaded.pdf").suffix or ".pdf"
+        name = f"{file_id}{suffix}"
+        target = settings.uploads_dir / name
+        target.write_bytes(content)
+
+        execute(
+            conn,
+            """
+            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                file_id,
+                file.filename or name,
+                str(target),
+                hashlib.sha256(content).hexdigest(),
+                len(content),
+                utc_now_iso(),
+            ),
+        )
+        file_ids.append(file_id)
+
+    return ok({"file_ids": file_ids})

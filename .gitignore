@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+
+# Node
+node_modules/
+.next/
+
+# Local DB and runtime data
+storage/*.db
+storage/*.sqlite
+storage/uploads/*
+storage/parsed/*
+storage/reports/*
+!storage/uploads/.gitkeep
+!storage/parsed/.gitkeep
+!storage/reports/.gitkeep
+
+# macOS
+.DS_Store

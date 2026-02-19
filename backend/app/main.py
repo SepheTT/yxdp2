@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from app.api.v1.audits import router as audits_router
+from app.api.v1.files import router as files_router
+from app.api.v1.kb import router as kb_router
+from app.api.v1.reviews import router as reviews_router
+from app.api.v1.sandbox import router as sandbox_router
+from app.api.v1.skills import router as skills_router
+from app.core.config import get_settings
+from app.core.database import get_conn, init_db
+from app.services.bootstrap import ensure_seed_data
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name, version="0.1.0")
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
+    with get_conn() as conn:
+        ensure_seed_data(conn)
+        conn.commit()
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+app.include_router(files_router, prefix=settings.api_prefix)
+app.include_router(reviews_router, prefix=settings.api_prefix)
+app.include_router(skills_router, prefix=settings.api_prefix)
+app.include_router(kb_router, prefix=settings.api_prefix)
+app.include_router(sandbox_router, prefix=settings.api_prefix)
+app.include_router(audits_router, prefix=settings.api_prefix)

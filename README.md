@@ -1,12 +1,45 @@
 # Pharmacy Review MVP
 
-本目录用于沉淀“药学点评项目”的长期上下文。
+Phase 1 bootstrap implementation is now in place with a runnable backend and UI skeleton.
 
-## 入口文件
-- `BASELINE.md`：已确认的项目基线（目标、边界、架构、技术选型、二阶段规划）
+## Implemented Scope (Phase 1 bootstrap)
+- Backend: FastAPI + SQLite workflow skeleton
+- Workflow: ingest -> parse -> chunk -> extract facts -> load skill -> run rules -> retrieve evidence -> bind evidence -> report -> audit -> finalize
+- Hard gate: non-`insufficient_info` findings without evidence are forced to `status=blocked`
+- APIs: `/api/v1/files`, `/api/v1/reviews`, `/api/v1/skills`, `/api/v1/kb/documents`, `/api/v1/sandbox/runs`, `/api/v1/audits`
+- Frontend: reviewer/admin page scaffolds under `frontend/src/app`
 
-## 使用约定
-- 后续讨论默认以 `BASELINE.md` 为基础
-- 重大变更建议新增 ADR 文档，例如：
-  - `ADR-001-xxx.md`
-  - `ADR-002-xxx.md`
+## Quick Start
+
+### 1) Backend
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install .
+uvicorn app.main:app --reload
+```
+
+Backend health check:
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+### 2) Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+## Notes
+- This is the first engineering baseline, focused on closing the loop end-to-end.
+- OCR/Doc parsing, vector retrieval, and DSL engine are bootstrap placeholders and can be swapped with production integrations in next iterations.
+- Python runtime target is `>=3.9`.
+
+## Offline Verification
+When network is restricted and dependencies cannot be installed, you can still run workflow-level tests:
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
+```
