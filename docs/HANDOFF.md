@@ -1,5 +1,7 @@
 # Pharmacy Review MVP — HANDOFF（给其他模型/开发者的交接单）
 
+> ⚠️ 开发前请先读：`00_READ_FIRST_FOR_CODER_CLAUDE.md`（最高优先级）
+
 更新时间：2026-02-19
 状态：可作为后续开发的统一入口
 
@@ -130,3 +132,48 @@
 ## 10. 交接提示（可直接复制给模型）
 
 > 请以 `PHASE1_PHASE2_MASTER_PLAN.md` 为总纲，严格遵守“无证据不出结论”的硬约束。先实现 Phase 1 最小闭环，代码结构按 `PROJECT_STRUCTURE_MVP_MIN.md`。流程编排按 `LANGGRAPH_NODE_SPEC.md` 和附录中的 State/Router 伪代码。API 与 UI 字段对齐 `API_MAPPING_SPEC.md` 与 `UI_PAGE_FIELDS_SPEC.md`。数据库从 `DB_DDL_DRAFT.sql` 起步，必要时做向后兼容迁移。
+
+
+## 11. Document-first 模式（新增，优先执行）
+- 管理端默认路径：上传规则文档（PDF/DOCX/MD）→ 自动抽取 policy facts → 自动编译 DSL → 人工校核发布。
+- 手工规则编辑仅为高级修订兜底，不作为一线工作流。
+
+### 开发注意事项
+1. 规则文档解析链路必须可审计（doc_id, source_version, paragraph anchors）。
+2. 解析结果必须提供“冲突项/缺失项”供人工快速校核。
+3. 点评执行继续坚持：LLM 读病历找问题 + 知识库检索证据 + 证据绑定输出。
+4. 非 `insufficient_info` 结论无证据必须 blocked，不可降级放行。
+
+## 12. 当前推荐口径 (2026-02-20)
+
+**最新架构：Method Distillation + Evidence-constrained Runtime**
+
+请优先参考 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`。
+- **思维层 (Thinking):** 基于蒸馏出的 Method 逻辑进行推理，不直接依赖检索。
+- **证据层 (Evidence):** 针对推理出的 Plan 进行严格证据验证。
+- **Method Studio:** 替代原 Skill Studio，强调从文档中蒸馏逻辑。
+
+## 13. Phase 2 知识库处理策略补充 (2026-02-20)
+
+**核心原则：Phase 1 主库必须是唯一可信源（Source of Truth）。**
+
+1.  **Phase 1 知识库（Source of Truth）:**
+    -   继续作为**主数据源**和**审计主链**。所有写入操作（上传、发布、修订）优先在 Phase 1 主库完成。
+
+2.  **Phase 2A (QMD) - 检索增强镜像层:**
+    -   **定位:** 仅作为**检索增强（Retrieval Augmentation）**的“镜像层”或“二级索引”。
+    -   **机制:** 异步同步 Phase 1 的 chunk 和 metadata，**不替换、不篡改**主库数据。
+    -   **回写:** 最终选用的证据 ID 和审计日志必须统一回写到 Phase 1 主库。
+
+3.  **Phase 2B (OpenViking) - 资产治理层:**
+    -   **定位:** 专注于 Skills、Method 和 Context 的**资产治理**与**目录组织**。
+    -   **边界:** **不强制吞并**原始知识数据，作为上层管理视图引用主库数据。
+
+4.  **演进原则:**
+    -   **最小风险:** 仅在“明确决定替换主检索底座”时，才考虑迁移。
+    -   **可回滚:** Phase 2 组件故障不应影响 Phase 1 主流程兜底。
+    -   **不断审计链:** 必须保证证据链接可追溯至原始文档。
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。
+

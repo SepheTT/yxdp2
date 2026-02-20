@@ -30,6 +30,8 @@ class GraphState(TypedDict, total=False):
 
     skill_versions_used: list[str]
     skill_ids_used: list[str]
+    skill_dsl_bundle: dict[str, dict[str, Any]]
+    skill_meta_bundle: dict[str, dict[str, Any]]
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]

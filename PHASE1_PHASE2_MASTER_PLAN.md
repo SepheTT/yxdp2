@@ -227,3 +227,57 @@
 2. `report.final_outcome`：`normal|insufficient_info`。
 3. `review_types`：`stroke_medication_review`、`pneumonia_medication_review`、`ppi_medication_review`、`antibiotic_medication_review`。
 4. 无证据策略：非 `insufficient_info` 结论无证据则 `blocked`；`insufficient_info` 可无证据。
+
+
+## 3.3 管理端主流程升级：Document-first Skill Ingestion（文档优先）
+- 管理端默认入口从“逐条手工网页编辑规则”升级为：
+  1) 上传点评逻辑文档（PDF/Word/Markdown）
+  2) 系统自动解析并抽取 policy facts
+  3) 自动编译为 rule DSL（含冲突检测/缺项检测）
+  4) 人工仅做校核、试跑、发布
+- 手工规则编辑降级为“高级修订模式”，仅在自动解析结果需要微调时使用。
+
+### 3.3.1 规则文档到可执行规则的标准链路
+`rule_doc_upload -> ingest_rule_doc -> extract_policy_facts -> compile_rule_dsl -> validate_skill_dsl -> sandbox_run -> publish`
+
+### 3.3.2 执行侧原则
+点评时必须采用“LLM读病历找问题 -> 知识库检索依据 -> 证据绑定输出”的流程；非 `insufficient_info` 结论无证据即 blocked。
+
+## 8. Method Distillation 升级 (2026-02-20)
+
+我们将主流程重排，以适应“Method Distillation”架构：
+
+1.  **Preparation (Build Time):**
+    -   用户上传指南/专家文档 -> Method Studio 蒸馏 Method -> 专家审核 -> 生成 `Method Bundle` (vX.Y)。
+2.  **Execution (Runtime):**
+    -   `Run` 请求携带 `method_version`。
+    -   Runtime 加载对应 Bundle。
+    -   **Phase A (Thinking):** 根据 Method 逻辑分析病历，产出“拟定结论”。
+    -   **Phase B (Evidence):** 针对“拟定结论”进行证据检索与验证。
+    -   **Output:** 仅输出有证据支持的结论。
+
+## 9. Phase 2 知识库处理策略补充 (2026-02-20)
+
+为确保系统演进的稳定性和可回滚性，针对 Phase 2 的知识库（Knowledge Base）升级策略明确如下：
+
+1.  **Phase 1 知识库（Source of Truth）:**
+    -   继续作为系统的**主数据源**和**审计主链**。
+    -   所有的原始文档、切片（chunks）、元数据（metadata）以及最终的审计记录，必须保留在 Phase 1 定义的基础设施中（PostgreSQL + Qdrant）。
+    -   任何写入操作（上传、发布、修订）必须优先在 Phase 1 主库完成。
+
+2.  **Phase 2A (QMD) - 检索增强镜像层:**
+    -   **定位:** 仅作为**检索增强（Retrieval Augmentation）**的“镜像层”或“二级索引”。
+    -   **机制:** 异步同步 Phase 1 的 chunk 和 metadata，构建更高效的索引结构。**不替换、不篡改**主库数据。
+    -   **查询:** 运行时可采用 A/B 测试或并行召回（Parallel Recall）策略。
+    -   **回写:** 最终选用的证据 ID（Evidence ID）和审计日志（Audit Log）必须统一回写到 Phase 1 主库，确保数据一致性。
+
+3.  **Phase 2B (OpenViking) - 资产治理层:**
+    -   **定位:** 专注于 Skills、Method 和 Context 的**资产治理**与**目录组织**。
+    -   **边界:** **不强制吞并**原始知识数据。它作为上层管理视图，引用 Phase 1 主库中的底层数据。
+    -   **价值:** 解决多来源、多版本知识的组织混乱问题，而非替代底层存储。
+
+4.  **演进原则:**
+    -   **最小风险:** 仅在“明确决定替换主检索底座”或“出现无法解决的性能/治理瓶颈”时，才考虑将主库迁移至 Phase 2 组件。
+    -   **可回滚:** 任何 Phase 2 的组件故障或下线，不应影响 Phase 1 主流程的兜底运行。
+    -   **不断审计链:** 无论检索经过多少层优化，最终报告中的证据链接必须能追溯到原始上传的文档。
+

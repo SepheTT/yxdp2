@@ -3,7 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Col, Form, Input, Row, Select, Space, Table, Tag, Tooltip, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { KbDocument, SkillItem, bindKbDocuments, listKbDocuments, listSkills, uploadKbDocuments } from "@/lib/api";
+import {
+  KbDocument,
+  SkillItem,
+  bindKbDocuments,
+  listKbDocuments,
+  listSkills,
+  reindexKbDocument,
+  reparseKbDocument,
+  uploadKbDocuments
+} from "@/lib/api";
 
 type UploadValues = {
   doc_type: "guideline" | "paper" | "consensus";
@@ -27,6 +36,7 @@ export default function KbPage(): JSX.Element {
   const [loadingSkills, setLoadingSkills] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [binding, setBinding] = useState(false);
+  const [docActionLoading, setDocActionLoading] = useState<Record<string, string>>({});
   const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
@@ -123,6 +133,28 @@ export default function KbPage(): JSX.Element {
     }
   }
 
+  async function onDocumentAction(docId: string, action: "reparse" | "reindex"): Promise<void> {
+    setDocActionLoading((prev) => ({ ...prev, [docId]: action }));
+    try {
+      if (action === "reparse") {
+        const result = await reparseKbDocument(docId);
+        messageApi.success(`重解析完成：${result.doc_title}（chunk ${result.chunk_count}）`);
+      } else {
+        const result = await reindexKbDocument(docId);
+        messageApi.success(`重索引完成：${result.doc_title}（chunk ${result.chunk_count}）`);
+      }
+      await loadDocumentsOnly();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "文档处理失败");
+    } finally {
+      setDocActionLoading((prev) => {
+        const next = { ...prev };
+        delete next[docId];
+        return next;
+      });
+    }
+  }
+
   const documentColumns: ColumnsType<KbDocument> = useMemo(
     () => [
       { title: "文档ID", dataIndex: "doc_id", key: "doc_id", width: 280 },
@@ -165,9 +197,32 @@ export default function KbPage(): JSX.Element {
       { title: "总页数", dataIndex: "total_pages", key: "total_pages", width: 90 },
       { title: "OCR页数", dataIndex: "ocr_pages", key: "ocr_pages", width: 90 },
       { title: "失败页", dataIndex: "parse_failed_pages", key: "parse_failed_pages", width: 90 },
-      { title: "质量分", dataIndex: "quality_score", key: "quality_score", width: 90 }
+      { title: "质量分", dataIndex: "quality_score", key: "quality_score", width: 90 },
+      {
+        title: "操作",
+        key: "actions",
+        width: 220,
+        render: (_, record) => (
+          <Space>
+            <Button
+              size="small"
+              loading={docActionLoading[record.doc_id] === "reparse"}
+              onClick={() => void onDocumentAction(record.doc_id, "reparse")}
+            >
+              重解析
+            </Button>
+            <Button
+              size="small"
+              loading={docActionLoading[record.doc_id] === "reindex"}
+              onClick={() => void onDocumentAction(record.doc_id, "reindex")}
+            >
+              重索引
+            </Button>
+          </Space>
+        )
+      }
     ],
-    []
+    [docActionLoading]
   );
 
   return (

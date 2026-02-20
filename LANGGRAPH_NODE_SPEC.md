@@ -577,3 +577,65 @@ ingest_case
 - Router 规则：
   - 若存在非 `insufficient_info` finding 且无 evidence -> `blocked` 分支。
   - 若仅信息不足 -> 可 `success`，并设置 `final_outcome=insufficient_info`。
+
+
+## 12) Document-first 规则摄取子图（新增）
+
+```text
+START
+  ↓
+ingest_rule_doc
+  ↓
+extract_policy_facts
+  ↓
+compile_rule_dsl
+  ↓
+policy_review_gate
+  ├─(approved)→ publish_skill_version → END
+  └─(needs_fix)→ manual_patch_or_reparse → compile_rule_dsl
+```
+
+### 12.1 ingest_rule_doc
+- 输入：`rule_doc_file`（pdf/docx/md）, `rule_doc_type`, `target_review_types[]`
+- 输出：`doc_id`, `parse_job_id`, `normalized_text`
+
+### 12.2 extract_policy_facts
+- 目标：从规则文档抽取可执行要素（适应证、禁忌、剂量、疗程、监测、例外）
+- 输出：`policy_facts[]`（带来源段落坐标）
+
+### 12.3 compile_rule_dsl
+- 目标：将 `policy_facts` 编译为 `dsl_draft`
+- 同步产出：`conflict_items[]`, `missing_items[]`, `validation_report`
+
+### 12.4 policy_review_gate
+- 规则：
+  - `validation_report.pass=true` 且人工校核通过 -> `approved`
+  - 否则 -> `needs_fix`
+- 发布前置：必须有可追溯文档来源与版本信息。
+
+## 13. Method Distillation 节点补充 (2026-02-20)
+
+为支持 "Three-Layer Cognitive Model" 和 "Method Distillation"，新增以下节点与逻辑：
+
+### 13.1 `load_method_bundle` (替换 `load_skill_version`)
+- **功能:** 根据 `method_version` 加载编译好的 Method Bundle (Flowchart + Prompts + Config)。
+- **Output:** `method_bundle` 对象，包含 `thinking_prompt`, `evidence_constraints` 等。
+
+### 13.2 `thinking_engine` (Thinking Layer)
+- **输入:** Patient Facts + Method Bundle
+- **功能:** 按照 Method 定义的逻辑树进行推理。
+- **输出:** `proposed_plan` (e.g., "Need to check Contraindication X", "Need to verify Dosage Y").
+- **注意:** 此步骤不查库，只做逻辑推演。
+
+### 13.3 `evidence_validator` (Evidence Layer)
+- **输入:** `proposed_plan`
+- **功能:** 针对 Plan 中的每个断言/检查点，调用检索工具寻找证据。
+- **输出:** `validated_findings` (附带 `citation` 或 `missing_evidence` 标记)。
+
+### 13.4 Subgraph: Method Distillation (Build Time)
+- `upload_doc` -> `parse_doc` -> `distill_method` -> `human_review` -> `compile_bundle` -> `publish_method`
+- **Audit Fields:** 产生 `method_compile_hash` 和 `method_source_doc_id`。
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。
+

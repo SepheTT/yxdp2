@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.api.deps import get_db
 from app.schemas.common import ok
-from app.services.kb_service import bind_docs_to_skill, create_kb_document, list_kb_documents
+from app.services.kb_service import (
+    bind_docs_to_skill,
+    create_kb_document,
+    list_kb_documents,
+    reindex_kb_document,
+    reparse_kb_document,
+)
 from app.services.review_service import _load_files
 
 router = APIRouter(tags=["kb"])
@@ -49,6 +55,24 @@ def upload_kb_documents(
 @router.get("/kb/documents")
 def get_kb_documents(conn=Depends(get_db)):
     return ok(list_kb_documents(conn))
+
+
+@router.post("/kb/documents/{doc_id}/reparse")
+def reparse_kb(doc_id: str, conn=Depends(get_db)):
+    try:
+        result = reparse_kb_document(conn, doc_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)
+
+
+@router.post("/kb/documents/{doc_id}/reindex")
+def reindex_kb(doc_id: str, conn=Depends(get_db)):
+    try:
+        result = reindex_kb_document(conn, doc_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)
 
 
 @router.post("/skills/{skill_id}/kb-bindings")

@@ -1,24 +1,374 @@
 from __future__ import annotations
 
+import re
 import sqlite3
+from typing import Any
 
+from app.core.config import get_settings
 from app.graph.state import GraphState
 from app.llm.integration import llm_rerank_evidence
-from app.services.kb_service import list_retrieval_chunks_for_skills
+from app.retrieval.pg_qdrant_stack import (
+    choose_retrieval_path,
+    index_case_chunks,
+    search_case_hybrid,
+    search_kb_hybrid,
+)
+from app.services.kb_service import list_bound_doc_ids_for_skills, list_retrieval_chunks_for_skills
 from app.tools.search_chunks import search_chunks
+
+MEDICATION_ALIASES: dict[str, list[str]] = {
+    "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
+    "氯吡格雷": ["氯吡格雷", "波立维", "clopidogrel"],
+    "替格瑞洛": ["替格瑞洛", "ticagrelor"],
+    "替罗非班": ["替罗非班", "tirofiban"],
+    "瑞舒伐他汀": ["瑞舒伐他汀", "瑞舒伐他汀钙", "rosuvastatin"],
+    "阿托伐他汀": ["阿托伐他汀", "阿托伐他汀钙", "atorvastatin"],
+    "依洛尤单抗": ["依洛尤单抗", "evolocumab", "pcsk9"],
+    "奥美拉唑": ["奥美拉唑", "omeprazole", "ppi"],
+    "泮托拉唑": ["泮托拉唑", "pantoprazole", "ppi"],
+    "艾司奥美拉唑": ["艾司奥美拉唑", "esomeprazole", "ppi"],
+    "银杏叶提取物": ["银杏叶提取物", "银杏", "ginkgo"],
+}
+
+
+def _normalize_query_terms(values: list[str], *, max_items: int = 40, max_term_len: int = 60) -> list[str]:
+    seen: set[str] = set()
+    terms: list[str] = []
+    for raw in values:
+        value = " ".join(str(raw or "").split())
+        if not value:
+            continue
+        if len(value) > max_term_len:
+            value = value[:max_term_len]
+        if value in seen:
+            continue
+        seen.add(value)
+        terms.append(value)
+        if len(terms) >= max_items:
+            break
+    return terms
+
+
+def _extract_short_tokens(values: list[str], *, limit: int = 8) -> list[str]:
+    terms: list[str] = []
+    for raw in values:
+        text = str(raw or "")
+        for token in re.findall(r"[A-Za-z]{2,}|[\u4e00-\u9fff]{2,}", text):
+            value = token.strip()
+            if not value:
+                continue
+            terms.append(value)
+            if len(terms) >= limit * 3:
+                break
+        if len(terms) >= limit * 3:
+            break
+    deduped = _normalize_query_terms(terms, max_items=limit, max_term_len=24)
+    return deduped[:limit]
+
+
+def _medication_aliases(medication: str) -> list[str]:
+    name = str(medication or "").strip()
+    if not name:
+        return []
+    for canonical, aliases in MEDICATION_ALIASES.items():
+        if name == canonical or name in aliases:
+            return aliases[:6]
+    return [name]
+
+
+def _score_value(item: dict[str, Any]) -> float:
+    raw = item.get("retrieval_score")
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    return 0.0
+
+
+def _normalize_text(value: str) -> str:
+    text = " ".join(str(value or "").split())
+    text = text.replace("|", " ")
+    text = text.replace("<", " ").replace(">", " ")
+    return " ".join(text.split())
+
+
+def _doc_title_key(value: str) -> str:
+    text = " ".join(str(value or "").split()).lower()
+    text = re.sub(r"\[[^\]]{0,40}发布\]", "", text)
+    text = re.sub(r"（[^）]{0,40}发布）", "", text)
+    text = re.sub(r"\d{4}年\d{1,2}月(?:\d{1,2}日)?", "", text)
+    text = re.sub(r"\.(pdf|docx|doc|txt|md)$", "", text)
+    text = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+    return text
+
+
+def _is_noisy_text(value: str) -> bool:
+    text = str(value or "")
+    if not text:
+        return True
+    if re.search(r"(?:w:tab|w:spacing|xmlns:|</?w:)", text, flags=re.IGNORECASE):
+        return True
+    meaningful = re.findall(r"[A-Za-z0-9\u4e00-\u9fff]", text)
+    if len(meaningful) < 14:
+        return True
+    return False
+
+
+def _extract_medication_name(finding: dict[str, Any]) -> str:
+    target = str(finding.get("target_medication") or "").strip()
+    if target:
+        return target
+    for item in finding.get("trigger_conditions", []) or []:
+        text = str(item or "")
+        match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
+        if match:
+            return match.group(1).strip()
+        related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
+        if related:
+            values = [part.strip() for part in re.split(r"[、,，/]", related.group(1)) if part.strip()]
+            if values:
+                return values[0]
+    return ""
+
+
+def _quality_bonus(item: dict[str, Any], medication: str) -> float:
+    text = _normalize_text(str(item.get("text") or ""))
+    source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+    bonus = 0.0
+
+    aliases = _medication_aliases(medication)
+    if aliases and any(token.lower() in text.lower() for token in aliases):
+        bonus += 0.45
+
+    if source == "case":
+        if any(token in text for token in ["医嘱", "给药", "口服", "静滴", "bid", "qd", "剂量", "诊疗经过"]):
+            bonus += 0.12
+    if source == "kb":
+        hits = sum(
+            1
+            for token in ["推荐", "禁忌", "适应证", "剂量", "疗程", "证据", "级", "类", "卒中", "抗血小板", "抗凝"]
+            if token in text
+        )
+        bonus += min(0.32, hits * 0.05)
+
+    if _is_noisy_text(text):
+        bonus -= 0.40
+    return bonus
+
+
+def _reweight_hits(hits: list[dict], medication: str) -> list[dict]:
+    weighted: list[dict] = []
+    for item in hits:
+        enriched = dict(item)
+        base = float(enriched.get("_adjusted_score", _score_value(enriched)))
+        enriched["_adjusted_score"] = base + _quality_bonus(enriched, medication)
+        weighted.append(enriched)
+    weighted.sort(key=lambda row: float(row.get("_adjusted_score", 0.0)), reverse=True)
+    return weighted
+
+
+def _merge_case_and_kb_hits(case_hits: list[dict], kb_hits: list[dict]) -> list[dict]:
+    merged: dict[str, dict] = {}
+
+    def _insert(items: list[dict], source: str) -> None:
+        bonus = 0.12 if source == "case" else 0.08
+        for item in items:
+            chunk_id = item.get("chunk_id")
+            if not chunk_id:
+                continue
+
+            candidate = dict(item)
+            candidate["_evidence_source"] = source
+            candidate["_adjusted_score"] = _score_value(candidate) + bonus
+
+            existing = merged.get(chunk_id)
+            if not existing or float(candidate["_adjusted_score"]) > float(existing.get("_adjusted_score", -1)):
+                merged[chunk_id] = candidate
+
+    _insert(case_hits, "case")
+    _insert(kb_hits, "kb")
+
+    ranked = sorted(merged.values(), key=lambda row: float(row.get("_adjusted_score", 0.0)), reverse=True)
+    return ranked
+
+
+def _ensure_source_coverage(
+    selected_hits: list[dict],
+    all_hits: list[dict],
+    *,
+    medication: str,
+    query_terms: list[str],
+    min_case_hits: int = 1,
+    min_kb_hits: int = 1,
+) -> list[dict]:
+    if not all_hits:
+        return []
+
+    selected_by_id: dict[str, dict] = {}
+    for item in selected_hits:
+        chunk_id = item.get("chunk_id")
+        if chunk_id:
+            selected_by_id[chunk_id] = item
+
+    def _fill_source(source: str, minimum: int) -> None:
+        selected_count = sum(1 for item in selected_by_id.values() if item.get("_evidence_source") == source)
+        if selected_count >= minimum:
+            return
+        source_items = [item for item in all_hits if item.get("_evidence_source") == source]
+        source_items.sort(
+            key=lambda item: (
+                _source_specificity_score(item, source=source, medication=medication, query_terms=query_terms),
+                float(item.get("_adjusted_score", 0.0)),
+            ),
+            reverse=True,
+        )
+        for item in source_items:
+            if item.get("_evidence_source") != source:
+                continue
+            chunk_id = item.get("chunk_id")
+            if not chunk_id or chunk_id in selected_by_id:
+                continue
+            selected_by_id[chunk_id] = item
+            selected_count += 1
+            if selected_count >= minimum:
+                break
+
+    _fill_source("case", min_case_hits)
+    _fill_source("kb", min_kb_hits)
+
+    ordered = sorted(selected_by_id.values(), key=lambda row: float(row.get("_adjusted_score", 0.0)), reverse=True)
+    return ordered[:8]
+
+
+def _source_specificity_score(
+    item: dict[str, Any],
+    *,
+    source: str,
+    medication: str,
+    query_terms: list[str],
+) -> float:
+    text = _normalize_text(str(item.get("text") or "")).lower()
+    score = 0.0
+    aliases = [token.lower() for token in _medication_aliases(medication)]
+    if source == "kb":
+        if aliases and any(token in text for token in aliases):
+            score += 3.0
+        for term in query_terms[:10]:
+            token = str(term or "").strip().lower()
+            if len(token) < 2:
+                continue
+            if token in text:
+                score += 0.24
+        if any(keyword in text for keyword in ["推荐", "禁忌", "适应证", "剂量", "疗程", "证据"]):
+            score += 0.35
+    elif source == "case":
+        if aliases and any(token in text for token in aliases):
+            score += 1.6
+        if any(keyword in text for keyword in ["医嘱", "给药", "剂量", "病程", "诊疗经过"]):
+            score += 0.2
+    return score
+
+
+def _case_doc_title(state: GraphState) -> str:
+    files = state.get("files", []) or []
+    if files:
+        first = files[0]
+        name = str(first.get("original_name") or "").strip()
+        if name:
+            return name
+    return "uploaded_case"
 
 
 def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState:
+    settings = get_settings()
     case_chunks = state.get("chunks", [])
     skill_ids = state.get("skill_ids_used", [])
     trace: list[dict] = []
+    retrieval_path = choose_retrieval_path()
+
+    if retrieval_path == "blocked":
+        state.setdefault("errors", []).append(
+            {
+                "node": "retrieve_evidence",
+                "message": "RETRIEVAL_STACK=pg_qdrant but external stack unavailable under strict mode",
+            }
+        )
+        state.setdefault("flags", {})["blocked"] = True
+        state["retrieval_trace"] = []
+        return state
+
+    if retrieval_path == "pg_qdrant":
+        index_case_chunks(
+            run_id=str(state.get("run_id") or ""),
+            chunks=case_chunks,
+            doc_title=_case_doc_title(state),
+        )
 
     for finding in state.get("findings", []):
-        query = " ".join(finding.get("trigger_conditions", []))
-        kb_hits = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=1500)
-        evidence_source = "kb" if kb_hits else "case"
-        source_chunks = kb_hits if kb_hits else case_chunks
-        hits = search_chunks(query=query, chunks=source_chunks, filters=None, top_k=30)
+        if finding.get("finding_type") == "insufficient_info":
+            finding["_evidence_candidates"] = []
+            trace.append(
+                {
+                    "finding_id": finding.get("finding_id"),
+                    "query": "",
+                    "evidence_source": "skipped",
+                    "candidate_chunk_ids": [],
+                    "rerank_rationale": "insufficient_info finding does not bind evidence",
+                }
+            )
+            continue
+
+        query_terms: list[str] = []
+        target_medication = _extract_medication_name(finding)
+        trigger_terms = _extract_short_tokens([str(item) for item in (finding.get("trigger_conditions") or [])], limit=10)
+        focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
+        query_terms.extend(trigger_terms)
+        query_terms.extend(focus_terms)
+        if target_medication:
+            query_terms.extend(_medication_aliases(target_medication))
+        query_terms.extend(["脑卒中", "指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"])
+        query = " ".join(_normalize_query_terms(query_terms)).strip()
+        if len(query) > 220:
+            query = query[:220]
+        if not query:
+            query = "病历 用药 诊断 检验 病程"
+
+        if retrieval_path == "pg_qdrant":
+            case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
+            kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+            kb_scope = "selected_skills"
+            if not kb_doc_ids:
+                kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+                if kb_doc_ids:
+                    kb_scope = "all_bound_fallback"
+                else:
+                    kb_scope = "none"
+            kb_hits = search_kb_hybrid(query=query, doc_ids=kb_doc_ids, top_k=40) if kb_doc_ids else []
+        else:
+            case_hits = search_chunks(query=query, chunks=case_chunks, filters=None, top_k=40) if case_chunks else []
+            kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=800)
+            kb_scope = "selected_skills"
+            if not kb_source_chunks:
+                kb_source_chunks = list_retrieval_chunks_for_skills(
+                    conn,
+                    skill_ids,
+                    query=query,
+                    limit=800,
+                    include_all_bound=True,
+                )
+                if kb_source_chunks:
+                    kb_scope = "all_bound_fallback"
+                else:
+                    kb_scope = "none"
+            kb_hits = search_chunks(query=query, chunks=kb_source_chunks, filters=None, top_k=40) if kb_source_chunks else []
+        hits = _reweight_hits(_merge_case_and_kb_hits(case_hits, kb_hits), target_medication)[:24]
+
+        if case_hits and kb_hits:
+            evidence_source = "case+kb"
+        elif case_hits:
+            evidence_source = "case"
+        elif kb_hits:
+            evidence_source = "kb"
+        else:
+            evidence_source = "none"
 
         rerank_input = {
             "finding_id": finding.get("finding_id"),
@@ -30,8 +380,9 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
                     "chunk_id": item.get("chunk_id"),
                     "page_no": item.get("page_no"),
                     "paragraph_id": item.get("paragraph_id"),
-                    "text": item.get("text", "")[:300],
+                    "text": item.get("text", "")[:220],
                     "doc_title": item.get("doc_title"),
+                    "source": item.get("_evidence_source") or item.get("source_scope") or "unknown",
                 }
                 for item in hits
             ],
@@ -42,15 +393,67 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
         selected_ids = set(rerank_output.get("selected_chunk_ids", []))
         selected_hits = [item for item in hits if item.get("chunk_id") in selected_ids]
         if not selected_hits:
-            selected_hits = hits[:2]
+            selected_hits = hits[:6]
+        selected_hits = _ensure_source_coverage(
+            selected_hits,
+            hits,
+            medication=target_medication,
+            query_terms=query_terms,
+            min_case_hits=1 if case_hits else 0,
+            min_kb_hits=2 if len(kb_hits) >= 2 else (1 if kb_hits else 0),
+        )
+        selected_hits.sort(
+            key=lambda row: (
+                _source_specificity_score(
+                    row,
+                    source=str(row.get("_evidence_source") or row.get("source_scope") or "").lower(),
+                    medication=target_medication,
+                    query_terms=query_terms,
+                )
+                + float(row.get("_adjusted_score", 0.0))
+            ),
+            reverse=True,
+        )
+        selected_hits = selected_hits[:8]
 
         finding["_evidence_candidates"] = selected_hits
+        kb_selected_docs = {
+            _doc_title_key(str(item.get("doc_title") or ""))
+            for item in selected_hits
+            if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
+        }
+        kb_available_docs = {
+            _doc_title_key(str(item.get("doc_title") or ""))
+            for item in hits
+            if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
+        }
         trace.append(
             {
                 "finding_id": finding["finding_id"],
                 "query": query,
                 "evidence_source": evidence_source,
+                "retrieval_path": retrieval_path,
+                "kb_scope": kb_scope,
+                "vector_backend": settings.vector_backend,
                 "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
+                "case_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "case"]),
+                "kb_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "kb"]),
+                "kb_selected_doc_count": len(kb_selected_docs),
+                "kb_available_doc_count": len(kb_available_docs),
+                "kb_medication_specific_count": len(
+                    [
+                        item
+                        for item in selected_hits
+                        if item.get("_evidence_source") == "kb"
+                        and (
+                            target_medication
+                            and any(
+                                token.lower() in _normalize_text(str(item.get("text") or "")).lower()
+                                for token in _medication_aliases(target_medication)
+                            )
+                        )
+                    ]
+                ),
                 "rerank_rationale": rerank_output.get("rationale", ""),
             }
         )

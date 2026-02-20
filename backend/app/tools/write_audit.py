@@ -19,6 +19,9 @@ def build_audit_payload(
 
     model_name = llm_events[-1]["model_name"] if llm_events else "Qwen3 32B"
     model_version = llm_events[-1]["model_version"] if llm_events else "phase1-mvp"
+    llm_mode = llm_events[-1].get("llm_mode") if llm_events else None
+    if llm_mode:
+        model_version = f"{model_version}|{llm_mode}"
     return {
         "run_id": run_id,
         "skill_version_bundle": skill_versions,

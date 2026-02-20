@@ -123,6 +123,43 @@ def _extract_pdf_pages(path: Path) -> list[str]:
     return _extract_pdf_pages_heuristic(path)
 
 
+def _extract_pdf_pages_with_paddle(path: Path) -> list[str]:
+    """
+    OCR fallback using PaddleOCR on rendered PDF pages.
+    Requires PyMuPDF + paddleocr runtime.
+    """
+    try:
+        import fitz  # type: ignore
+    except Exception:
+        return []
+
+    try:
+        from app.parsing.paddle_ocr import ocr_text_fallback
+    except Exception:
+        return []
+
+    pages: list[str] = []
+    try:
+        doc = fitz.open(str(path))
+    except Exception:
+        return []
+
+    try:
+        for idx in range(doc.page_count):
+            page = doc.load_page(idx)
+            pix = page.get_pixmap(dpi=220, alpha=False)
+            text = ocr_text_fallback(pix.tobytes("png"))
+            pages.append(_clean_text(text))
+    except Exception:
+        return []
+    finally:
+        try:
+            doc.close()
+        except Exception:
+            pass
+    return pages
+
+
 def _split_ocr_text(ocr_text: str, expected_pages: int) -> list[str]:
     normalized = _clean_text(ocr_text)
     if not normalized:
@@ -140,55 +177,228 @@ def _split_ocr_text(ocr_text: str, expected_pages: int) -> list[str]:
     return [normalized]
 
 
+def _to_page_rows(texts: list[str], *, source: str) -> list[dict]:
+    rows: list[dict] = []
+    for idx, text in enumerate(texts, start=1):
+        cleaned = _clean_text(text)
+        if not cleaned:
+            continue
+        rows.append({"page_no": idx, "text": cleaned, "source": source})
+    return rows
+
+
+def _char_count(pages: list[dict]) -> int:
+    return sum(len(str(item.get("text") or "")) for item in pages)
+
+
+def _compose_parse_status(sources: list[str]) -> str:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for item in sources:
+        token = str(item or "").strip().lower()
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        ordered.append(token)
+    if not ordered:
+        return "success_placeholder"
+    return "success_" + "_".join(ordered)
+
+
+def _extract_docling_text(document_or_result: object) -> str:
+    for attr in ("export_to_markdown", "to_markdown", "export_to_text", "to_text"):
+        func = getattr(document_or_result, attr, None)
+        if callable(func):
+            try:
+                value = func()
+            except Exception:
+                continue
+            if isinstance(value, str) and value.strip():
+                return _clean_text(value)
+
+    for attr in ("text", "markdown", "content"):
+        value = getattr(document_or_result, attr, None)
+        if isinstance(value, str) and value.strip():
+            return _clean_text(value)
+    return ""
+
+
+def _extract_docling_pages(document_or_result: object) -> list[dict]:
+    raw_pages = getattr(document_or_result, "pages", None)
+    if not isinstance(raw_pages, list):
+        return []
+
+    pages: list[dict] = []
+    for idx, page in enumerate(raw_pages, start=1):
+        page_no = idx
+        text = ""
+        if isinstance(page, dict):
+            page_no = int(page.get("page_no") or idx)
+            text = str(page.get("text") or page.get("content") or page.get("markdown") or "")
+        else:
+            candidate_no = getattr(page, "page_no", None)
+            if isinstance(candidate_no, int) and candidate_no > 0:
+                page_no = candidate_no
+            for attr in ("text", "content", "markdown"):
+                value = getattr(page, attr, None)
+                if isinstance(value, str) and value.strip():
+                    text = value
+                    break
+            if not text:
+                for attr in ("export_to_text", "to_text", "export_to_markdown", "to_markdown"):
+                    fn = getattr(page, attr, None)
+                    if callable(fn):
+                        try:
+                            value = fn()
+                        except Exception:
+                            continue
+                        if isinstance(value, str) and value.strip():
+                            text = value
+                            break
+        text = _clean_text(text)
+        if not text:
+            continue
+        pages.append({"page_no": page_no, "text": text, "source": "docling"})
+    return pages
+
+
+def _parse_with_docling(path: Path) -> ParseResult | None:
+    try:
+        from docling.document_converter import DocumentConverter  # type: ignore
+    except Exception:
+        return None
+
+    try:
+        converter = DocumentConverter()
+        result = converter.convert(str(path))
+    except Exception:
+        return None
+
+    document = getattr(result, "document", None)
+    text = ""
+    pages: list[dict] = []
+    if document is not None:
+        text = _extract_docling_text(document)
+        pages = _extract_docling_pages(document)
+    if not text:
+        text = _extract_docling_text(result)
+    if not pages:
+        pages = _extract_docling_pages(result)
+
+    text = _clean_text(text)
+    if not text and pages:
+        text = _clean_text("\n\n".join(str(item.get("text") or "") for item in pages))
+    if not text:
+        return None
+    if not pages:
+        pages = [{"page_no": 1, "text": text, "source": "docling"}]
+    return ParseResult(
+        text=text[:400000],
+        pages=pages,
+        total_pages=max(1, len(pages)),
+        ocr_pages=0,
+        parse_status="success_docling",
+    )
+
+
 def parse_document(path: Path) -> ParseResult:
     if not path.exists():
         return ParseResult(text="", pages=[], total_pages=1, ocr_pages=0, parse_status="success_placeholder")
 
     suffix = path.suffix.lower()
+    docling_result: ParseResult | None = None
+    if suffix in {".pdf", ".doc", ".docx", ".rtf", ".txt", ".md"}:
+        docling_result = _parse_with_docling(path)
+
     if suffix == ".pdf":
+        parse_sources: list[str] = []
         raw_pages = _extract_pdf_pages(path)
         total_pages = max(1, len(raw_pages))
         normalized_pages = [_clean_text(item) for item in raw_pages]
         empty_page_count = sum(1 for item in normalized_pages if not item)
+        text_layer_pages = _to_page_rows(normalized_pages, source="text_layer")
 
-        if empty_page_count == total_pages:
+        base_pages: list[dict] = []
+        if docling_result and docling_result.pages:
+            parse_sources.append("docling")
+            base_pages = [
+                {
+                    "page_no": int(item.get("page_no") or idx + 1),
+                    "text": _clean_text(str(item.get("text") or "")),
+                    "source": "docling",
+                }
+                for idx, item in enumerate(docling_result.pages)
+                if _clean_text(str(item.get("text") or ""))
+            ]
+
+        # Choose the stronger textual source between Docling and embedded text layer.
+        if text_layer_pages:
+            layer_chars = _char_count(text_layer_pages)
+            base_chars = _char_count(base_pages)
+            if not base_pages or layer_chars > int(max(220, base_chars * 1.15)):
+                base_pages = text_layer_pages
+
+        ocr_pages_seen = 0
+        needs_ocr_boost = not base_pages or _char_count(base_pages) < 320 or empty_page_count > 0
+
+        if needs_ocr_boost:
             ocr_text = ensure_text_layer(str(path))
-            ocr_pages = _split_ocr_text(ocr_text, expected_pages=total_pages)
+            ocr_pages = _to_page_rows(_split_ocr_text(ocr_text, expected_pages=total_pages), source="ocr")
             if ocr_pages:
-                pages = [
-                    {"page_no": idx + 1, "text": text, "source": "ocr"}
-                    for idx, text in enumerate(ocr_pages)
-                    if text
-                ]
-                merged = "\n\n".join(item["text"] for item in pages).strip()
-                return ParseResult(
-                    text=merged[:400000],
-                    pages=pages,
-                    total_pages=max(total_pages, len(pages)),
-                    ocr_pages=max(total_pages, len(pages)),
-                    parse_status="success_approx",
-                )
+                parse_sources.append("ocrmypdf")
+                ocr_pages_seen = max(ocr_pages_seen, len(ocr_pages))
+                if not base_pages or _char_count(ocr_pages) > int(max(260, _char_count(base_pages) * 1.1)):
+                    base_pages = ocr_pages
 
-        pages = [
-            {"page_no": idx + 1, "text": text, "source": "text_layer"}
-            for idx, text in enumerate(normalized_pages)
-            if text
-        ]
-        merged = "\n\n".join(item["text"] for item in pages).strip()
-        parse_status = "success_approx" if merged else "success_placeholder"
+            if not base_pages or _char_count(base_pages) < 320:
+                paddle_pages = _to_page_rows(_extract_pdf_pages_with_paddle(path), source="paddle_ocr")
+                if paddle_pages:
+                    parse_sources.append("paddleocr")
+                    ocr_pages_seen = max(ocr_pages_seen, len(paddle_pages))
+                    if not base_pages or _char_count(paddle_pages) > int(max(260, _char_count(base_pages) * 1.1)):
+                        base_pages = paddle_pages
+
+        if not parse_sources and base_pages:
+            parse_sources.append("textlayer")
+
+        merged = "\n\n".join(str(item.get("text") or "") for item in base_pages).strip()
         return ParseResult(
             text=merged[:400000],
-            pages=pages,
+            pages=base_pages,
             total_pages=total_pages,
-            ocr_pages=empty_page_count,
-            parse_status=parse_status,
+            ocr_pages=max(empty_page_count, ocr_pages_seen),
+            parse_status=_compose_parse_status(parse_sources) if merged else "success_placeholder",
+        )
+
+    if suffix in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}:
+        try:
+            from app.parsing.paddle_ocr import ocr_text_fallback
+        except Exception:
+            ocr_text = ""
+        else:
+            try:
+                ocr_text = ocr_text_fallback(path.read_bytes())
+            except Exception:
+                ocr_text = ""
+        text = _clean_text(ocr_text)
+        pages = [{"page_no": 1, "text": text, "source": "paddle_ocr"}] if text else []
+        return ParseResult(
+            text=text[:400000],
+            pages=pages,
+            total_pages=1,
+            ocr_pages=1 if text else 0,
+            parse_status="success_paddle_ocr" if text else "success_placeholder",
         )
 
     if suffix in {".docx", ".doc", ".rtf"}:
+        if docling_result and docling_result.text:
+            return docling_result
         text = _extract_docx_text(path) if suffix == ".docx" else ""
         if not text:
             text = _extract_text_with_textutil(path)
     else:
+        if docling_result and docling_result.text:
+            return docling_result
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except Exception:

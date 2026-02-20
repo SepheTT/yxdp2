@@ -1,14 +1,95 @@
 from __future__ import annotations
 
+import re
+
 from app.graph.routers import compute_final_outcome
 from app.graph.state import GraphState
 from app.llm.integration import llm_generate_report
+
+RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
+
+
+def _sanitize_summary(value: str | None) -> str:
+    text = str(value or "")
+    text = re.sub(r"<think>[\s\S]*?</think>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"</?think>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"^\s*```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*```\s*$", "", text)
+    return " ".join(text.split()).strip()
+
+
+def _extract_medication_name(finding: dict) -> str:
+    target = str(finding.get("target_medication") or "").strip()
+    if target:
+        return target
+    for item in finding.get("trigger_conditions", []) or []:
+        text = str(item or "")
+        match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+def _fallback_summary(findings: list[dict]) -> str:
+    if not findings:
+        return "未生成有效结论。"
+
+    counts = {"reasonable": 0, "unreasonable": 0, "to_verify": 0, "insufficient_info": 0}
+    for item in findings:
+        key = str(item.get("finding_type") or "")
+        if key in counts:
+            counts[key] += 1
+
+    focus_medications: list[str] = []
+    for item in findings:
+        if str(item.get("finding_type") or "") not in {"unreasonable", "to_verify"}:
+            continue
+        med = _extract_medication_name(item)
+        if not med or med in focus_medications:
+            continue
+        focus_medications.append(med)
+        if len(focus_medications) >= 4:
+            break
+
+    med_text = f"重点复核用药：{', '.join(focus_medications)}。" if focus_medications else ""
+    return (
+        f"已生成 {len(findings)} 条结构化结论：合理 {counts['reasonable']} 条，"
+        f"不合理 {counts['unreasonable']} 条，待核验 {counts['to_verify']} 条。{med_text}".strip()
+    )
+
+
+def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
+    if blocked:
+        return "high"
+    level = "low"
+    for item in findings:
+        risk = str(item.get("risk_level") or "").lower()
+        if risk not in RISK_ORDER:
+            continue
+        if RISK_ORDER[risk] > RISK_ORDER[level]:
+            level = risk
+    return level
 
 
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
     blocked = bool(state.get("flags", {}).get("blocked", False))
     final_outcome = compute_final_outcome(state)
+
+    if not findings and not blocked:
+        fallback_finding = {
+            "finding_id": "finding_fallback_0",
+            "finding_type": "insufficient_info",
+            "risk_level": "low",
+            "trigger_conditions": ["系统未生成结构化结论，按“信息不足”兜底输出"],
+            "reasoning_path": "当前任务未产出可核验的结构化 finding，已触发兜底逻辑。",
+            "recommendation": "请检查上传病历是否完整，或点击“重跑”重新执行。",
+            "confidence_score": 0.3,
+            "evidence": [],
+        }
+        findings = [fallback_finding]
+        state["findings"] = findings
+        final_outcome = "insufficient_info"
 
     llm_input = {
         "blocked": blocked,
@@ -26,12 +107,23 @@ def generate_report(state: GraphState) -> GraphState:
     llm_result, llm_meta = llm_generate_report(llm_input)
     state.setdefault("llm_events", []).append(llm_meta)
 
+    summary = _sanitize_summary(llm_result.get("overall_summary"))
+    if not summary:
+        summary = _fallback_summary(findings)
+    risk_level = str(llm_result.get("overall_risk_level") or "").lower()
+    if risk_level not in {"high", "medium", "low"}:
+        risk_level = _fallback_overall_risk(findings, blocked)
+
     report = {
         "final_outcome": final_outcome,
-        "overall_summary": llm_result.get("overall_summary", "报告生成完成"),
-        "overall_risk_level": llm_result.get("overall_risk_level", "medium"),
+        "overall_summary": summary,
+        "overall_risk_level": risk_level,
         "findings": findings,
     }
+
+    if final_outcome == "insufficient_info" and not blocked:
+        report["overall_summary"] = "当前输入信息不足，仅输出“信息不足”结论；未产生可发布的用药判断。"
+        report["overall_risk_level"] = "low"
 
     if blocked:
         report["overall_risk_level"] = "high"

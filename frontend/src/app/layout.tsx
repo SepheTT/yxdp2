@@ -47,6 +47,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/releases" style={{ color: "#fff" }}>
               发布中心
             </Link>
+            <Link href="/audits" style={{ color: "#fff" }}>
+              审计
+            </Link>
           </nav>
         </header>
         {children}

@@ -11,7 +11,7 @@ from app.graph.state import GraphState
 def finalize_run(state: GraphState, conn: sqlite3.Connection, started_at: datetime) -> GraphState:
     if state.get("flags", {}).get("blocked", False):
         status = "blocked"
-    elif state.get("errors") and not state.get("report"):
+    elif state.get("errors"):
         status = "failed"
     else:
         status = "success"

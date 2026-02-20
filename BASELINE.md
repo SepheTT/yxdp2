@@ -124,3 +124,53 @@
 - 无证据规则：
   - 非 `insufficient_info` 的 finding 若无证据 => `blocked=true`，并将 `run.status=blocked`。
   - `insufficient_info` finding 可无证据。
+
+
+## 11. Document-first 原则（2026-02-20）
+- 管理端规则建设以“文档上传驱动”为主，不要求药师/医生在网页中逐条手工搭建规则。
+- 支持上传 `PDF / DOCX / Markdown` 作为点评逻辑来源。
+- 系统自动完成：文档解析、policy facts 抽取、规则 DSL 编译、校验与试跑。
+- 人工职责聚焦：结果校核、发布审批、版本回滚。
+
+## 12. 点评执行新口径（LLM-first + Evidence-first）
+- 点评流程：`LLM阅读病历 -> 识别潜在用药问题 -> 检索知识库依据 -> 绑定证据 -> 生成报告`。
+- 报告必须展示：问题点、触发条件、推理链路、证据段落、建议动作。
+## 13. 项目抽象升级：Skill Studio → Method Studio
+
+**注意：** 本项目正在从简单的“Skill”配置升级为更严谨的“Expert Method Distillation”体系。
+- **旧概念 (Skill Studio):** 用户配置提示词/规则。
+- **新概念 (Method Studio):** 用户上传专家共识文档，系统“蒸馏”出决策逻辑（Method），并以版本化 Bundle 形式发布。
+- **运行时:** 执行时绑定特定的 Method Version，确保“Evidence-constrained”推理。
+
+## 14. skill.md-first 原则 (2026-02-20)
+- **医生/药师首选上传**：优先支持直接编写或上传 `skill.md`（标准 Markdown 格式）作为点评逻辑源文件。
+- **兼容导入**：支持上传 PDF/DOCX，但系统必须先将其解析并转换为 `skill.md` 结构，再进行后续处理。
+- **运行时标准**：所有来源（MD/PDF/DOCX）最终都归一化为 `skill.md`，执行引擎只加载编译后的 skill/method bundle，不直接读取原始二进制文档。
+
+## 15. Phase 2 知识库处理策略补充 (2026-02-20)
+
+为确保系统演进的稳定性和可回滚性，针对 Phase 2 的知识库（Knowledge Base）升级策略明确如下：
+
+1.  **Phase 1 知识库（Source of Truth）:**
+    -   继续作为系统的**主数据源**和**审计主链**。
+    -   所有的原始文档、切片（chunks）、元数据（metadata）以及最终的审计记录，必须保留在 Phase 1 定义的基础设施中（PostgreSQL + Qdrant）。
+    -   任何写入操作（上传、发布、修订）必须优先在 Phase 1 主库完成。
+
+2.  **Phase 2A (QMD) - 检索增强镜像层:**
+    -   **定位:** 仅作为**检索增强（Retrieval Augmentation）**的“镜像层”或“二级索引”。
+    -   **机制:** 异步同步 Phase 1 的 chunk 和 metadata，构建更高效的索引结构。**不替换、不篡改**主库数据。
+    -   **查询:** 运行时可采用 A/B 测试或并行召回（Parallel Recall）策略。
+    -   **回写:** 最终选用的证据 ID（Evidence ID）和审计日志（Audit Log）必须统一回写到 Phase 1 主库，确保数据一致性。
+
+3.  **Phase 2B (OpenViking) - 资产治理层:**
+    -   **定位:** 专注于 Skills、Method 和 Context 的**资产治理**与**目录组织**。
+    -   **边界:** **不强制吞并**原始知识数据。它作为上层管理视图，引用 Phase 1 主库中的底层数据。
+    -   **价值:** 解决多来源、多版本知识的组织混乱问题，而非替代底层存储。
+
+4.  **演进原则:**
+    -   **最小风险:** 仅在“明确决定替换主检索底座”或“出现无法解决的性能/治理瓶颈”时，才考虑将主库迁移至 Phase 2 组件。
+    -   **可回滚:** 任何 Phase 2 的组件故障或下线，不应影响 Phase 1 主流程的兜底运行。
+    -   **不断审计链:** 无论检索经过多少层优化，最终报告中的证据链接必须能追溯到原始上传的文档。
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。

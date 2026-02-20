@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
 from app.api.deps import get_db
 from app.schemas.common import ok
@@ -16,6 +16,7 @@ from app.schemas.skills import (
 )
 from app.services.skill_service import (
     compile_version,
+    create_skill_from_markdown,
     create_skill,
     create_skill_version,
     get_skill_detail,
@@ -46,6 +47,53 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db)):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"skill_id": skill_id})
+
+
+def _decode_upload(content: bytes) -> str:
+    for encoding in ("utf-8-sig", "utf-8", "gb18030"):
+        try:
+            return content.decode(encoding)
+        except Exception:  # noqa: BLE001
+            continue
+    return content.decode("utf-8", errors="ignore")
+
+
+@router.post("/import-markdown")
+async def import_markdown_to_skill(
+    file: UploadFile = File(...),
+    skill_name: Optional[str] = Form(default=None),
+    skill_code: Optional[str] = Form(default=None),
+    skill_category: Optional[str] = Form(default=None),
+    applicable_review_type: Optional[str] = Form(default=None),
+    version_label: Optional[str] = Form(default=None),
+    conn=Depends(get_db),
+):
+    file_name = str(file.filename or "").strip()
+    if not file_name.lower().endswith(".md"):
+        raise HTTPException(status_code=400, detail="only .md file is supported")
+
+    content = await file.read()
+    markdown_text = _decode_upload(content)
+    if not markdown_text.strip():
+        raise HTTPException(status_code=400, detail="markdown file is empty")
+
+    try:
+        result = create_skill_from_markdown(
+            conn,
+            file_name=file_name,
+            markdown_text=markdown_text,
+            overrides={
+                "skill_name": skill_name,
+                "skill_code": skill_code,
+                "skill_category": skill_category,
+                "applicable_review_type": applicable_review_type,
+                "version_label": version_label,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return ok(result)
 
 
 @router.get("/{skill_id}")

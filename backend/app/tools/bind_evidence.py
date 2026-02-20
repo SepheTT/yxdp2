@@ -1,20 +1,198 @@
 from __future__ import annotations
 
+import re
+
+MEDICATION_ALIASES: dict[str, list[str]] = {
+    "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
+    "氯吡格雷": ["氯吡格雷", "波立维", "clopidogrel"],
+    "替格瑞洛": ["替格瑞洛", "ticagrelor"],
+    "替罗非班": ["替罗非班", "tirofiban"],
+    "瑞舒伐他汀": ["瑞舒伐他汀", "瑞舒伐他汀钙", "rosuvastatin"],
+    "阿托伐他汀": ["阿托伐他汀", "阿托伐他汀钙", "atorvastatin"],
+    "依洛尤单抗": ["依洛尤单抗", "evolocumab", "pcsk9"],
+    "奥美拉唑": ["奥美拉唑", "omeprazole", "ppi"],
+    "泮托拉唑": ["泮托拉唑", "pantoprazole", "ppi"],
+    "艾司奥美拉唑": ["艾司奥美拉唑", "esomeprazole", "ppi"],
+    "银杏叶提取物": ["银杏叶提取物", "银杏", "ginkgo"],
+}
+
+
+def _normalize_text(value: str) -> str:
+    text = " ".join(str(value or "").split())
+    text = re.sub(r"<[^>\n]{1,300}>", " ", text)
+    text = re.sub(r"</?w:[^>\n]{1,120}>", " ", text, flags=re.IGNORECASE)
+    text = text.replace("|", " ")
+    text = " ".join(text.split())
+    return text
+
+
+def _doc_title_key(value: str) -> str:
+    text = " ".join(str(value or "").split()).lower()
+    text = re.sub(r"\[[^\]]{0,40}发布\]", "", text)
+    text = re.sub(r"（[^）]{0,40}发布）", "", text)
+    text = re.sub(r"\d{4}年\d{1,2}月(?:\d{1,2}日)?", "", text)
+    text = re.sub(r"\.(pdf|docx|doc|txt|md)$", "", text)
+    text = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+    return text
+
+
+def _extract_target_medication(finding: dict) -> str:
+    target = str(finding.get("target_medication") or "").strip()
+    if target:
+        return target
+    for item in finding.get("trigger_conditions", []) or []:
+        text = str(item or "")
+        match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
+        if match:
+            return match.group(1).strip()
+        related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
+        if related:
+            values = [part.strip() for part in re.split(r"[、,，/]", related.group(1)) if part.strip()]
+            if values:
+                return values[0]
+    return ""
+
+
+def _medication_aliases(medication: str) -> list[str]:
+    name = str(medication or "").strip()
+    if not name:
+        return []
+    for canonical, aliases in MEDICATION_ALIASES.items():
+        if name == canonical or name in aliases:
+            return aliases[:6]
+    return [name]
+
+
+def _is_low_quality_quote(text: str) -> bool:
+    if not text:
+        return True
+    if re.search(r"(?:w:tab|w:spacing|xmlns:)", text, flags=re.IGNORECASE):
+        return True
+    meaningful = re.findall(r"[A-Za-z0-9\u4e00-\u9fff]", text)
+    return len(meaningful) < 12
+
+
+def _chunk_priority(chunk: dict, medication: str, fallback_rank: int) -> float:
+    raw_score = chunk.get("retrieval_score")
+    score = float(raw_score) if isinstance(raw_score, (int, float)) else max(0.0, 0.9 - fallback_rank * 0.08)
+    text = _normalize_text(chunk.get("text", ""))
+    source = str(chunk.get("_evidence_source") or chunk.get("source_scope") or "").lower()
+
+    aliases = _medication_aliases(medication)
+    if aliases and any(token.lower() in text.lower() for token in aliases):
+        score += 0.45
+
+    if source == "case":
+        if any(token in text for token in ["医嘱", "给药", "口服", "静滴", "bid", "qd", "剂量", "诊疗经过"]):
+            score += 0.12
+    if source == "kb":
+        score += min(
+            0.28,
+            0.05
+            * sum(1 for token in ["推荐", "禁忌", "适应证", "剂量", "疗程", "证据", "卒中", "抗血小板", "抗凝"] if token in text),
+        )
+
+    if _is_low_quality_quote(text):
+        score -= 0.45
+    return score
+
+
+def _select_chunks(finding: dict, evidence_chunks: list[dict], max_total: int = 4) -> list[dict]:
+    medication = _extract_target_medication(finding)
+    medication_aliases = _medication_aliases(medication)
+    ranked = sorted(
+        (dict(chunk, _priority=_chunk_priority(chunk, medication, idx)) for idx, chunk in enumerate(evidence_chunks)),
+        key=lambda item: float(item.get("_priority", 0.0)),
+        reverse=True,
+    )
+
+    case_pool = [item for item in ranked if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "case"]
+    kb_pool = [item for item in ranked if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"]
+    rest_pool = [item for item in ranked if item not in case_pool and item not in kb_pool]
+
+    selected: list[dict] = []
+    selected_kb_doc_titles: set[str] = set()
+
+    def _append_kb_if_new_doc(item: dict) -> bool:
+        title = str(item.get("doc_title") or "").strip()
+        key = _doc_title_key(title)
+        if not key:
+            selected.append(item)
+            return True
+        if key in selected_kb_doc_titles:
+            return False
+        selected_kb_doc_titles.add(key)
+        selected.append(item)
+        return True
+
+    if case_pool:
+        selected.append(case_pool[0])
+    if kb_pool:
+        preferred_kb = None
+        if medication_aliases:
+            for item in kb_pool:
+                text = _normalize_text(item.get("text", "")).lower()
+                if any(alias.lower() in text for alias in medication_aliases):
+                    preferred_kb = item
+                    break
+        _append_kb_if_new_doc(preferred_kb or kb_pool[0])
+
+        # Prefer diverse guideline sources: at least 2 unique KB docs when available.
+        for item in kb_pool:
+            if len(selected_kb_doc_titles) >= 2:
+                break
+            _append_kb_if_new_doc(item)
+
+    for pool in [case_pool[1:], kb_pool, rest_pool]:
+        for item in pool:
+            if len(selected) >= max_total:
+                break
+            source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+            if source == "kb":
+                _append_kb_if_new_doc(item)
+            else:
+                selected.append(item)
+        if len(selected) >= max_total:
+            break
+
+    seen: set[tuple[str, str, int | None, str]] = set()
+    deduped: list[dict] = []
+    for item in selected:
+        quote = _normalize_text(item.get("text", ""))[:320]
+        key = (
+            str(item.get("doc_title") or ""),
+            str(item.get("paragraph_id") or ""),
+            item.get("page_no"),
+            quote,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        if _is_low_quality_quote(quote):
+            continue
+        deduped.append(dict(item, _quote_text=quote))
+    return deduped[:max_total]
+
 
 def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
     if not evidence_chunks:
         return []
+
+    selected = _select_chunks(finding, evidence_chunks, max_total=5)
     bound: list[dict] = []
-    for idx, chunk in enumerate(evidence_chunks[:2]):
+    for idx, chunk in enumerate(selected):
+        raw_score = chunk.get("_priority")
+        score = float(raw_score) if isinstance(raw_score, (int, float)) else max(0.0, 0.9 - idx * 0.08)
         bound.append(
             {
                 "evidence_id": f"ev_{finding['finding_id']}_{idx}",
-                "doc_title": chunk.get("doc_title") or "case_record.pdf",
+                "doc_title": chunk.get("doc_title") or "uploaded_case",
                 "doc_version": chunk.get("doc_version") or "uploaded",
                 "page_no": chunk.get("page_no"),
                 "paragraph_id": chunk.get("paragraph_id"),
-                "quote_text": chunk.get("text", "")[:180],
-                "retrieval_score": 0.9 - idx * 0.08,
+                "quote_text": str(chunk.get("_quote_text") or _normalize_text(chunk.get("text", "")))[:320],
+                "retrieval_score": round(score, 4),
+                "source_scope": chunk.get("_evidence_source") or chunk.get("source_scope") or "unknown",
             }
         )
     return bound

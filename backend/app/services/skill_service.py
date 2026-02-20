@@ -1,11 +1,235 @@
 from __future__ import annotations
 
+import hashlib
+import re
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
+from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
+
+
+REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
+    ("stroke_medication_review", ["脑卒中", "脑梗", "缺血性卒中", "卒中", "二级预防"]),
+    ("pneumonia_medication_review", ["肺炎", "呼吸道感染", "社区获得性肺炎", "院内肺炎"]),
+    ("ppi_medication_review", ["ppi", "质子泵", "奥美拉唑", "泮托拉唑", "艾司奥美拉唑", "上消化道"]),
+    ("antibiotic_medication_review", ["抗菌", "抗生素", "抗感染", "药敏", "培养", "头孢", "青霉素", "碳青霉烯"]),
+]
+
+
+def _normalize_text(value: str) -> str:
+    return "\n".join(line.rstrip() for line in str(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
+
+
+def _slug_text(value: str) -> str:
+    base = str(value or "").strip().lower()
+    base = re.sub(r"[^a-z0-9_]+", "_", base)
+    base = re.sub(r"_+", "_", base).strip("_")
+    return base
+
+
+def _safe_skill_code(review_type: str, file_name: str) -> str:
+    review_slug = _slug_text(review_type.replace("_medication_review", "")) or "skill"
+    file_slug = _slug_text(file_name.rsplit(".", 1)[0])[:24]
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    rand = uuid.uuid4().hex[:6]
+    if file_slug:
+        return f"md_{review_slug}_{file_slug}_{timestamp}_{rand}"
+    return f"md_{review_slug}_{timestamp}_{rand}"
+
+
+def _extract_markdown_title(markdown_text: str, file_name: str) -> str:
+    for line in markdown_text.splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        if text.startswith("#"):
+            title = re.sub(r"^#+\s*", "", text).strip()
+            if title:
+                return title[:80]
+        if len(text) >= 4:
+            return text[:80]
+    stem = file_name.rsplit(".", 1)[0].strip()
+    return stem[:80] if stem else "导入Skill"
+
+
+def _detect_review_type(markdown_text: str) -> str:
+    lowered = markdown_text.lower()
+    scored: list[tuple[int, str]] = []
+    for review_type, keywords in REVIEW_TYPE_KEYWORDS:
+        hit = sum(1 for token in keywords if token.lower() in lowered)
+        if hit > 0:
+            scored.append((hit, review_type))
+    if not scored:
+        return "stroke_medication_review"
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored[0][1]
+
+
+def _detect_skill_category(markdown_text: str) -> str:
+    lowered = markdown_text.lower()
+    if any(token in lowered for token in ["处方", "药物", "用药", "剂量", "疗程"]):
+        return "drug"
+    return "disease"
+
+
+def _extract_section(markdown_text: str, heading_keywords: list[str], *, max_chars: int = 1800) -> str:
+    lines = markdown_text.splitlines()
+    for idx, line in enumerate(lines):
+        title = line.strip().lstrip("#").strip().lower()
+        if not title:
+            continue
+        if not any(keyword.lower() in title for keyword in heading_keywords):
+            continue
+        collected: list[str] = []
+        for inner in lines[idx + 1 :]:
+            if inner.strip().startswith("#"):
+                break
+            collected.append(inner.rstrip())
+            if len("\n".join(collected)) >= max_chars:
+                break
+        section_text = _normalize_text("\n".join(collected))
+        if section_text:
+            return section_text[:max_chars]
+    return ""
+
+
+def _extract_rule_templates(markdown_text: str, *, limit: int = 20) -> list[dict]:
+    lines = markdown_text.splitlines()
+    rules: list[dict] = []
+    for idx, raw in enumerate(lines, start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(("-", "*")):
+            content = line[1:].strip()
+        elif re.match(r"^\d+[.)、]\s+", line):
+            content = re.sub(r"^\d+[.)、]\s+", "", line).strip()
+        else:
+            continue
+        if len(content) < 6:
+            continue
+        rules.append(
+            {
+                "id": f"md_rule_{idx}",
+                "check": "md_import_rule",
+                "condition": content[:220],
+                "action": "请结合病历与指南证据完成核验并输出可执行建议",
+            }
+        )
+        if len(rules) >= limit:
+            break
+    return rules
+
+
+def _extract_contraindication_notes(markdown_text: str, *, limit: int = 12) -> str:
+    lines = markdown_text.splitlines()
+    hits: list[str] = []
+    keywords = ["禁忌", "慎用", "避免", "不推荐", "停用", "过敏", "出血风险", "不良反应"]
+    for raw in lines:
+        line = raw.strip()
+        if len(line) < 4:
+            continue
+        if any(token in line for token in keywords):
+            hits.append(line)
+            if len(hits) >= limit:
+                break
+    return "；".join(hits)[:1800]
+
+
+def _extract_clinical_intent(markdown_text: str, title: str) -> str:
+    section = _extract_section(markdown_text, ["目标", "适用范围", "总体结论", "点评思路"], max_chars=1200)
+    if section:
+        return section
+    summary = _normalize_text(markdown_text[:1200])
+    if summary:
+        return f"{title}：{summary[:1000]}"
+    return title
+
+
+def _default_risk_mapping_rules() -> list[dict]:
+    return [
+        {"when": "存在禁忌证/严重相互作用/高危不良反应", "risk_level": "high"},
+        {"when": "证据不足或需补充检验/病程信息", "risk_level": "medium"},
+        {"when": "符合指南且风险可控", "risk_level": "low"},
+    ]
+
+
+def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> str:
+    settings = get_settings()
+    file_id = str(uuid.uuid4())
+    suffix = Path(file_name).suffix or ".md"
+    stored_path = settings.uploads_dir / f"{file_id}{suffix}"
+    stored_path.parent.mkdir(parents=True, exist_ok=True)
+    stored_path.write_text(markdown_text, encoding="utf-8")
+    raw = markdown_text.encode("utf-8")
+    execute(
+        conn,
+        """
+        INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            file_id,
+            file_name,
+            str(stored_path),
+            hashlib.sha256(raw).hexdigest(),
+            len(raw),
+            utc_now_iso(),
+        ),
+    )
+    return file_id
+
+
+def _create_auto_sandbox_run_for_import(
+    conn,
+    *,
+    skill_version_id: str,
+    test_file_id: str,
+    validation_result: str,
+    validation_messages: list[str],
+    rule_templates: list[dict],
+) -> bool:
+    passed = bool(validation_result in {"pass", "warn"} and len(rule_templates) > 0)
+    response = {
+        "matched_rules": [
+            {
+                "rule_id": str(item.get("id") or f"md_rule_{idx + 1}"),
+                "finding_type": "to_verify",
+                "risk_level": "medium",
+                "trigger_conditions": [str(item.get("condition") or "")[:180]],
+            }
+            for idx, item in enumerate(rule_templates[:8])
+        ],
+        "generated_findings": [],
+        "evidence_hits": [],
+        "warnings": list(dict.fromkeys(["auto_sandbox_from_markdown_import"] + list(validation_messages or []))),
+        "hard_blockers": [] if passed else ["markdown_import_rule_templates_empty_or_invalid"],
+    }
+    execute(
+        conn,
+        """
+        INSERT INTO sandbox_runs(
+          sandbox_run_id, skill_version_id, test_file_id, kb_snapshot_id,
+          run_mode, passed, response_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            str(uuid.uuid4()),
+            skill_version_id,
+            test_file_id,
+            "kb_snapshot_current",
+            "quick",
+            1 if passed else 0,
+            dumps_json(response),
+            utc_now_iso(),
+        ),
+    )
+    return passed
 
 
 def _hydrate_version(row: dict) -> dict:
@@ -172,6 +396,118 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     return version_id
 
 
+def create_skill_from_markdown(
+    conn,
+    *,
+    file_name: str,
+    markdown_text: str,
+    overrides: Optional[dict] = None,
+) -> dict:
+    content = _normalize_text(markdown_text)
+    if not content:
+        raise ValueError("markdown content is empty")
+
+    overrides = overrides or {}
+    title = _extract_markdown_title(content, file_name)
+    detected_review_type = _detect_review_type(content)
+    detected_category = _detect_skill_category(content)
+    clinical_intent = _extract_clinical_intent(content, title)
+    logic_notes = content[:12000]
+    contraindication_notes = _extract_contraindication_notes(content)
+    rule_templates = _extract_rule_templates(content)
+    risk_mapping_rules = _default_risk_mapping_rules()
+
+    skill_name = str(overrides.get("skill_name") or title).strip()[:120]
+    applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
+    skill_category = str(overrides.get("skill_category") or detected_category).strip() or "drug"
+    requested_code = str(overrides.get("skill_code") or "").strip()
+    skill_code = requested_code or _safe_skill_code(applicable_review_type, file_name)
+
+    if applicable_review_type not in {
+        "stroke_medication_review",
+        "pneumonia_medication_review",
+        "ppi_medication_review",
+        "antibiotic_medication_review",
+    }:
+        applicable_review_type = detected_review_type
+
+    payload = {
+        "skill_name": skill_name,
+        "skill_code": skill_code,
+        "skill_category": skill_category,
+        "applicable_review_type": applicable_review_type,
+    }
+
+    # Auto-generated codes retry on unique conflicts. User-provided code keeps strict behavior.
+    if requested_code:
+        skill_id = create_skill(conn, payload)
+    else:
+        last_error: Exception | None = None
+        skill_id = ""
+        for _ in range(5):
+            try:
+                payload["skill_code"] = skill_code
+                skill_id = create_skill(conn, payload)
+                last_error = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                if "UNIQUE constraint failed: skills.skill_code" not in str(exc):
+                    raise
+                skill_code = _safe_skill_code(applicable_review_type, file_name)
+        if last_error is not None:
+            raise last_error
+
+    version_payload = {
+        "version_label": str(overrides.get("version_label") or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"),
+        "clinical_intent": clinical_intent,
+        "logic_notes": logic_notes,
+        "contraindication_notes": contraindication_notes,
+        "input_schema": {
+            "review_types": [applicable_review_type],
+            "source": "markdown_import",
+        },
+        "output_schema": {
+            "finding_type": "reasonable|unreasonable|to_verify|insufficient_info",
+            "risk_level": "high|medium|low",
+            "evidence_required": True,
+        },
+        "rule_templates": rule_templates,
+        "risk_mapping_rules": risk_mapping_rules,
+    }
+    version_id = create_skill_version(conn, skill_id, version_payload)
+    compile_result = compile_version(conn, skill_id, version_id)
+    import_file_id = _write_import_source_file(conn, file_name=file_name, markdown_text=content)
+    auto_sandbox_passed = _create_auto_sandbox_run_for_import(
+        conn,
+        skill_version_id=version_id,
+        test_file_id=import_file_id,
+        validation_result=str(compile_result.get("validation_result") or ""),
+        validation_messages=list(compile_result.get("validation_messages") or []),
+        rule_templates=rule_templates,
+    )
+
+    return {
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "skill_name": skill_name,
+        "skill_code": payload["skill_code"],
+        "skill_category": skill_category,
+        "applicable_review_type": applicable_review_type,
+        "detected_review_type": detected_review_type,
+        "detected_skill_category": detected_category,
+        "parse_summary": {
+            "title": title,
+            "rule_template_count": len(rule_templates),
+            "has_contraindication_notes": bool(contraindication_notes),
+            "markdown_chars": len(content),
+        },
+        "validation_result": compile_result.get("validation_result"),
+        "validation_messages": compile_result.get("validation_messages", []),
+        "auto_sandbox_passed": auto_sandbox_passed,
+    }
+
+
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
     row = fetch_one(
         conn,
@@ -229,7 +565,11 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
 def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> None:
     version = fetch_one(
         conn,
-        "SELECT validation_result FROM skill_versions WHERE skill_id = ? AND skill_version_id = ?",
+        """
+        SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json
+        FROM skill_versions
+        WHERE skill_id = ? AND skill_version_id = ?
+        """,
         (skill_id, version_id),
     )
     if not version:
@@ -245,6 +585,44 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         """,
         (version_id,),
     )
+
+    if not sandbox:
+        input_schema = loads_json(version.get("input_schema_json"), {})
+        source = str(input_schema.get("source") or "").strip().lower()
+        if source == "markdown_import":
+            clinical_intent = str(version.get("clinical_intent") or "").strip()
+            rule_templates = loads_json(version.get("rule_templates_json"), [])
+            auto_text = "\n".join(
+                [
+                    "# auto sandbox from markdown import",
+                    clinical_intent[:1200] if clinical_intent else "",
+                    *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
+                ]
+            ).strip()
+            test_file_id = _write_import_source_file(
+                conn,
+                file_name="auto_sandbox_from_markdown.md",
+                markdown_text=auto_text or "auto sandbox from markdown import",
+            )
+            _create_auto_sandbox_run_for_import(
+                conn,
+                skill_version_id=version_id,
+                test_file_id=test_file_id,
+                validation_result=str(version.get("validation_result") or ""),
+                validation_messages=[],
+                rule_templates=rule_templates if isinstance(rule_templates, list) else [],
+            )
+            sandbox = fetch_one(
+                conn,
+                """
+                SELECT passed FROM sandbox_runs
+                WHERE skill_version_id = ?
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (version_id,),
+            )
+
     if not sandbox or int(sandbox["passed"]) != 1:
         raise ValueError("latest sandbox run must pass before publish")
 

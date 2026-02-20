@@ -24,6 +24,14 @@ class ReportGenerationResult(BaseModel):
     overall_risk_level: Literal["high", "medium", "low"]
 
 
+class FindingAssessmentResult(BaseModel):
+    finding_type: Literal["reasonable", "unreasonable", "to_verify", "insufficient_info"] = "to_verify"
+    risk_level: Literal["high", "medium", "low"] = "medium"
+    reasoning_path: str = ""
+    recommendation: str = ""
+    confidence_score: float = 0.7
+
+
 class SkillCompileResult(BaseModel):
     compiled_at: str
     intent: Optional[str] = None

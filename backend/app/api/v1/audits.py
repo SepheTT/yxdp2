@@ -19,5 +19,4 @@ def get_audits(
     date_to: Optional[str] = Query(default=None),
     conn=Depends(get_db),
 ):
-    _ = (date_from, date_to)
-    return ok(list_audits(conn, status=status, skill_id=skill_id))
+    return ok(list_audits(conn, status=status, skill_id=skill_id, date_from=date_from, date_to=date_to))

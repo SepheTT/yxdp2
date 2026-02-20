@@ -304,3 +304,48 @@
 - 页面 L：发布/回滚
 
 其余字段可在二迭代补齐。
+
+
+## 2. 管理端字段清单（Document-first）
+
+### 2.1 页面 M1：规则文档导入
+- `rule_doc_file`（文件，必填，支持 pdf/docx/md）
+- `rule_doc_type`（枚举：disease_review/prescription_review/drug_topic_review）
+- `target_review_types[]`（多选，必填）
+- `source_guideline_version`（文本，可选）
+- `auto_compile`（布尔，默认 true）
+
+### 2.2 页面 M2：解析结果校核
+- `parse_job_id`
+- `policy_facts[]`
+- `dsl_draft`
+- `conflict_items[]`
+- `missing_items[]`
+- `review_comment`
+- `manual_patch`（高级修订，可选）
+
+### 2.3 页面 M3：发布中心
+- `skill_version_candidate`
+- `sandbox_result`
+- `approval_status`
+- `publish_action`
+- `rollback_to_version`
+
+## 4. Method Distillation 字段映射 (2026-02-20)
+
+### 4.1 Method Distillation Viewer (原 Skill Editor)
+- **输入:** `source_doc_id`
+- **展示:**
+    - `thinking_logic_tree`: 树状或流程图展示 Method 的决策逻辑。
+    - `evidence_requirements`: 每个逻辑节点需要的证据类型（e.g., "Need Contraindication Table"）。
+    - `compile_hash`: 编译后的指纹。
+
+### 4.2 Review Detail (Enhanced)
+- **新增字段:**
+    - `method_version_used`: (e.g., "v1.2")
+    - `method_source`: (e.g., "Guideline 2026-02.pdf")
+    - `thinking_trace`: 展示 Method 决策树的执行路径 (Highlighed Path)。
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。
+

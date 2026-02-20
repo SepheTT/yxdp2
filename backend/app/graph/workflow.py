@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.core.database import execute, utc_now_iso
 from app.graph.nodes.audit_persist import audit_persist
+from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
@@ -58,6 +59,7 @@ class ReviewWorkflow:
             state = run_rule_engine(state)
             state = retrieve_evidence(state, self.conn)
             state = bind_evidence_node(state)
+            state = assess_findings_with_llm(state)
             state = generate_report(state)
 
             return self._finalize(state, started_at)
@@ -81,6 +83,8 @@ class ReviewWorkflow:
         import uuid
 
         findings = state.get("findings", [])
+        evidence_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(evidence_links)").fetchall()}
+        has_source_scope = "source_scope" in evidence_columns
         # Keep persistence idempotent for the same run in case finalize is re-entered.
         execute(
             self.conn,
@@ -119,23 +123,46 @@ class ReviewWorkflow:
                 evidence_id = evidence.get("evidence_id", str(uuid.uuid4()))
                 if "::" not in evidence_id:
                     evidence_id = f"{finding_id}::{evidence_id}"
-                execute(
-                    self.conn,
-                    """
-                    INSERT INTO evidence_links(
-                      evidence_id, finding_id, doc_title, doc_version,
-                      page_no, paragraph_id, quote_text, retrieval_score, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        evidence_id,
-                        finding_id,
-                        evidence.get("doc_title"),
-                        evidence.get("doc_version"),
-                        evidence.get("page_no"),
-                        evidence.get("paragraph_id"),
-                        evidence.get("quote_text"),
-                        evidence.get("retrieval_score"),
-                        utc_now_iso(),
-                    ),
-                )
+                if has_source_scope:
+                    execute(
+                        self.conn,
+                        """
+                        INSERT INTO evidence_links(
+                          evidence_id, finding_id, doc_title, doc_version,
+                          page_no, paragraph_id, quote_text, source_scope, retrieval_score, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            evidence_id,
+                            finding_id,
+                            evidence.get("doc_title"),
+                            evidence.get("doc_version"),
+                            evidence.get("page_no"),
+                            evidence.get("paragraph_id"),
+                            evidence.get("quote_text"),
+                            evidence.get("source_scope"),
+                            evidence.get("retrieval_score"),
+                            utc_now_iso(),
+                        ),
+                    )
+                else:
+                    execute(
+                        self.conn,
+                        """
+                        INSERT INTO evidence_links(
+                          evidence_id, finding_id, doc_title, doc_version,
+                          page_no, paragraph_id, quote_text, retrieval_score, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            evidence_id,
+                            finding_id,
+                            evidence.get("doc_title"),
+                            evidence.get("doc_version"),
+                            evidence.get("page_no"),
+                            evidence.get("paragraph_id"),
+                            evidence.get("quote_text"),
+                            evidence.get("retrieval_score"),
+                            utc_now_iso(),
+                        ),
+                    )

@@ -6,6 +6,7 @@ from app.llm.client import get_llm_client
 from app.llm.structured_output import (
     EvidenceRerankResult,
     ExtractPatientFactsResult,
+    FindingAssessmentResult,
     ReportGenerationResult,
     SkillCompileResult,
 )
@@ -35,6 +36,15 @@ def llm_generate_report(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=ReportGenerationResult,
         allowed_tools=["bind_evidence"],
+    )
+
+
+def llm_assess_medication_finding(context: Dict[str, Any]) -> Tuple[dict, dict]:
+    return get_llm_client().call_structured(
+        task_name="assess_medication_finding",
+        context=context,
+        output_model=FindingAssessmentResult,
+        allowed_tools=["search_chunks", "bind_evidence"],
     )
 
 

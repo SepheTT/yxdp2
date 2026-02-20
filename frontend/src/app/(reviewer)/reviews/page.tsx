@@ -56,13 +56,19 @@ export default function ReviewListPage(): JSX.Element {
     }
   }
 
-  async function onDownload(runId: string, format: "markdown" | "pdf"): Promise<void> {
+  async function onDownload(runId: string, format: "markdown" | "pdf" | "doctor_markdown"): Promise<void> {
     try {
       const blob = await downloadReviewReport(runId, format);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${runId}.${format === "pdf" ? "pdf" : "md"}`;
+      if (format === "pdf") {
+        anchor.download = `${runId}.pdf`;
+      } else if (format === "doctor_markdown") {
+        anchor.download = `${runId}.doctor.md`;
+      } else {
+        anchor.download = `${runId}.md`;
+      }
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
@@ -106,12 +112,15 @@ export default function ReviewListPage(): JSX.Element {
     {
       title: "操作",
       key: "actions",
-      width: 320,
+      width: 420,
       render: (_, record) => (
         <Space wrap>
           <Link href={`/reviews/${record.run_id}`}>查看详情</Link>
           <Button size="small" onClick={() => void onDownload(record.run_id, "markdown")}>
             导出MD
+          </Button>
+          <Button size="small" onClick={() => void onDownload(record.run_id, "doctor_markdown")}>
+            医生版
           </Button>
           <Button size="small" onClick={() => void onRetry(record.run_id)}>
             重跑

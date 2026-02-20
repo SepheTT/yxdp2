@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS evidence_links (
   page_no INTEGER,
   paragraph_id TEXT,
   quote_text TEXT,
+  source_scope TEXT,
   retrieval_score REAL,
   created_at TEXT NOT NULL,
   FOREIGN KEY(finding_id) REFERENCES findings(finding_id)
@@ -234,6 +235,10 @@ def init_db() -> None:
         conn.execute("PRAGMA busy_timeout = 30000")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(_schema_sql())
+        # Lightweight forward-only migrations for existing local sqlite files.
+        evidence_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(evidence_links)").fetchall()}
+        if "source_scope" not in evidence_columns:
+            conn.execute("ALTER TABLE evidence_links ADD COLUMN source_scope TEXT")
         conn.commit()
 
 

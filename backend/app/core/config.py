@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -27,25 +28,106 @@ class Settings:
     llm_top_p: float
     llm_max_tokens: int
     llm_timeout_seconds: int
+    llm_retry_attempts: int
+    llm_retry_backoff_seconds: float
     llm_reasoning_split: bool
+    retrieval_stack: str
+    retrieval_strict: bool
+    pg_dsn: str
+    pg_schema: str
+    pg_timeout_seconds: int
+    vector_backend: str
+    qdrant_url: str
+    qdrant_api_key: str
+    qdrant_collection: str
+    qdrant_timeout_seconds: int
     cors_allow_origins: tuple[str, ...]
+
+
+def _load_env_file(path: Path) -> None:
+    if not path.exists():
+        return
+
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+
+    for line in raw.splitlines():
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        if "=" not in text:
+            continue
+        key, value = text.split("=", 1)
+        name = key.strip()
+        if not name or name in os.environ:
+            continue
+        parsed = value.strip().strip('"').strip("'")
+        os.environ[name] = parsed
+
+
+def _sqlite_has_kb_documents(path: Path) -> bool:
+    if not path.exists():
+        return False
+    try:
+        with sqlite3.connect(path, timeout=1) as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(1)
+                FROM sqlite_master
+                WHERE type='table' AND name='kb_documents'
+                """
+            ).fetchone()
+            if not row or int(row[0] or 0) <= 0:
+                return False
+
+            count_row = conn.execute("SELECT COUNT(1) FROM kb_documents").fetchone()
+            return bool(count_row and int(count_row[0] or 0) > 0)
+    except Exception:
+        return False
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    repo_root = Path(__file__).resolve().parents[3]
+    _load_env_file(repo_root / ".env")
+    _load_env_file(repo_root / "backend" / ".env")
+
     llm_enabled = os.getenv("LLM_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
-    llm_mock_mode = os.getenv("LLM_MOCK_MODE", "true").lower() in {"1", "true", "yes", "on"}
+    llm_mock_mode = os.getenv("LLM_MOCK_MODE", "false").lower() in {"1", "true", "yes", "on"}
     llm_api_base = os.getenv("LLM_API_BASE") or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com"
     llm_api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
     llm_reasoning_split = os.getenv("LLM_REASONING_SPLIT", "true").lower() in {"1", "true", "yes", "on"}
+    retrieval_stack = (os.getenv("RETRIEVAL_STACK", "legacy_local").strip().lower() or "legacy_local")
+    if retrieval_stack not in {"legacy_local", "pg_qdrant"}:
+        retrieval_stack = "legacy_local"
+    retrieval_strict = os.getenv("RETRIEVAL_STRICT", "false").lower() in {"1", "true", "yes", "on"}
 
-    repo_root = Path(__file__).resolve().parents[3]
-    storage_root = Path(os.getenv("STORAGE_ROOT", repo_root / "storage"))
+    vector_backend = os.getenv("VECTOR_BACKEND", "local").strip().lower()
+    if vector_backend not in {"local", "qdrant"}:
+        vector_backend = "local"
+
+    default_storage_root = repo_root / "storage"
+    storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
 
-    sqlite_path = Path(os.getenv("SQLITE_PATH", storage_root / "pharmacy_review.db"))
+    configured_sqlite_path = Path(os.getenv("SQLITE_PATH", storage_root / "pharmacy_review.db"))
+    canonical_sqlite_path = default_storage_root / "pharmacy_review.db"
+    sqlite_path = configured_sqlite_path
+
+    # Guard against accidentally pointing to an empty DB via env vars.
+    if configured_sqlite_path != canonical_sqlite_path:
+        configured_has_docs = _sqlite_has_kb_documents(configured_sqlite_path)
+        canonical_has_docs = _sqlite_has_kb_documents(canonical_sqlite_path)
+        if (not configured_has_docs) and canonical_has_docs:
+            storage_root = default_storage_root
+            uploads_dir = storage_root / "uploads"
+            parsed_dir = storage_root / "parsed"
+            reports_dir = storage_root / "reports"
+            sqlite_path = canonical_sqlite_path
 
     return Settings(
         app_name="Pharmacy Review MVP API",
@@ -66,8 +148,20 @@ def get_settings() -> Settings:
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
         llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),
-        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "45")),
+        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "90")),
+        llm_retry_attempts=int(os.getenv("LLM_RETRY_ATTEMPTS", "2")),
+        llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "1.2")),
         llm_reasoning_split=llm_reasoning_split,
+        retrieval_stack=retrieval_stack,
+        retrieval_strict=retrieval_strict,
+        pg_dsn=os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review").strip(),
+        pg_schema=(os.getenv("PG_SCHEMA", "public").strip() or "public"),
+        pg_timeout_seconds=int(os.getenv("PG_TIMEOUT_SECONDS", "5")),
+        vector_backend=vector_backend,
+        qdrant_url=os.getenv("QDRANT_URL", "").strip(),
+        qdrant_api_key=os.getenv("QDRANT_API_KEY", "").strip(),
+        qdrant_collection=os.getenv("QDRANT_COLLECTION", "pharmacy_review_chunks").strip() or "pharmacy_review_chunks",
+        qdrant_timeout_seconds=int(os.getenv("QDRANT_TIMEOUT_SECONDS", "10")),
         cors_allow_origins=tuple(
             origin.strip()
             for origin in os.getenv(

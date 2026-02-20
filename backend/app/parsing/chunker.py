@@ -6,6 +6,13 @@ from typing import Any
 
 def _clean_text(value: str) -> str:
     cleaned = (value or "").replace("\r\n", "\n").replace("\r", "\n")
+    # Strip XML/HTML-like markup leaked from office converters.
+    cleaned = re.sub(r"<[^>\n]{1,320}>", " ", cleaned)
+    cleaned = re.sub(r"</?w:[^>\n]{1,120}>", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bxmlns:[a-z0-9_:-]+=\"[^\"]{1,200}\"", " ", cleaned, flags=re.IGNORECASE)
+    # Normalize markdown table separators that pollute retrieval relevance.
+    cleaned = cleaned.replace("|", " ")
+    cleaned = re.sub(r"\s*-{2,}\s*", " ", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
@@ -58,6 +65,7 @@ def chunk_pages(
         page_no = page.get("page_no") if isinstance(page, dict) else None
         page_no = page_no if isinstance(page_no, int) and page_no > 0 else page_idx
         page_text = page.get("text", "") if isinstance(page, dict) else ""
+        source_file_name = page.get("file_name") if isinstance(page, dict) else None
 
         paragraphs = _split_paragraphs(page_text)
         if not paragraphs:
@@ -75,6 +83,9 @@ def chunk_pages(
                         "page_no": page_no,
                         "paragraph_id": paragraph_id,
                         "text": unit,
+                        "doc_title": source_file_name if source_file_name else None,
+                        "doc_version": "uploaded" if source_file_name else None,
+                        "source_scope": "case",
                     }
                 )
                 chunk_index += 1

@@ -30,6 +30,9 @@ export default function HomePage() {
             <p>
               <Link href="/releases">发布中心</Link>
             </p>
+            <p>
+              <Link href="/audits">运行审计</Link>
+            </p>
           </Card>
         </Col>
       </Row>

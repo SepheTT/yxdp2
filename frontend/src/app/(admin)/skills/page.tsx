@@ -4,20 +4,39 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Card, Form, Input, Select, Space, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { REVIEW_TYPE_OPTIONS, SkillItem, createSkill, listSkills } from "@/lib/api";
+import {
+  REVIEW_TYPE_OPTIONS,
+  SkillItem,
+  ReviewType,
+  createSkill,
+  importSkillFromMarkdown,
+  listSkills
+} from "@/lib/api";
 
 type CreateSkillValues = {
   skill_name: string;
   skill_code: string;
   skill_category: string;
-  applicable_review_type: "stroke_medication_review" | "pneumonia_medication_review" | "ppi_medication_review" | "antibiotic_medication_review";
+  applicable_review_type: ReviewType;
+};
+
+type ImportMarkdownValues = {
+  skill_name?: string;
+  skill_code?: string;
+  skill_category?: string;
+  applicable_review_type?: ReviewType;
+  version_label?: string;
 };
 
 export default function SkillsPage(): JSX.Element {
   const [form] = Form.useForm<CreateSkillValues>();
+  const [importForm] = Form.useForm<ImportMarkdownValues>();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [mdFile, setMdFile] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState<{ category?: string; status?: string; keyword?: string }>({});
   const [messageApi, contextHolder] = message.useMessage();
@@ -49,6 +68,34 @@ export default function SkillsPage(): JSX.Element {
       messageApi.error(error instanceof Error ? error.message : "创建 skill 失败");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function onImport(values: ImportMarkdownValues): Promise<void> {
+    if (!mdFile) {
+      messageApi.error("请先选择 Markdown 文件（.md）");
+      return;
+    }
+    setImporting(true);
+    try {
+      const result = await importSkillFromMarkdown(mdFile, {
+        skill_name: values.skill_name?.trim() || undefined,
+        skill_code: values.skill_code?.trim() || undefined,
+        skill_category: values.skill_category?.trim() || undefined,
+        applicable_review_type: values.applicable_review_type || undefined,
+        version_label: values.version_label?.trim() || undefined
+      });
+      messageApi.success(
+        `已生成 Skill：${result.skill_name}（${result.skill_id}），版本：${result.version_id}，校验：${result.validation_result}，自动沙箱：${result.auto_sandbox_passed ? "通过" : "未通过"}`
+      );
+      setMdFile(null);
+      importForm.resetFields();
+      setFileInputKey((prev) => prev + 1);
+      await load();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导入 Markdown 失败");
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -104,6 +151,47 @@ export default function SkillsPage(): JSX.Element {
               <Form.Item label=" ">
                 <Button type="primary" htmlType="submit" loading={creating}>
                   创建 Skill
+                </Button>
+              </Form.Item>
+            </Space>
+          </Form>
+        </Card>
+
+        <Card title="上传 Markdown 自动生成 Skill">
+          <Form<ImportMarkdownValues> form={importForm} layout="vertical" onFinish={onImport}>
+            <Space wrap align="start" style={{ width: "100%" }}>
+              <Form.Item label="Markdown 文件" required>
+                <input
+                  key={fileInputKey}
+                  type="file"
+                  accept=".md"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    setMdFile(file);
+                  }}
+                />
+                <div style={{ marginTop: 8 }}>
+                  {mdFile ? <Tag color="blue">{mdFile.name}</Tag> : <Tag>未选择文件</Tag>}
+                </div>
+              </Form.Item>
+              <Form.Item label="Skill 名称（可选覆盖）" name="skill_name">
+                <Input style={{ width: 240 }} placeholder="默认用 MD 标题/文件名" />
+              </Form.Item>
+              <Form.Item label="Skill Code（可选覆盖）" name="skill_code">
+                <Input style={{ width: 240 }} placeholder="默认自动生成唯一 code" />
+              </Form.Item>
+              <Form.Item label="分类（可选覆盖）" name="skill_category">
+                <Input style={{ width: 180 }} placeholder="默认自动识别 drug/disease" />
+              </Form.Item>
+              <Form.Item label="适用点评类型（可选覆盖）" name="applicable_review_type">
+                <Select allowClear style={{ width: 220 }} options={REVIEW_TYPE_OPTIONS} placeholder="默认自动识别" />
+              </Form.Item>
+              <Form.Item label="版本标签（可选）" name="version_label">
+                <Input style={{ width: 220 }} placeholder="默认 md-import-时间戳" />
+              </Form.Item>
+              <Form.Item label=" ">
+                <Button type="primary" htmlType="submit" loading={importing}>
+                  解析并生成 Skill
                 </Button>
               </Form.Item>
             </Space>

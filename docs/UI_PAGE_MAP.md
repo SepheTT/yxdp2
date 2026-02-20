@@ -245,3 +245,37 @@
 - 管理端：H（Skill列表）、I（Skill编辑器）、J（知识库管理）、K（沙箱试跑）、L（发布中心）
 
 其余页面可在第2迭代补齐。
+
+
+## 3. 管理端（Skill Studio）页面清单（Document-first）
+
+### 页面 M1：规则文档导入
+- 上传 PDF/Word/Markdown
+- 选择点评类别（疾病/处方/药物专项）
+- 触发解析任务
+
+### 页面 M2：解析结果校核
+- 查看自动抽取的 policy facts
+- 查看自动编译的 rule DSL 与冲突/缺项提示
+- 人工修订（高级模式，可选）
+
+### 页面 M3：规则发布中心
+- 沙箱试跑结果
+- 版本差异对比
+- 发布/回滚
+
+## 5. Method Studio 页面映射 (2026-02-20)
+
+**注意：** 原 "Skill Studio" 页面逻辑现已映射为 "Method Studio"。
+
+| 原页面 ID | 原名称 | 新名称 / 映射 | 备注 |
+| :--- | :--- | :--- | :--- |
+| **Page H** | Skill List | **Method List** | 管理已蒸馏的 expert methods |
+| **Page I** | Skill Editor | **Method Distillation Viewer** | 查看蒸馏出的 Logic Tree，而非手动编辑 Rule |
+| **Page M1** | Rule Doc Import | **Method Source Upload** | 上传指南/共识文档 |
+| **Page M2** | Parse Result | **Thinking Logic Review** | 审核 Thinking Layer 的逻辑 |
+| **Page K** | Sandbox | **Method Simulation** | 模拟运行 Method + Evidence 流程 |
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。
+

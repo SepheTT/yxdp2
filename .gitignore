@@ -12,6 +12,8 @@ backend/*.egg-info/
 # Node
 node_modules/
 .next/
+.next-dev/
+.next-build/
 
 # Local DB and runtime data
 storage/*.db

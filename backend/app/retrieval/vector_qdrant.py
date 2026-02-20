@@ -1,9 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
 import re
+import urllib.error
+import urllib.request
+from typing import Any
+
+from app.core.config import get_settings
 
 EMBED_DIM = 256
+_QDRANT_READY: set[str] = set()
 
 
 def _tokenize(text: str) -> list[str]:
@@ -32,7 +41,7 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-def search_semantic(chunks: list[dict], query: str, limit: int = 5) -> list[dict]:
+def _local_search(chunks: list[dict], query: str, limit: int) -> list[dict]:
     query = (query or "").strip()
     if not chunks:
         return []
@@ -49,3 +58,250 @@ def search_semantic(chunks: list[dict], query: str, limit: int = 5) -> list[dict
 
     scored.sort(key=lambda x: x.get("_semantic_score", 0.0), reverse=True)
     return scored[:limit]
+
+
+def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+    settings = get_settings()
+    headers = {"Content-Type": "application/json"}
+    if settings.qdrant_api_key:
+        headers["api-key"] = settings.qdrant_api_key
+
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=settings.qdrant_timeout_seconds) as resp:
+            data = resp.read().decode("utf-8")
+            return int(resp.status), json.loads(data) if data else {}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="ignore")
+        try:
+            parsed = json.loads(raw) if raw else {}
+        except json.JSONDecodeError:
+            parsed = {"raw": raw}
+        return int(exc.code), parsed
+    except Exception:
+        return 599, {}
+
+
+def _point_id(chunk_id: str) -> int:
+    digest = hashlib.sha1(chunk_id.encode("utf-8")).hexdigest()
+    return int(digest[:15], 16)
+
+
+def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
+    cache_key = f"{base_url}|{collection}"
+    if cache_key in _QDRANT_READY:
+        return True
+
+    on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
+    payload = {"vectors": {"size": EMBED_DIM, "distance": "Cosine", "on_disk": on_disk}}
+    if on_disk:
+        payload["hnsw_config"] = {"on_disk": True}
+    code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
+    if code < 300 or code == 409:
+        _QDRANT_READY.add(cache_key)
+        return True
+
+    message = json.dumps(data, ensure_ascii=False)
+    if "already exists" in message.lower():
+        _QDRANT_READY.add(cache_key)
+        return True
+    return False
+
+
+def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) -> None:
+    if not chunks:
+        return
+
+    rows: list[tuple[int, dict]] = []
+    for chunk in chunks:
+        chunk_id = chunk.get("chunk_id")
+        if not chunk_id:
+            continue
+        pid = _point_id(str(chunk_id))
+        rows.append((pid, chunk))
+
+    try:
+        configured_batch = int(os.getenv("QDRANT_UPSERT_BATCH_SIZE", "64"))
+    except ValueError:
+        configured_batch = 64
+    batch_size = max(8, min(configured_batch, 256))
+    for idx in range(0, len(rows), batch_size):
+        window = rows[idx : idx + batch_size]
+        points = []
+        for pid, chunk in window:
+            payload = {
+                "chunk_id": chunk.get("chunk_id"),
+                "doc_title": chunk.get("doc_title"),
+                "doc_version": chunk.get("doc_version"),
+                "page_no": chunk.get("page_no"),
+                "paragraph_id": chunk.get("paragraph_id"),
+                "source_scope": chunk.get("source_scope"),
+                "run_id": chunk.get("run_id"),
+                "doc_id": chunk.get("doc_id"),
+                "text": str(chunk.get("text") or "")[:1200],
+            }
+            points.append(
+                {
+                    "id": pid,
+                    "vector": _embed(str(chunk.get("text") or "")),
+                    "payload": payload,
+                }
+            )
+
+        code, _ = _qdrant_request(
+            "PUT",
+            f"{base_url}/collections/{collection}/points?wait=true",
+            {"points": points},
+        )
+        if code >= 300:
+            return
+
+
+def _search_qdrant(base_url: str, collection: str, chunks: list[dict], query: str, limit: int) -> list[dict]:
+    if not _ensure_qdrant_collection(base_url, collection):
+        return []
+
+    _upsert_qdrant_points(base_url, collection, chunks)
+    query_vec = _embed(query)
+    code, data = _qdrant_request(
+        "POST",
+        f"{base_url}/collections/{collection}/points/search",
+        {"vector": query_vec, "limit": limit, "with_payload": True},
+    )
+    if code >= 300:
+        return []
+
+    by_chunk_id = {str(item.get("chunk_id")): item for item in chunks if item.get("chunk_id")}
+    rows = data.get("result")
+    if not isinstance(rows, list):
+        return []
+
+    hits: list[dict] = []
+    for row in rows:
+        payload = row.get("payload") or {}
+        chunk_id = str(payload.get("chunk_id") or "")
+        if not chunk_id:
+            continue
+        source = by_chunk_id.get(chunk_id)
+        if not source:
+            source = {
+                "chunk_id": chunk_id,
+                "doc_title": payload.get("doc_title"),
+                "doc_version": payload.get("doc_version"),
+                "page_no": payload.get("page_no"),
+                "paragraph_id": payload.get("paragraph_id"),
+                "text": "",
+            }
+
+        enriched = dict(source)
+        enriched["_semantic_score"] = float(row.get("score", 0.0))
+        hits.append(enriched)
+
+    return hits
+
+
+def search_semantic(chunks: list[dict], query: str, limit: int = 5) -> list[dict]:
+    query = (query or "").strip()
+    if not chunks:
+        return []
+
+    settings = get_settings()
+    if settings.vector_backend == "qdrant" and settings.qdrant_url:
+        remote_hits = _search_qdrant(
+            base_url=settings.qdrant_url.rstrip("/"),
+            collection=settings.qdrant_collection,
+            chunks=chunks,
+            query=query,
+            limit=limit,
+        )
+        if remote_hits:
+            remote_hits.sort(key=lambda x: x.get("_semantic_score", 0.0), reverse=True)
+            return remote_hits[:limit]
+
+    return _local_search(chunks, query, limit)
+
+
+def upsert_semantic_chunks(chunks: list[dict]) -> int:
+    settings = get_settings()
+    if not chunks:
+        return 0
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return 0
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    if not _ensure_qdrant_collection(base, collection):
+        return 0
+    _upsert_qdrant_points(base, collection, chunks)
+    return len(chunks)
+
+
+def search_semantic_remote(
+    *,
+    query: str,
+    source_scope: str,
+    run_id: str | None = None,
+    doc_ids: list[str] | None = None,
+    limit: int = 40,
+) -> list[dict]:
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return []
+    if source_scope not in {"case", "kb"}:
+        return []
+
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    if not _ensure_qdrant_collection(base, collection):
+        return []
+
+    must_filters: list[dict[str, Any]] = [{"key": "source_scope", "match": {"value": source_scope}}]
+    if source_scope == "case" and run_id:
+        must_filters.append({"key": "run_id", "match": {"value": run_id}})
+
+    payload: dict[str, Any] = {
+        "vector": _embed(query),
+        "limit": int(max(1, min(limit * 6, 500))),
+        "with_payload": True,
+    }
+    if must_filters:
+        payload["filter"] = {"must": must_filters}
+
+    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/search", payload)
+    if code >= 300:
+        return []
+    rows = data.get("result")
+    if not isinstance(rows, list):
+        return []
+
+    filter_doc_ids = {str(item).strip() for item in (doc_ids or []) if str(item).strip()}
+    hits: list[dict] = []
+    for row in rows:
+        chunk_payload = row.get("payload") or {}
+        chunk_id = str(chunk_payload.get("chunk_id") or "").strip()
+        if not chunk_id:
+            continue
+        if source_scope == "kb" and filter_doc_ids:
+            doc_id = str(chunk_payload.get("doc_id") or "").strip()
+            if not doc_id or doc_id not in filter_doc_ids:
+                continue
+
+        text = str(chunk_payload.get("text") or "").strip()
+        hits.append(
+            {
+                "chunk_id": chunk_id,
+                "source_scope": str(chunk_payload.get("source_scope") or source_scope).lower(),
+                "run_id": chunk_payload.get("run_id"),
+                "doc_id": chunk_payload.get("doc_id"),
+                "doc_title": chunk_payload.get("doc_title"),
+                "doc_version": chunk_payload.get("doc_version"),
+                "page_no": chunk_payload.get("page_no"),
+                "paragraph_id": chunk_payload.get("paragraph_id"),
+                "text": text,
+                "_semantic_score": float(row.get("score") or 0.0),
+            }
+        )
+        if len(hits) >= int(limit):
+            break
+    hits.sort(key=lambda item: float(item.get("_semantic_score", 0.0)), reverse=True)
+    return hits[:limit]

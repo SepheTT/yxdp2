@@ -436,3 +436,62 @@
 - `review_runs.status` 返回值统一：`queued|running|success|failed|blocked`。
 - 业务结果另设字段：`final_outcome`（`normal|insufficient_info`）。
 - 质量门禁：非 `insufficient_info` finding 无 evidence 时，返回 `status=blocked`。
+
+
+## 4. 管理端 API（Document-first 新增）
+
+### 4.1 上传规则文档
+- `POST /rule-docs/upload`
+- 入参：`rule_doc_file`, `rule_doc_type`, `target_review_types[]`, `source_guideline_version`
+- 出参：`doc_id`, `parse_job_id`
+
+### 4.2 查询解析任务状态
+- `GET /rule-docs/parse-jobs/{parse_job_id}`
+- 出参：`status`（queued/running/success/failed）, `progress`, `error`
+
+### 4.3 解析结果预览
+- `GET /rule-docs/{doc_id}/preview`
+- 出参：`policy_facts[]`, `dsl_draft`, `conflict_items[]`, `missing_items[]`
+
+### 4.4 编译校验与沙箱试跑
+- `POST /skills/compile-validate`
+- 入参：`doc_id`, `dsl_patch?`, `test_cases?`
+- 出参：`validated_dsl`, `validation_report`, `sandbox_result`
+
+### 4.5 发布规则版本
+- `POST /skills/publish`
+- 入参：`validated_dsl`, `target_review_types[]`, `approval_comment`
+- 出参：`skill_version`, `published_at`
+
+> 说明：网页“逐条手工编辑规则”不再是默认主路径，仅保留 `/skills/manual-edit` 作为高级修订接口。
+
+## 7. Method Distillation API (2026-02-20)
+
+### 7.1 Method Management
+- `POST /methods/upload_source`
+    - Input: `file` (PDF), `review_type`
+    - Output: `source_id`, `job_id`
+- `GET /methods/{source_id}/distill_status`
+- `GET /methods/{source_id}/distilled_logic`
+    - Output: `thinking_logic_tree`, `evidence_requirements`
+- `POST /methods/{source_id}/compile`
+    - Input: `approved_logic_json`
+    - Output: `method_bundle_id`, `compile_hash`
+- `POST /methods/{method_bundle_id}/publish`
+    - Input: `version_label` (e.g., "v1.2")
+
+### 7.2 Execution & Audit (New Fields)
+- `POST /reviews` (Enhanced)
+    - Input: `method_version` (optional, defaults to latest)
+- `GET /reviews/{run_id}` (Enhanced Response)
+    - `audit`: {
+        `method_version`: "v1.2",
+        `method_source_doc_id`: "uuid...",
+        `method_compile_hash`: "sha256...",
+        `thinking_trace`: [...],
+        `evidence_check_results`: [...]
+    }
+
+---
+**版本声明：** 本文件已与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 对齐；如冲突以新文档为准（截至2026-02-20）。
+

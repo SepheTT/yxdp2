@@ -1,19 +1,90 @@
 from __future__ import annotations
 
+import re
+
 from app.graph.state import GraphState
 from app.tools.bind_evidence import bind_evidence
 
 
+def _doc_title_key(value: str) -> str:
+    text = " ".join(str(value or "").split()).lower()
+    text = re.sub(r"\[[^\]]{0,40}发布\]", "", text)
+    text = re.sub(r"（[^）]{0,40}发布）", "", text)
+    text = re.sub(r"\d{4}年\d{1,2}月(?:\d{1,2}日)?", "", text)
+    text = re.sub(r"\.(pdf|docx|doc|txt|md)$", "", text)
+    text = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+    return text
+
+
 def bind_evidence_node(state: GraphState) -> GraphState:
     flags = state.setdefault("flags", {})
+    errors = state.setdefault("errors", [])
+    trace_by_finding = {
+        str(item.get("finding_id")): item
+        for item in (state.get("retrieval_trace") or [])
+        if item.get("finding_id") is not None
+    }
 
     for finding in state.get("findings", []):
         candidates = finding.pop("_evidence_candidates", [])
         evidence = bind_evidence(finding=finding, evidence_chunks=candidates)
         finding["evidence"] = evidence
 
-        if finding.get("finding_type") != "insufficient_info" and len(evidence) == 0:
+        if finding.get("finding_type") == "insufficient_info":
+            continue
+
+        if len(evidence) == 0:
             finding["blocked"] = True
             flags["blocked"] = True
+            errors.append(
+                {
+                    "node": "bind_evidence",
+                    "message": f"finding {finding.get('finding_id')} has no evidence",
+                }
+            )
+            continue
+
+        has_kb_evidence = any(str(item.get("source_scope") or "").lower() == "kb" for item in evidence)
+        trace_item = trace_by_finding.get(str(finding.get("finding_id"))) or {}
+        kb_available_doc_count = int(trace_item.get("kb_available_doc_count") or 0)
+        kb_selected_doc_count = len(
+            {
+                _doc_title_key(str(item.get("doc_title") or ""))
+                for item in evidence
+                if str(item.get("source_scope") or "").lower() == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
+            }
+        )
+
+        if not has_kb_evidence:
+            kb_scope = str((trace_item or {}).get("kb_scope") or "").lower()
+            kb_candidate_count = int((trace_item or {}).get("kb_candidate_count") or 0)
+            if kb_scope in {"none", ""} or kb_candidate_count <= 0:
+                # No KB candidate exists in this run context; keep flow runnable without hard block.
+                finding["reasoning_path"] = (
+                    f"{finding.get('reasoning_path') or ''} 当前运行未检索到可用知识库证据，已按病历证据输出待核验结论。"
+                ).strip()
+                if finding.get("finding_type") == "reasonable":
+                    finding["finding_type"] = "to_verify"
+                finding["risk_level"] = finding.get("risk_level") or "medium"
+                continue
+
+            finding["blocked"] = True
+            flags["blocked"] = True
+            errors.append(
+                {
+                    "node": "bind_evidence",
+                    "message": f"finding {finding.get('finding_id')} missing kb evidence",
+                }
+            )
+            continue
+
+        if kb_available_doc_count >= 2 and kb_selected_doc_count < 2:
+            finding["reasoning_path"] = (
+                f"{finding.get('reasoning_path') or ''} 当前指南依据来源偏单一，需补充至少2份不同指南文献后再定性。"
+            ).strip()
+            if finding.get("finding_type") == "reasonable":
+                finding["finding_type"] = "to_verify"
+            if str(finding.get("risk_level") or "").lower() == "low":
+                finding["risk_level"] = "medium"
 
     return state
