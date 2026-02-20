@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from datetime import date, datetime, time, timezone
@@ -12,6 +13,445 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_j
 from app.graph.state import GraphState
 from app.graph.workflow import ReviewWorkflow
 from app.schemas.reviews import CreateReviewRequest, ReviewType
+
+
+def _extract_medication_name(
+    trigger_conditions: list[str],
+    *,
+    reasoning_path: str | None = None,
+    recommendation: str | None = None,
+) -> str | None:
+    for raw in trigger_conditions:
+        text = str(raw or "")
+        related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
+        if related:
+            values = [part.strip() for part in re.split(r"[、,，/]", related.group(1)) if part.strip()]
+            if values:
+                return values[0]
+
+    for raw in trigger_conditions:
+        text = str(raw or "")
+        match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
+        if match:
+            value = match.group(1).strip()
+            if value:
+                return value
+
+    for raw in trigger_conditions:
+        text = str(raw or "")
+        checkpoint = re.search(r"(?:检查点|条件)\s*[=:：]\s*([^\n；;]{2,80})", text)
+        if checkpoint:
+            value = checkpoint.group(1).strip()
+            if value:
+                return value
+
+    merged = f"{reasoning_path or ''} {recommendation or ''}"
+    match = re.search(r"[“\"]([^”\"]{1,24})[”\"]", merged)
+    if match:
+        candidate = match.group(1).strip()
+        if re.search(r"[\u4e00-\u9fffA-Za-z]", candidate):
+            return candidate
+    return None
+
+
+def _finding_type_text(finding_type: str, medication_name: str | None) -> str:
+    target = medication_name or "该检查点"
+    if finding_type == "reasonable":
+        return f"{target}：判定为合理"
+    if finding_type == "unreasonable":
+        return f"{target}：判定为不合理"
+    if finding_type == "to_verify":
+        return f"{target}：当前证据不足以完全定性，暂列待核验"
+    return f"{target}：当前信息不足，无法完成有效判断"
+
+
+def _format_evidence_ref(evidence: dict) -> str:
+    source_scope = str(evidence.get("source_scope") or "").lower()
+    source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
+    doc_title = str(evidence.get("doc_title") or "unknown")
+    page = evidence.get("page_no")
+    paragraph = str(evidence.get("paragraph_id") or "").strip()
+    page_part = f"p.{page}" if page is not None else "p.-"
+    para_part = f" {paragraph}" if paragraph else ""
+    quote = " ".join(str(evidence.get("quote_text") or "").split())
+    if len(quote) > 36:
+        quote = quote[:36] + "..."
+    return f"{source_label}: {doc_title} {page_part}{para_part} | {quote}"
+
+
+def _doc_title_key(value: str) -> str:
+    text = " ".join(str(value or "").split()).lower()
+    text = re.sub(r"\[[^\]]{0,40}发布\]", "", text)
+    text = re.sub(r"（[^）]{0,40}发布）", "", text)
+    text = re.sub(r"\d{4}年\d{1,2}月(?:\d{1,2}日)?", "", text)
+    text = re.sub(r"\.(pdf|docx|doc|txt|md)$", "", text)
+    text = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+    return text
+
+
+def _build_citation_summary(evidence: list[dict]) -> list[str]:
+    kb_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
+    case_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "case"]
+    fallback_items = [item for item in evidence if item not in kb_items and item not in case_items]
+
+    selected: list[dict] = []
+    if case_items:
+        selected.append(case_items[0])
+    if kb_items:
+        seen_kb_docs: set[str] = set()
+        for item in kb_items:
+            title = str(item.get("doc_title") or "").strip()
+            title_key = _doc_title_key(title)
+            if title_key and title_key in seen_kb_docs:
+                continue
+            if title_key:
+                seen_kb_docs.add(title_key)
+            selected.append(item)
+            if len(seen_kb_docs) >= 3:
+                break
+    selected.extend(case_items[1:2])
+    if not selected and fallback_items:
+        selected.extend(fallback_items[:3])
+
+    summaries: list[str] = []
+    seen: set[str] = set()
+    for item in selected:
+        text = _format_evidence_ref(item)
+        if text in seen:
+            continue
+        seen.add(text)
+        summaries.append(text)
+    return summaries[:4]
+
+
+def _build_conclusion_text(finding: dict) -> str:
+    finding_type = str(finding.get("finding_type") or "to_verify")
+    medication_name = finding.get("medication_name")
+    verdict = _finding_type_text(finding_type, medication_name)
+    reasoning = " ".join(str(finding.get("reasoning_path") or "").split())
+    reasoning = re.sub(r"^[^。]{0,40}判定：[^。]{0,20}。?", "", reasoning).strip()
+    reasoning = reasoning.replace("判定依据：", "").strip()
+    for marker in [
+        "人话解释：",
+        "病历具体情况：",
+        "病历用药方案：",
+        "指南具体条款：",
+        "冲突点：",
+        "一致点：",
+        "核验点：",
+        "病历证据：",
+        "指南证据：",
+        "；引用：",
+        "引用：",
+    ]:
+        if marker in reasoning:
+            reasoning = reasoning.split(marker, 1)[0].strip()
+    if len(reasoning) > 120:
+        reasoning = reasoning[:120] + "..."
+    citations = finding.get("citation_summary") or []
+    citation_text = f"；引用：{'; '.join(citations)}" if citations else ""
+    if reasoning:
+        return f"{verdict}。理由：{reasoning}{citation_text}"
+    return f"{verdict}{citation_text}"
+
+
+def _split_trigger_items(trigger_conditions: list[str]) -> list[str]:
+    output: list[str] = []
+    seen: set[str] = set()
+    for raw in trigger_conditions or []:
+        text = str(raw or "").replace("\r\n", "\n").replace("|", "；").replace("｜", "；").strip()
+        if not text:
+            continue
+        for segment in re.split(r"[；;\n]+", text):
+            item = segment.strip()
+            if not item or item in seen:
+                continue
+            seen.add(item)
+            output.append(item)
+    return output
+
+
+def _split_reasoning_lines(reasoning_path: str | None) -> list[str]:
+    text = str(reasoning_path or "").replace("\r\n", "\n").strip()
+    if not text:
+        return []
+
+    by_lines = [line.strip() for line in re.split(r"\n+", text) if line.strip()]
+    if len(by_lines) > 1:
+        return by_lines
+
+    normalized = text
+    for marker in (
+        "结论：",
+        "人话解释：",
+        "判定依据：",
+        "病历具体情况：",
+        "病历用药方案：",
+        "指南具体条款：",
+        "冲突点：",
+        "一致点：",
+        "核验点：",
+        "病历证据：",
+        "指南证据：",
+    ):
+        normalized = re.sub(rf"\s*({re.escape(marker)})", r"\n\1", normalized)
+    by_markers = [line.strip() for line in re.split(r"\n+", normalized) if line.strip()]
+    if len(by_markers) > 1:
+        return by_markers
+
+    by_sentences = [
+        line.strip()
+        for line in re.split(r"\n+", re.sub(r"([。！？；;])(?=\S)", r"\1\n", normalized))
+        if line.strip()
+    ]
+    return by_sentences or [text]
+
+
+def _parse_reasoning_sections(reasoning_path: str | None) -> dict[str, str]:
+    sections = {
+        "conclusion": "",
+        "plain_reason": "",
+        "reason": "",
+        "case_condition": "",
+        "regimen": "",
+        "guideline_clause": "",
+        "conflict_point": "",
+        "alignment_point": "",
+        "verify_point": "",
+        "case_evidence": "",
+        "kb_evidence": "",
+    }
+    for line in _split_reasoning_lines(reasoning_path):
+        text = str(line or "").strip()
+        if not text:
+            continue
+        if text.startswith("结论："):
+            sections["conclusion"] = text.removeprefix("结论：").strip()
+            continue
+        if text.startswith("人话解释："):
+            sections["plain_reason"] = text.removeprefix("人话解释：").strip()
+            continue
+        if text.startswith("判定依据："):
+            sections["reason"] = text.removeprefix("判定依据：").strip()
+            continue
+        if text.startswith("病历具体情况："):
+            sections["case_condition"] = text.removeprefix("病历具体情况：").strip()
+            continue
+        if text.startswith("病历用药方案："):
+            sections["regimen"] = text.removeprefix("病历用药方案：").strip()
+            continue
+        if text.startswith("指南具体条款："):
+            sections["guideline_clause"] = text.removeprefix("指南具体条款：").strip()
+            continue
+        if text.startswith("冲突点："):
+            sections["conflict_point"] = text.removeprefix("冲突点：").strip()
+            continue
+        if text.startswith("一致点："):
+            sections["alignment_point"] = text.removeprefix("一致点：").strip()
+            continue
+        if text.startswith("核验点："):
+            sections["verify_point"] = text.removeprefix("核验点：").strip()
+            continue
+        if text.startswith("病历证据："):
+            sections["case_evidence"] = text.removeprefix("病历证据：").strip()
+            continue
+        if text.startswith("指南证据："):
+            sections["kb_evidence"] = text.removeprefix("指南证据：").strip()
+            continue
+        if not sections["reason"]:
+            sections["reason"] = text
+    return sections
+
+
+def _format_evidence_detail(item: dict) -> str:
+    source_scope = str(item.get("source_scope") or "").lower()
+    source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
+    doc_title = str(item.get("doc_title") or "unknown")
+    page_no = item.get("page_no")
+    paragraph = str(item.get("paragraph_id") or "").strip()
+    score = item.get("retrieval_score")
+    page_part = f"p.{page_no}" if page_no is not None else "p.-"
+    paragraph_part = f" {paragraph}" if paragraph else ""
+    score_part = f" | score={float(score):.2f}" if isinstance(score, (int, float)) else ""
+    quote = " ".join(str(item.get("quote_text") or "").split())
+    if len(quote) > 140:
+        quote = quote[:140] + "..."
+    return f"[{source_label}] {doc_title} {page_part}{paragraph_part}{score_part}：{quote}"
+
+
+def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> list[str]:
+    matched = [item for item in (evidence or []) if str(item.get("source_scope") or "").lower() == scope]
+    return [_format_evidence_detail(item) for item in matched[:limit]]
+
+
+def _finding_problem_title(finding: dict) -> str:
+    med = finding.get("medication_name") or _extract_medication_name(
+        finding.get("trigger_conditions") or [],
+        reasoning_path=finding.get("reasoning_path"),
+        recommendation=finding.get("recommendation"),
+    )
+    if med:
+        return str(med).strip()
+    subject = re.search(r"“([^”]{1,40})”", str(finding.get("reasoning_path") or ""))
+    if subject:
+        return subject.group(1).strip()
+    return "该检查点"
+
+
+def _review_type_label(review_type: str) -> str:
+    labels = {
+        "stroke_medication_review": "脑卒中用药点评",
+        "pneumonia_medication_review": "肺炎用药点评",
+        "ppi_medication_review": "PPI 用药点评",
+        "antibiotic_medication_review": "抗菌药用药点评",
+    }
+    key = str(review_type or "").strip()
+    return labels.get(key, key or "-")
+
+
+def _build_doctor_report(detail: dict) -> dict:
+    findings = list(detail.get("findings") or [])
+    run_id = str(detail.get("run_id") or "")
+    case_name = str(detail.get("case_name") or "-")
+    patient_id = str(detail.get("patient_id_masked") or "-")
+    review_types = [_review_type_label(str(item)) for item in (detail.get("review_types") or []) if str(item or "").strip()]
+
+    counts = {"unreasonable": 0, "to_verify": 0, "reasonable": 0, "insufficient_info": 0}
+    for item in findings:
+        f_type = str(item.get("finding_type") or "").lower()
+        if f_type in counts:
+            counts[f_type] += 1
+
+    headline = (
+        f"本次点评共识别 {len(findings)} 个检查点："
+        f"不合理 {counts['unreasonable']} 项，待核验 {counts['to_verify']} 项，合理 {counts['reasonable']} 项。"
+    )
+    if counts["unreasonable"] <= 0 and counts["to_verify"] > 0:
+        headline += " 当前未发现明确不合理项，但存在待补证据项。"
+    if len(findings) == 0:
+        headline = "本次未产出可核验的结构化点评结果。"
+
+    doctor_items: list[dict] = []
+    for finding in sorted(findings, key=_finding_sort_key):
+        sections = _parse_reasoning_sections(finding.get("reasoning_path"))
+        problem = _finding_problem_title(finding)
+        finding_type = str(finding.get("finding_type") or "to_verify")
+        case_evidence = _pick_scope_evidence(finding.get("evidence") or [], "case", limit=2)
+        kb_evidence = _pick_scope_evidence(finding.get("evidence") or [], "kb", limit=3)
+        if not case_evidence:
+            case_note = sections.get("case_evidence", "")
+            if case_note:
+                case_evidence = [f"病历摘要：{case_note}"]
+        if not kb_evidence:
+            kb_note = sections.get("kb_evidence", "")
+            if kb_note:
+                kb_evidence = [f"指南摘要：{kb_note}"]
+        if finding_type == "unreasonable":
+            reason = (
+                sections.get("plain_reason")
+                or sections.get("conflict_point")
+                or sections.get("reason")
+                or finding.get("conclusion_text")
+                or "未提取到稳定判定依据。"
+            )
+        else:
+            reason = (
+                sections.get("plain_reason")
+                or sections.get("reason")
+                or sections.get("verify_point")
+                or sections.get("alignment_point")
+                or finding.get("conclusion_text")
+                or "未提取到稳定判定依据。"
+            )
+        doctor_items.append(
+            {
+                "finding_id": finding.get("finding_id"),
+                "finding_type": finding_type,
+                "risk_level": finding.get("risk_level"),
+                "problem": problem,
+                "reason": str(reason).strip(),
+                "plain_reason": str(sections.get("plain_reason") or "").strip(),
+                "recommendation": str(finding.get("recommendation") or "").strip(),
+                "case_condition": str(sections.get("case_condition") or "").strip(),
+                "regimen": str(sections.get("regimen") or "").strip(),
+                "guideline_clause": str(sections.get("guideline_clause") or "").strip(),
+                "conflict_point": str(sections.get("conflict_point") or "").strip(),
+                "case_evidence": case_evidence,
+                "kb_evidence": kb_evidence,
+            }
+        )
+
+    lines = [
+        f"# 医生版用药点评报告（Run: {run_id}）",
+        "",
+        "## 基本信息",
+        f"- 病例名称：{case_name}",
+        f"- 患者标识：{patient_id}",
+        f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
+        f"- 任务状态：{detail.get('status')}",
+        f"- 输出结论：{detail.get('final_outcome')}",
+        f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
+        "",
+        "## 医生可读总结",
+        f"- {headline}",
+        "",
+        "## 不合理项（需优先处理）",
+    ]
+
+    unreasonable_items = [item for item in doctor_items if item.get("finding_type") == "unreasonable"]
+    if not unreasonable_items:
+        lines.append("- 本次未识别到明确“不合理”项。")
+    else:
+        for idx, item in enumerate(unreasonable_items, start=1):
+            lines.append(f"### {idx}. {item['problem']}")
+            lines.append(f"- 结论：不合理（risk={item.get('risk_level') or '-'})")
+            if item.get("plain_reason"):
+                lines.append(f"- 人话解释：{item.get('plain_reason')}")
+            if item.get("case_condition"):
+                lines.append(f"- 病历具体情况：{item.get('case_condition')}")
+            if item.get("regimen"):
+                lines.append(f"- 病历用药方案：{item.get('regimen')}")
+            if item.get("guideline_clause"):
+                lines.append(f"- 指南具体条款：{item.get('guideline_clause')}")
+            lines.append(f"- 冲突点：{item.get('conflict_point') or item.get('reason') or '-'}")
+            lines.append("- 病历证据：")
+            for evidence in item.get("case_evidence") or ["-"]:
+                lines.append(f"  - {evidence}")
+            lines.append("- 指南证据：")
+            for evidence in item.get("kb_evidence") or ["-"]:
+                lines.append(f"  - {evidence}")
+            lines.append(f"- 处理建议：{item.get('recommendation') or '-'}")
+            lines.append("")
+
+    lines.extend(
+        [
+            "## 其他项（待核验/合理）",
+        ]
+    )
+    others = [item for item in doctor_items if item.get("finding_type") != "unreasonable"]
+    if not others:
+        lines.append("- 无。")
+    else:
+        for idx, item in enumerate(others, start=1):
+            lines.append(
+                f"- {idx}) {item.get('problem')} | {item.get('finding_type')} | "
+                + f"原因：{item.get('reason') or '-'} | 建议：{item.get('recommendation') or '-'}"
+            )
+
+    return {
+        "headline": headline,
+        "counts": counts,
+        "items": doctor_items,
+        "markdown": "\n".join(lines).strip(),
+    }
+
+
+def _finding_sort_key(finding: dict) -> tuple[int, int]:
+    risk_order = {"high": 0, "medium": 1, "low": 2}
+    type_order = {"unreasonable": 0, "to_verify": 1, "reasonable": 2, "insufficient_info": 3}
+    risk = str(finding.get("risk_level") or "").lower()
+    f_type = str(finding.get("finding_type") or "").lower()
+    return (risk_order.get(risk, 9), type_order.get(f_type, 9))
 
 
 def _assert_review_types(review_types: list[str]) -> None:
@@ -28,6 +468,53 @@ def _assert_review_types(review_types: list[str]) -> None:
         raise ValueError(f"unsupported review_types: {unsupported}")
 
 
+def _assert_selected_skills(conn: sqlite3.Connection, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in selected_skill_ids or []:
+        skill_id = str(raw or "").strip()
+        if not skill_id or skill_id in seen:
+            continue
+        seen.add(skill_id)
+        normalized.append(skill_id)
+
+    if not normalized:
+        return []
+
+    placeholders = ",".join("?" for _ in normalized)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT s.skill_id, s.applicable_review_type,
+               MAX(CASE WHEN sv.is_published = 1 THEN 1 ELSE 0 END) AS has_published
+        FROM skills s
+        LEFT JOIN skill_versions sv ON sv.skill_id = s.skill_id
+        WHERE s.skill_id IN ({placeholders})
+        GROUP BY s.skill_id, s.applicable_review_type
+        """,
+        tuple(normalized),
+    )
+    by_id = {str(item["skill_id"]): item for item in rows}
+
+    not_found = [skill_id for skill_id in normalized if skill_id not in by_id]
+    if not_found:
+        raise ValueError(f"selected_skill_ids not found: {not_found}")
+
+    no_published = [skill_id for skill_id in normalized if int(by_id[skill_id].get("has_published") or 0) <= 0]
+    if no_published:
+        raise ValueError(f"selected skills have no published version: {no_published}")
+
+    incompatible = [
+        skill_id
+        for skill_id in normalized
+        if str(by_id[skill_id].get("applicable_review_type") or "") not in review_types
+    ]
+    if incompatible:
+        raise ValueError(f"selected skills not compatible with review_types: {incompatible}")
+
+    return normalized
+
+
 def _load_files(conn: sqlite3.Connection, file_ids: list[str]) -> list[dict]:
     files: list[dict] = []
     for file_id in file_ids:
@@ -41,10 +528,13 @@ def _load_files(conn: sqlite3.Connection, file_ids: list[str]) -> list[dict]:
 def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tuple[str, str]:
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
+    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
 
     execute(
         conn,
@@ -83,7 +573,7 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
             dumps_json(payload.review_types),
             "queued",
             "normal",
-            dumps_json(payload.runtime_options.model_dump()),
+            dumps_json(runtime_options),
             now,
         ),
     )
@@ -235,6 +725,7 @@ def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
     run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = ?", (run_id,))
     if not run:
         return None
+    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = ?", (run["case_id"],))
 
     findings = fetch_all(
         conn,
@@ -251,6 +742,13 @@ def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
         finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
         finding["blocked"] = bool(finding.get("blocked"))
         finding["evidence"] = evidence
+        finding["medication_name"] = _extract_medication_name(
+            finding["trigger_conditions"],
+            reasoning_path=finding.get("reasoning_path"),
+            recommendation=finding.get("recommendation"),
+        )
+        finding["citation_summary"] = _build_citation_summary(evidence)
+        finding["conclusion_text"] = _build_conclusion_text(finding)
 
     audit = fetch_one(
         conn,
@@ -258,17 +756,40 @@ def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
         (run_id,),
     )
 
-    return {
+    detail = {
         "run_id": run_id,
+        "case_name": case["case_name"] if case else None,
+        "patient_id_masked": case["patient_id_masked"] if case else None,
+        "review_types": loads_json(run["review_types_json"], []),
         "status": run["status"],
         "final_outcome": run["final_outcome"],
         "overall_risk_level": run["overall_risk_level"],
         "overall_summary": run["overall_summary"],
-        "model_info": get_settings().default_model_name,
+        "errors": loads_json(run["error_text"], []) if run.get("error_text") else [],
+        "model_info": (
+            f"{audit['model_name']} ({audit['model_version']})"
+            if audit and audit.get("model_name")
+            else get_settings().default_model_name
+        ),
         "skill_versions_used": loads_json(audit["skill_version_bundle_json"], []) if audit else [],
         "kb_snapshot_id": audit["kb_snapshot_id"] if audit else None,
         "findings": findings,
     }
+    detail["doctor_report"] = _build_doctor_report(detail)
+    return detail
+
+
+def export_doctor_markdown(conn: sqlite3.Connection, run_id: str) -> str:
+    detail = get_review_detail(conn, run_id)
+    if not detail:
+        raise ValueError("run not found")
+    doctor_report = detail.get("doctor_report") or {}
+    text = str(doctor_report.get("markdown") or "").strip()
+    if not text:
+        raise ValueError("doctor report is empty")
+    report_path = get_settings().reports_dir / f"{run_id}.doctor.md"
+    Path(report_path).write_text(text, encoding="utf-8")
+    return text
 
 
 def export_review_markdown(conn: sqlite3.Connection, run_id: str) -> str:
@@ -276,30 +797,64 @@ def export_review_markdown(conn: sqlite3.Connection, run_id: str) -> str:
     if not detail:
         raise ValueError("run not found")
 
+    findings = sorted((detail.get("findings") or []), key=_finding_sort_key)
+
     lines = [
-        f"# Review Report {run_id}",
+        f"# 用药点评报告 {run_id}",
         "",
-        f"- Status: {detail['status']}",
-        f"- Final Outcome: {detail['final_outcome']}",
-        f"- Overall Risk: {detail.get('overall_risk_level')}",
-        f"- Summary: {detail.get('overall_summary')}",
+        "## 一、总体结论",
+        f"- 任务状态：{detail['status']}",
+        f"- 输出结论：{detail['final_outcome']}",
+        f"- 风险等级：{detail.get('overall_risk_level')}",
+        f"- 总体摘要：{detail.get('overall_summary')}",
+        f"- 模型：{detail.get('model_info')}",
+        f"- 技能版本：{', '.join(detail.get('skill_versions_used') or []) or '-'}",
+        f"- 知识库快照：{detail.get('kb_snapshot_id') or '-'}",
         "",
-        "## Findings",
+        "## 二、重点发现",
     ]
 
-    for finding in detail["findings"]:
-        lines.append(f"### {finding['finding_id']} ({finding['finding_type']})")
-        lines.append(f"- Risk: {finding.get('risk_level')}")
-        lines.append(f"- Recommendation: {finding.get('recommendation')}")
-        lines.append("- Evidence:")
-        evidence = finding.get("evidence", [])
-        if not evidence:
-            lines.append("  - none")
-        for item in evidence:
+    if not findings:
+        lines.append("- 暂无结构化 findings。")
+    else:
+        for idx, finding in enumerate(findings, start=1):
+            medication = finding.get("medication_name") or _extract_medication_name(
+                finding.get("trigger_conditions") or [],
+                reasoning_path=finding.get("reasoning_path"),
+                recommendation=finding.get("recommendation"),
+            ) or "该用药"
             lines.append(
-                f"  - {item.get('doc_title')} p.{item.get('page_no')} {item.get('paragraph_id')}: {item.get('quote_text')}"
+                f"### {idx}) {medication} · {finding.get('finding_type')} · risk={finding.get('risk_level') or 'unknown'}"
             )
-        lines.append("")
+            lines.append(f"- 结论：{finding.get('conclusion_text') or _build_conclusion_text(finding)}")
+            lines.append("- 推理链路：")
+            reasoning_lines = _split_reasoning_lines(finding.get("reasoning_path"))
+            if not reasoning_lines:
+                lines.append("  - -")
+            else:
+                for item in reasoning_lines:
+                    lines.append(f"  - {item}")
+            lines.append(f"- 建议：{finding.get('recommendation') or '-'}")
+            lines.append("- 触发条件：")
+            trigger_items = _split_trigger_items(finding.get("trigger_conditions") or [])
+            if not trigger_items:
+                lines.append("  - -")
+            else:
+                for item in trigger_items:
+                    lines.append(f"  - {item}")
+            lines.append("- 证据引用：")
+            evidence = finding.get("evidence", [])
+            if not evidence:
+                lines.append("  - 无")
+            for item in evidence:
+                source_scope = str(item.get("source_scope") or "").lower()
+                source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
+                lines.append(
+                    "  - "
+                    + f"[{source_label}] {item.get('doc_title')} p.{item.get('page_no')} "
+                    + f"{item.get('paragraph_id') or ''}：{item.get('quote_text')}"
+                )
+            lines.append("")
 
     report_text = "\n".join(lines)
     report_path = get_settings().reports_dir / f"{run_id}.md"

@@ -54,12 +54,16 @@ export type EvidenceItem = {
   page_no?: number | null;
   paragraph_id?: string | null;
   quote_text: string;
+  source_scope?: "kb" | "case" | string | null;
   retrieval_score?: number | null;
 };
 
 export type FindingItem = {
   finding_id: string;
   finding_type: "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
+  medication_name?: string | null;
+  conclusion_text?: string | null;
+  citation_summary?: string[];
   risk_level?: "high" | "medium" | "low" | null;
   trigger_conditions: string[];
   reasoning_path?: string | null;
@@ -69,16 +73,49 @@ export type FindingItem = {
   evidence: EvidenceItem[];
 };
 
+export type DoctorReportItem = {
+  finding_id: string;
+  finding_type: "reasonable" | "unreasonable" | "to_verify" | "insufficient_info" | string;
+  risk_level?: "high" | "medium" | "low" | null;
+  problem: string;
+  reason: string;
+  plain_reason?: string | null;
+  recommendation: string;
+  case_condition?: string | null;
+  regimen?: string | null;
+  guideline_clause?: string | null;
+  conflict_point?: string | null;
+  case_evidence: string[];
+  kb_evidence: string[];
+};
+
+export type DoctorReport = {
+  headline: string;
+  counts: {
+    unreasonable: number;
+    to_verify: number;
+    reasonable: number;
+    insufficient_info: number;
+  };
+  items: DoctorReportItem[];
+  markdown: string;
+};
+
 export type ReviewDetail = {
   run_id: string;
+  case_name?: string | null;
+  patient_id_masked?: string | null;
+  review_types?: ReviewType[];
   status: RunStatus;
   final_outcome: FinalOutcome;
   overall_risk_level?: "high" | "medium" | "low" | null;
   overall_summary?: string | null;
+  errors?: Array<Record<string, unknown>>;
   model_info: string;
   skill_versions_used: string[];
   kb_snapshot_id?: string | null;
   findings: FindingItem[];
+  doctor_report?: DoctorReport | null;
 };
 
 export type CreateReviewPayload = {
@@ -98,6 +135,7 @@ export type CreateReviewPayload = {
     strict_mode: boolean;
     evidence_detail_level: "brief" | "full";
     allow_insufficient_judgement: boolean;
+    selected_skill_ids?: string[];
   };
 };
 
@@ -157,6 +195,34 @@ export type CreateSkillVersionPayload = {
   risk_mapping_rules?: Record<string, unknown>[];
 };
 
+export type ImportMarkdownSkillOptions = {
+  skill_name?: string;
+  skill_code?: string;
+  skill_category?: string;
+  applicable_review_type?: ReviewType;
+  version_label?: string;
+};
+
+export type ImportMarkdownSkillResult = {
+  skill_id: string;
+  version_id: string;
+  skill_name: string;
+  skill_code: string;
+  skill_category: string;
+  applicable_review_type: ReviewType;
+  detected_review_type: ReviewType;
+  detected_skill_category: string;
+  parse_summary: {
+    title: string;
+    rule_template_count: number;
+    has_contraindication_notes: boolean;
+    markdown_chars: number;
+  };
+  validation_result: string;
+  validation_messages: string[];
+  auto_sandbox_passed: boolean;
+};
+
 export type KbDocument = {
   doc_id: string;
   doc_title: string;
@@ -193,6 +259,31 @@ export type SandboxRunResult = {
   evidence_hits: Record<string, unknown>[];
   warnings: string[];
   hard_blockers: string[];
+};
+
+export type AuditItem = {
+  run_id: string;
+  case_id: string;
+  status: RunStatus;
+  started_at?: string | null;
+  ended_at?: string | null;
+  skill_version: string[];
+  kb_snapshot_id?: string | null;
+  model_name?: string | null;
+  prompt_hash?: string | null;
+  retrieval_trace_id?: string | null;
+  retrieval_trace_count?: number;
+  insufficient_judgement_count?: number | null;
+  evidence_link_rate?: number | null;
+  error_type?: string | null;
+  finding_count?: number;
+};
+
+export type AuditQuery = {
+  status?: RunStatus | "";
+  skill_id?: string;
+  date_from?: string;
+  date_to?: string;
 };
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
@@ -262,10 +353,17 @@ async function requestFormData<T>(path: string, formData: FormData): Promise<T> 
     body: formData
   });
 
-  const payload = (await response.json()) as ApiEnvelope<T>;
+  let payload: ApiEnvelope<T> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<T>;
+  } catch {
+    payload = null;
+  }
+
   if (!response.ok || !payload?.success) {
     const fallback = response.statusText || "request failed";
-    throw new Error(payload?.error?.message || fallback);
+    const message = payload?.error?.message || (payload as unknown as { detail?: string })?.detail || fallback;
+    throw new Error(message);
   }
 
   return payload.data;
@@ -312,7 +410,7 @@ export async function retryReview(runId: string, reason = "manual_retry"): Promi
   });
 }
 
-export async function downloadReviewReport(runId: string, format: "pdf" | "markdown"): Promise<Blob> {
+export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
   const response = await fetch(`${API_BASE}/reviews/${runId}/export?format=${format}`);
   if (!response.ok) {
     throw new Error(`download failed: ${response.status}`);
@@ -335,6 +433,30 @@ export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export async function importSkillFromMarkdown(
+  file: File,
+  options?: ImportMarkdownSkillOptions
+): Promise<ImportMarkdownSkillResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (options?.skill_name) {
+    formData.append("skill_name", options.skill_name);
+  }
+  if (options?.skill_code) {
+    formData.append("skill_code", options.skill_code);
+  }
+  if (options?.skill_category) {
+    formData.append("skill_category", options.skill_category);
+  }
+  if (options?.applicable_review_type) {
+    formData.append("applicable_review_type", options.applicable_review_type);
+  }
+  if (options?.version_label) {
+    formData.append("version_label", options.version_label);
+  }
+  return requestFormData<ImportMarkdownSkillResult>("/skills/import-markdown", formData);
 }
 
 export async function getSkillDetail(skillId: string): Promise<SkillItem> {
@@ -422,6 +544,32 @@ export async function listKbDocuments(): Promise<KbDocument[]> {
   return requestJson<KbDocument[]>("/kb/documents");
 }
 
+export async function reparseKbDocument(docId: string): Promise<{
+  doc_id: string;
+  doc_title: string;
+  chunk_count: number;
+  parse_status: string;
+  total_pages: number;
+  ocr_pages: number;
+}> {
+  return requestJson(`/kb/documents/${docId}/reparse`, {
+    method: "POST",
+    body: JSON.stringify({})
+  });
+}
+
+export async function reindexKbDocument(docId: string): Promise<{
+  doc_id: string;
+  doc_title: string;
+  chunk_count: number;
+  index_status: string;
+}> {
+  return requestJson(`/kb/documents/${docId}/reindex`, {
+    method: "POST",
+    body: JSON.stringify({})
+  });
+}
+
 export async function bindKbDocuments(
   skillId: string,
   payload: { document_ids: string[]; binding_scope: "global" | "specific_skill" }
@@ -437,4 +585,15 @@ export async function createSandboxRun(payload: SandboxRunPayload): Promise<Sand
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {
+  return requestJson<AuditItem[]>(
+    withQuery("/audits", {
+      status: query?.status,
+      skill_id: query?.skill_id,
+      date_from: query?.date_from,
+      date_to: query?.date_to
+    })
+  );
 }

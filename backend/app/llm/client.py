@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import time
 import urllib.request
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Type
+from urllib.error import HTTPError, URLError
 
 from pydantic import BaseModel, ValidationError
 
@@ -41,6 +44,17 @@ def _extract_reasoning_details(message: Dict[str, Any]) -> List[str]:
     return details
 
 
+def _task_max_tokens(task_name: str, default_value: int) -> int:
+    caps = {
+        "extract_patient_facts": 700,
+        "rerank_evidence": 420,
+        "assess_medication_finding": 700,
+        "generate_report": 700,
+    }
+    cap = caps.get(task_name, default_value)
+    return max(200, min(default_value, cap))
+
+
 class LLMClient:
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -70,25 +84,46 @@ class LLMClient:
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
         reasoning_details: List[str] = []
+        llm_mode = "mock"
+        remote_error: Optional[str] = None
 
-        if not self.settings.llm_enabled or self.settings.llm_mock_mode or not self.settings.llm_api_key:
+        if not self.settings.llm_enabled or self.settings.llm_mock_mode:
             raw = self._mock_response(task_name, context)
             tool_calls = [{"name": tool, "source": "mock"} for tool in allowed_tools]
+        elif not self.settings.llm_api_key:
+            raw = self._mock_response(task_name, context)
+            tool_calls = [{"name": tool, "source": "mock_no_key"} for tool in allowed_tools]
+            tool_calls.append({"name": "missing_api_key_fallback", "source": "local"})
+            llm_mode = "mock_no_key"
         else:
-            raw, tool_calls, reasoning_details = self._remote_response(
-                task_name=task_name,
-                context=context,
-                system_prompt=system_prompt,
-                task_prompt=task_prompt,
-                template_prompt=template_prompt,
-                allowed_tools=allowed_tools,
-            )
+            try:
+                raw, tool_calls, reasoning_details = self._remote_response(
+                    task_name=task_name,
+                    context=context,
+                    system_prompt=system_prompt,
+                    task_prompt=task_prompt,
+                    template_prompt=template_prompt,
+                    allowed_tools=allowed_tools,
+                )
+                llm_mode = "remote"
+            except Exception as exc:  # noqa: BLE001
+                remote_error = f"{type(exc).__name__}: {str(exc)[:280]}"
+                raw = self._mock_response(task_name, context)
+                tool_calls = [{"name": tool, "source": "mock_fallback"} for tool in allowed_tools]
+                tool_calls.append({"name": "remote_call_fallback", "source": "local"})
+                llm_mode = "remote_fallback"
 
+        validation_error: Optional[str] = None
         try:
             parsed = output_model.model_validate(raw).model_dump()
-        except ValidationError:
+        except (ValidationError, TypeError, ValueError) as exc:
+            validation_error = f"{type(exc).__name__}: {str(exc)[:280]}"
             fallback = self._mock_response(task_name, context)
-            parsed = output_model.model_validate(fallback).model_dump()
+            try:
+                parsed = output_model.model_validate(fallback).model_dump()
+            except (ValidationError, TypeError, ValueError):
+                # Last-resort safe shape to avoid failing the entire workflow.
+                parsed = output_model.model_construct().model_dump()
             tool_calls.append({"name": "schema_fallback", "source": "local"})
 
         meta = {
@@ -99,7 +134,12 @@ class LLMClient:
             "tool_calls": tool_calls,
             "allowed_tools": allowed_tools,
             "reasoning_details": reasoning_details,
+            "llm_mode": llm_mode,
         }
+        if remote_error:
+            meta["remote_error"] = remote_error
+        if validation_error:
+            meta["validation_error"] = validation_error
         return parsed, meta
 
     def _remote_response(
@@ -135,7 +175,7 @@ class LLMClient:
             ],
             "temperature": self.settings.llm_temperature,
             "top_p": self.settings.llm_top_p,
-            "max_tokens": self.settings.llm_max_tokens,
+            "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
             "response_format": {"type": "json_object"},
         }
         if self.settings.llm_reasoning_split:
@@ -144,18 +184,36 @@ class LLMClient:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
-        req = urllib.request.Request(
-            url=_chat_completions_url(self.settings.llm_api_base),
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.settings.llm_api_key}",
-            },
-            method="POST",
-        )
+        payload_bytes = json.dumps(payload).encode("utf-8")
+        url = _chat_completions_url(self.settings.llm_api_base)
+        last_error: Optional[Exception] = None
+        attempts = max(1, self.settings.llm_retry_attempts + 1)
+        body: Dict[str, Any] = {}
 
-        with urllib.request.urlopen(req, timeout=self.settings.llm_timeout_seconds) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+        for attempt in range(attempts):
+            req = urllib.request.Request(
+                url=url,
+                data=payload_bytes,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.settings.llm_api_key}",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.settings.llm_timeout_seconds) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                last_error = None
+                break
+            except (TimeoutError, URLError, HTTPError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if attempt >= attempts - 1:
+                    break
+                backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                time.sleep(min(backoff, 4.0))
+
+        if last_error is not None:
+            raise last_error
 
         message = body.get("choices", [{}])[0].get("message", {})
         content = message.get("content")
@@ -182,18 +240,39 @@ class LLMClient:
         if task_name == "extract_patient_facts":
             patient_ctx = context.get("patient_context", {})
             parsed_text = context.get("parsed_text", "")
-            manual_notes = patient_ctx.get("manual_notes")
+
             chief = patient_ctx.get("chief_complaint")
+            chief_match = re.search(r"(?:主诉|现病史主诉)\s*[:：]\s*([^\n。]{4,120})", parsed_text)
+            if not chief and chief_match:
+                chief = chief_match.group(1).strip()
+
+            known_allergies = patient_ctx.get("known_allergies")
+            allergy_match = re.search(r"(?:过敏史|药物过敏史|药物过敏)\s*[:：]\s*([^\n。；]{1,120})", parsed_text)
+            if not known_allergies and allergy_match:
+                known_allergies = allergy_match.group(1).strip()
+
+            comorbidities = list(patient_ctx.get("comorbidities", []))
+            for keyword in ["高血压", "糖尿病", "冠心病", "房颤", "慢阻肺", "慢性肾病", "脑梗", "卒中"]:
+                if keyword in parsed_text and keyword not in comorbidities:
+                    comorbidities.append(keyword if keyword != "脑梗" else "脑卒中")
+
+            manual_notes = patient_ctx.get("manual_notes")
+            if not manual_notes:
+                compact = re.sub(r"\s+", " ", parsed_text).strip()
+                manual_notes = compact[:240] if len(compact) >= 30 else None
+
             missing: List[str] = []
             if not manual_notes:
                 missing.append("manual_notes")
             if not chief:
                 missing.append("chief_complaint")
+            if len(re.findall(r"[A-Za-z0-9\u4e00-\u9fff]", parsed_text)) < 120:
+                missing.append("document_text")
             return {
                 "manual_notes": manual_notes,
                 "chief_complaint": chief,
-                "known_allergies": patient_ctx.get("known_allergies"),
-                "comorbidities": patient_ctx.get("comorbidities", []),
+                "known_allergies": known_allergies,
+                "comorbidities": comorbidities,
                 "text_length": len(parsed_text),
                 "missing_fields": missing,
             }
@@ -209,19 +288,120 @@ class LLMClient:
         if task_name == "generate_report":
             findings = context.get("findings", [])
             blocked = bool(context.get("blocked", False))
+            final_outcome = context.get("final_outcome")
             if blocked:
                 return {
                     "overall_summary": "检测到无证据结论，报告被阻断。",
                     "overall_risk_level": "high",
+                }
+            if final_outcome == "insufficient_info":
+                return {
+                    "overall_summary": "当前输入信息不足，仅输出“信息不足”结论；未产生可发布的用药判断。",
+                    "overall_risk_level": "low",
                 }
             if not findings:
                 return {
                     "overall_summary": "未发现明确规则命中，建议人工复核。",
                     "overall_risk_level": "low",
                 }
+            counts = {"reasonable": 0, "unreasonable": 0, "to_verify": 0, "insufficient_info": 0}
+            for item in findings:
+                key = str(item.get("finding_type") or "").strip()
+                if key in counts:
+                    counts[key] += 1
             return {
-                "overall_summary": f"已生成 {len(findings)} 条结构化结论并完成证据绑定。",
-                "overall_risk_level": "medium",
+                "overall_summary": (
+                    f"已生成 {len(findings)} 条结论：合理 {counts['reasonable']} 条，"
+                    f"不合理 {counts['unreasonable']} 条，待核验 {counts['to_verify']} 条。"
+                ),
+                "overall_risk_level": "high" if counts["unreasonable"] > 0 else "medium",
+            }
+
+        if task_name == "assess_medication_finding":
+            finding = context.get("finding", {}) or {}
+            patient = context.get("patient_summary", {}) or {}
+            evidence = context.get("evidence", []) or []
+
+            medication = str(finding.get("target_medication") or "").strip()
+            subject = str(finding.get("finding_subject") or medication or "该检查点").strip()
+            allergies = str(patient.get("known_allergies") or "").strip()
+            has_kb = any(str(item.get("source_scope") or "").lower() == "kb" for item in evidence)
+            has_case = any(str(item.get("source_scope") or "").lower() == "case" for item in evidence)
+            kb_doc_titles = [str(item.get("doc_title") or "") for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
+            kb_doc = kb_doc_titles[0] if kb_doc_titles else "知识库指南"
+
+            case_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "case"]
+            kb_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
+            case_quote = " ".join(str((case_items[0] if case_items else {}).get("quote_text") or "").split())
+            kb_quote = " ".join(str((kb_items[0] if kb_items else {}).get("quote_text") or "").split())
+            related_meds = [str(item).strip() for item in finding.get("related_medications") or [] if str(item).strip()]
+            regimen = "、".join([medication] + [item for item in related_meds if item and item != medication]) if medication else (subject or "当前方案")
+
+            def _compact_text(value: str, max_len: int = 120) -> str:
+                text = " ".join(str(value or "").split())
+                if len(text) > max_len:
+                    return text[:max_len] + "..."
+                return text
+
+            def _contains_any(value: str, tokens: List[str]) -> bool:
+                lowered = str(value or "").lower()
+                return any(token.lower() in lowered for token in tokens)
+
+            allergy_conflict = bool(
+                medication
+                and allergies
+                and allergies not in {"无", "未见", "否认"}
+                and medication in allergies
+            )
+            bleed_signal = _contains_any(case_quote, ["出血", "黑便", "呕血", "潜血"])
+            antithrombotic = _contains_any(regimen, ["阿司匹林", "氯吡格雷", "替格瑞洛", "替罗非班", "肝素", "华法林", "沙班", "抗栓"])
+            kb_negative = _contains_any(kb_quote, ["禁忌", "不推荐", "慎用", "停用", "避免"])
+
+            if allergy_conflict:
+                return {
+                    "finding_type": "unreasonable",
+                    "risk_level": "high",
+                    "reasoning_path": (
+                        f"病历显示过敏史“{_compact_text(allergies, 60)}”，当前方案含“{regimen}”；"
+                        f"{kb_doc}条款提示相关药物应避免使用。该用药不合理，因为在已知过敏背景继续用药可触发超敏反应，存在严重安全风险。"
+                    ),
+                    "recommendation": f"立即停用/替换“{medication or subject}”，并依据 {kb_doc} 选择无交叉过敏风险替代方案。",
+                    "confidence_score": 0.88,
+                }
+
+            if bleed_signal and antithrombotic and kb_negative:
+                return {
+                    "finding_type": "unreasonable",
+                    "risk_level": "high",
+                    "reasoning_path": (
+                        f"病历提示“{_compact_text(case_quote, 70)}”，当前方案为“{regimen}”；"
+                        f"{kb_doc}指出“{_compact_text(kb_quote, 80)}”。该方案不合理，因为在出血风险阶段继续强化抗栓会进一步抑制止血，增加持续出血和再出血风险。"
+                    ),
+                    "recommendation": f"建议先降阶或暂停高强度抗栓，处理出血风险后再按 {kb_doc} 评估重启时机。",
+                    "confidence_score": 0.84,
+                }
+
+            if has_kb and has_case:
+                return {
+                    "finding_type": "reasonable",
+                    "risk_level": "medium",
+                    "reasoning_path": (
+                        f"病历证据显示“{_compact_text(case_quote, 70)}”，当前方案“{regimen}”与 {kb_doc} 条款“{_compact_text(kb_quote, 80)}”总体一致；"
+                        f"当前未见明确禁忌或风险失衡，判定为可接受。"
+                    ),
+                    "recommendation": f"维持现方案并继续按 {kb_doc} 核验“{subject}”相关适应证、剂量及疗程，持续监测不良反应。",
+                    "confidence_score": 0.74,
+                }
+
+            return {
+                "finding_type": "to_verify",
+                "risk_level": "medium",
+                "reasoning_path": (
+                    "当前证据不足以稳定定性：病历关键事实或指南条款命中不充分，"
+                    "尚无法解释该方案的获益-风险平衡，需要补充更直接的条款与关键检验指标。"
+                ),
+                "recommendation": "请补充与该检查点直接相关的指南条文、医嘱剂量与动态检验结果后复核。",
+                "confidence_score": 0.62,
             }
 
         if task_name == "compile_skill":

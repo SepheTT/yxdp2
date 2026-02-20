@@ -29,6 +29,7 @@ class RuntimeOptions(BaseModel):
     strict_mode: bool = True
     evidence_detail_level: Literal["brief", "full"] = "full"
     allow_insufficient_judgement: bool = True
+    selected_skill_ids: list[str] = Field(default_factory=list)
 
 
 class CreateReviewRequest(BaseModel):
@@ -65,12 +66,16 @@ class EvidenceItem(BaseModel):
     page_no: Optional[int] = None
     paragraph_id: Optional[str] = None
     quote_text: str
+    source_scope: Optional[str] = None
     retrieval_score: Optional[float] = None
 
 
 class FindingItem(BaseModel):
     finding_id: str
     finding_type: FindingType
+    medication_name: Optional[str] = None
+    conclusion_text: Optional[str] = None
+    citation_summary: list[str] = Field(default_factory=list)
     risk_level: Optional[RiskLevel] = None
     trigger_conditions: list[str] = Field(default_factory=list)
     reasoning_path: Optional[str] = None
@@ -80,17 +85,45 @@ class FindingItem(BaseModel):
     evidence: list[EvidenceItem] = Field(default_factory=list)
 
 
+class DoctorReportItem(BaseModel):
+    finding_id: str
+    finding_type: str
+    risk_level: Optional[RiskLevel] = None
+    problem: str
+    reason: str
+    plain_reason: Optional[str] = None
+    recommendation: str
+    case_condition: Optional[str] = None
+    regimen: Optional[str] = None
+    guideline_clause: Optional[str] = None
+    conflict_point: Optional[str] = None
+    case_evidence: list[str] = Field(default_factory=list)
+    kb_evidence: list[str] = Field(default_factory=list)
+
+
+class DoctorReport(BaseModel):
+    headline: str
+    counts: dict[str, int] = Field(default_factory=dict)
+    items: list[DoctorReportItem] = Field(default_factory=list)
+    markdown: str
+
+
 class ReviewDetailResponse(BaseModel):
     run_id: str
+    case_name: Optional[str] = None
+    patient_id_masked: Optional[str] = None
+    review_types: list[ReviewType] = Field(default_factory=list)
     status: RunStatus
     final_outcome: FinalOutcome
     overall_risk_level: Optional[RiskLevel] = None
     overall_summary: Optional[str] = None
+    errors: list[dict] = Field(default_factory=list)
     model_info: str
     skill_versions_used: list[str]
     kb_snapshot_id: Optional[str] = None
     findings: list[FindingItem]
+    doctor_report: Optional[DoctorReport] = None
 
 
 class ExportFormat(BaseModel):
-    format: Literal["pdf", "markdown"] = "markdown"
+    format: Literal["pdf", "markdown", "doctor_markdown"] = "markdown"
