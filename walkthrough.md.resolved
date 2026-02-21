@@ -1,0 +1,198 @@
+# 技术选型严苛评审报告
+
+## 评审范围
+
+对项目当前技术栈和 Phase 2 规划的逐项评审，重点回答：
+1. 当前选型有什么问题？
+2. Phase 2 的 QMD 和 OpenViking 是否对系统有帮助？
+
+---
+
+## 一、当前技术栈逐项评审
+
+### 1. LangGraph — ❌ 名不副实，建议重新审视
+
+**问题**：代码中没有使用 LangGraph 的任何特性。[workflow.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/graph/workflow.py) 是一个**纯顺序 Python 函数调用链**：
+
+```python
+state = ingest_case(state)
+state = parse_pdf(state)
+state = chunk_and_index(state)
+# ... 10 个函数顺序调用
+```
+
+这与 LangGraph 的核心价值（有向图、条件边、检查点、流式执行、并行分支）没有任何关系。你写的是一个 `try-except` 包裹的同步管线，不是 graph。
+
+**影响**：
+- 引入了 LangGraph 依赖但没有使用其任何能力
+- 文档一直强调"LangGraph 编排"，给读者造成误解
+- 如果未来真的需要并行/条件分支（如多 Skill 并行评估），当前代码结构无法直接扩展
+
+**建议**：
+- **方案 A**：如果流程确实是确定性顺序的，**去掉 LangGraph 依赖**，用简单的 pipeline 模式即可
+- **方案 B**：如果未来需要条件分支（如：某些 findings 走快速路径、某些走深度评估），**真正用 LangGraph 构建 StateGraph**，使用 `add_conditional_edges` 实现路由
+
+---
+
+### 2. Qwen3 32B（单模型策略） — ⚠️ 有风险但暂可接受
+
+**优点**：
+- 32B 参数量在医学文本理解上有不错的基线能力
+- 支持 tool calling 和结构化输出
+- 可本地部署，数据不外泄
+
+**问题**：
+- **单模型捆绑风险大**：Qwen3 32B 如果在某类病历上表现差，没有降级选项
+- **max_tokens 被硬编码限死**（700 tokens），对于需要详细临床推理的场景严重不足
+- **没有模型评估基准**：文档提到用 Langfuse + Ragas 做评估，但代码中完全没有集成
+
+**建议**：
+- 短期：将 max_tokens 至少提升到 1500-2000（临床推理需要空间）
+- 中期：抽象 LLM 接口支持多模型切换（如 Qwen3-72B、DeepSeek-V3 或 GPT-4o 作为对照）
+- 建立基准测试集（10-20 个有标准答案的病历），跑 A/B 对比
+
+---
+
+### 3. SQLite（开发）vs PostgreSQL（目标） — ❌ 严重隐患
+
+**问题**：
+- 整个代码库用的是 **原始 SQL 字符串拼接 + `sqlite3` 标准库**，没有 ORM
+- 代码中大量 SQLite 特有语法（如 `PRAGMA table_info`）
+- 迁移到 PostgreSQL 时基本需要重写所有 SQL
+- 没有数据库迁移工具（无 Alembic/Flyway）
+- **并发安全完全没考虑**：SQLite 单写者锁，多用户同时提交点评任务会串行阻塞
+
+**建议**：
+- 如果用户量 ≤5、开发阶段，SQLite 暂可接受
+- 用 SQLAlchemy Core（不一定用 ORM）统一 SQL 层，至少保证 SQL 方言兼容
+- 或者**现在就切 PostgreSQL**，用 Docker Compose 一键启动，避免后续迁移成本
+
+---
+
+### 4. FastAPI — ✅ 选型正确
+
+FastAPI 适合这类 API-first 的后端。异步支持好，Pydantic 集成天然。
+
+**小问题**：当前工作流是同步阻塞的（`ReviewWorkflow.run()` 在 HTTP 请求线程内同步执行），对于百页 PDF + 多次 LLM 调用（可能 2-5 分钟），前端会超时。
+
+**建议**：改为异步任务队列（Celery / ARQ / 甚至简单的 BackgroundTasks），API 立即返回 `run_id`，前端轮询状态。
+
+---
+
+### 5. Next.js + Ant Design — ✅ 可接受
+
+对于内部管理工具 + 药师工作台，这个选型没有大问题。Ant Design 组件丰富，表单/表格/详情页开箱即用。
+
+**小建议**：确认是否需要 SSR（Next.js 的核心价值）。如果只是 SPA，Vite + React 更轻量。
+
+---
+
+### 6. Docling + PaddleOCR + OCRmyPDF — ⚠️ 能力有但集成未完成
+
+[docling_parser.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/parsing/docling_parser.py) (424 行) 实际上已经有比较完整的解析链路：Docling → PyPDF fallback → PaddleOCR OCR fallback → textutil fallback。
+
+**问题**：解析能力是有的，但**上游没有把解析结果充分利用**（只传 4000 字给 LLM）。所以解决方案不是换解析器，而是改下游消费逻辑。
+
+---
+
+### 7. PostgreSQL FTS + Qdrant — ⚠️ 正确方向但是 placeholder
+
+PG 全文搜索 + Qdrant 向量检索是 RAG 的标准搭配。问题是：
+- `pg_qdrant_stack.py` 是 placeholder
+- `legacy_local` 模式下的 BM25 是内存中的简单关键词匹配
+- Embedding 模型没有配置（代码中未见 embedding 逻辑）
+
+**建议**：需要选择和集成 embedding 模型（如 `bge-large-zh-v1.5` 或 `gte-Qwen2-7B-instruct`），否则向量检索无法工作。
+
+---
+
+## 二、Phase 2 计划评审
+
+### Phase 2A：QMD（检索增强） — 🟡 方向对但时机未到
+
+**QMD 是什么**：一个本地混合搜索引擎，支持 BM25 + 向量语义搜索 + LLM 重排，可作为 MCP server 集成。
+
+**对系统的帮助**：
+- ✅ BM25 + 向量 + 重排的三路召回是当前系统需要的
+- ✅ 本地运行，数据不外泄，符合医疗场景
+- ✅ Smart chunking（按 markdown 语义切块）比固定字符切块好
+
+**但问题是**：
+
+> [!WARNING]
+> **你当前连基础的 PG+Qdrant 检索都没跑通，加 QMD 是"在空中建二楼"。**
+
+具体问题：
+1. 当前没有 embedding 模型，向量检索本身就是空的
+2. 当前 KB 文档切块后是否正确入库都没有验证
+3. QMD 作为"镜像层"需要从主库同步数据，增加了运维复杂度
+4. A/B 测试框架需要额外的评估基础设施
+
+**建议**：
+- **先把 Phase 1 的 PG+Qdrant 跑通**（接入 embedding 模型、验证 KB 检索质量）
+- 如果 PG+Qdrant 满足需求（命中率 ≥80%），就不需要 QMD
+- 如果需要提升，考虑直接替换而非镜像（镜像的复杂度被低估了）
+
+---
+
+### Phase 2B：OpenViking（资产治理） — 🔴 不建议引入
+
+**OpenViking 是什么**：字节跳动火山引擎开源的"上下文数据库"，用文件系统范式管理 AI Agent 的记忆/资源/技能，有 L0/L1/L2 三级上下文加载和目录递归检索。
+
+**文档中的定位**：治理 skills、资源、上下文目录，降低多病种扩展复杂度。
+
+**看起来很美，但严苛分析后不建议**：
+
+| 论点 | 分析 |
+|:---|:---|
+| "治理 skills 和 context" | 当前只有 4 种 review_type、数个 skills。SQLite/PG 的 [skills](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#471-516) + `skill_versions` 表完全够用，不需要文件系统范式 |
+| "降低扩展复杂度" | 扩展到新病种的复杂度在于：编写 Skill DSL + 绑定 KB 文档 + 验证。OpenViking 不解决这些核心复杂度 |
+| "L0/L1/L2 上下文加载" | 这解决的是 Agent 对话场景的 token 优化问题。你的系统是批处理管线（输入病历→输出报告），不需要渐进式上下文加载 |
+| "目录递归检索" | 你的检索需求是"病历 chunk → 指南 chunk"的跨域匹配，不是在层级目录中导航 |
+| "自动 session 管理" | 你的系统是无状态批处理（每次 run 独立），不需要跨会话记忆演化 |
+
+> [!CAUTION]
+> **OpenViking 解决的是"AI Agent 多轮对话中的上下文管理"问题。你的系统是"输入→处理→输出"的确定性管线。问题域完全不匹配。** 引入 OpenViking 会增加：一个新的学习曲线、一个新的运维组件、一套新的数据同步逻辑——但不解决任何当前痛点。
+
+---
+
+## 三、被忽视的关键选型
+
+### ❌ 缺失：Embedding 模型
+
+**当前代码中没有任何 embedding 逻辑**。无论用 Qdrant 还是 QMD，都需要一个中文医学领域的 embedding 模型。
+
+**建议**：
+- `bge-large-zh-v1.5`（1.3B，开源，中文效果好）
+- `gte-Qwen2-7B-instruct`（阿里，与 Qwen3 生态统一）
+- 或 Qwen3 32B 本身的 embedding（如果 API 支持）
+
+### ❌ 缺失：任务队列
+
+长时间任务（PDF解析+多次LLM调用）不应在 HTTP 请求线程中同步执行。
+
+### ❌ 缺失：评估框架
+
+文档提了 Langfuse + Ragas 但代码中零集成。没有评估就不知道改进是否有效。
+
+---
+
+## 总结建议
+
+| 技术 | 评审结果 | 建议 |
+|:---|:---|:---|
+| **LangGraph** | ❌ 未使用 | 真正用上或移除 |
+| **Qwen3 32B** | ⚠️ 可接受 | 提升 max_tokens，规划多模型 |
+| **SQLite** | ❌ 有隐患 | 切 PG 或至少统一 SQL 层 |
+| **FastAPI** | ✅ 正确 | 加异步任务队列 |
+| **Next.js + Ant Design** | ✅ 正确 | 无需改动 |
+| **Docling/PaddleOCR** | ⚠️ 能力有 | 改下游消费逻辑 |
+| **PG+Qdrant** | ⚠️ placeholder | 先跑通基础检索 |
+| **Phase 2A: QMD** | 🟡 方向对 | 先跑通 Phase 1 再考虑 |
+| **Phase 2B: OpenViking** | 🔴 不建议 | 问题域不匹配，不引入 |
+| **Embedding 模型** | ❌ 缺失 | 必须选择并集成 |
+| **任务队列** | ❌ 缺失 | 必须加 |
+| **评估框架** | ❌ 缺失 | 必须集成 Langfuse/Ragas |
+
+> [!IMPORTANT]
+> **最高优先级不是引入新组件，而是让现有组件真正工作起来。** 当前的 LangGraph、Qdrant、Langfuse 都是写在文档里但没有真正集成的"纸上技术"。把这些先做实，远比引入 QMD/OpenViking 有价值。

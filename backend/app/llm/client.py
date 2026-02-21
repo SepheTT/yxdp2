@@ -46,10 +46,12 @@ def _extract_reasoning_details(message: Dict[str, Any]) -> List[str]:
 
 def _task_max_tokens(task_name: str, default_value: int) -> int:
     caps = {
-        "extract_patient_facts": 700,
-        "rerank_evidence": 420,
-        "assess_medication_finding": 700,
-        "generate_report": 700,
+        "extract_patient_facts": 1200,
+        "extract_segment_facts": 1500,
+        "rerank_evidence": 600,
+        "assess_medication_finding": 1500,
+        "skill_reasoning": 2500,
+        "generate_report": 1200,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))

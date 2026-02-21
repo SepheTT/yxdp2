@@ -14,6 +14,15 @@ services:
     volumes:
       - ./infra/postgres:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7-alpine
+    container_name: pharmacy_review_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./infra/redis:/data
+    command: redis-server --appendonly yes
+
   qdrant:
     image: qdrant/qdrant:v1.11.0
     container_name: pharmacy_review_qdrant

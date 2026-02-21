@@ -320,11 +320,29 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
         target_medication = _extract_medication_name(finding)
         trigger_terms = _extract_short_tokens([str(item) for item in (finding.get("trigger_conditions") or [])], limit=10)
         focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
-        query_terms.extend(trigger_terms)
-        query_terms.extend(focus_terms)
+
+        # Phase 3: Use LLM-generated evidence queries from skill reasoning
+        evidence_queries = finding.get("evidence_queries") or []
+        if evidence_queries:
+            query_terms.extend(evidence_queries)
+        else:
+            # Fallback: use trigger/focus terms + review-type-specific terms
+            query_terms.extend(trigger_terms)
+            query_terms.extend(focus_terms)
+
         if target_medication:
             query_terms.extend(_medication_aliases(target_medication))
-        query_terms.extend(["脑卒中", "指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"])
+
+        # Review-type-specific fallback terms (replacing hardcoded "脑卒中" for all types)
+        review_type = finding.get("review_type", "")
+        _REVIEW_TYPE_TERMS = {
+            "stroke_medication_review": ["脑卒中", "缺血性卒中", "脑血管", "抗血小板", "抗凝"],
+            "pneumonia_medication_review": ["肺炎", "社区获得性肺炎", "抗感染", "抗菌药"],
+            "ppi_medication_review": ["质子泵抑制剂", "PPI", "抑酸", "胃食管反流"],
+            "antibiotic_medication_review": ["抗菌药", "抗生素", "抗感染", "耐药"],
+        }
+        if not evidence_queries:
+            query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
         query = " ".join(_normalize_query_terms(query_terms)).strip()
         if len(query) > 220:
             query = query[:220]

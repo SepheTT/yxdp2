@@ -41,6 +41,16 @@ class Settings:
     qdrant_api_key: str
     qdrant_collection: str
     qdrant_timeout_seconds: int
+    embedding_model_name: str
+    embedding_api_base: str
+    embedding_api_key: str
+    embedding_dim: int
+    embedding_timeout_seconds: int
+    redis_url: str
+    langfuse_enabled: bool
+    langfuse_public_key: str
+    langfuse_secret_key: str
+    langfuse_host: str
     cors_allow_origins: tuple[str, ...]
 
 
@@ -162,6 +172,16 @@ def get_settings() -> Settings:
         qdrant_api_key=os.getenv("QDRANT_API_KEY", "").strip(),
         qdrant_collection=os.getenv("QDRANT_COLLECTION", "pharmacy_review_chunks").strip() or "pharmacy_review_chunks",
         qdrant_timeout_seconds=int(os.getenv("QDRANT_TIMEOUT_SECONDS", "10")),
+        embedding_model_name=os.getenv("EMBEDDING_MODEL_NAME", "qwen3-embedding"),
+        embedding_api_base=os.getenv("EMBEDDING_API_BASE", "").strip(),
+        embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
+        embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),
+        embedding_timeout_seconds=int(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "30")),
+        redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
+        langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
+        langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),
+        langfuse_host=os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com").strip(),
         cors_allow_origins=tuple(
             origin.strip()
             for origin in os.getenv(

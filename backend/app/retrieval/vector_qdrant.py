@@ -10,8 +10,17 @@ import urllib.request
 from typing import Any
 
 from app.core.config import get_settings
+from app.llm.embedding import embed_single
 
-EMBED_DIM = 256
+
+def _get_embed_dim() -> int:
+    try:
+        return get_settings().embedding_dim
+    except Exception:
+        return 1024
+
+
+EMBED_DIM = None  # lazily resolved
 _QDRANT_READY: set[str] = set()
 
 
@@ -26,15 +35,8 @@ def _tokenize(text: str) -> list[str]:
 
 
 def _embed(text: str) -> list[float]:
-    vector = [0.0] * EMBED_DIM
-    for token in _tokenize(text):
-        idx = hash(token) % EMBED_DIM
-        vector[idx] += 1.0
-
-    norm = math.sqrt(sum(x * x for x in vector))
-    if norm <= 1e-12:
-        return vector
-    return [x / norm for x in vector]
+    """Generate embedding via Qwen3-Embedding (or hash fallback)."""
+    return embed_single(text)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -94,7 +96,8 @@ def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
         return True
 
     on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
-    payload = {"vectors": {"size": EMBED_DIM, "distance": "Cosine", "on_disk": on_disk}}
+    dim = _get_embed_dim()
+    payload = {"vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk}}
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)

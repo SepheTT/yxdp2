@@ -1,7 +1,18 @@
+"""Review workflow using LangGraph StateGraph.
+
+Replaces the linear ReviewWorkflow class with a true graph-based
+execution model using LangGraph's StateGraph. This enables:
+- Conditional branching (early exit on blocked/insufficient_info)
+- Explicit node dependency visualization
+- Future: parallel execution, checkpointing, streaming
+"""
 from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timezone
+from typing import Literal
+
+from langgraph.graph import END, StateGraph
 
 from app.core.database import execute, utc_now_iso
 from app.graph.nodes.audit_persist import audit_persist
@@ -15,16 +26,131 @@ from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
-from app.graph.nodes.run_rule_engine import run_rule_engine
+from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
+from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
 from app.graph.state import GraphState
 
 
+# ─── Node wrappers ───────────────────────────────────────────────────
+# LangGraph nodes receive and return the state dict.
+# Nodes that need the DB connection get it injected via closure.
+
+def _make_blocked_report(message: str) -> dict:
+    return {
+        "final_outcome": "normal",
+        "overall_summary": message,
+        "overall_risk_level": "high",
+        "findings": [],
+    }
+
+
+def _check_ingest_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
+def _check_skills_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
+def _node_set_blocked_ingest(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("输入校验失败，任务阻断。")
+    return state
+
+
+def _node_set_blocked_skills(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("缺少已发布 skill，任务阻断。")
+    return state
+
+
+def _node_set_error_report(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("流程执行失败。")
+    return state
+
+
+# ─── Workflow Builder ────────────────────────────────────────────────
+
 class ReviewWorkflow:
+    """LangGraph-based review workflow.
+
+    Usage:
+        wf = ReviewWorkflow(conn)
+        final_state = wf.run(state)
+    """
+
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
+        self._graph = self._build_graph()
+
+    def _build_graph(self) -> StateGraph:
+        conn = self.conn
+
+        # Create node functions with conn closure
+        def node_load_skill_version(state: GraphState) -> GraphState:
+            return load_skill_version(state, conn)
+
+        def node_retrieve_evidence(state: GraphState) -> GraphState:
+            return retrieve_evidence(state, conn)
+
+        def node_finalize(state: GraphState) -> GraphState:
+            self._persist_findings(state)
+            audit_persist(state, conn)
+            return finalize_run(state, conn, self._started_at)
+
+        # Build the graph
+        graph = StateGraph(GraphState)
+
+        # Add nodes
+        graph.add_node("ingest_case", ingest_case)
+        graph.add_node("blocked_ingest", _node_set_blocked_ingest)
+        graph.add_node("parse_pdf", parse_pdf)
+        graph.add_node("chunk_and_index", chunk_and_index)
+        graph.add_node("extract_patient_facts", extract_patient_facts)
+        graph.add_node("load_skill_version", node_load_skill_version)
+        graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("run_skill_reasoning", run_skill_reasoning)
+        graph.add_node("retrieve_evidence", node_retrieve_evidence)
+        graph.add_node("bind_evidence", bind_evidence_node)
+        graph.add_node("assess_findings", assess_findings_with_llm)
+        graph.add_node("generate_report", generate_report)
+        graph.add_node("finalize", node_finalize)
+
+        # Set entry point
+        graph.set_entry_point("ingest_case")
+
+        # Add edges with conditional branching
+        graph.add_conditional_edges(
+            "ingest_case",
+            _check_ingest_blocked,
+            {"blocked": "blocked_ingest", "continue": "parse_pdf"},
+        )
+        graph.add_edge("blocked_ingest", "finalize")
+
+        graph.add_edge("parse_pdf", "chunk_and_index")
+        graph.add_edge("chunk_and_index", "extract_patient_facts")
+        graph.add_edge("extract_patient_facts", "load_skill_version")
+
+        graph.add_conditional_edges(
+            "load_skill_version",
+            _check_skills_blocked,
+            {"blocked": "blocked_skills", "continue": "run_skill_reasoning"},
+        )
+        graph.add_edge("blocked_skills", "finalize")
+
+        graph.add_edge("run_skill_reasoning", "retrieve_evidence")
+        graph.add_edge("retrieve_evidence", "bind_evidence")
+        graph.add_edge("bind_evidence", "assess_findings")
+        graph.add_edge("assess_findings", "generate_report")
+        graph.add_edge("generate_report", "finalize")
+        graph.add_edge("finalize", END)
+
+        return graph
 
     def run(self, state: GraphState) -> GraphState:
-        started_at = datetime.now(timezone.utc)
+        self._started_at = datetime.now(timezone.utc)
         execute(
             self.conn,
             "UPDATE review_runs SET status = ?, started_at = ? WHERE run_id = ?",
@@ -32,52 +158,16 @@ class ReviewWorkflow:
         )
 
         try:
-            state = ingest_case(state)
-            if state.get("flags", {}).get("blocked"):
-                state["report"] = {
-                    "final_outcome": "normal",
-                    "overall_summary": "输入校验失败，任务阻断。",
-                    "overall_risk_level": "high",
-                    "findings": [],
-                }
-                return self._finalize(state, started_at)
-
-            state = parse_pdf(state)
-            state = chunk_and_index(state)
-            state = extract_patient_facts(state)
-            state = load_skill_version(state, self.conn)
-
-            if state.get("flags", {}).get("blocked"):
-                state["report"] = {
-                    "final_outcome": "normal",
-                    "overall_summary": "缺少已发布 skill，任务阻断。",
-                    "overall_risk_level": "high",
-                    "findings": [],
-                }
-                return self._finalize(state, started_at)
-
-            state = run_rule_engine(state)
-            state = retrieve_evidence(state, self.conn)
-            state = bind_evidence_node(state)
-            state = assess_findings_with_llm(state)
-            state = generate_report(state)
-
-            return self._finalize(state, started_at)
+            compiled = self._graph.compile()
+            final_state = compiled.invoke(state)
+            return final_state
         except Exception as exc:  # noqa: BLE001
             state.setdefault("errors", []).append({"node": "workflow", "message": str(exc)})
             state.setdefault("flags", {})
-            state["report"] = {
-                "final_outcome": "normal",
-                "overall_summary": "流程执行失败。",
-                "overall_risk_level": "high",
-                "findings": [],
-            }
-            return self._finalize(state, started_at)
-
-    def _finalize(self, state: GraphState, started_at: datetime) -> GraphState:
-        self._persist_findings(state)
-        audit_persist(state, self.conn)
-        return finalize_run(state, self.conn, started_at)
+            state["report"] = _make_blocked_report("流程执行失败。")
+            self._persist_findings(state)
+            audit_persist(state, self.conn)
+            return finalize_run(state, self.conn, self._started_at)
 
     def _persist_findings(self, state: GraphState) -> None:
         import uuid

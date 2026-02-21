@@ -1,0 +1,290 @@
+"""PostgreSQL data access layer using SQLAlchemy Core.
+
+Provides async engine, table definitions, and helper functions.
+The existing sqlite-based database.py is kept for backward compatibility
+during migration. New code should prefer this module.
+
+Usage:
+    from app.core.database_pg import get_engine, tables
+    engine = get_engine()
+    async with engine.begin() as conn:
+        result = await conn.execute(tables.review_runs.select())
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Any, Optional
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    create_engine,
+)
+from sqlalchemy.engine import Engine
+
+from app.core.config import get_settings
+
+metadata = MetaData()
+
+# ─── Table Definitions ───────────────────────────────────────────────
+
+files = Table(
+    "files",
+    metadata,
+    Column("file_id", String, primary_key=True),
+    Column("original_name", String, nullable=False),
+    Column("stored_path", String, nullable=False),
+    Column("file_sha256", String, nullable=False),
+    Column("file_size_bytes", Integer, nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
+skills = Table(
+    "skills",
+    metadata,
+    Column("skill_id", String, primary_key=True),
+    Column("skill_name", String, nullable=False),
+    Column("skill_code", String, nullable=False, unique=True),
+    Column("skill_category", String, nullable=False),
+    Column("applicable_review_type", String, nullable=False),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("updated_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+skill_versions = Table(
+    "skill_versions",
+    metadata,
+    Column("skill_version_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("version_label", String, nullable=False),
+    Column("clinical_intent", Text),
+    Column("logic_notes", Text),
+    Column("contraindication_notes", Text),
+    Column("input_schema_json", Text),
+    Column("output_schema_json", Text),
+    Column("rule_templates_json", Text),
+    Column("risk_mapping_rules_json", Text),
+    Column("compiled_dsl_json", Text),
+    Column("validation_result", String),
+    Column("validation_messages_json", Text),
+    Column("is_published", Integer, nullable=False, server_default="0"),
+    Column("release_note", Text),
+    Column("created_at", String, nullable=False),
+    Index("idx_skill_versions_skill_id", "skill_id"),
+)
+
+kb_documents = Table(
+    "kb_documents",
+    metadata,
+    Column("doc_id", String, primary_key=True),
+    Column("doc_title", String, nullable=False),
+    Column("doc_type", String, nullable=False),
+    Column("version_label", String),
+    Column("effective_date", String),
+    Column("source_file_id", String, ForeignKey("files.file_id")),
+    Column("upload_status", String, nullable=False),
+    Column("parse_status", String, nullable=False),
+    Column("index_status", String, nullable=False),
+    Column("total_pages", Integer),
+    Column("ocr_pages", Integer),
+    Column("parse_failed_pages", Integer),
+    Column("quality_score", Float),
+    Column("created_at", String, nullable=False),
+)
+
+kb_chunks = Table(
+    "kb_chunks",
+    metadata,
+    Column("kb_chunk_id", String, primary_key=True),
+    Column("doc_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("chunk_order", Integer, nullable=False),
+    Column("page_no", Integer),
+    Column("paragraph_id", String),
+    Column("chunk_text", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_kb_chunks_doc_id", "doc_id"),
+    Index("idx_kb_chunks_doc_order", "doc_id", "chunk_order"),
+)
+
+skill_kb_bindings = Table(
+    "skill_kb_bindings",
+    metadata,
+    Column("binding_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("doc_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("binding_scope", String, nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
+review_cases = Table(
+    "review_cases",
+    metadata,
+    Column("case_id", String, primary_key=True),
+    Column("case_name", String, nullable=False),
+    Column("patient_id_masked", String, nullable=False),
+    Column("source_type", String),
+    Column("visit_date", String),
+    Column("patient_context_json", Text),
+    Column("created_at", String, nullable=False),
+)
+
+review_case_files = Table(
+    "review_case_files",
+    metadata,
+    Column("case_file_id", String, primary_key=True),
+    Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
+    Column("file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
+review_runs = Table(
+    "review_runs",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
+    Column("review_types_json", Text, nullable=False),
+    Column("status", String, nullable=False),
+    Column("final_outcome", String, nullable=False, server_default="normal"),
+    Column("runtime_options_json", Text),
+    Column("overall_risk_level", String),
+    Column("overall_summary", Text),
+    Column("error_text", Text),
+    Column("started_at", String),
+    Column("ended_at", String),
+    Column("duration_ms", Integer),
+    Column("created_at", String, nullable=False),
+    Index("idx_review_runs_created_at", "created_at"),
+)
+
+findings = Table(
+    "findings",
+    metadata,
+    Column("finding_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("finding_type", String, nullable=False),
+    Column("risk_level", String),
+    Column("trigger_conditions_json", Text),
+    Column("reasoning_path", Text),
+    Column("recommendation", Text),
+    Column("confidence_score", Float),
+    Column("blocked", Integer, nullable=False, server_default="0"),
+    Column("created_at", String, nullable=False),
+    Index("idx_findings_run_id", "run_id"),
+)
+
+evidence_links = Table(
+    "evidence_links",
+    metadata,
+    Column("evidence_id", String, primary_key=True),
+    Column("finding_id", String, ForeignKey("findings.finding_id"), nullable=False),
+    Column("doc_title", String),
+    Column("doc_version", String),
+    Column("page_no", Integer),
+    Column("paragraph_id", String),
+    Column("quote_text", Text),
+    Column("source_scope", String),
+    Column("retrieval_score", Float),
+    Column("created_at", String, nullable=False),
+    Index("idx_evidence_links_finding_id", "finding_id"),
+)
+
+audit_runs = Table(
+    "audit_runs",
+    metadata,
+    Column("audit_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("skill_version_bundle_json", Text, nullable=False),
+    Column("kb_snapshot_id", String, nullable=False),
+    Column("model_name", String, nullable=False),
+    Column("model_version", String),
+    Column("prompt_hash", String),
+    Column("retrieval_trace_json", Text),
+    Column("final_report_hash", String),
+    Column("insufficient_judgement_count", Integer, nullable=False, server_default="0"),
+    Column("evidence_link_rate", Float),
+    Column("error_type", String),
+    Column("created_at", String, nullable=False),
+    Index("idx_audit_runs_run_id", "run_id"),
+)
+
+sandbox_runs = Table(
+    "sandbox_runs",
+    metadata,
+    Column("sandbox_run_id", String, primary_key=True),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
+    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("kb_snapshot_id", String),
+    Column("run_mode", String, nullable=False),
+    Column("passed", Integer, nullable=False),
+    Column("response_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_sandbox_runs_skill_version_id", "skill_version_id"),
+)
+
+
+# ─── Engine Management ───────────────────────────────────────────────
+
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    """Get or create the SQLAlchemy engine.
+
+    Uses PG_DSN from config if available, otherwise falls back to SQLite.
+    """
+    settings = get_settings()
+    pg_dsn = settings.pg_dsn
+
+    if pg_dsn and pg_dsn.startswith("postgresql"):
+        return create_engine(
+            pg_dsn,
+            pool_size=5,
+            max_overflow=10,
+            pool_pre_ping=True,
+            echo=False,
+        )
+
+    # Fallback to SQLite for dev/test
+    sqlite_url = f"sqlite:///{settings.sqlite_path}"
+    return create_engine(sqlite_url, echo=False)
+
+
+def init_pg_tables() -> None:
+    """Create all tables in the database if they don't exist."""
+    engine = get_engine()
+    metadata.create_all(engine)
+
+
+# ─── Convenience Helpers ─────────────────────────────────────────────
+
+def pg_fetch_all(query: Any, params: Optional[dict] = None) -> list[dict[str, Any]]:
+    """Execute a SELECT query and return all rows as dicts."""
+    engine = get_engine()
+    with engine.connect() as conn:
+        result = conn.execute(query, params or {})
+        return [dict(row._mapping) for row in result]
+
+
+def pg_fetch_one(query: Any, params: Optional[dict] = None) -> Optional[dict[str, Any]]:
+    """Execute a SELECT query and return a single row as dict."""
+    engine = get_engine()
+    with engine.connect() as conn:
+        result = conn.execute(query, params or {})
+        row = result.fetchone()
+        return dict(row._mapping) if row else None
+
+
+def pg_execute(query: Any, params: Optional[dict] = None) -> None:
+    """Execute an INSERT/UPDATE/DELETE query."""
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(query, params or {})

@@ -1,0 +1,64 @@
+"""ARQ worker for asynchronous review processing.
+
+Usage:
+    arq app.worker.WorkerSettings
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import sqlite3
+from typing import Any
+
+from arq.connections import RedisSettings
+
+from app.core.config import get_settings
+from app.core.database import get_conn
+from app.graph.state import GraphState
+from app.graph.workflow import ReviewWorkflow
+from app.services.review_service import _build_workflow_state
+
+logger = logging.getLogger(__name__)
+
+
+async def run_review_task(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
+    """Execute the full review workflow asynchronously.
+
+    This runs in the ARQ worker process, outside the HTTP request lifecycle.
+    """
+    logger.info("Starting review workflow for run_id=%s", run_id)
+
+    def _execute_sync(rid: str) -> dict[str, Any]:
+        with get_conn() as conn:
+            state = _build_workflow_state(conn, rid)
+            final_state = ReviewWorkflow(conn).run(state)
+            conn.commit()
+            return {
+                "run_id": rid,
+                "status": final_state.get("status", "failed"),
+                "final_outcome": final_state.get("final_outcome", "normal"),
+            }
+
+    # Run the synchronous workflow in a thread to not block the event loop
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(None, _execute_sync, run_id)
+
+    logger.info(
+        "Completed review workflow for run_id=%s status=%s",
+        run_id,
+        result.get("status"),
+    )
+    return result
+
+
+class WorkerSettings:
+    """ARQ worker configuration."""
+
+    functions = [run_review_task]
+    redis_settings = RedisSettings(
+        host=get_settings().redis_host if hasattr(get_settings(), "redis_host") else "127.0.0.1",
+        port=6379,
+    )
+    max_jobs = 4
+    job_timeout = 600  # 10 minutes max per review
+    retry_jobs = False  # Don't auto-retry failed reviews

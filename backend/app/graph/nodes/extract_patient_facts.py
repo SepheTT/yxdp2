@@ -4,135 +4,18 @@ import re
 from typing import Optional
 
 from app.graph.state import GraphState
-from app.llm.integration import llm_extract_patient_facts
+from app.llm.integration import llm_extract_patient_facts, llm_extract_segment_facts
 from app.tools.get_chunk import get_chunk
 from app.tools.search_chunks import search_chunks
 
-MEDICATION_KEYWORDS = [
-    "PPI",
-    "ppi",
-    "质子泵抑制剂",
-    "阿司匹林",
-    "氯吡格雷",
-    "替格瑞洛",
-    "替罗非班",
-    "依替巴肽",
-    "阿托伐他汀",
-    "瑞舒伐他汀",
-    "依洛尤单抗",
-    "阿利西尤单抗",
-    "华法林",
-    "利伐沙班",
-    "达比加群",
-    "依诺肝素",
-    "肝素",
-    "泮托拉唑",
-    "奥美拉唑",
-    "兰索拉唑",
-    "艾司奥美拉唑",
-    "丁苯酞",
-    "依达拉奉右莰醇",
-    "依达拉奉右崁醇",
-    "银杏叶提取物",
-    "银杏注射液",
-    "尤瑞克林",
-    "头孢",
-    "左氧氟沙星",
-    "哌拉西林",
-    "甲硝唑",
-    "阿奇霉素",
-    "万古霉素",
-    "胰岛素",
-    "二甲双胍",
-    "氨氯地平",
-    "厄贝沙坦",
-    "缬沙坦",
-    "美托洛尔",
-    "硝酸甘油",
-    "阿托品",
-    "溶栓",
-    "rt-pa",
-]
-
-LAB_KEYWORDS = [
-    "wbc",
-    "hgb",
-    "hb",
-    "plt",
-    "crp",
-    "pct",
-    "inr",
-    "pt",
-    "aptt",
-    "d-二聚体",
-    "肌酐",
-    "尿素",
-    "egfr",
-    "alt",
-    "ast",
-    "tbil",
-    "alb",
-    "na+",
-    "k+",
-    "血糖",
-    "糖化",
-    "ldl",
-    "tc",
-    "tg",
-    "肌钙蛋白",
-    "bnp",
-]
-
-VITAL_KEYWORDS = [
-    "血压",
-    "bp",
-    "心率",
-    "hr",
-    "体温",
-    "呼吸",
-    "spo2",
-    "氧饱和度",
-    "脉搏",
-]
-
-IMAGING_KEYWORDS = [
-    "ct",
-    "mri",
-    "mra",
-    "cta",
-    "dwi",
-    "影像",
-    "超声",
-    "胸片",
-    "头颅",
-    "造影",
-]
-
-PROCEDURE_KEYWORDS = [
-    "手术",
-    "介入",
-    "溶栓",
-    "取栓",
-    "机械通气",
-    "透析",
-    "穿刺",
-    "置管",
-    "支架",
-    "插管",
-]
-
-COURSE_KEYWORDS = [
-    "病程",
-    "病情",
-    "复查",
-    "随访",
-    "转归",
-    "入院",
-    "出院",
-    "治疗",
-    "调整",
-    "医嘱",
-]
+from app.constants.medication_constants import (
+    COURSE_KEYWORDS,
+    IMAGING_KEYWORDS,
+    LAB_KEYWORDS,
+    MEDICATION_KEYWORDS,
+    PROCEDURE_KEYWORDS,
+    VITAL_KEYWORDS,
+)
 
 DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
@@ -544,6 +427,104 @@ def _extract_document_facts(parsed_text: str) -> dict:
     }
 
 
+def _split_into_segments(text: str, max_chars: int = 3500) -> list[str]:
+    """Split text into segments for Map-Reduce LLM extraction.
+
+    Tries to split on paragraph boundaries rather than mid-sentence.
+    """
+    if len(text) <= max_chars:
+        return [text] if text.strip() else []
+
+    segments: list[str] = []
+    paragraphs = re.split(r"\n{2,}", text)
+    current_segment: list[str] = []
+    current_len = 0
+
+    for para in paragraphs:
+        para_len = len(para)
+        if current_len + para_len > max_chars and current_segment:
+            segments.append("\n\n".join(current_segment))
+            current_segment = [para]
+            current_len = para_len
+        else:
+            current_segment.append(para)
+            current_len += para_len
+
+    if current_segment:
+        segments.append("\n\n".join(current_segment))
+
+    return [s for s in segments if s.strip()]
+
+
+def _merge_segment_facts(all_facts: list[dict]) -> dict:
+    """Merge structured facts from multiple segments into a unified patient profile."""
+    merged: dict = {
+        "diagnoses": [],
+        "medications": [],
+        "lab_results": [],
+        "vitals": [],
+        "procedures": [],
+        "course_events": [],
+        "allergies": None,
+        "comorbidities": [],
+        "chief_complaint": None,
+    }
+
+    seen_diagnoses: set[str] = set()
+    seen_meds: set[str] = set()
+    seen_comorbidities: set[str] = set()
+
+    for facts in all_facts:
+        # Diagnoses (dedup by name)
+        for d in (facts.get("diagnoses") or []):
+            key = str(d).strip().lower()
+            if key and key not in seen_diagnoses:
+                seen_diagnoses.add(key)
+                merged["diagnoses"].append(str(d).strip())
+
+        # Medications (dedup by name)
+        for med in (facts.get("medications") or []):
+            if isinstance(med, dict):
+                name = str(med.get("name", "")).strip()
+            else:
+                name = str(med).strip()
+            key = name.lower()
+            if key and key not in seen_meds:
+                seen_meds.add(key)
+                merged["medications"].append(med)
+
+        # Lab results (keep all — different times)
+        merged["lab_results"].extend(facts.get("lab_results") or [])
+
+        # Vitals
+        merged["vitals"].extend(facts.get("vitals") or [])
+
+        # Procedures
+        for p in (facts.get("procedures") or []):
+            if str(p).strip() not in [str(x).strip() for x in merged["procedures"]]:
+                merged["procedures"].append(p)
+
+        # Course events
+        merged["course_events"].extend(facts.get("course_events") or [])
+
+        # Comorbidities (dedup)
+        for c in (facts.get("comorbidities") or []):
+            key = str(c).strip().lower()
+            if key and key not in seen_comorbidities:
+                seen_comorbidities.add(key)
+                merged["comorbidities"].append(str(c).strip())
+
+        # Allergies — take first non-empty
+        if not merged["allergies"] and facts.get("allergies"):
+            merged["allergies"] = facts["allergies"]
+
+        # Chief complaint — take first non-empty
+        if not merged["chief_complaint"] and facts.get("chief_complaint"):
+            merged["chief_complaint"] = facts["chief_complaint"]
+
+    return merged
+
+
 def extract_patient_facts(state: GraphState) -> GraphState:
     ctx = state.get("patient_context", {})
     parsed_text = state.get("parsed_text", "")
@@ -552,38 +533,85 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     tool_hits = search_chunks(query="主诉 过敏 合并症 用药", chunks=chunks, filters=None)
     first_hit = get_chunk(tool_hits[0]["chunk_id"], chunks) if tool_hits else None
 
-    llm_input = {
-        "patient_context": ctx,
-        "parsed_text": parsed_text[:4000],
-        "tool_results": {
-            "search_chunk_ids": [item.get("chunk_id") for item in tool_hits[:5]],
-            "first_chunk_preview": (first_hit or {}).get("text", "")[:200],
-        },
-    }
+    # --- Phase 1: Map-Reduce LLM extraction over full document ---
+    segments = _split_into_segments(parsed_text, max_chars=3500)
+    all_segment_facts: list[dict] = []
 
-    llm_facts, llm_meta = llm_extract_patient_facts(llm_input)
-    state.setdefault("llm_events", []).append(llm_meta)
+    if segments:
+        for i, segment in enumerate(segments):
+            seg_context = {
+                "segment_index": i + 1,
+                "total_segments": len(segments),
+                "segment_text": segment,
+                "patient_context": {
+                    "chief_complaint": ctx.get("chief_complaint", ""),
+                    "manual_notes": ctx.get("manual_notes", ""),
+                },
+            }
+            try:
+                seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
+                all_segment_facts.append(seg_facts)
+                state.setdefault("llm_events", []).append(seg_meta)
+            except Exception:
+                # If a segment fails, continue with others
+                pass
 
+    # Merge all segment facts
+    if all_segment_facts:
+        llm_merged = _merge_segment_facts(all_segment_facts)
+    else:
+        # Fallback: use old single-call approach for backward compat
+        llm_input = {
+            "patient_context": ctx,
+            "parsed_text": parsed_text[:4000],
+            "tool_results": {
+                "search_chunk_ids": [item.get("chunk_id") for item in tool_hits[:5]],
+                "first_chunk_preview": (first_hit or {}).get("text", "")[:200],
+            },
+        }
+        llm_facts_single, llm_meta = llm_extract_patient_facts(llm_input)
+        state.setdefault("llm_events", []).append(llm_meta)
+        llm_merged = llm_facts_single
+
+    # --- Regex-based supplemental extraction (kept as enhancement) ---
     doc_facts = _extract_document_facts(parsed_text)
     document_profile = _extract_document_profile(parsed_text, chunks)
     clinical_flags = _extract_clinical_flags(parsed_text, document_profile)
     coverage = document_profile.get("coverage", {})
     manual_notes_user = _compact_text(ctx.get("manual_notes"))
-    manual_notes = _compact_text(manual_notes_user or llm_facts.get("manual_notes"))
+    manual_notes = _compact_text(manual_notes_user or llm_merged.get("manual_notes"))
     chief_complaint = _compact_text(
-        doc_facts.get("chief_complaint") or llm_facts.get("chief_complaint") or ctx.get("chief_complaint")
+        llm_merged.get("chief_complaint") or doc_facts.get("chief_complaint") or ctx.get("chief_complaint")
     )
     known_allergies = _compact_text(
-        doc_facts.get("known_allergies") or llm_facts.get("known_allergies") or ctx.get("known_allergies")
+        llm_merged.get("allergies") or doc_facts.get("known_allergies") or ctx.get("known_allergies")
     )
     comorbidities = _dedupe_items(
-        list(doc_facts.get("comorbidities") or [])
-        + list(llm_facts.get("comorbidities") or [])
+        list(llm_merged.get("comorbidities") or [])
+        + list(doc_facts.get("comorbidities") or [])
         + list(ctx.get("comorbidities") or [])
     )
-    text_length = max(int(llm_facts.get("text_length") or 0), len(parsed_text))
+    text_length = max(int(llm_merged.get("text_length") or 0), len(parsed_text))
     meaningful_char_count = int(doc_facts.get("meaningful_char_count") or 0)
     domain_hit_count = int(coverage.get("domain_hit_count") or 0)
+
+    # Enrich document_profile with LLM-extracted medication names
+    llm_med_names = []
+    for med in (llm_merged.get("medications") or []):
+        if isinstance(med, dict):
+            name = med.get("name", "")
+        else:
+            name = str(med)
+        if name:
+            llm_med_names.append(name)
+    existing_meds = document_profile.get("medication_names") or []
+    document_profile["medication_names"] = _dedupe_items(llm_med_names + existing_meds)
+
+    # Enrich diagnoses
+    existing_diag = document_profile.get("diagnoses") or []
+    document_profile["diagnoses"] = _dedupe_items(
+        list(llm_merged.get("diagnoses") or []) + existing_diag
+    )
 
     missing_fields: list[str] = []
     if not chief_complaint:
@@ -614,6 +642,9 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             "allergy_from_document": bool(doc_facts.get("known_allergies")),
             "comorbidity_count_from_document": len(doc_facts.get("comorbidities") or []),
             "domain_hit_count": domain_hit_count,
+            "llm_segment_count": len(all_segment_facts),
+            "llm_medication_count": len(llm_med_names),
+            "llm_diagnosis_count": len(llm_merged.get("diagnoses") or []),
         },
     }
 
@@ -621,9 +652,9 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     has_document_coverage = domain_hit_count >= 2
 
     patient_facts["missing_fields"] = missing_fields
-    # Core rule: insufficient only when uploaded-document content itself is weak.
     if (not has_structured_context) and (not has_document_coverage) and meaningful_char_count < 120:
         state.setdefault("flags", {})["insufficient_info"] = True
 
     state["patient_facts"] = patient_facts
     return state
+

@@ -585,6 +585,96 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
     return run_id, final_state["status"]
 
 
+def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tuple[str, str]:
+    """Create a review and enqueue processing to the ARQ worker.
+
+    Returns immediately with status 'queued'. The actual workflow
+    processing happens asynchronously in the background worker.
+    """
+    _assert_review_types(payload.review_types)
+    _load_files(conn, payload.file_ids)
+    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
+
+    now = utc_now_iso()
+    case_id = str(uuid.uuid4())
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            case_id,
+            payload.case_name,
+            payload.patient_id_masked,
+            payload.source_type,
+            payload.visit_date.isoformat() if payload.visit_date else None,
+            dumps_json(payload.patient_context.model_dump()),
+            now,
+        ),
+    )
+
+    for file_id in payload.file_ids:
+        execute(
+            conn,
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (?, ?, ?, ?)",
+            (str(uuid.uuid4()), case_id, file_id, now),
+        )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(payload.review_types),
+            "queued",
+            "normal",
+            dumps_json(runtime_options),
+            now,
+        ),
+    )
+    conn.commit()
+
+    # Enqueue to ARQ worker for async processing
+    try:
+        import asyncio
+
+        from arq.connections import create_pool, RedisSettings
+
+        settings = get_settings()
+
+        async def _enqueue():
+            redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+            await redis.enqueue_job("run_review_workflow", run_id)
+            await redis.close()
+
+        # Run enqueue in event loop (create one if needed)
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(_enqueue())
+        except RuntimeError:
+            asyncio.run(_enqueue())
+
+    except Exception:
+        # If ARQ enqueue fails, fall back to sync processing
+        state = _build_workflow_state(conn, run_id)
+        final_state = ReviewWorkflow(conn).run(state)
+        conn.commit()
+        return run_id, final_state["status"]
+
+    return run_id, "queued"
+
+
+
 def retry_review(conn: sqlite3.Connection, run_id: str) -> tuple[str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = ?", (run_id,))
     if not base:

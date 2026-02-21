@@ -37,3 +37,58 @@ class SkillCompileResult(BaseModel):
     intent: Optional[str] = None
     rules: List[Dict[str, Any]] = Field(default_factory=list)
     risk_mapping: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# --- Phase 1: Map-Reduce document understanding ---
+
+
+class MedicationItem(BaseModel):
+    name: str
+    dose: Optional[str] = None
+    frequency: Optional[str] = None
+    route: Optional[str] = None
+    start: Optional[str] = None
+    stop: Optional[str] = None
+
+
+class LabResult(BaseModel):
+    item: str
+    value: Optional[str] = None
+    unit: Optional[str] = None
+    time: Optional[str] = None
+
+
+class CourseEvent(BaseModel):
+    time: Optional[str] = None
+    event: str
+
+
+class ExtractSegmentFactsResult(BaseModel):
+    diagnoses: List[str] = Field(default_factory=list)
+    medications: List[MedicationItem] = Field(default_factory=list)
+    lab_results: List[LabResult] = Field(default_factory=list)
+    vitals: List[Dict[str, Any]] = Field(default_factory=list)
+    procedures: List[str] = Field(default_factory=list)
+    course_events: List[CourseEvent] = Field(default_factory=list)
+    allergies: Optional[str] = None
+    comorbidities: List[str] = Field(default_factory=list)
+    chief_complaint: Optional[str] = None
+
+
+# --- Phase 2: Skill-driven LLM reasoning ---
+
+
+class SkillFinding(BaseModel):
+    rule_id: str = ""
+    finding_type: Literal["reasonable", "unreasonable", "to_verify", "insufficient_info"] = "to_verify"
+    risk_level: Literal["high", "medium", "low"] = "medium"
+    target_medication: Optional[str] = None
+    reasoning_path: str = ""
+    recommendation: str = ""
+    evidence_queries: List[str] = Field(default_factory=list)
+    confidence_score: float = 0.7
+
+
+class SkillReasoningResult(BaseModel):
+    findings: List[SkillFinding] = Field(default_factory=list)
+

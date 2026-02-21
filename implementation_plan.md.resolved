@@ -1,0 +1,233 @@
+# 技术栈重设计方案：百页病历 + 百篇文献
+
+## 场景约束
+
+| 维度 | 规模 |
+|:---|:---|
+| 单份病历 | 几十～数百页，可能 50 万+ 字符 |
+| KB 文献库 | 上百篇指南/共识，可能数千个 chunks |
+| 单次点评 | LLM 调用 20-40 次，总耗时 2-10 分钟 |
+| 并发 | 初期 ≤5 用户，中期 ~20 |
+
+---
+
+## 逐项裁决
+
+### ✅ KEEP — FastAPI
+
+**理由**：API 层没有问题，Pydantic 集成好，生态成熟。
+
+**必须改的一点**：当前 [create_review()](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#528-586) 在 HTTP 请求线程内同步跑完整工作流（2-10 分钟）。必须改为异步。→ 见下方 ADD: ARQ。
+
+---
+
+### 🔄 REBUILD — LangGraph（从假用到真用）
+
+**当前问题**：只是 12 个函数的顺序调用，不是 graph。
+
+**为什么在你的场景中 LangGraph 是对的工具**：
+
+百页病历 + 百篇文献的处理天然需要 LangGraph 擅长的能力：
+
+```mermaid
+graph TD
+    A[parse_pdf] --> B[chunk_and_index]
+    B --> C[extract_facts_map_reduce]
+    C --> D{facts 充分?}
+    D -->|No| E[补充检索 + 重抽取]
+    E --> D
+    D -->|Yes| F[load_skill]
+    F --> G[skill_reasoning]
+    G --> H[retrieve_evidence]
+    H --> I{证据充分?}
+    I -->|No| J[扩展查询 + 重检索]
+    J --> I
+    I -->|Yes| K[assess_with_guard]
+    K --> L[generate_report]
+```
+
+- **条件分支**：事实不足时循环重抽取，证据不足时循环重检索
+- **并行分支**：多个 findings 可并行评估
+- **检查点**：长任务中途失败可恢复
+- **流式状态**：前端可实时看到进度
+
+**行动**：用 `StateGraph` + `add_conditional_edges` 重构 [workflow.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/graph/workflow.py)，不是移除 LangGraph 而是真正用上它。
+
+---
+
+### 🔄 REPLACE — SQLite → PostgreSQL
+
+**为什么必须换**：
+1. 百篇文献的 KB chunks 可能数万行，SQLite 单写者锁是瓶颈
+2. PostgreSQL 的 `pg_trgm` + `tsvector` 全文搜索直接支持中文 BM25
+3. 并发多用户提交点评任务时 SQLite 会 `SQLITE_BUSY`
+4. 不再需要维护两套 SQL 方言
+
+**行动**：
+- 用 Docker Compose 加 PostgreSQL 容器
+- 用 SQLAlchemy Core（不需要 ORM）统一数据访问层
+- 用 Alembic 管理 schema 迁移
+
+---
+
+### ✅ KEEP + UPGRADE — Qwen3 32B
+
+**理由**：32B 做中文医学文本的理解和推理能力是够的。
+
+**必须改**：
+
+| 参数 | 当前 | 建议 |
+|:---|:---|:---|
+| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (extract) | 700 | **1500** |
+| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (assess) | 700 | **2000** |
+| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (report) | 700 | **1500** |
+| LLM 调用限制 | 最多 4 次 | **不限制** |
+
+**中期**：抽象 LLM 接口支持热切换模型（Qwen3-72B / DeepSeek-V3 做 A/B 对比）。
+
+---
+
+### ➕ ADD — Qwen3-Embedding（嵌入模型）
+
+**当前缺失**：系统有 Qdrant 但没有 embedding 模型，向量检索不工作。
+
+**选择 Qwen3-Embedding 的理由**：
+- 与 Qwen3 32B 同生态，API 统一
+- C-MTEB 中文榜单排名靠前
+- 支持灵活维度（512/1024/2048）
+- 8B 版本效果好，0.6B 版本可本地跑
+
+**替代选项**：`BGE-M3`（支持 dense+sparse+multi-vector，更灵活但部署复杂）
+
+---
+
+### ✅ KEEP — Docling + PaddleOCR + OCRmyPDF
+
+**理由**：[docling_parser.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/parsing/docling_parser.py) (424 行) 已经有完整的解析链路，没有问题。问题在下游消费逻辑（只传 4000 字），不在解析器。
+
+---
+
+### ✅ KEEP — Qdrant（需要真正接入）
+
+**理由**：Qdrant 做向量检索是标准方案，百篇文献的数千 chunks 正好是它的舒适区。
+
+**行动**：
+1. 接入 Qwen3-Embedding 生成 embedding
+2. KB 文档上传时切块 → embedding → 写入 Qdrant
+3. 检索时：PG BM25 + Qdrant 向量 → 混合排序 → LLM rerank
+
+---
+
+### ➕ ADD — ARQ（异步任务队列）
+
+**为什么选 ARQ 不选 Celery**：
+- ARQ 是 asyncio 原生，与 FastAPI 完美匹配
+- 轻量依赖少，Redis-only（你不需要 RabbitMQ）
+- 单 worker 可并发处理多个异步 LLM 调用
+- 初期 ≤20 并发够用
+
+**行动**：
+```python
+# API 层：立即返回 run_id
+@router.post("/reviews")
+async def create_review(payload):
+    run_id = await enqueue_review(payload)
+    return {"run_id": run_id, "status": "queued"}
+
+# Worker 层：异步执行工作流
+async def run_review_task(ctx, run_id):
+    workflow = ReviewWorkflow(...)
+    await workflow.run_async(state)
+```
+
+---
+
+### ➕ ADD — Langfuse（可观测性 + 评估）
+
+**为什么必须加**：LLM 调用次数从 ~8 增到 ~20-40，没有可观测性就是在盲人摸象。
+
+**行动**：在 `LLMClient.call_structured()` 中接入 Langfuse trace，记录每次 LLM 调用的 prompt/response/latency/cost。
+
+---
+
+### ✅ KEEP — Next.js + Ant Design
+
+**理由**：前端选型没有问题，Ant Design 适合管理后台 + 药师工作台。
+
+---
+
+### 🔴 DROP — OpenViking
+
+**理由**（上次报告已说明）：你的系统是确定性批处理管线（输入→输出），不是多轮 Agent 对话。OpenViking 的 L0/L1/L2 上下文管理、session 记忆演化、目录递归检索解决的是 Agent 对话场景的问题，与你的问题域不匹配。
+
+管理几个 Skill 和几百篇文献，PostgreSQL 的 [skills](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#471-516) + `skill_versions` + [kb_documents](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/core/config.py#70-89) + `kb_chunks` 表已经够用。
+
+---
+
+### 🟡 DEFER — QMD
+
+**理由**：QMD 的 BM25+向量+LLM rerank 混合检索确实是好方案，但你已经有了 PG+Qdrant 的基础设施。
+
+**决策逻辑**：
+1. 先把 PG BM25 + Qdrant 向量 + Qwen3 rerank 跑通
+2. 建立检索质量评估基准（命中率、错引率）
+3. 如果命中率 < 80% 且已优化 query 策略后仍不满足 → 考虑引入 QMD 替代（不是镜像）
+
+---
+
+## 最终技术栈
+
+```mermaid
+graph TB
+    subgraph 前端
+        A[Next.js + Ant Design]
+    end
+    subgraph API
+        B[FastAPI]
+    end
+    subgraph 任务队列
+        C[ARQ + Redis]
+    end
+    subgraph 编排
+        D["LangGraph StateGraph（真正的有向图）"]
+    end
+    subgraph LLM
+        E[Qwen3 32B 推理]
+        F[Qwen3-Embedding 嵌入]
+    end
+    subgraph 存储
+        G[PostgreSQL 主库]
+        H[Qdrant 向量库]
+    end
+    subgraph 文档解析
+        I[Docling + PaddleOCR]
+    end
+    subgraph 可观测
+        J[Langfuse]
+    end
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    D --> I
+    D --> G
+    D --> H
+    E --> J
+```
+
+| 组件 | 决策 | 状态 |
+|:---|:---|:---|
+| FastAPI | ✅ 保留 | 已有 |
+| LangGraph | 🔄 重建为真正图 | 需重写 workflow.py |
+| Qwen3 32B | ✅ 保留+升级参数 | 已有 |
+| Qwen3-Embedding | ➕ 新增 | 需集成 |
+| PostgreSQL | 🔄 替换 SQLite | 需迁移 |
+| Qdrant | ✅ 保留，真正接入 | 需集成 |
+| Docling/PaddleOCR | ✅ 保留 | 已有 |
+| ARQ | ➕ 新增 | 需集成 |
+| Langfuse | ➕ 新增 | 需集成 |
+| Next.js + Ant Design | ✅ 保留 | 已有 |
+| OpenViking | 🔴 不引入 | — |
+| QMD | 🟡 延后评估 | — |

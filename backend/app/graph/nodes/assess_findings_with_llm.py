@@ -15,7 +15,7 @@ FINDING_LABEL = {
     "insufficient_info": "信息不足",
 }
 FINDING_ORDER = {"insufficient_info": 0, "reasonable": 1, "to_verify": 2, "unreasonable": 3}
-MAX_REMOTE_ASSESS_CALLS = 4
+MAX_REMOTE_ASSESS_CALLS = 999  # Phase 2: effectively unlimited — every finding gets LLM assessment
 GENERIC_REASONING_PATTERNS = (
     "病历与指南证据提示",
     "证据链不完整",
@@ -850,8 +850,7 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
 
         current_type = str(finding.get("finding_type") or "to_verify")
         current_risk = str(finding.get("risk_level") or "medium")
-        local_result = _assess_locally(finding, patient_facts=patient_facts, strict_mode=strict_mode)
-
+        # Phase 2: LLM assessment first, safety guard only upgrades risk
         context = {
             "strict_mode": strict_mode,
             "review_types": state.get("review_types", []),
@@ -859,7 +858,7 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
                 "chief_complaint": patient_facts.get("chief_complaint"),
                 "known_allergies": patient_facts.get("known_allergies"),
                 "comorbidities": patient_facts.get("comorbidities") or [],
-                "diagnoses": (document_profile.get("diagnoses") or [])[:8],
+                "diagnoses": (document_profile.get("diagnoses") or [])[:12],
             },
             "finding": {
                 "finding_id": finding.get("finding_id"),
@@ -876,27 +875,21 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
         }
 
         llm_result: dict[str, Any] | None = None
-        if remote_calls < MAX_REMOTE_ASSESS_CALLS:
-            try:
-                llm_result, llm_meta = llm_assess_medication_finding(context)
-                state.setdefault("llm_events", []).append(llm_meta)
-                remote_calls += 1
-            except Exception as exc:  # noqa: BLE001
-                state.setdefault("llm_events", []).append(
-                    {
-                        "task": "assess_medication_finding",
-                        "llm_mode": "local_guard_fallback",
-                        "remote_error": f"{type(exc).__name__}: {str(exc)[:240]}",
-                    }
-                )
-        else:
+        try:
+            llm_result, llm_meta = llm_assess_medication_finding(context)
+            state.setdefault("llm_events", []).append(llm_meta)
+            remote_calls += 1
+        except Exception as exc:  # noqa: BLE001
             state.setdefault("llm_events", []).append(
                 {
                     "task": "assess_medication_finding",
-                    "llm_mode": "local_guard_only",
-                    "note": f"skip remote after {MAX_REMOTE_ASSESS_CALLS} calls",
+                    "llm_mode": "safety_guard_fallback",
+                    "remote_error": f"{type(exc).__name__}: {str(exc)[:240]}",
                 }
             )
+
+        # Safety guard: only checks allergy/contraindication — can upgrade risk but not downgrade
+        local_result = _assess_locally(finding, patient_facts=patient_facts, strict_mode=strict_mode)
 
         merged = _merge_assessment(
             current_type=current_type,
