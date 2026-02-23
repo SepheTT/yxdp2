@@ -35,5 +35,10 @@ backend/.env
 backend/.env.*
 !backend/.env.example
 
+# Infrastructure data (not code)
+infra/postgres/pgdata/
+infra/qdrant/collections/
+infra/redis/
+
 # macOS
 .DS_Store
