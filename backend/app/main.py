@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import threading
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,6 +18,8 @@ from app.retrieval.pg_qdrant_stack import require_stack_or_raise, stack_enabled
 from app.services.bootstrap import ensure_seed_data
 from app.services.kb_service import ensure_kb_chunk_index, sync_external_kb_index
 
+logger = logging.getLogger(__name__)
+
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
@@ -26,6 +31,18 @@ app.add_middleware(
 )
 
 
+def _sync_kb_background() -> None:
+    """Run KB sync in background thread to avoid blocking startup."""
+    try:
+        with get_conn() as conn:
+            synced = sync_external_kb_index(conn)
+            conn.commit()
+        if synced:
+            logger.info("Background KB sync completed: %d chunks pushed", synced)
+    except Exception:
+        logger.exception("Background KB sync failed")
+
+
 @app.on_event("startup")
 def startup() -> None:
     init_db()
@@ -33,9 +50,9 @@ def startup() -> None:
     with get_conn() as conn:
         ensure_seed_data(conn)
         ensure_kb_chunk_index(conn, force=False)
-        if stack_enabled():
-            sync_external_kb_index(conn)
         conn.commit()
+    if stack_enabled():
+        threading.Thread(target=_sync_kb_background, daemon=True).start()
 
 
 @app.get("/health")
