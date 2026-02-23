@@ -11,6 +11,29 @@ from app.graph.state import GraphState
 from app.llm.integration import llm_skill_reasoning
 
 
+# --- Runtime rule overrides (do NOT modify compiled_dsl_json) ---
+RULE_RUNTIME_OVERRIDES: dict[str, dict[str, Any]] = {
+    # 框架章节：不应产出 finding，只用于风险上下文（case_flags）
+    "skill_rule_35": {
+        "emits_finding": False,            # 后面直接过滤
+        "rule_kind": "meta",
+        "dedupe_scope": "global",
+        "dedupe_template": "{rule_id}",
+        "title_template": "{checkpoint}",
+        "requires_medication": False,
+        "target_med_group": None,
+        "required_facts": [],
+    },
+}
+
+
+def _apply_runtime_override(rule_id: str, rule: dict[str, Any]) -> dict[str, Any]:
+    override = RULE_RUNTIME_OVERRIDES.get(rule_id)
+    if not override:
+        return rule
+    # override 优先级最高
+    return {**rule, **override}
+
 def run_skill_reasoning(state: GraphState) -> GraphState:
     """Evaluate patient facts against Skill rules using LLM reasoning.
 
@@ -61,10 +84,16 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 finding.setdefault("recommendation", "")
                 finding.setdefault("evidence_queries", [])
                 finding.setdefault("confidence_score", 0.65)
-                # Generate trigger_conditions for backward compatibility
+                # Apply runtime override
+                rule_id = finding.get("rule_id", "")
+                finding_rule = _apply_runtime_override(rule_id, finding)
+                # Generate trigger_conditions (structured dict)
                 finding["trigger_conditions"] = _build_trigger_conditions(
-                    review_type, finding
+                    review_type, finding_rule
                 )
+                # Filter: skip findings that should not emit
+                if finding["trigger_conditions"].get("emits_finding") is False:
+                    continue
                 all_findings.append(finding)
         except Exception as exc:
             state.setdefault("errors", []).append(
@@ -149,11 +178,24 @@ def _review_type_label(review_type: str) -> str:
     return labels.get(review_type, review_type)
 
 
-def _build_trigger_conditions(review_type: str, finding: dict[str, Any]) -> list[str]:
-    """Generate trigger_conditions list for backward compat with reporting."""
+def _build_trigger_conditions(review_type: str, finding: dict[str, Any]) -> dict[str, Any]:
+    """Generate structured trigger_conditions dict."""
     label = _review_type_label(review_type)
-    conditions = [f"{label}: skill_rule={finding.get('rule_id', '')}"]
-    med = finding.get("target_medication")
-    if med:
-        conditions.append(f"{label}: 病历用药={med}")
-    return conditions
+    rule_id = finding.get("rule_id", "")
+    checkpoint = finding.get("checkpoint", "") or finding.get("rule_id", "")
+    target_med = finding.get("target_medication", "")
+    emits_finding = finding.get("emits_finding", True)
+    rule_kind = finding.get("rule_kind", "normal")
+
+    return {
+        "rule_id": rule_id,
+        "rule_type": finding.get("rule_type", "medication_review"),
+        "requires_medication": finding.get("requires_medication", False),
+        "emits_finding": emits_finding,
+        "rule_kind": rule_kind,
+        "title": f"{label}: {checkpoint}",
+        "target_medications": finding.get("target_medications", []),
+        "target_medication_text": target_med or "",
+        "dedupe_key": finding.get("dedupe_key") or rule_id,
+        "evidence_spans": finding.get("evidence_spans", []),
+    }
