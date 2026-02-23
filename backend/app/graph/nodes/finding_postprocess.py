@@ -1,0 +1,327 @@
+"""Post-processing for LLM-generated judgments.
+
+Applies label normalization, trigger_evidence enforcement, and structural
+constraints after the LLM produces raw judgments but before aggregation.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+# Keywords that indicate reasoning says "compliant" despite label saying otherwise
+_COMPLIANT_KEYWORDS = re.compile(
+    r"(合理|方案正确|符合指南|符合规范|处理恰当|用药恰当|方案恰当|处置合理|合规|无异常|正确)",
+)
+
+# Keywords that indicate a need for plan/supplement (→ compliant_incomplete)
+_NEEDS_PLAN_KEYWORDS = re.compile(
+    r"(需补充|需明确|需完善|缺.*计划|缺.*方案|缺.*记录|缺.*随访|建议补充|建议明确|建议完善|未注明|"
+    r"出院.*未.*明确|疗程.*未.*明确|转换.*未.*明确|停药.*未.*明确)",
+)
+
+
+def normalize_finding_type(finding_type: str) -> str:
+    """Map legacy finding_type values to the new 4-value system.
+
+    Target enum: issue / needs_plan / ok / insufficient
+    """
+    mapping = {
+        # Legacy values
+        "reasonable": "ok",
+        "unreasonable": "issue",
+        "to_verify": "insufficient",
+        # Previous intermediate values
+        "compliant": "ok",
+        "potentially_inappropriate": "issue",
+        "compliant_incomplete": "needs_plan",
+        "insufficient_info": "insufficient",
+    }
+    return mapping.get(finding_type, finding_type)
+
+
+# ── Template / boilerplate detection ──────────────────────────────────
+
+# Patterns that indicate the reasoning is just echoing a rule title, not clinical judgment
+_TEMPLATE_REASONING_PATTERNS = [
+    re.compile(r"^结论[:：]\s*(?:先做|场景识别)", re.MULTILINE),
+    re.compile(r"判定[:：]\s*不合理[。.\s]*\s*人话解释[:：]\s*病历里已出现"),
+    re.compile(r"判定[:：]\s*待核验[。.\s]*\s*人话解释[:：]\s*现有证据还不足"),
+    re.compile(r"判定[:：]\s*合理[。.\s]*\s*人话解释[:：]\s*病历情况"),
+]
+
+# Template recommendation phrases
+_TEMPLATE_RECOMMEND_PATTERNS = [
+    re.compile(r"请立即复核.*对应适应证.*禁忌证.*替代方案"),
+    re.compile(r"请围绕.*补齐关键证据后确认最终结论"),
+    re.compile(r"维持当前方案.*补充.*指南条款"),
+]
+
+# Clinical fact keywords — if reasoning contains NONE of these, it's likely a template
+_CLINICAL_FACT_KEYWORDS = re.compile(
+    r"(Hb|血红蛋白|血小板|PLT|INR|APTT|潜血|NIHSS|DSA|CTA|MRA|MRI|CT|"
+    r"出血|梗死|房颤|AF|心电|溶栓|取栓|支架|球囊|PCI|CABG|"
+    r"mg|ml|mmol|μmol|U/L|g/L|"
+    r"阿司匹林|氯吡格雷|华法林|利伐沙班|达比加群|替罗非班|肝素|"
+    r"他汀|瑞舒伐|阿托伐|洛伐|"
+    r"奥美拉唑|泮托拉唑|埃索美拉唑|雷贝拉唑|PPI|"
+    r"\d{4}[-/]\d{1,2}[-/]\d{1,2})",  # dates
+    re.IGNORECASE,
+)
+
+
+def _is_template_reasoning(finding: dict[str, Any]) -> bool:
+    """Detect if reasoning is template regurgitation rather than real clinical judgment."""
+    reasoning = str(finding.get("reasoning_path") or "").strip()
+    recommendation = str(finding.get("recommendation") or "").strip()
+
+    if not reasoning and not recommendation:
+        return True  # Empty = definitely template/useless
+
+    # Check if reasoning matches template patterns
+    for pat in _TEMPLATE_REASONING_PATTERNS:
+        if pat.search(reasoning):
+            # Also check: does reasoning contain ANY clinical fact keywords?
+            if not _CLINICAL_FACT_KEYWORDS.search(reasoning):
+                return True
+
+    # Check if recommendation matches template patterns
+    for pat in _TEMPLATE_RECOMMEND_PATTERNS:
+        if pat.search(recommendation):
+            # Recommendation is pure template; check reasoning for substance
+            if not _CLINICAL_FACT_KEYWORDS.search(reasoning):
+                return True
+
+    return False
+
+
+
+def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Apply structural constraints to a list of judgments.
+
+    Steps:
+    1. Normalize legacy labels
+    2. Detect and degrade template/boilerplate reasoning
+    3. Enforce target_medication requirement (issue/needs_plan must have med)
+    4. Enforce trigger_evidence constraint (no evidence → insufficient_info)
+    5. Auto-correct label mismatches
+    6. Enforce info_check constraints
+    7. Enforce action_item / missing_fact mutual exclusivity
+    8. Populate conclusion from reasoning_path if empty
+    """
+    validation_stats = {
+        "template_degraded": 0, "no_med_degraded": 0,
+        "no_evidence_degraded": 0, "struct_dropped": 0, "struct_degraded": 0,
+    }
+    struct_reasons: dict[str, int] = {}  # reason → count for top-reasons logging
+
+    for finding in findings:
+        # Step 1: Normalize legacy labels → issue/needs_plan/ok/insufficient
+        ft = finding.get("finding_type", "insufficient")
+        finding["finding_type"] = normalize_finding_type(ft)
+
+        # Step 2: Detect template/boilerplate reasoning → degrade
+        if _is_template_reasoning(finding):
+            finding["finding_type"] = "insufficient"
+            finding["risk_level"] = "low"
+            finding.setdefault("missing_fact", "LLM 未产出有效临床判定（模板复述）")
+            finding["action_item"] = None
+            validation_stats["template_degraded"] += 1
+
+        # Step 3: Enforce target_medication for issue/needs_plan
+        if finding["finding_type"] in ("issue", "needs_plan"):
+            med = (finding.get("target_medication") or "").strip()
+            if not med:
+                finding["finding_type"] = "insufficient"
+                finding["risk_level"] = "low"
+                finding.setdefault("missing_fact", "无法定位到具体药物")
+                finding["action_item"] = None
+                validation_stats["no_med_degraded"] += 1
+
+        # Step 4: Enforce trigger_evidence constraint
+        _enforce_evidence_constraint(finding)
+        if finding["finding_type"] == "insufficient" and not finding.get("_was_insufficient"):
+            validation_stats["no_evidence_degraded"] += 1
+        finding.pop("_was_insufficient", None)
+
+        # Step 5: Auto-correct label mismatches
+        _correct_label_mismatch(finding)
+
+        # Step 6: Enforce info_check constraints
+        rule_type = finding.get("rule_type", "medication_review")
+        if rule_type == "info_check":
+            if finding["finding_type"] == "issue":
+                finding["finding_type"] = "insufficient"
+            if finding.get("risk_level") == "high":
+                finding["risk_level"] = "medium"
+
+        # Step 7: Enforce mutual exclusivity
+        _enforce_mutual_exclusivity(finding)
+
+        # Step 8: Populate conclusion if empty
+        _populate_conclusion(finding)
+
+    # ── Step 9: Structural validation (FindingSpec §6) ──
+    accepted: list[dict[str, Any]] = []
+    for finding in findings:
+        verdict, reason = _validate_structured_trigger(finding)
+        if verdict == "drop":
+            validation_stats["struct_dropped"] += 1
+            struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
+            continue
+        if verdict == "degrade":
+            finding["finding_type"] = "insufficient"
+            finding["risk_level"] = "low"
+            validation_stats["struct_degraded"] += 1
+            struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
+        accepted.append(finding)
+
+    import logging
+    logger = logging.getLogger(__name__)
+    # Build top-3 reasons string
+    top_reasons = sorted(struct_reasons.items(), key=lambda x: -x[1])[:3]
+    reasons_str = ", ".join(f"{r}={c}" for r, c in top_reasons) if top_reasons else "none"
+    logger.warning(
+        "postprocess_findings: %d total, accepted=%d, "
+        "template_degraded=%d, no_med_degraded=%d, no_evidence_degraded=%d, "
+        "struct_dropped=%d, struct_degraded=%d | top_reasons: %s",
+        len(findings), len(accepted),
+        validation_stats["template_degraded"],
+        validation_stats["no_med_degraded"], validation_stats["no_evidence_degraded"],
+        validation_stats["struct_dropped"], validation_stats["struct_degraded"],
+        reasons_str,
+    )
+
+    return accepted
+
+
+def _enforce_evidence_constraint(finding: dict[str, Any]) -> None:
+    """If no trigger_evidence, force finding_type to insufficient."""
+    trigger_evidence = (finding.get("trigger_evidence") or "").strip()
+
+    if not trigger_evidence:
+        # No evidence → can only be insufficient or ok
+        if finding["finding_type"] not in ("insufficient", "ok"):
+            finding["finding_type"] = "insufficient"
+            finding["risk_level"] = "low"
+
+        # Move recommendation to missing_fact if no action_item
+        if not finding.get("missing_fact"):
+            rec = (finding.get("recommendation") or "").strip()
+            if rec and len(rec) < 80:
+                finding["missing_fact"] = rec
+            else:
+                # Try to extract from reasoning
+                reasoning = finding.get("reasoning_path") or ""
+                for keyword in ["缺失", "缺少", "未见", "未记录", "不明确"]:
+                    if keyword in reasoning:
+                        for line in reasoning.split("\n"):
+                            if keyword in line:
+                                finding["missing_fact"] = line.strip()[:60]
+                                break
+                        break
+
+        # Clear action_item (shouldn't have one without evidence)
+        finding["action_item"] = None
+
+
+def _correct_label_mismatch(finding: dict[str, Any]) -> None:
+    """Detect and correct cases where reasoning says compliant but label says otherwise."""
+    ft = finding.get("finding_type", "")
+    reasoning = finding.get("reasoning_path", "")
+    recommendation = finding.get("recommendation", "")
+    conclusion = finding.get("conclusion", "")
+    combined_text = f"{reasoning} {recommendation} {conclusion}"
+
+    if ft == "issue":
+        # If reasoning says "合理/方案正确" → downgrade to needs_plan
+        if _COMPLIANT_KEYWORDS.search(combined_text):
+            finding["finding_type"] = "needs_plan"
+            if finding.get("risk_level") == "high":
+                finding["risk_level"] = "medium"
+        # If reasoning says "需补充/需明确" → should be needs_plan
+        elif _NEEDS_PLAN_KEYWORDS.search(combined_text):
+            finding["finding_type"] = "needs_plan"
+
+
+def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:
+    """Ensure action_item and missing_fact are mutually exclusive."""
+    ft = finding["finding_type"]
+
+    if ft == "insufficient":
+        # Only missing_fact, no action_item
+        if not finding.get("missing_fact"):
+            rec = (finding.get("recommendation") or "").strip()
+            if rec:
+                finding["missing_fact"] = rec[:60]
+        finding["action_item"] = None
+
+    elif ft in ("needs_plan", "issue"):
+        # Must have action_item, no missing_fact
+        if not finding.get("action_item"):
+            rec = (finding.get("recommendation") or "").strip()
+            if rec:
+                finding["action_item"] = rec[:120]
+        finding["missing_fact"] = None
+
+    elif ft == "ok":
+        # Neither needed
+        finding["action_item"] = None
+        finding["missing_fact"] = None
+
+
+def _validate_structured_trigger(finding: dict[str, Any]) -> tuple[str, str]:
+    """Validate structured trigger_conditions.
+
+    Returns (verdict, reason) where verdict is 'pass', 'drop', or 'degrade'.
+    Ref: FindingSpec §6.1, §6.2
+    """
+    ft = finding.get("finding_type", "insufficient")
+    trigger = finding.get("trigger_conditions")
+    if not isinstance(trigger, dict):
+        # Legacy format (list) or missing — skip structural validation
+        return ("pass", "")
+
+    # Only validate actionable findings
+    if ft not in ("issue", "needs_plan", "ok"):
+        return ("pass", "")
+
+    # DROP: requires_medication but empty target_medications
+    target_meds = trigger.get("target_medications", [])
+    if not target_meds:
+        requires_med = trigger.get("requires_medication", False)
+        if requires_med and ft in ("issue", "needs_plan"):
+            return ("drop", "no_target_meds")
+
+    # DROP: title empty or placeholder
+    title = trigger.get("title", "")
+    if not title or title == "该检查点":
+        return ("drop", "empty_title")
+
+    # DROP: dedupe_key empty
+    if not trigger.get("dedupe_key"):
+        return ("drop", "empty_dedupe_key")
+
+    # DEGRADE: no evidence_spans
+    if not trigger.get("evidence_spans") and ft in ("issue", "needs_plan"):
+        return ("degrade", "no_evidence_spans")
+
+    return ("pass", "")
+
+
+def _populate_conclusion(finding: dict[str, Any]) -> None:
+    """If conclusion is empty, derive it from reasoning_path first line."""
+    if finding.get("conclusion"):
+        return
+
+    reasoning = finding.get("reasoning_path") or ""
+    if not reasoning:
+        return
+
+    # Try to extract "结论：XXX" from reasoning_path
+    match = re.search(r"结论[：:]\s*(.+?)(?:\n|$)", reasoning)
+    if match:
+        finding["conclusion"] = match.group(1).strip()[:80]
+    else:
+        # Use first line
+        first_line = reasoning.split("\n")[0].strip()
+        finding["conclusion"] = first_line[:80]
