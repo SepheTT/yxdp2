@@ -46,6 +46,8 @@ class Settings:
     embedding_api_key: str
     embedding_dim: int
     embedding_timeout_seconds: int
+    reranker_enabled: bool
+    reranker_model_name: str
     redis_url: str
     langfuse_enabled: bool
     langfuse_public_key: str
@@ -177,6 +179,8 @@ def get_settings() -> Settings:
         embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
         embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),
         embedding_timeout_seconds=int(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "30")),
+        reranker_enabled=os.getenv("RERANKER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
         langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),

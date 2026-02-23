@@ -248,7 +248,7 @@ export default function SkillEditPage(): JSX.Element {
   ];
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card
@@ -442,6 +442,6 @@ export default function SkillEditPage(): JSX.Element {
           </Space>
         </Card>
       </Space>
-    </main>
+    </div>
   );
 }

@@ -127,7 +127,7 @@ export default function ReleasesPage(): JSX.Element {
   ];
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card title="发布中心">
@@ -235,6 +235,6 @@ export default function ReleasesPage(): JSX.Element {
           </Form>
         </Card>
       </Space>
-    </main>
+    </div>
   );
 }

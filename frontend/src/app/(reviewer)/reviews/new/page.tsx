@@ -210,7 +210,7 @@ export default function NewReviewPage(): JSX.Element {
   }
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Card title="新建点评（Phase 1）" style={{ maxWidth: 920 }}>
         <Alert
@@ -337,6 +337,6 @@ export default function NewReviewPage(): JSX.Element {
           </Space>
         </Form>
       </Card>
-    </main>
+    </div>
   );
 }

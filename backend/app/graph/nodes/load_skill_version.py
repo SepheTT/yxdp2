@@ -1,9 +1,132 @@
 from __future__ import annotations
 
+import logging
+import re
 import sqlite3
+from typing import Any
 
 from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
+
+logger = logging.getLogger(__name__)
+
+
+# ── Rule Normalization (Phase 1) ──────────────────────────────────────
+
+# Group defaults: keyword patterns → default metadata for rules
+GROUP_DEFAULTS: list[tuple[str, re.Pattern, dict[str, Any]]] = [
+    ("input_requirements", re.compile(r"入院|病历|信息|记录|主诉|现病史", re.IGNORECASE), {
+        "dedupe_scope": "case",
+        "dedupe_template": "{rule_id}",
+        "requires_medication": False,
+        "required_facts": ["chief_complaint"],
+        "target_med_group": None,
+        "title_template": "病历信息: {checkpoint}",
+    }),
+    ("antithrombotic", re.compile(r"抗栓|抗凝|抗血小板|华法林|利伐沙班|达比加群|肝素|阿司匹林|氯吡格雷|替格瑞洛|替罗非班", re.IGNORECASE), {
+        "dedupe_scope": "medication",
+        "dedupe_template": "{target_med_group}_{rule_id}",
+        "requires_medication": True,
+        "required_facts": ["medication_names"],
+        "target_med_group": "antithrombotic",
+        "title_template": "抗栓用药: {checkpoint}",
+    }),
+    ("lipid_lowering", re.compile(r"调脂|他汀|降脂|瑞舒伐|阿托伐|辛伐|普伐|洛伐|氟伐|匹伐|依折麦布", re.IGNORECASE), {
+        "dedupe_scope": "medication",
+        "dedupe_template": "{target_med_group}_{rule_id}",
+        "requires_medication": True,
+        "required_facts": ["medication_names"],
+        "target_med_group": "lipid_lowering",
+        "title_template": "调脂用药: {checkpoint}",
+    }),
+    ("gastric", re.compile(r"胃|PPI|奥美拉唑|泮托拉唑|埃索美拉唑|雷贝拉唑|兰索拉唑|抑酸|质子泵", re.IGNORECASE), {
+        "dedupe_scope": "medication",
+        "dedupe_template": "{target_med_group}_{rule_id}",
+        "requires_medication": True,
+        "required_facts": ["medication_names"],
+        "target_med_group": "gastric",
+        "title_template": "胃黏膜保护: {checkpoint}",
+    }),
+    ("infection", re.compile(r"感染|抗菌|抗生素|头孢|青霉素|碳青霉烯|万古霉素|美罗培南|亚胺培南|左氧|莫西", re.IGNORECASE), {
+        "dedupe_scope": "medication",
+        "dedupe_template": "{target_med_group}_{rule_id}",
+        "requires_medication": True,
+        "required_facts": ["medication_names"],
+        "target_med_group": "infection",
+        "title_template": "抗感染用药: {checkpoint}",
+    }),
+    ("electrolyte", re.compile(r"电解质|钾|钠|钙|镁|磷|补液|输液", re.IGNORECASE), {
+        "dedupe_scope": "lab",
+        "dedupe_template": "{rule_id}",
+        "requires_medication": False,
+        "required_facts": ["lab_lines"],
+        "target_med_group": "electrolyte",
+        "title_template": "电解质: {checkpoint}",
+    }),
+    ("blood_activating", re.compile(r"活血|化瘀|丹参|银杏|三七|血塞通|疏血通|注射用血栓通", re.IGNORECASE), {
+        "dedupe_scope": "medication",
+        "dedupe_template": "{target_med_group}_{rule_id}",
+        "requires_medication": True,
+        "required_facts": ["medication_names"],
+        "target_med_group": "blood_activating",
+        "title_template": "活血化瘀: {checkpoint}",
+    }),
+]
+
+# Per-rule overrides for fine-tuning specific rules
+RULE_OVERRIDES: dict[str, dict[str, Any]] = {
+    "skill_rule_22": {
+        "requires_medication": True,
+        "target_med_group": "antithrombotic",
+        "dedupe_scope": "medication",
+        "title_template": "双抗治疗时限: {checkpoint}",
+    },
+}
+
+# Unknown group fallback
+_UNKNOWN_DEFAULTS: dict[str, Any] = {
+    "dedupe_scope": "case",
+    "dedupe_template": "{rule_id}",
+    "requires_medication": False,
+    "required_facts": [],
+    "target_med_group": None,
+    "title_template": "{checkpoint}",
+}
+
+
+def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Inject normalization metadata into each rule for downstream processing."""
+    stats: dict[str, int] = {}
+    for rule in rules:
+        rule_id = str(rule.get("rule_id") or "")
+        checkpoint = str(rule.get("checkpoint") or rule.get("rule_id") or "")
+
+        # 1. Apply per-rule override if exists
+        if rule_id in RULE_OVERRIDES:
+            for key, val in RULE_OVERRIDES[rule_id].items():
+                rule.setdefault(key, val)
+            stats[rule_id] = stats.get(rule_id, 0) + 1
+            continue
+
+        # 2. Match group by keyword
+        matched_group = None
+        for group_name, pattern, defaults in GROUP_DEFAULTS:
+            if pattern.search(checkpoint) or pattern.search(str(rule.get("description") or "")):
+                matched_group = group_name
+                for key, val in defaults.items():
+                    rule.setdefault(key, val)
+                break
+
+        # 3. Unknown group fallback
+        if not matched_group:
+            matched_group = "unknown"
+            for key, val in _UNKNOWN_DEFAULTS.items():
+                rule.setdefault(key, val)
+
+        stats[matched_group] = stats.get(matched_group, 0) + 1
+
+    logger.info("normalize_rules: %d rules, groups=%s", len(rules), stats)
+    return rules
 
 
 def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
@@ -122,7 +245,11 @@ def load_skill_version(state: GraphState, conn: sqlite3.Connection) -> GraphStat
 
         skill_ids.append(str(row["skill_id"]))
         versions.append(str(row["version_label"]))
-        skill_dsl_bundle[review_type] = loads_json(row.get("compiled_dsl_json"), {}) if row.get("compiled_dsl_json") else {}
+        dsl = loads_json(row.get("compiled_dsl_json"), {}) if row.get("compiled_dsl_json") else {}
+        # Normalize rules with group defaults and overrides
+        if isinstance(dsl.get("rules"), list):
+            dsl["rules"] = normalize_rules(dsl["rules"])
+        skill_dsl_bundle[review_type] = dsl
         skill_meta_bundle[review_type] = {
             "skill_id": str(row.get("skill_id")),
             "skill_code": str(row.get("skill_code") or ""),

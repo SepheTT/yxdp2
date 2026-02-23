@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 from app.graph.state import GraphState
@@ -538,7 +539,8 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     all_segment_facts: list[dict] = []
 
     if segments:
-        for i, segment in enumerate(segments):
+
+        def _extract_one_segment(i: int, segment: str) -> tuple[int, Optional[dict], Optional[dict]]:
             seg_context = {
                 "segment_index": i + 1,
                 "total_segments": len(segments),
@@ -550,11 +552,27 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             }
             try:
                 seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
-                all_segment_facts.append(seg_facts)
-                state.setdefault("llm_events", []).append(seg_meta)
+                return i, seg_facts, seg_meta
             except Exception:
-                # If a segment fails, continue with others
-                pass
+                return i, None, None
+
+        with ThreadPoolExecutor(max_workers=min(4, len(segments))) as executor:
+            futures = {
+                executor.submit(_extract_one_segment, i, segment): i
+                for i, segment in enumerate(segments)
+            }
+            results_by_index: dict[int, tuple[Optional[dict], Optional[dict]]] = {}
+            for future in as_completed(futures):
+                idx, seg_facts, seg_meta = future.result()
+                results_by_index[idx] = (seg_facts, seg_meta)
+
+        # Collect results in original segment order
+        for i in range(len(segments)):
+            seg_facts, seg_meta = results_by_index.get(i, (None, None))
+            if seg_facts is not None:
+                all_segment_facts.append(seg_facts)
+            if seg_meta is not None:
+                state.setdefault("llm_events", []).append(seg_meta)
 
     # Merge all segment facts
     if all_segment_facts:

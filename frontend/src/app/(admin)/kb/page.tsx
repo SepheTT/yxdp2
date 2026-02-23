@@ -226,7 +226,7 @@ export default function KbPage(): JSX.Element {
   );
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card title="文档上传">
@@ -371,6 +371,6 @@ export default function KbPage(): JSX.Element {
           />
         </Card>
       </Space>
-    </main>
+    </div>
   );
 }

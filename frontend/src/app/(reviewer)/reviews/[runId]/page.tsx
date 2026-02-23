@@ -27,6 +27,10 @@ const FINAL_OUTCOME_LABEL: Record<string, string> = {
 };
 
 const FINDING_TYPE_LABEL: Record<string, string> = {
+  issue: "问题",
+  needs_plan: "待完善",
+  ok: "合理",
+  insufficient: "信息不足",
   reasonable: "合理",
   unreasonable: "不合理",
   to_verify: "待核验",
@@ -34,6 +38,10 @@ const FINDING_TYPE_LABEL: Record<string, string> = {
 };
 
 const FINDING_RESULT_COLOR: Record<string, string> = {
+  issue: "error",
+  needs_plan: "warning",
+  ok: "success",
+  insufficient: "info",
   reasonable: "success",
   unreasonable: "error",
   to_verify: "warning",
@@ -102,6 +110,14 @@ type TriggerConditionItem = {
 };
 
 const TRIGGER_KEY_LABELS: Record<string, string> = {
+  rule_id: "规则ID",
+  rule_type: "规则类型",
+  title: "检查点",
+  dedupe_key: "去重键",
+  target_medications: "目标药物",
+  target_medication_text: "药物文本",
+  facts_id: "事实ID",
+  evidence_spans: "证据段落",
   skill_rule: "规则ID",
   check: "检查器",
   条件: "条件",
@@ -117,21 +133,31 @@ const TRIGGER_KEY_LABELS: Record<string, string> = {
   主诉: "主诉"
 };
 
-function splitConditionSegments(raw: string): string[] {
-  const text = String(raw || "")
-    .replace(/\r\n/g, "\n")
-    .replace(/[|｜]/g, "；")
-    .trim();
-  if (!text) {
-    return [];
+function formatTriggerConditions(rawConditions?: Record<string, unknown> | string[] | null): TriggerConditionItem[] {
+  if (!rawConditions) {
+    return [{ label: "条件", value: "-" }];
   }
-  return text
-    .split(/[；;\n]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
 
-function formatTriggerConditions(rawConditions?: string[] | null): TriggerConditionItem[] {
+  // New structured dict format
+  if (rawConditions && !Array.isArray(rawConditions) && typeof rawConditions === "object") {
+    const output: TriggerConditionItem[] = [];
+    for (const [key, val] of Object.entries(rawConditions)) {
+      if (val == null || val === "") continue;
+      const label = TRIGGER_KEY_LABELS[key] || key;
+      let value: string;
+      if (Array.isArray(val)) {
+        value = val.length ? val.join("、") : "-";
+      } else if (typeof val === "object") {
+        value = JSON.stringify(val);
+      } else {
+        value = String(val);
+      }
+      output.push({ label, value });
+    }
+    return output.length ? output : [{ label: "条件", value: "-" }];
+  }
+
+  // Legacy string array format
   const items = Array.isArray(rawConditions) ? rawConditions : [];
   if (!items.length) {
     return [{ label: "条件", value: "-" }];
@@ -139,43 +165,20 @@ function formatTriggerConditions(rawConditions?: string[] | null): TriggerCondit
 
   const output: TriggerConditionItem[] = [];
   const seen = new Set<string>();
-  const segments = items.flatMap((raw) => splitConditionSegments(String(raw || "")));
-
-  for (const segment of segments) {
-    let body = segment;
-    let matched = body.match(/^([^=：:]{1,24})[=：:]\s*(.+)$/);
-
+  for (const raw of items) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const matched = text.match(/^([^=：:]{1,24})[=：:]\s*(.+)$/);
     if (matched) {
-      const firstKey = matched[1].trim();
-      const firstValue = matched[2].trim();
-      if (!TRIGGER_KEY_LABELS[firstKey]) {
-        const nested = firstValue.match(/^([^=：:]{1,24})[=：:]\s*(.+)$/);
-        if (nested) {
-          body = firstValue;
-          matched = nested;
-        }
-      }
-    }
-
-    if (!matched) {
-      const dedupe = `条件::${body}`;
-      if (body && !seen.has(dedupe)) {
-        seen.add(dedupe);
-        output.push({ label: "条件", value: body });
-      }
-      continue;
-    }
-
-    const rawKey = matched[1].trim();
-    const value = matched[2].trim() || "-";
-    const label = TRIGGER_KEY_LABELS[rawKey] || rawKey;
-    const dedupe = `${label}::${value}`;
-    if (!seen.has(dedupe)) {
-      seen.add(dedupe);
-      output.push({ label, value });
+      const label = TRIGGER_KEY_LABELS[matched[1].trim()] || matched[1].trim();
+      const value = matched[2].trim() || "-";
+      const dedupe = `${label}::${value}`;
+      if (!seen.has(dedupe)) { seen.add(dedupe); output.push({ label, value }); }
+    } else {
+      const dedupe = `条件::${text}`;
+      if (!seen.has(dedupe)) { seen.add(dedupe); output.push({ label: "条件", value: text }); }
     }
   }
-
   return output.length ? output : [{ label: "条件", value: "-" }];
 }
 
@@ -292,7 +295,7 @@ export default function ReviewDetailPage(): JSX.Element {
   }
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Card
         loading={loading}
@@ -508,7 +511,7 @@ export default function ReviewDetailPage(): JSX.Element {
                       <List
                         size="small"
                         split={false}
-                        dataSource={formatTriggerConditions(Array.isArray(finding.trigger_conditions) ? finding.trigger_conditions : [])}
+                        dataSource={formatTriggerConditions(finding.trigger_conditions)}
                         renderItem={(item) => (
                           <List.Item style={{ padding: "2px 0" }}>
                             <Typography.Text strong>{item.label}：</Typography.Text>
@@ -588,6 +591,6 @@ export default function ReviewDetailPage(): JSX.Element {
           </Space>
         )}
       </Card>
-    </main>
+    </div>
   );
 }

@@ -60,17 +60,19 @@ export type EvidenceItem = {
 
 export type FindingItem = {
   finding_id: string;
-  finding_type: "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
+  finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
   medication_name?: string | null;
   conclusion_text?: string | null;
   citation_summary?: string[];
   risk_level?: "high" | "medium" | "low" | null;
-  trigger_conditions: string[];
+  trigger_conditions: Record<string, unknown> | string[];
   reasoning_path?: string | null;
   recommendation?: string | null;
   confidence_score?: number | null;
   blocked?: boolean;
   evidence: EvidenceItem[];
+  dedupe_key?: string | null;
+  target_medications?: string[];
 };
 
 export type DoctorReportItem = {

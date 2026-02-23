@@ -89,7 +89,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 finding_rule = _apply_runtime_override(rule_id, finding)
                 # Generate trigger_conditions (structured dict)
                 finding["trigger_conditions"] = _build_trigger_conditions(
-                    review_type, finding_rule
+                    review_type, finding_rule, patient_facts
                 )
                 # Filter: skip findings that should not emit
                 if finding["trigger_conditions"].get("emits_finding") is False:
@@ -178,8 +178,16 @@ def _review_type_label(review_type: str) -> str:
     return labels.get(review_type, review_type)
 
 
-def _build_trigger_conditions(review_type: str, finding: dict[str, Any]) -> dict[str, Any]:
-    """Generate structured trigger_conditions dict."""
+def _build_trigger_conditions(
+    review_type: str, finding: dict[str, Any], patient_facts: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Generate structured trigger_conditions dict.
+
+    target_medications 3-level binding priority:
+      1. LLM structured output (finding.target_medications)
+      2. Rule binding (rule.target_med_group → match from patient meds)
+      3. Text parsing fallback (extract from reasoning/recommendation)
+    """
     label = _review_type_label(review_type)
     rule_id = finding.get("rule_id", "")
     checkpoint = finding.get("checkpoint", "") or finding.get("rule_id", "")
@@ -187,15 +195,64 @@ def _build_trigger_conditions(review_type: str, finding: dict[str, Any]) -> dict
     emits_finding = finding.get("emits_finding", True)
     rule_kind = finding.get("rule_kind", "normal")
 
+    # 3-level target_medications binding
+    target_meds = finding.get("target_medications") or []
+    if not target_meds and target_med:
+        target_meds = [target_med]
+    if not target_meds and finding.get("target_med_group") and patient_facts:
+        # Try to match from patient medication list
+        profile = patient_facts.get("document_profile") or {}
+        all_meds = profile.get("medication_names") or []
+        group = finding.get("target_med_group", "")
+        # Simple match: check if any med name is in the rule text
+        for med in all_meds:
+            if med and checkpoint and med in checkpoint:
+                target_meds.append(med)
+        target_meds = target_meds[:5]
+
+    # evidence_spans: machine evidence first, LLM claim fallback
+    evidence_spans = finding.get("evidence_spans") or []
+    if not evidence_spans:
+        # LLM claim fallback: extract from trigger_evidence
+        trigger_evidence = (finding.get("trigger_evidence") or "").strip()
+        if trigger_evidence:
+            evidence_spans = [trigger_evidence[:200]]
+
+    # Generate dedupe_key from template if available
+    dedupe_template = finding.get("dedupe_template", "")
+    dedupe_key = finding.get("dedupe_key") or ""
+    if not dedupe_key and dedupe_template:
+        try:
+            dedupe_key = dedupe_template.format(
+                rule_id=rule_id,
+                target_med_group=finding.get("target_med_group") or "generic",
+            )
+        except (KeyError, IndexError):
+            dedupe_key = rule_id
+    if not dedupe_key:
+        dedupe_key = rule_id
+
+    # Generate title from template if available
+    title_template = finding.get("title_template", "")
+    title = ""
+    if title_template:
+        try:
+            title = title_template.format(checkpoint=checkpoint)
+        except (KeyError, IndexError):
+            title = f"{label}: {checkpoint}"
+    else:
+        title = f"{label}: {checkpoint}"
+
     return {
         "rule_id": rule_id,
         "rule_type": finding.get("rule_type", "medication_review"),
         "requires_medication": finding.get("requires_medication", False),
         "emits_finding": emits_finding,
         "rule_kind": rule_kind,
-        "title": f"{label}: {checkpoint}",
-        "target_medications": finding.get("target_medications", []),
+        "title": title,
+        "dedupe_key": dedupe_key,
+        "target_medications": target_meds,
         "target_medication_text": target_med or "",
-        "dedupe_key": finding.get("dedupe_key") or rule_id,
-        "evidence_spans": finding.get("evidence_spans", []),
+        "facts_id": finding.get("facts_id") or rule_id,
+        "evidence_spans": evidence_spans,
     }

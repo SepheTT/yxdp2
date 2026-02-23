@@ -99,7 +99,7 @@ export default function AuditsPage(): JSX.Element {
   ];
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Card title="运行审计（Audit & Trace）">
         <Space wrap style={{ marginBottom: 16 }}>
@@ -161,6 +161,6 @@ export default function AuditsPage(): JSX.Element {
           pagination={{ pageSize: 10 }}
         />
       </Card>
-    </main>
+    </div>
   );
 }

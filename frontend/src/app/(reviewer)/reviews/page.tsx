@@ -131,7 +131,7 @@ export default function ReviewListPage(): JSX.Element {
   ];
 
   return (
-    <main style={{ padding: 24 }}>
+    <div className="page-container">
       {contextHolder}
       <Card title="点评记录">
         <Space wrap style={{ marginBottom: 16 }}>
@@ -197,6 +197,6 @@ export default function ReviewListPage(): JSX.Element {
           }}
         />
       </Card>
-    </main>
+    </div>
   );
 }

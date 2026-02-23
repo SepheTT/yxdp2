@@ -18,11 +18,30 @@ def _sanitize_summary(value: str | None) -> str:
     return " ".join(text.split()).strip()
 
 
+_FINDING_TYPE_CANONICAL = {
+    "issue": "issue", "unreasonable": "issue",
+    "needs_plan": "needs_plan", "to_verify": "needs_plan",
+    "ok": "ok", "reasonable": "ok",
+    "insufficient": "insufficient", "insufficient_info": "insufficient",
+}
+
+
 def _extract_medication_name(finding: dict) -> str:
     target = str(finding.get("target_medication") or "").strip()
     if target:
         return target
-    for item in finding.get("trigger_conditions", []) or []:
+    trigger = finding.get("trigger_conditions")
+    # New dict format
+    if isinstance(trigger, dict):
+        meds = trigger.get("target_medications") or []
+        if meds:
+            return str(meds[0]).strip()
+        med_text = trigger.get("target_medication_text", "")
+        if med_text:
+            return str(med_text).strip()
+        return ""
+    # Legacy array format
+    for item in (trigger or []):
         text = str(item or "")
         match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
         if match:
@@ -34,15 +53,15 @@ def _fallback_summary(findings: list[dict]) -> str:
     if not findings:
         return "未生成有效结论。"
 
-    counts = {"reasonable": 0, "unreasonable": 0, "to_verify": 0, "insufficient_info": 0}
+    counts = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
     for item in findings:
-        key = str(item.get("finding_type") or "")
-        if key in counts:
-            counts[key] += 1
+        key = _FINDING_TYPE_CANONICAL.get(str(item.get("finding_type") or ""), "insufficient")
+        counts[key] += 1
 
     focus_medications: list[str] = []
     for item in findings:
-        if str(item.get("finding_type") or "") not in {"unreasonable", "to_verify"}:
+        canonical = _FINDING_TYPE_CANONICAL.get(str(item.get("finding_type") or ""), "")
+        if canonical not in {"issue", "needs_plan"}:
             continue
         med = _extract_medication_name(item)
         if not med or med in focus_medications:
@@ -53,8 +72,8 @@ def _fallback_summary(findings: list[dict]) -> str:
 
     med_text = f"重点复核用药：{', '.join(focus_medications)}。" if focus_medications else ""
     return (
-        f"已生成 {len(findings)} 条结构化结论：合理 {counts['reasonable']} 条，"
-        f"不合理 {counts['unreasonable']} 条，待核验 {counts['to_verify']} 条。{med_text}".strip()
+        f"已生成 {len(findings)} 条结构化结论：合理 {counts['ok']} 条，"
+        f"问题 {counts['issue']} 条，待完善 {counts['needs_plan']} 条。{med_text}".strip()
     )
 
 
@@ -79,11 +98,18 @@ def generate_report(state: GraphState) -> GraphState:
     if not findings and not blocked:
         fallback_finding = {
             "finding_id": "finding_fallback_0",
-            "finding_type": "insufficient_info",
+            "finding_type": "insufficient",
             "risk_level": "low",
-            "trigger_conditions": ["系统未生成结构化结论，按“信息不足”兜底输出"],
+            "trigger_conditions": {
+                "rule_id": "system_fallback",
+                "rule_type": "system",
+                "title": "系统兜底",
+                "dedupe_key": "system_fallback",
+                "target_medications": [],
+                "evidence_spans": [],
+            },
             "reasoning_path": "当前任务未产出可核验的结构化 finding，已触发兜底逻辑。",
-            "recommendation": "请检查上传病历是否完整，或点击“重跑”重新执行。",
+            "recommendation": "请检查上传病历是否完整，或点击「重跑」重新执行。",
             "confidence_score": 0.3,
             "evidence": [],
         }
@@ -122,7 +148,7 @@ def generate_report(state: GraphState) -> GraphState:
     }
 
     if final_outcome == "insufficient_info" and not blocked:
-        report["overall_summary"] = "当前输入信息不足，仅输出“信息不足”结论；未产生可发布的用药判断。"
+        report["overall_summary"] = "当前输入信息不足，仅输出「信息不足」结论；未产生可发布的用药判断。"
         report["overall_risk_level"] = "low"
 
     if blocked:

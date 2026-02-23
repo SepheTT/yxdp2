@@ -28,10 +28,17 @@ class GraphState(TypedDict, total=False):
     report: dict[str, Any]
     llm_events: list[dict[str, Any]]
 
+    clinical_decision_facts: dict[str, Any]
+    gated_rules: list[dict[str, Any]]
+    gating_missing_info: list[str]
+    per_rule_evidence: dict[str, list[dict[str, Any]]]
+
     skill_versions_used: list[str]
     skill_ids_used: list[str]
     skill_dsl_bundle: dict[str, dict[str, Any]]
     skill_meta_bundle: dict[str, dict[str, Any]]
+    report_sections: dict[str, Any]
+    aggregator_version: str
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]

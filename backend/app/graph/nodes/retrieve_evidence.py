@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.core.config import get_settings
@@ -302,23 +303,26 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
             doc_title=_case_doc_title(state),
         )
 
-    for finding in state.get("findings", []):
-        if finding.get("finding_type") == "insufficient_info":
+    def _retrieve_for_finding(
+        finding: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[dict], dict]:
+        """Retrieve evidence for a single finding. Returns (finding, selected_hits, trace_entry)."""
+        if finding.get("finding_type") in ("insufficient_info", "insufficient"):
             finding["_evidence_candidates"] = []
-            trace.append(
-                {
-                    "finding_id": finding.get("finding_id"),
-                    "query": "",
-                    "evidence_source": "skipped",
-                    "candidate_chunk_ids": [],
-                    "rerank_rationale": "insufficient_info finding does not bind evidence",
-                }
-            )
-            continue
+            return finding, [], {
+                "finding_id": finding.get("finding_id"),
+                "query": "",
+                "evidence_source": "skipped",
+                "candidate_chunk_ids": [],
+                "rerank_rationale": "insufficient finding does not bind evidence",
+            }
 
         query_terms: list[str] = []
         target_medication = _extract_medication_name(finding)
-        trigger_terms = _extract_short_tokens([str(item) for item in (finding.get("trigger_conditions") or [])], limit=10)
+        trigger_conds = finding.get("trigger_conditions") or []
+        if isinstance(trigger_conds, dict):
+            trigger_conds = [str(v) for v in trigger_conds.values() if v]
+        trigger_terms = _extract_short_tokens([str(item) for item in trigger_conds], limit=10)
         focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
 
         # Phase 3: Use LLM-generated evidence queries from skill reasoning
@@ -350,40 +354,40 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
             query = "病历 用药 诊断 检验 病程"
 
         if retrieval_path == "pg_qdrant":
-            case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
-            kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
-            kb_scope = "selected_skills"
-            if not kb_doc_ids:
-                kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
-                if kb_doc_ids:
-                    kb_scope = "all_bound_fallback"
+            f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
+            f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+            f_kb_scope = "selected_skills"
+            if not f_kb_doc_ids:
+                f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+                if f_kb_doc_ids:
+                    f_kb_scope = "all_bound_fallback"
                 else:
-                    kb_scope = "none"
-            kb_hits = search_kb_hybrid(query=query, doc_ids=kb_doc_ids, top_k=40) if kb_doc_ids else []
+                    f_kb_scope = "none"
+            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
         else:
-            case_hits = search_chunks(query=query, chunks=case_chunks, filters=None, top_k=40) if case_chunks else []
-            kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=800)
-            kb_scope = "selected_skills"
-            if not kb_source_chunks:
-                kb_source_chunks = list_retrieval_chunks_for_skills(
+            f_case_hits = search_chunks(query=query, chunks=case_chunks, filters=None, top_k=40) if case_chunks else []
+            f_kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=800)
+            f_kb_scope = "selected_skills"
+            if not f_kb_source_chunks:
+                f_kb_source_chunks = list_retrieval_chunks_for_skills(
                     conn,
                     skill_ids,
                     query=query,
                     limit=800,
                     include_all_bound=True,
                 )
-                if kb_source_chunks:
-                    kb_scope = "all_bound_fallback"
+                if f_kb_source_chunks:
+                    f_kb_scope = "all_bound_fallback"
                 else:
-                    kb_scope = "none"
-            kb_hits = search_chunks(query=query, chunks=kb_source_chunks, filters=None, top_k=40) if kb_source_chunks else []
-        hits = _reweight_hits(_merge_case_and_kb_hits(case_hits, kb_hits), target_medication)[:24]
+                    f_kb_scope = "none"
+            f_kb_hits = search_chunks(query=query, chunks=f_kb_source_chunks, filters=None, top_k=40) if f_kb_source_chunks else []
+        hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:24]
 
-        if case_hits and kb_hits:
+        if f_case_hits and f_kb_hits:
             evidence_source = "case+kb"
-        elif case_hits:
+        elif f_case_hits:
             evidence_source = "case"
-        elif kb_hits:
+        elif f_kb_hits:
             evidence_source = "kb"
         else:
             evidence_source = "none"
@@ -406,7 +410,6 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
             ],
         }
         rerank_output, llm_meta = llm_rerank_evidence(rerank_input)
-        state.setdefault("llm_events", []).append(llm_meta)
 
         selected_ids = set(rerank_output.get("selected_chunk_ids", []))
         selected_hits = [item for item in hits if item.get("chunk_id") in selected_ids]
@@ -417,8 +420,8 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
             hits,
             medication=target_medication,
             query_terms=query_terms,
-            min_case_hits=1 if case_hits else 0,
-            min_kb_hits=2 if len(kb_hits) >= 2 else (1 if kb_hits else 0),
+            min_case_hits=1 if f_case_hits else 0,
+            min_kb_hits=2 if len(f_kb_hits) >= 2 else (1 if f_kb_hits else 0),
         )
         selected_hits.sort(
             key=lambda row: (
@@ -445,36 +448,55 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
             for item in hits
             if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
         }
-        trace.append(
-            {
-                "finding_id": finding["finding_id"],
-                "query": query,
-                "evidence_source": evidence_source,
-                "retrieval_path": retrieval_path,
-                "kb_scope": kb_scope,
-                "vector_backend": settings.vector_backend,
-                "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
-                "case_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "case"]),
-                "kb_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "kb"]),
-                "kb_selected_doc_count": len(kb_selected_docs),
-                "kb_available_doc_count": len(kb_available_docs),
-                "kb_medication_specific_count": len(
-                    [
-                        item
-                        for item in selected_hits
-                        if item.get("_evidence_source") == "kb"
-                        and (
-                            target_medication
-                            and any(
-                                token.lower() in _normalize_text(str(item.get("text") or "")).lower()
-                                for token in _medication_aliases(target_medication)
-                            )
+        trace_entry = {
+            "finding_id": finding["finding_id"],
+            "query": query,
+            "evidence_source": evidence_source,
+            "retrieval_path": retrieval_path,
+            "kb_scope": f_kb_scope,
+            "vector_backend": settings.vector_backend,
+            "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
+            "case_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "case"]),
+            "kb_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "kb"]),
+            "kb_selected_doc_count": len(kb_selected_docs),
+            "kb_available_doc_count": len(kb_available_docs),
+            "kb_medication_specific_count": len(
+                [
+                    item
+                    for item in selected_hits
+                    if item.get("_evidence_source") == "kb"
+                    and (
+                        target_medication
+                        and any(
+                            token.lower() in _normalize_text(str(item.get("text") or "")).lower()
+                            for token in _medication_aliases(target_medication)
                         )
-                    ]
-                ),
-                "rerank_rationale": rerank_output.get("rationale", ""),
+                    )
+                ]
+            ),
+            "rerank_rationale": rerank_output.get("rationale", ""),
+        }
+        return finding, selected_hits, trace_entry
+
+    # --- Parallel per-finding retrieval ---
+    findings = state.get("findings", [])
+    if findings:
+        max_workers = min(6, len(findings))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {
+                executor.submit(_retrieve_for_finding, finding): idx
+                for idx, finding in enumerate(findings)
             }
-        )
+            results_by_index: dict[int, tuple[dict, list, dict]] = {}
+            for future in as_completed(futures):
+                idx = futures[future]
+                results_by_index[idx] = future.result()
+
+        # Collect results in original finding order
+        for idx in range(len(findings)):
+            finding, selected_hits, trace_entry = results_by_index[idx]
+            state["findings"][idx] = finding
+            trace.append(trace_entry)
 
     if not trace:
         state.setdefault("flags", {})["insufficient_info"] = True

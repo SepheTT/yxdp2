@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal, Optional
+from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -14,7 +14,11 @@ ReviewType = Literal[
 
 RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
 FinalOutcome = Literal["normal", "insufficient_info"]
-FindingType = Literal["reasonable", "unreasonable", "to_verify", "insufficient_info"]
+FindingType = Literal[
+    "issue", "needs_plan", "ok", "insufficient",
+    # Legacy values kept for backward compatibility
+    "reasonable", "unreasonable", "to_verify", "insufficient_info",
+]
 RiskLevel = Literal["high", "medium", "low"]
 
 
@@ -77,7 +81,9 @@ class FindingItem(BaseModel):
     conclusion_text: Optional[str] = None
     citation_summary: list[str] = Field(default_factory=list)
     risk_level: Optional[RiskLevel] = None
-    trigger_conditions: list[str] = Field(default_factory=list)
+    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    dedupe_key: Optional[str] = None
+    target_medications: list[str] = Field(default_factory=list)
     reasoning_path: Optional[str] = None
     recommendation: Optional[str] = None
     confidence_score: Optional[float] = None
@@ -97,6 +103,8 @@ class DoctorReportItem(BaseModel):
     regimen: Optional[str] = None
     guideline_clause: Optional[str] = None
     conflict_point: Optional[str] = None
+    dedupe_key: Optional[str] = None
+    target_medications: list[str] = Field(default_factory=list)
     case_evidence: list[str] = Field(default_factory=list)
     kb_evidence: list[str] = Field(default_factory=list)
 

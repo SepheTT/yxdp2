@@ -25,7 +25,11 @@ class ReportGenerationResult(BaseModel):
 
 
 class FindingAssessmentResult(BaseModel):
-    finding_type: Literal["reasonable", "unreasonable", "to_verify", "insufficient_info"] = "to_verify"
+    finding_type: Literal[
+        "issue", "needs_plan", "ok", "insufficient",
+        # Legacy values accepted during migration
+        "reasonable", "unreasonable", "to_verify", "insufficient_info",
+    ] = "needs_plan"
     risk_level: Literal["high", "medium", "low"] = "medium"
     reasoning_path: str = ""
     recommendation: str = ""
@@ -80,12 +84,19 @@ class ExtractSegmentFactsResult(BaseModel):
 
 class SkillFinding(BaseModel):
     rule_id: str = ""
-    finding_type: Literal["reasonable", "unreasonable", "to_verify", "insufficient_info"] = "to_verify"
+    finding_type: Literal[
+        "issue", "needs_plan", "ok", "insufficient",
+        # Legacy values accepted during migration
+        "reasonable", "unreasonable", "to_verify", "insufficient_info",
+    ] = "needs_plan"
     risk_level: Literal["high", "medium", "low"] = "medium"
     target_medication: Optional[str] = None
+    target_medications: List[str] = Field(default_factory=list)
     reasoning_path: str = ""
     recommendation: str = ""
     evidence_queries: List[str] = Field(default_factory=list)
+    evidence_spans: List[str] = Field(default_factory=list)
+    dedupe_key: Optional[str] = None
     confidence_score: float = 0.7
 
 

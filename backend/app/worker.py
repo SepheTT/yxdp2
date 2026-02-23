@@ -7,21 +7,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 from typing import Any
+from urllib.parse import urlparse
 
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.core.database import get_conn
-from app.graph.state import GraphState
 from app.graph.workflow import ReviewWorkflow
 from app.services.review_service import _build_workflow_state
 
 logger = logging.getLogger(__name__)
 
 
-async def run_review_task(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
+async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
     """Execute the full review workflow asynchronously.
 
     This runs in the ARQ worker process, outside the HTTP request lifecycle.
@@ -54,10 +53,11 @@ async def run_review_task(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
 class WorkerSettings:
     """ARQ worker configuration."""
 
-    functions = [run_review_task]
+    functions = [run_review_workflow]
+    _parsed_url = urlparse(get_settings().redis_url)
     redis_settings = RedisSettings(
-        host=get_settings().redis_host if hasattr(get_settings(), "redis_host") else "127.0.0.1",
-        port=6379,
+        host=_parsed_url.hostname or "127.0.0.1",
+        port=_parsed_url.port or 6379,
     )
     max_jobs = 4
     job_timeout = 600  # 10 minutes max per review

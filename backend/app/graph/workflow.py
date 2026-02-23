@@ -21,6 +21,7 @@ from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.finalize_run import finalize_run
+from app.graph.nodes.finding_postprocess import postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
@@ -71,6 +72,14 @@ def _node_set_error_report(state: GraphState) -> GraphState:
     return state
 
 
+def _node_postprocess_findings(state: GraphState) -> GraphState:
+    """Apply structural validation and normalization to findings."""
+    findings = state.get("findings") or []
+    if findings:
+        state["findings"] = postprocess_findings(findings)
+    return state
+
+
 # ─── Workflow Builder ────────────────────────────────────────────────
 
 class ReviewWorkflow:
@@ -115,6 +124,7 @@ class ReviewWorkflow:
         graph.add_node("retrieve_evidence", node_retrieve_evidence)
         graph.add_node("bind_evidence", bind_evidence_node)
         graph.add_node("assess_findings", assess_findings_with_llm)
+        graph.add_node("postprocess_findings", _node_postprocess_findings)
         graph.add_node("generate_report", generate_report)
         graph.add_node("finalize", node_finalize)
 
@@ -143,7 +153,8 @@ class ReviewWorkflow:
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
         graph.add_edge("retrieve_evidence", "bind_evidence")
         graph.add_edge("bind_evidence", "assess_findings")
-        graph.add_edge("assess_findings", "generate_report")
+        graph.add_edge("assess_findings", "postprocess_findings")
+        graph.add_edge("postprocess_findings", "generate_report")
         graph.add_edge("generate_report", "finalize")
         graph.add_edge("finalize", END)
 

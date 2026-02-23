@@ -16,37 +16,52 @@ from app.schemas.reviews import CreateReviewRequest, ReviewType
 
 
 def _extract_medication_name(
-    trigger_conditions: list[str],
+    trigger_conditions: "dict | list[str]",
     *,
     reasoning_path: str | None = None,
     recommendation: str | None = None,
 ) -> str | None:
-    for raw in trigger_conditions:
-        text = str(raw or "")
-        related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
-        if related:
-            values = [part.strip() for part in re.split(r"[、,，/]", related.group(1)) if part.strip()]
-            if values:
-                return values[0]
+    # ---- dict format (new structured trigger_conditions) ----
+    if isinstance(trigger_conditions, dict):
+        target_meds = trigger_conditions.get("target_medications")
+        if target_meds and isinstance(target_meds, list) and len(target_meds) > 0:
+            return str(target_meds[0]).strip() or None
+        med_text = trigger_conditions.get("target_medication_text")
+        if med_text and str(med_text).strip():
+            return str(med_text).strip()
+        title = trigger_conditions.get("title")
+        if title and str(title).strip():
+            return str(title).strip()
+        # fall through to reasoning/recommendation heuristic below
 
-    for raw in trigger_conditions:
-        text = str(raw or "")
-        match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
-        if match:
-            value = match.group(1).strip()
-            if value:
-                return value
+    # ---- list[str] format (legacy) ----
+    if isinstance(trigger_conditions, list):
+        for raw in trigger_conditions:
+            text = str(raw or "")
+            related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
+            if related:
+                values = [part.strip() for part in re.split(r"[、,，/]", related.group(1)) if part.strip()]
+                if values:
+                    return values[0]
 
-    for raw in trigger_conditions:
-        text = str(raw or "")
-        checkpoint = re.search(r"(?:检查点|条件)\s*[=:：]\s*([^\n；;]{2,80})", text)
-        if checkpoint:
-            value = checkpoint.group(1).strip()
-            if value:
-                return value
+        for raw in trigger_conditions:
+            text = str(raw or "")
+            match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
+            if match:
+                value = match.group(1).strip()
+                if value:
+                    return value
+
+        for raw in trigger_conditions:
+            text = str(raw or "")
+            checkpoint = re.search(r"(?:检查点|条件)\s*[=:：]\s*([^\n；;]{2,80})", text)
+            if checkpoint:
+                value = checkpoint.group(1).strip()
+                if value:
+                    return value
 
     merged = f"{reasoning_path or ''} {recommendation or ''}"
-    match = re.search(r"[“\"]([^”\"]{1,24})[”\"]", merged)
+    match = re.search(r"[\"]([^\"]{1,24})[\"]", merged)
     if match:
         candidate = match.group(1).strip()
         if re.search(r"[\u4e00-\u9fffA-Za-z]", candidate):
@@ -56,12 +71,14 @@ def _extract_medication_name(
 
 def _finding_type_text(finding_type: str, medication_name: str | None) -> str:
     target = medication_name or "该检查点"
-    if finding_type == "reasonable":
+    if finding_type in ("ok", "reasonable"):
         return f"{target}：判定为合理"
-    if finding_type == "unreasonable":
+    if finding_type in ("issue", "unreasonable"):
         return f"{target}：判定为不合理"
-    if finding_type == "to_verify":
+    if finding_type in ("needs_plan", "to_verify"):
         return f"{target}：当前证据不足以完全定性，暂列待核验"
+    if finding_type in ("insufficient", "insufficient_info"):
+        return f"{target}：当前信息不足，无法完成有效判断"
     return f"{target}：当前信息不足，无法完成有效判断"
 
 
@@ -155,8 +172,25 @@ def _build_conclusion_text(finding: dict) -> str:
     return f"{verdict}{citation_text}"
 
 
-def _split_trigger_items(trigger_conditions: list[str]) -> list[str]:
-    output: list[str] = []
+def _split_trigger_items(trigger_conditions: "dict | list[str]") -> list[str]:
+    # ---- dict format (new structured trigger_conditions) ----
+    if isinstance(trigger_conditions, dict):
+        output: list[str] = []
+        for key, value in trigger_conditions.items():
+            if value is None:
+                continue
+            if isinstance(value, list):
+                formatted = ", ".join(str(v) for v in value if v is not None)
+                if formatted:
+                    output.append(f"{key}={formatted}")
+            else:
+                text = str(value).strip()
+                if text:
+                    output.append(f"{key}={text}")
+        return output
+
+    # ---- list[str] format (legacy) ----
+    output_list: list[str] = []
     seen: set[str] = set()
     for raw in trigger_conditions or []:
         text = str(raw or "").replace("\r\n", "\n").replace("|", "；").replace("｜", "；").strip()
@@ -167,8 +201,8 @@ def _split_trigger_items(trigger_conditions: list[str]) -> list[str]:
             if not item or item in seen:
                 continue
             seen.add(item)
-            output.append(item)
-    return output
+            output_list.append(item)
+    return output_list
 
 
 def _split_reasoning_lines(reasoning_path: str | None) -> list[str]:
@@ -285,14 +319,20 @@ def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> li
 
 
 def _finding_problem_title(finding: dict) -> str:
+    tc = finding.get("trigger_conditions")
+    # If trigger_conditions is a dict, try its title first
+    if isinstance(tc, dict):
+        title = tc.get("title", "")
+        if title and str(title).strip():
+            return str(title).strip()
     med = finding.get("medication_name") or _extract_medication_name(
-        finding.get("trigger_conditions") or [],
+        tc or [],
         reasoning_path=finding.get("reasoning_path"),
         recommendation=finding.get("recommendation"),
     )
     if med:
         return str(med).strip()
-    subject = re.search(r"“([^”]{1,40})”", str(finding.get("reasoning_path") or ""))
+    subject = re.search(r"\"([^\"]{1,40})\"", str(finding.get("reasoning_path") or ""))
     if subject:
         return subject.group(1).strip()
     return "该检查点"
@@ -310,13 +350,78 @@ def _review_type_label(review_type: str) -> str:
 
 
 def _build_doctor_report(detail: dict) -> dict:
-    findings = list(detail.get("findings") or [])
+    AGGREGATOR_VERSION = "v1"
+
+    _CANONICAL_TYPE = {
+        "issue": "issue",
+        "unreasonable": "issue",
+        "needs_plan": "needs_plan",
+        "to_verify": "needs_plan",
+        "ok": "ok",
+        "reasonable": "ok",
+        "insufficient": "insufficient",
+        "insufficient_info": "insufficient",
+    }
+
+    _RISK_RANK = {"high": 0, "medium": 1, "low": 2}
+
+    raw_findings = list(detail.get("findings") or [])
+
+    # --- dedupe_key aggregation ---
+    groups: dict[str, list[dict]] = {}
+    ungrouped: list[dict] = []
+    for f in raw_findings:
+        tc = f.get("trigger_conditions")
+        dk = tc.get("dedupe_key") if isinstance(tc, dict) else None
+        if dk:
+            groups.setdefault(str(dk), []).append(f)
+        else:
+            ungrouped.append(f)
+
+    findings: list[dict] = []
+    for dk, members in groups.items():
+        if len(members) == 1:
+            merged = dict(members[0])
+        else:
+            # keep highest risk_level
+            best = min(members, key=lambda m: _RISK_RANK.get(str(m.get("risk_level") or "").lower(), 9))
+            merged = dict(best)
+            # merge evidence (up to 3)
+            all_evidence: list[dict] = []
+            seen_ev: set[str] = set()
+            for m in members:
+                for ev in (m.get("evidence") or []):
+                    ev_key = str(ev.get("quote_text") or "") + str(ev.get("doc_title") or "")
+                    if ev_key not in seen_ev:
+                        seen_ev.add(ev_key)
+                        all_evidence.append(ev)
+            merged["evidence"] = all_evidence[:3]
+            # merge recommendations (up to 3 bullets)
+            recs: list[str] = []
+            seen_recs: set[str] = set()
+            for m in members:
+                rec = str(m.get("recommendation") or "").strip()
+                if rec and rec not in seen_recs:
+                    seen_recs.add(rec)
+                    recs.append(rec)
+            merged["recommendation"] = "; ".join(recs[:3])
+        # map finding_type through canonical
+        raw_ft = str(merged.get("finding_type") or "").lower()
+        merged["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
+        findings.append(merged)
+
+    for f in ungrouped:
+        ff = dict(f)
+        raw_ft = str(ff.get("finding_type") or "").lower()
+        ff["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
+        findings.append(ff)
+
     run_id = str(detail.get("run_id") or "")
     case_name = str(detail.get("case_name") or "-")
     patient_id = str(detail.get("patient_id_masked") or "-")
     review_types = [_review_type_label(str(item)) for item in (detail.get("review_types") or []) if str(item or "").strip()]
 
-    counts = {"unreasonable": 0, "to_verify": 0, "reasonable": 0, "insufficient_info": 0}
+    counts = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
     for item in findings:
         f_type = str(item.get("finding_type") or "").lower()
         if f_type in counts:
@@ -324,9 +429,9 @@ def _build_doctor_report(detail: dict) -> dict:
 
     headline = (
         f"本次点评共识别 {len(findings)} 个检查点："
-        f"不合理 {counts['unreasonable']} 项，待核验 {counts['to_verify']} 项，合理 {counts['reasonable']} 项。"
+        f"不合理 {counts['issue']} 项，待核验 {counts['needs_plan']} 项，合理 {counts['ok']} 项。"
     )
-    if counts["unreasonable"] <= 0 and counts["to_verify"] > 0:
+    if counts["issue"] <= 0 and counts["needs_plan"] > 0:
         headline += " 当前未发现明确不合理项，但存在待补证据项。"
     if len(findings) == 0:
         headline = "本次未产出可核验的结构化点评结果。"
@@ -346,7 +451,7 @@ def _build_doctor_report(detail: dict) -> dict:
             kb_note = sections.get("kb_evidence", "")
             if kb_note:
                 kb_evidence = [f"指南摘要：{kb_note}"]
-        if finding_type == "unreasonable":
+        if finding_type in ("issue", "unreasonable"):
             reason = (
                 sections.get("plain_reason")
                 or sections.get("conflict_point")
@@ -398,9 +503,9 @@ def _build_doctor_report(detail: dict) -> dict:
         "## 不合理项（需优先处理）",
     ]
 
-    unreasonable_items = [item for item in doctor_items if item.get("finding_type") == "unreasonable"]
+    unreasonable_items = [item for item in doctor_items if item.get("finding_type") in ("issue", "unreasonable")]
     if not unreasonable_items:
-        lines.append("- 本次未识别到明确“不合理”项。")
+        lines.append("- 本次未识别到明确「不合理」项。")
     else:
         for idx, item in enumerate(unreasonable_items, start=1):
             lines.append(f"### {idx}. {item['problem']}")
@@ -428,7 +533,7 @@ def _build_doctor_report(detail: dict) -> dict:
             "## 其他项（待核验/合理）",
         ]
     )
-    others = [item for item in doctor_items if item.get("finding_type") != "unreasonable"]
+    others = [item for item in doctor_items if item.get("finding_type") not in ("issue", "unreasonable")]
     if not others:
         lines.append("- 无。")
     else:
@@ -439,6 +544,7 @@ def _build_doctor_report(detail: dict) -> dict:
             )
 
     return {
+        "aggregator_version": AGGREGATOR_VERSION,
         "headline": headline,
         "counts": counts,
         "items": doctor_items,
@@ -448,7 +554,7 @@ def _build_doctor_report(detail: dict) -> dict:
 
 def _finding_sort_key(finding: dict) -> tuple[int, int]:
     risk_order = {"high": 0, "medium": 1, "low": 2}
-    type_order = {"unreasonable": 0, "to_verify": 1, "reasonable": 2, "insufficient_info": 3}
+    type_order = {"issue": 0, "unreasonable": 0, "needs_plan": 1, "to_verify": 1, "ok": 2, "reasonable": 2, "insufficient": 3, "insufficient_info": 3}
     risk = str(finding.get("risk_level") or "").lower()
     f_type = str(finding.get("finding_type") or "").lower()
     return (risk_order.get(risk, 9), type_order.get(f_type, 9))
