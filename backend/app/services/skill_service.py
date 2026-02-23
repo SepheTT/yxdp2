@@ -171,7 +171,7 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> st
         conn,
         """
         INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s)
         """,
         (
             file_id,
@@ -216,7 +216,7 @@ def _create_auto_sandbox_run_for_import(
         INSERT INTO sandbox_runs(
           sandbox_run_id, skill_version_id, test_file_id, kb_snapshot_id,
           run_mode, passed, response_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             str(uuid.uuid4()),
@@ -249,13 +249,13 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
     params: list[str] = []
 
     if category:
-        query += " AND skill_category = ?"
+        query += " AND skill_category = %s"
         params.append(category)
     if status:
-        query += " AND status = ?"
+        query += " AND status = %s"
         params.append(status)
     if keyword:
-        query += " AND (skill_name LIKE ? OR skill_code LIKE ?)"
+        query += " AND (skill_name LIKE %s OR skill_code LIKE %s)"
         params.extend([f"%{keyword}%", f"%{keyword}%"])
 
     query += " ORDER BY updated_at DESC"
@@ -264,7 +264,7 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
     for row in rows:
         version = fetch_one(
             conn,
-            "SELECT version_label FROM skill_versions WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
+            "SELECT version_label FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
             (row["skill_id"],),
         )
         published = fetch_one(
@@ -272,7 +272,7 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
             """
             SELECT version_label
             FROM skill_versions
-            WHERE skill_id = ? AND is_published = 1
+            WHERE skill_id = %s AND is_published = 1
             ORDER BY created_at DESC
             LIMIT 1
             """,
@@ -284,7 +284,7 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
 
 
 def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = ?", (skill_id,))
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         return None
 
@@ -293,7 +293,7 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         """
         SELECT version_label
         FROM skill_versions
-        WHERE skill_id = ? AND is_published = 1
+        WHERE skill_id = %s AND is_published = 1
         ORDER BY created_at DESC
         LIMIT 1
         """,
@@ -304,7 +304,7 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         """
         SELECT version_label
         FROM skill_versions
-        WHERE skill_id = ?
+        WHERE skill_id = %s
         ORDER BY created_at DESC
         LIMIT 1
         """,
@@ -317,7 +317,7 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
 
 
 def list_skill_versions(conn, skill_id: str) -> list[dict]:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = ?", (skill_id,)):
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
 
     rows = fetch_all(
@@ -325,7 +325,7 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
         """
         SELECT *
         FROM skill_versions
-        WHERE skill_id = ?
+        WHERE skill_id = %s
         ORDER BY created_at DESC
         """,
         (skill_id,),
@@ -341,7 +341,7 @@ def create_skill(conn, payload: dict) -> str:
         conn,
         """
         INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -358,7 +358,7 @@ def create_skill(conn, payload: dict) -> str:
 
 
 def create_skill_version(conn, skill_id: str, payload: dict) -> str:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = ?", (skill_id,)):
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
 
     version_id = str(uuid.uuid4())
@@ -372,7 +372,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -452,7 +452,13 @@ def create_skill_from_markdown(
                 break
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
-                if "UNIQUE constraint failed: skills.skill_code" not in str(exc):
+                is_unique = False
+                try:
+                    import psycopg.errors
+                    is_unique = isinstance(exc, psycopg.errors.UniqueViolation)
+                except Exception:
+                    is_unique = "unique" in str(exc).lower()
+                if not is_unique:
                     raise
                 skill_code = _safe_skill_code(applicable_review_type, file_name)
         if last_error is not None:
@@ -511,7 +517,7 @@ def create_skill_from_markdown(
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
     row = fetch_one(
         conn,
-        "SELECT * FROM skill_versions WHERE skill_id = ? AND skill_version_id = ?",
+        "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
         (skill_id, version_id),
     )
     if not row:
@@ -531,8 +537,8 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
         conn,
         """
         UPDATE skill_versions
-        SET compiled_dsl_json = ?, validation_result = ?, validation_messages_json = ?
-        WHERE skill_version_id = ?
+        SET compiled_dsl_json = %s, validation_result = %s, validation_messages_json = %s
+        WHERE skill_version_id = %s
         """,
         (dumps_json(dsl), validation_result, dumps_json(validation_messages), version_id),
     )
@@ -547,7 +553,7 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
 def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     row = fetch_one(
         conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = ? AND skill_version_id = ?",
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
         (skill_id, version_id),
     )
     if not row:
@@ -556,7 +562,7 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     result, messages = validate_compiled_skill(dsl)
     execute(
         conn,
-        "UPDATE skill_versions SET validation_result = ?, validation_messages_json = ? WHERE skill_version_id = ?",
+        "UPDATE skill_versions SET validation_result = %s, validation_messages_json = %s WHERE skill_version_id = %s",
         (result, dumps_json(messages), version_id),
     )
     return {"validation_result": result, "validation_messages": messages}
@@ -568,7 +574,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         """
         SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json
         FROM skill_versions
-        WHERE skill_id = ? AND skill_version_id = ?
+        WHERE skill_id = %s AND skill_version_id = %s
         """,
         (skill_id, version_id),
     )
@@ -579,7 +585,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         conn,
         """
         SELECT passed FROM sandbox_runs
-        WHERE skill_version_id = ?
+        WHERE skill_version_id = %s
         ORDER BY created_at DESC
         LIMIT 1
         """,
@@ -616,7 +622,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
                 conn,
                 """
                 SELECT passed FROM sandbox_runs
-                WHERE skill_version_id = ?
+                WHERE skill_version_id = %s
                 ORDER BY created_at DESC
                 LIMIT 1
                 """,
@@ -626,28 +632,28 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     if not sandbox or int(sandbox["passed"]) != 1:
         raise ValueError("latest sandbox run must pass before publish")
 
-    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = ?", (skill_id,))
+    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(
         conn,
         """
         UPDATE skill_versions
-        SET is_published = 1, release_note = ?
-        WHERE skill_id = ? AND skill_version_id = ?
+        SET is_published = 1, release_note = %s
+        WHERE skill_id = %s AND skill_version_id = %s
         """,
         (release_note, skill_id, version_id),
     )
-    execute(conn, "UPDATE skills SET status = ?, updated_at = ? WHERE skill_id = ?", ("published", utc_now_iso(), skill_id))
+    execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     row = fetch_one(
         conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = ? AND version_label = ?",
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND version_label = %s",
         (skill_id, target_version),
     )
     if not row:
         raise ValueError("target version not found")
 
-    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = ?", (skill_id,))
-    execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = ?", (row["skill_version_id"],))
-    execute(conn, "UPDATE skills SET status = ?, updated_at = ? WHERE skill_id = ?", ("published", utc_now_iso(), skill_id))
+    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
+    execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))
+    execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Generator
+
+import psycopg
+from psycopg.rows import dict_row
 
 from app.core.config import get_settings
 
 
-def get_db() -> Generator[sqlite3.Connection, None, None]:
+def get_db() -> Generator[psycopg.Connection, None, None]:
     settings = get_settings()
-    conn = sqlite3.connect(settings.sqlite_path, timeout=30, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 30000")
+    conn = psycopg.connect(settings.pg_dsn, row_factory=dict_row)
     try:
         yield conn
         conn.commit()

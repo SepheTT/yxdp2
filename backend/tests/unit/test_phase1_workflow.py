@@ -23,7 +23,6 @@ class Phase1WorkflowTests(unittest.TestCase):
         root = Path(self.tmp_dir.name)
 
         os.environ["STORAGE_ROOT"] = str(root / "storage")
-        os.environ["SQLITE_PATH"] = str(root / "storage" / "test.db")
         get_settings.cache_clear()
 
         init_db()
@@ -45,7 +44,7 @@ class Phase1WorkflowTests(unittest.TestCase):
         with get_conn() as conn:
             execute(
                 conn,
-                "INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
                 (file_id, name, str(path), "sha", path.stat().st_size, utc_now_iso()),
             )
             conn.commit()
@@ -76,7 +75,7 @@ class Phase1WorkflowTests(unittest.TestCase):
 
         with get_conn() as conn:
             run_id, status = create_review(conn, payload)
-            row = fetch_one(conn, "SELECT status, final_outcome FROM review_runs WHERE run_id = ?", (run_id,))
+            row = fetch_one(conn, "SELECT status, final_outcome FROM review_runs WHERE run_id = %s", (run_id,))
 
         self.assertEqual(status, "success")
         self.assertEqual(row["status"], "success")
@@ -106,7 +105,7 @@ class Phase1WorkflowTests(unittest.TestCase):
 
         with get_conn() as conn:
             run_id, status = create_review(conn, payload)
-            row = fetch_one(conn, "SELECT status, final_outcome FROM review_runs WHERE run_id = ?", (run_id,))
+            row = fetch_one(conn, "SELECT status, final_outcome FROM review_runs WHERE run_id = %s", (run_id,))
 
         self.assertEqual(status, "success")
         self.assertEqual(row["status"], "success")

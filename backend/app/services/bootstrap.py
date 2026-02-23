@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 import uuid
 
 from app.core.database import execute, fetch_one, utc_now_iso
@@ -13,10 +12,10 @@ DEFAULT_SKILLS = [
 ]
 
 
-def ensure_seed_data(conn: sqlite3.Connection) -> None:
+def ensure_seed_data(conn) -> None:
     now = utc_now_iso()
     for skill_code, skill_name, review_type in DEFAULT_SKILLS:
-        skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = ?", (skill_code,))
+        skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
         if skill:
             continue
 
@@ -27,7 +26,7 @@ def ensure_seed_data(conn: sqlite3.Connection) -> None:
             conn,
             """
             INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 skill_id,
@@ -50,7 +49,7 @@ def ensure_seed_data(conn: sqlite3.Connection) -> None:
               output_schema_json, rule_templates_json, risk_mapping_rules_json,
               compiled_dsl_json, validation_result, validation_messages_json,
               is_published, release_note, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 version_id,

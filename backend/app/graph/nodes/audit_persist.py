@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 import uuid
 
 from app.core.database import dumps_json, execute, utc_now_iso
@@ -8,7 +7,7 @@ from app.graph.state import GraphState
 from app.tools.write_audit import build_audit_payload
 
 
-def audit_persist(state: GraphState, conn: sqlite3.Connection) -> GraphState:
+def audit_persist(state: GraphState, conn) -> GraphState:
     report = state.get("report", {})
     findings = report.get("findings", [])
 
@@ -32,7 +31,7 @@ def audit_persist(state: GraphState, conn: sqlite3.Connection) -> GraphState:
           model_name, model_version, prompt_hash, retrieval_trace_json,
           final_report_hash, insufficient_judgement_count, evidence_link_rate,
           error_type, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             str(uuid.uuid4()),

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -14,8 +13,7 @@ from app.retrieval.pg_qdrant_stack import (
     search_case_hybrid,
     search_kb_hybrid,
 )
-from app.services.kb_service import list_bound_doc_ids_for_skills, list_retrieval_chunks_for_skills
-from app.tools.search_chunks import search_chunks
+from app.services.kb_service import list_bound_doc_ids_for_skills
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -278,7 +276,7 @@ def _case_doc_title(state: GraphState) -> str:
     return "uploaded_case"
 
 
-def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState:
+def retrieve_evidence(state: GraphState, conn) -> GraphState:
     settings = get_settings()
     case_chunks = state.get("chunks", [])
     skill_ids = state.get("skill_ids_used", [])
@@ -353,34 +351,16 @@ def retrieve_evidence(state: GraphState, conn: sqlite3.Connection) -> GraphState
         if not query:
             query = "病历 用药 诊断 检验 病程"
 
-        if retrieval_path == "pg_qdrant":
-            f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
-            f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
-            f_kb_scope = "selected_skills"
-            if not f_kb_doc_ids:
-                f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
-                if f_kb_doc_ids:
-                    f_kb_scope = "all_bound_fallback"
-                else:
-                    f_kb_scope = "none"
-            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
-        else:
-            f_case_hits = search_chunks(query=query, chunks=case_chunks, filters=None, top_k=40) if case_chunks else []
-            f_kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query=query, limit=800)
-            f_kb_scope = "selected_skills"
-            if not f_kb_source_chunks:
-                f_kb_source_chunks = list_retrieval_chunks_for_skills(
-                    conn,
-                    skill_ids,
-                    query=query,
-                    limit=800,
-                    include_all_bound=True,
-                )
-                if f_kb_source_chunks:
-                    f_kb_scope = "all_bound_fallback"
-                else:
-                    f_kb_scope = "none"
-            f_kb_hits = search_chunks(query=query, chunks=f_kb_source_chunks, filters=None, top_k=40) if f_kb_source_chunks else []
+        f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
+        f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+        f_kb_scope = "selected_skills"
+        if not f_kb_doc_ids:
+            f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+            if f_kb_doc_ids:
+                f_kb_scope = "all_bound_fallback"
+            else:
+                f_kb_scope = "none"
+        f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
         hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:24]
 
         if f_case_hits and f_kb_hits:

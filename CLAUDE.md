@@ -55,7 +55,7 @@ docker-compose up -d   # PostgreSQL 16, Redis 7, Qdrant v1.11
 ### Stack
 - **Backend:** FastAPI + LangGraph + SQLAlchemy (Python >=3.9)
 - **Frontend:** Next.js 14.2 (App Router) + TypeScript + React 18
-- **Databases:** SQLite (local dev default) / PostgreSQL (production), Qdrant (vectors), Redis (job queue via arq)
+- **Databases:** PostgreSQL 16 (via psycopg), Qdrant (vectors), Redis (job queue via arq)
 - **LLM:** OpenAI-compatible API with mock mode (`LLM_MOCK_MODE=true`). Uses `instructor` + Pydantic for structured output.
 
 ### LangGraph Workflow (`backend/app/graph/`)
@@ -105,9 +105,9 @@ llm_client.call_structured(
 - Mock mode returns deterministic responses for offline dev
 - `LLM_REASONING_SPLIT=true` strips `<think>` blocks from model output (for reasoning models like qwen3)
 
-### Database Abstraction (`backend/app/core/database.py`)
+### Database (`backend/app/core/database.py`)
 
-Dual-backend: SQLite (file `storage/pharmacy_review.db`) and PostgreSQL via `_PgConnWrapper` that emulates sqlite3.Connection interface. Controlled by `RETRIEVAL_STACK` env var (`legacy_local` = SQLite, `pg_qdrant` = PostgreSQL+Qdrant).
+PostgreSQL only (via `psycopg` with `dict_row`). Table definitions in `database_pg.py` (SQLAlchemy Core). `init_db()` calls `init_pg_tables()` to create all tables. Helper functions `fetch_all/fetch_one/execute` use `%s` placeholders (psycopg style). Retrieval FTS uses `retrieval_chunks` table with tsvector in `pg_fts.py`.
 
 ### Frontend Routes (`frontend/src/app/`)
 
@@ -131,7 +131,7 @@ LLM_API_BASE / OPENAI_BASE_URL
 LLM_API_KEY / OPENAI_API_KEY
 LLM_MODEL_NAME=qwen3-32b
 LLM_REASONING_SPLIT=true    # strip <think> blocks
-RETRIEVAL_STACK=pg_qdrant   # or legacy_local (SQLite)
+RETRIEVAL_STACK=pg_qdrant   # PostgreSQL is the only backend
 PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review
 QDRANT_URL=http://127.0.0.1:6333
 EMBEDDING_MODEL_NAME=qwen3-embedding

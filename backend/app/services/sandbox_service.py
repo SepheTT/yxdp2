@@ -122,7 +122,7 @@ def run_sandbox(conn, payload: dict) -> dict:
         SELECT sv.*, s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
-        WHERE sv.skill_version_id = ?
+        WHERE sv.skill_version_id = %s
         """,
         (payload["skill_version_id"],),
     )
@@ -131,7 +131,7 @@ def run_sandbox(conn, payload: dict) -> dict:
 
     file_row = fetch_one(
         conn,
-        "SELECT file_id, original_name, stored_path FROM files WHERE file_id = ?",
+        "SELECT file_id, original_name, stored_path FROM files WHERE file_id = %s",
         (payload["test_file_id"],),
     )
     if not file_row:
@@ -183,7 +183,7 @@ def run_sandbox(conn, payload: dict) -> dict:
         INSERT INTO sandbox_runs(
           sandbox_run_id, skill_version_id, test_file_id, kb_snapshot_id,
           run_mode, passed, response_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             str(uuid.uuid4()),

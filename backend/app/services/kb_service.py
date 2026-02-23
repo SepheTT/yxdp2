@@ -8,8 +8,8 @@ from typing import Optional
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.parsing.chunker import chunk_pages, chunk_text
 from app.parsing.docling_parser import ParseResult, parse_document
-from app.retrieval.pg_qdrant_stack import index_kb_chunks, stack_enabled
-from app.retrieval.pg_fts import count_retrieval_chunks
+from app.retrieval.pg_qdrant_stack import index_kb_chunks
+from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks_fts
 
 
 def _fts_query(query: str) -> str:
@@ -36,12 +36,7 @@ def _replace_kb_chunk_rows(
     doc_version: str,
     chunks: list[dict],
 ) -> None:
-    execute(conn, "DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,))
-    try:
-        execute(conn, "DELETE FROM kb_chunks_fts WHERE doc_id = ?", (doc_id,))
-    except Exception:
-        # FTS table may not exist in old local DBs before restart+init.
-        pass
+    execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
 
     now = utc_now_iso()
     external_payload: list[dict] = []
@@ -53,7 +48,7 @@ def _replace_kb_chunk_rows(
             """
             INSERT INTO kb_chunks(
               kb_chunk_id, doc_id, chunk_order, page_no, paragraph_id, chunk_text, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 chunk_id,
@@ -65,18 +60,6 @@ def _replace_kb_chunk_rows(
                 now,
             ),
         )
-        try:
-            execute(
-                conn,
-                """
-                INSERT INTO kb_chunks_fts(kb_chunk_id, doc_id, chunk_text)
-                VALUES (?, ?, ?)
-                """,
-                (chunk_id, doc_id, text),
-            )
-        except Exception:
-            # If FTS insertion fails, retrieval still has DB row fallback.
-            pass
 
         external_payload.append(
             {
@@ -92,7 +75,7 @@ def _replace_kb_chunk_rows(
             }
         )
 
-    if stack_enabled() and external_payload:
+    if external_payload:
         index_kb_chunks(external_payload)
 
 
@@ -106,7 +89,7 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
 def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optional[ParseResult] = None) -> int:
     doc_row = fetch_one(
         conn,
-        "SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version FROM kb_documents WHERE doc_id = ?",
+        "SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version FROM kb_documents WHERE doc_id = %s",
         (doc_id,),
     )
     doc_title = str((doc_row or {}).get("doc_title") or "unknown")
@@ -138,12 +121,12 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         conn,
         """
         UPDATE kb_documents
-        SET parse_status = ?,
-            total_pages = ?,
-            ocr_pages = ?,
-            parse_failed_pages = ?,
-            index_status = ?
-        WHERE doc_id = ?
+        SET parse_status = %s,
+            total_pages = %s,
+            ocr_pages = %s,
+            parse_failed_pages = %s,
+            index_status = %s
+        WHERE doc_id = %s
         """,
         (
             result.parse_status,
@@ -166,7 +149,7 @@ def create_kb_document(
     version_label: Optional[str],
     effective_date: Optional[str],
 ) -> str:
-    file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = ?", (file_id,))
+    file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = %s", (file_id,))
     if not file_row:
         raise ValueError("file_id not found")
 
@@ -180,7 +163,7 @@ def create_kb_document(
           doc_id, doc_title, doc_type, version_label, effective_date,
           source_file_id, upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             doc_id,
@@ -226,13 +209,7 @@ def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
               FROM kb_chunks
               GROUP BY doc_id
             ) kc ON kc.doc_id = d.doc_id
-            LEFT JOIN (
-              SELECT doc_id, COUNT(1) AS fts_count
-              FROM kb_chunks_fts
-              GROUP BY doc_id
-            ) kf ON kf.doc_id = d.doc_id
             WHERE COALESCE(kc.chunk_count, 0) = 0
-               OR COALESCE(kf.fts_count, 0) = 0
             ORDER BY d.created_at ASC
             """,
         )
@@ -249,9 +226,6 @@ def sync_external_kb_index(conn) -> int:
     Push existing local KB chunks to PG+Qdrant when external index is empty or stale.
     This avoids reparsing all source files on every startup.
     """
-    if not stack_enabled():
-        return 0
-
     local_total_row = fetch_one(conn, "SELECT COUNT(1) AS count_value FROM kb_chunks")
     local_total = int((local_total_row or {}).get("count_value") or 0)
     if local_total <= 0:
@@ -351,7 +325,7 @@ def list_retrieval_chunks_for_skills(
     where_clauses = ["skb.binding_scope = 'global'"] if not include_all_bound else ["1=1"]
     skill_params: list = []
     if skill_ids:
-        placeholders = ",".join("?" for _ in skill_ids)
+        placeholders = ",".join("%s" for _ in skill_ids)
         where_clauses.append(f"skb.skill_id IN ({placeholders})")
         skill_params.extend(skill_ids)
     where_sql = " OR ".join(where_clauses)
@@ -368,33 +342,25 @@ def list_retrieval_chunks_for_skills(
     lexical_limit = min(max(limit, 200), 2000)
     recency_limit = min(max(limit * 2, 300), 4000)
 
-    fts = _fts_query(query)
-    if fts:
-        try:
-            lexical_rows = fetch_all(
-                conn,
-                f"""
-                SELECT DISTINCT
-                  kc.kb_chunk_id AS chunk_id,
-                  kc.page_no,
-                  kc.paragraph_id,
-                  kc.chunk_text AS text,
-                  d.doc_id,
-                  d.doc_title,
-                  COALESCE(d.version_label, 'uploaded') AS doc_version
-                FROM kb_chunks_fts
-                JOIN kb_chunks kc ON kc.kb_chunk_id = kb_chunks_fts.kb_chunk_id
-                JOIN kb_documents d ON d.doc_id = kc.doc_id
-                JOIN skill_kb_bindings skb ON skb.doc_id = d.doc_id
-                WHERE ({where_sql}) AND kb_chunks_fts MATCH ?
-                ORDER BY bm25(kb_chunks_fts)
-                LIMIT ?
-                """,
-                tuple([*skill_params, fts, lexical_limit]),
+    # Lexical search via pg_fts on retrieval_chunks
+    if query and query.strip():
+        bound_doc_ids = [row.get("doc_id") for row in fetch_all(
+            conn,
+            f"""
+            SELECT DISTINCT skb.doc_id
+            FROM skill_kb_bindings skb
+            WHERE ({where_sql})
+            """,
+            tuple(skill_params),
+        ) if row.get("doc_id")]
+        if bound_doc_ids:
+            lexical_rows = search_retrieval_chunks_fts(
+                query,
+                source_scope="kb",
+                doc_ids=bound_doc_ids,
+                limit=lexical_limit,
             )
             _merge_unique(lexical_rows, merged)
-        except Exception:
-            pass
 
     recency_rows = fetch_all(
         conn,
@@ -412,7 +378,7 @@ def list_retrieval_chunks_for_skills(
         JOIN skill_kb_bindings skb ON skb.doc_id = d.doc_id
         WHERE ({where_sql})
         ORDER BY d.created_at DESC, kc.chunk_order ASC
-        LIMIT ?
+        LIMIT %s
         """,
         tuple([*skill_params, recency_limit]),
     )
@@ -425,7 +391,7 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
     where_clauses = ["skb.binding_scope = 'global'"] if not include_all_bound else ["1=1"]
     params: list = []
     if skill_ids:
-        placeholders = ",".join("?" for _ in skill_ids)
+        placeholders = ",".join("%s" for _ in skill_ids)
         where_clauses.append(f"skb.skill_id IN ({placeholders})")
         params.extend(skill_ids)
     where_sql = " OR ".join(where_clauses)
@@ -453,12 +419,12 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
 
 
 def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_scope: str) -> int:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = ?", (skill_id,)):
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
 
     inserted = 0
     for doc_id in document_ids:
-        if not fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = ?", (doc_id,)):
+        if not fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (doc_id,)):
             raise ValueError(f"doc_id not found: {doc_id}")
 
         try:
@@ -466,7 +432,7 @@ def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_sco
                 conn,
                 """
                 INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (str(uuid.uuid4()), skill_id, doc_id, binding_scope, utc_now_iso()),
             )
@@ -484,7 +450,7 @@ def reparse_kb_document(conn, doc_id: str) -> dict:
         SELECT d.doc_id, d.doc_title, f.stored_path
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
-        WHERE d.doc_id = ?
+        WHERE d.doc_id = %s
         """,
         (doc_id,),
     )
@@ -493,7 +459,7 @@ def reparse_kb_document(conn, doc_id: str) -> dict:
 
     execute(
         conn,
-        "UPDATE kb_documents SET parse_status = ?, index_status = ? WHERE doc_id = ?",
+        "UPDATE kb_documents SET parse_status = %s, index_status = %s WHERE doc_id = %s",
         ("running", "pending", doc_id),
     )
     parsed = parse_document(Path(row["stored_path"]))
@@ -515,14 +481,14 @@ def reindex_kb_document(conn, doc_id: str) -> dict:
         SELECT d.doc_id, d.doc_title, f.stored_path
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
-        WHERE d.doc_id = ?
+        WHERE d.doc_id = %s
         """,
         (doc_id,),
     )
     if not row:
         raise ValueError("doc_id not found")
 
-    execute(conn, "UPDATE kb_documents SET index_status = ? WHERE doc_id = ?", ("running", doc_id))
+    execute(conn, "UPDATE kb_documents SET index_status = %s WHERE doc_id = %s", ("running", doc_id))
     parsed = parse_document(Path(row["stored_path"]))
     chunk_count = _index_document_chunks(conn, doc_id=doc_id, stored_path=row["stored_path"], parsed=parsed)
     return {

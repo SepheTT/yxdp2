@@ -8,18 +8,16 @@ from app.retrieval.vector_qdrant import search_semantic_remote, upsert_semantic_
 
 
 def stack_enabled() -> bool:
-    settings = get_settings()
-    return settings.retrieval_stack == "pg_qdrant"
+    """PG is always available; check Qdrant configuration."""
+    return True
 
 
 def stack_available() -> bool:
     settings = get_settings()
-    return bool(stack_enabled() and pg_available() and settings.qdrant_url and settings.vector_backend == "qdrant")
+    return bool(pg_available() and settings.qdrant_url and settings.vector_backend == "qdrant")
 
 
 def ensure_stack_ready() -> bool:
-    if not stack_enabled():
-        return False
     pg_ok = ensure_pg_schema()
     settings = get_settings()
     qdrant_ok = bool(settings.vector_backend == "qdrant" and settings.qdrant_url)
@@ -145,19 +143,18 @@ def search_kb_hybrid(*, query: str, doc_ids: list[str], top_k: int = 40) -> list
 
 
 def require_stack_or_raise() -> None:
-    settings = get_settings()
-    if not stack_enabled():
-        return
+    """Verify PG connection at startup. Must succeed."""
     if ensure_stack_ready():
         return
+    settings = get_settings()
     if settings.retrieval_strict:
         raise RuntimeError("RETRIEVAL_STACK=pg_qdrant but external stack is not ready (PG/Qdrant)")
 
 
 def choose_retrieval_path() -> str:
-    settings = get_settings()
-    if stack_enabled() and ensure_stack_ready():
+    if ensure_stack_ready():
         return "pg_qdrant"
-    if stack_enabled() and settings.retrieval_strict:
+    settings = get_settings()
+    if settings.retrieval_strict:
         return "blocked"
-    return "legacy_local"
+    return "pg_qdrant"

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -16,7 +15,6 @@ class Settings:
     uploads_dir: Path
     parsed_dir: Path
     reports_dir: Path
-    sqlite_path: Path
     default_model_name: str
     default_model_version: str
     llm_enabled: bool
@@ -79,27 +77,6 @@ def _load_env_file(path: Path) -> None:
         os.environ[name] = parsed
 
 
-def _sqlite_has_kb_documents(path: Path) -> bool:
-    if not path.exists():
-        return False
-    try:
-        with sqlite3.connect(path, timeout=1) as conn:
-            row = conn.execute(
-                """
-                SELECT COUNT(1)
-                FROM sqlite_master
-                WHERE type='table' AND name='kb_documents'
-                """
-            ).fetchone()
-            if not row or int(row[0] or 0) <= 0:
-                return False
-
-            count_row = conn.execute("SELECT COUNT(1) FROM kb_documents").fetchone()
-            return bool(count_row and int(count_row[0] or 0) > 0)
-    except Exception:
-        return False
-
-
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     repo_root = Path(__file__).resolve().parents[3]
@@ -111,35 +88,20 @@ def get_settings() -> Settings:
     llm_api_base = os.getenv("LLM_API_BASE") or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com"
     llm_api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
     llm_reasoning_split = os.getenv("LLM_REASONING_SPLIT", "true").lower() in {"1", "true", "yes", "on"}
-    retrieval_stack = (os.getenv("RETRIEVAL_STACK", "legacy_local").strip().lower() or "legacy_local")
-    if retrieval_stack not in {"legacy_local", "pg_qdrant"}:
-        retrieval_stack = "legacy_local"
+    retrieval_stack = os.getenv("RETRIEVAL_STACK", "pg_qdrant").strip().lower() or "pg_qdrant"
+    if retrieval_stack not in {"pg_qdrant"}:
+        retrieval_stack = "pg_qdrant"
     retrieval_strict = os.getenv("RETRIEVAL_STRICT", "false").lower() in {"1", "true", "yes", "on"}
 
-    vector_backend = os.getenv("VECTOR_BACKEND", "local").strip().lower()
+    vector_backend = os.getenv("VECTOR_BACKEND", "qdrant").strip().lower()
     if vector_backend not in {"local", "qdrant"}:
-        vector_backend = "local"
+        vector_backend = "qdrant"
 
     default_storage_root = repo_root / "storage"
     storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
-
-    configured_sqlite_path = Path(os.getenv("SQLITE_PATH", storage_root / "pharmacy_review.db"))
-    canonical_sqlite_path = default_storage_root / "pharmacy_review.db"
-    sqlite_path = configured_sqlite_path
-
-    # Guard against accidentally pointing to an empty DB via env vars.
-    if configured_sqlite_path != canonical_sqlite_path:
-        configured_has_docs = _sqlite_has_kb_documents(configured_sqlite_path)
-        canonical_has_docs = _sqlite_has_kb_documents(canonical_sqlite_path)
-        if (not configured_has_docs) and canonical_has_docs:
-            storage_root = default_storage_root
-            uploads_dir = storage_root / "uploads"
-            parsed_dir = storage_root / "parsed"
-            reports_dir = storage_root / "reports"
-            sqlite_path = canonical_sqlite_path
 
     return Settings(
         app_name="Pharmacy Review MVP API",
@@ -149,7 +111,6 @@ def get_settings() -> Settings:
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,
-        sqlite_path=sqlite_path,
         default_model_name="Qwen3 32B",
         default_model_version="phase1-mvp",
         llm_enabled=llm_enabled,

@@ -1,14 +1,12 @@
 """PostgreSQL data access layer using SQLAlchemy Core.
 
-Provides async engine, table definitions, and helper functions.
-The existing sqlite-based database.py is kept for backward compatibility
-during migration. New code should prefer this module.
+Provides engine, table definitions, and helper functions.
 
 Usage:
-    from app.core.database_pg import get_engine, tables
+    from app.core.database_pg import get_engine
     engine = get_engine()
-    async with engine.begin() as conn:
-        result = await conn.execute(tables.review_runs.select())
+    with engine.begin() as conn:
+        result = conn.execute(tables.review_runs.select())
 """
 from __future__ import annotations
 
@@ -237,25 +235,15 @@ sandbox_runs = Table(
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    """Get or create the SQLAlchemy engine.
-
-    Uses PG_DSN from config if available, otherwise falls back to SQLite.
-    """
+    """Get or create the SQLAlchemy engine (PostgreSQL only)."""
     settings = get_settings()
-    pg_dsn = settings.pg_dsn
-
-    if pg_dsn and pg_dsn.startswith("postgresql"):
-        return create_engine(
-            pg_dsn,
-            pool_size=5,
-            max_overflow=10,
-            pool_pre_ping=True,
-            echo=False,
-        )
-
-    # Fallback to SQLite for dev/test
-    sqlite_url = f"sqlite:///{settings.sqlite_path}"
-    return create_engine(sqlite_url, echo=False)
+    return create_engine(
+        settings.pg_dsn,
+        pool_size=5,
+        max_overflow=10,
+        pool_pre_ping=True,
+        echo=False,
+    )
 
 
 def init_pg_tables() -> None:

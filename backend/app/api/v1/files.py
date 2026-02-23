@@ -37,7 +37,7 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
             conn,
             """
             INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 file_id,

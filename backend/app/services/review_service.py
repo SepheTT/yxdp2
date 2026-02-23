@@ -2,17 +2,25 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import uuid
 from datetime import date, datetime, time, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+import logging
+import threading
+
+import psycopg
+from psycopg.rows import dict_row
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.graph.workflow import ReviewWorkflow
 from app.schemas.reviews import CreateReviewRequest, ReviewType
+
+_logger = logging.getLogger(__name__)
 
 
 def _extract_medication_name(
@@ -574,7 +582,7 @@ def _assert_review_types(review_types: list[str]) -> None:
         raise ValueError(f"unsupported review_types: {unsupported}")
 
 
-def _assert_selected_skills(conn: sqlite3.Connection, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
+def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
     normalized: list[str] = []
     seen: set[str] = set()
     for raw in selected_skill_ids or []:
@@ -587,7 +595,7 @@ def _assert_selected_skills(conn: sqlite3.Connection, selected_skill_ids: list[s
     if not normalized:
         return []
 
-    placeholders = ",".join("?" for _ in normalized)
+    placeholders = ",".join("%s" for _ in normalized)
     rows = fetch_all(
         conn,
         f"""
@@ -621,17 +629,17 @@ def _assert_selected_skills(conn: sqlite3.Connection, selected_skill_ids: list[s
     return normalized
 
 
-def _load_files(conn: sqlite3.Connection, file_ids: list[str]) -> list[dict]:
+def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     files: list[dict] = []
     for file_id in file_ids:
-        row = fetch_one(conn, "SELECT * FROM files WHERE file_id = ?", (file_id,))
+        row = fetch_one(conn, "SELECT * FROM files WHERE file_id = %s", (file_id,))
         if not row:
             raise ValueError(f"file_id not found: {file_id}")
         files.append(row)
     return files
 
 
-def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tuple[str, str]:
+def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
     selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
@@ -646,7 +654,7 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
         conn,
         """
         INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -662,7 +670,7 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
     for file_id in payload.file_ids:
         execute(
             conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
             (str(uuid.uuid4()), case_id, file_id, now),
         )
 
@@ -671,7 +679,7 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
         """
         INSERT INTO review_runs(
           run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -691,7 +699,107 @@ def create_review(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tup
     return run_id, final_state["status"]
 
 
-def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) -> tuple[str, str]:
+def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
+    """Create review records synchronously, then run workflow in a background thread with progress events.
+
+    Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
+    """
+    _assert_review_types(payload.review_types)
+    _load_files(conn, payload.file_ids)
+    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
+
+    now = utc_now_iso()
+    case_id = str(uuid.uuid4())
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            case_id,
+            payload.case_name,
+            payload.patient_id_masked,
+            payload.source_type,
+            payload.visit_date.isoformat() if payload.visit_date else None,
+            dumps_json(payload.patient_context.model_dump()),
+            now,
+        ),
+    )
+
+    for file_id in payload.file_ids:
+        execute(
+            conn,
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
+            (str(uuid.uuid4()), case_id, file_id, now),
+        )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(payload.review_types),
+            "queued",
+            "normal",
+            dumps_json(runtime_options),
+            now,
+        ),
+    )
+    conn.commit()
+
+    # Capture settings for the background thread to create its own DB connection
+    settings = get_settings()
+
+    def _run_in_thread():
+        bg_conn = None
+        try:
+            bg_conn = psycopg.connect(settings.pg_dsn, row_factory=dict_row)
+
+            def _callback(event: ProgressEvent) -> None:
+                push_event(run_id, event)
+
+            state = _build_workflow_state(bg_conn, run_id)
+            final_state = ReviewWorkflow(bg_conn, progress_callback=_callback).run(state)
+            bg_conn.commit()
+            push_complete(run_id, final_state.get("status", "success"))
+        except Exception as exc:
+            _logger.exception("Background workflow failed for run_id=%s", run_id)
+            if bg_conn:
+                try:
+                    bg_conn.rollback()
+                except Exception:
+                    pass
+            push_error(run_id, str(exc)[:500])
+        finally:
+            if bg_conn:
+                try:
+                    bg_conn.close()
+                except Exception:
+                    pass
+            # Delayed cleanup: keep progress data for 5 minutes for late SSE subscribers
+            def _delayed_cleanup():
+                import time
+                time.sleep(300)
+                cleanup(run_id)
+            threading.Thread(target=_delayed_cleanup, daemon=True).start()
+
+    thread = threading.Thread(target=_run_in_thread, daemon=True)
+    thread.start()
+
+    return run_id, "queued"
+
+
+def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     """Create a review and enqueue processing to the ARQ worker.
 
     Returns immediately with status 'queued'. The actual workflow
@@ -711,7 +819,7 @@ def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) 
         conn,
         """
         INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -727,7 +835,7 @@ def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) 
     for file_id in payload.file_ids:
         execute(
             conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
             (str(uuid.uuid4()), case_id, file_id, now),
         )
 
@@ -736,7 +844,7 @@ def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) 
         """
         INSERT INTO review_runs(
           run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -781,13 +889,13 @@ def create_review_async(conn: sqlite3.Connection, payload: CreateReviewRequest) 
 
 
 
-def retry_review(conn: sqlite3.Connection, run_id: str) -> tuple[str, str]:
-    base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = ?", (run_id,))
+def retry_review(conn: Any, run_id: str) -> tuple[str, str]:
+    base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
 
-    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = ?", (base["case_id"],))
-    files = fetch_all(conn, "SELECT file_id FROM review_case_files WHERE case_id = ?", (base["case_id"],))
+    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (base["case_id"],))
+    files = fetch_all(conn, "SELECT file_id FROM review_case_files WHERE case_id = %s", (base["case_id"],))
 
     payload = CreateReviewRequest(
         case_name=case["case_name"],
@@ -803,16 +911,16 @@ def retry_review(conn: sqlite3.Connection, run_id: str) -> tuple[str, str]:
     return create_review(conn, payload)
 
 
-def _build_workflow_state(conn: sqlite3.Connection, run_id: str) -> GraphState:
-    run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = ?", (run_id,))
-    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = ?", (run["case_id"],))
+def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
+    run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
+    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (run["case_id"],))
     case_files = fetch_all(
         conn,
         """
         SELECT f.*
         FROM review_case_files rcf
         JOIN files f ON f.file_id = rcf.file_id
-        WHERE rcf.case_id = ?
+        WHERE rcf.case_id = %s
         """,
         (run["case_id"],),
     )
@@ -853,7 +961,7 @@ def _normalize_date_filter(raw: Optional[str], *, is_end: bool) -> Optional[str]
 
 
 def list_reviews(
-    conn: sqlite3.Connection,
+    conn: Any,
     *,
     status: Optional[str] = None,
     review_type: Optional[str] = None,
@@ -867,19 +975,19 @@ def list_reviews(
     params: list[str] = []
 
     if status:
-        where_clauses.append("rr.status = ?")
+        where_clauses.append("rr.status = %s")
         params.append(status)
     if review_type:
-        where_clauses.append("rr.review_types_json LIKE ?")
+        where_clauses.append("rr.review_types_json LIKE %s")
         params.append(f'%"{review_type}"%')
     if date_from:
-        where_clauses.append("rr.created_at >= ?")
+        where_clauses.append("rr.created_at >= %s")
         params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
     if date_to:
-        where_clauses.append("rr.created_at <= ?")
+        where_clauses.append("rr.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
     if keyword:
-        where_clauses.append("(rr.run_id LIKE ? OR rc.case_name LIKE ? OR rc.patient_id_masked LIKE ?)")
+        where_clauses.append("(rr.run_id LIKE %s OR rc.case_name LIKE %s OR rc.patient_id_masked LIKE %s)")
         like_value = f"%{keyword}%"
         params.extend([like_value, like_value, like_value])
 
@@ -901,7 +1009,7 @@ def list_reviews(
         {base_sql}
         {where_sql}
         ORDER BY rr.created_at DESC
-        LIMIT ? OFFSET ?
+        LIMIT %s OFFSET %s
         """,
         tuple([*params, page_size, offset]),
     )
@@ -917,22 +1025,22 @@ def list_reviews(
     }
 
 
-def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
-    run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = ?", (run_id,))
+def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
+    run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not run:
         return None
-    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = ?", (run["case_id"],))
+    case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (run["case_id"],))
 
     findings = fetch_all(
         conn,
-        "SELECT * FROM findings WHERE run_id = ? ORDER BY created_at ASC",
+        "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
         (run_id,),
     )
 
     for finding in findings:
         evidence = fetch_all(
             conn,
-            "SELECT * FROM evidence_links WHERE finding_id = ? ORDER BY created_at ASC",
+            "SELECT * FROM evidence_links WHERE finding_id = %s ORDER BY created_at ASC",
             (finding["finding_id"],),
         )
         finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
@@ -948,7 +1056,7 @@ def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
 
     audit = fetch_one(
         conn,
-        "SELECT * FROM audit_runs WHERE run_id = ? ORDER BY created_at DESC LIMIT 1",
+        "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
         (run_id,),
     )
 
@@ -975,7 +1083,7 @@ def get_review_detail(conn: sqlite3.Connection, run_id: str) -> Optional[dict]:
     return detail
 
 
-def export_doctor_markdown(conn: sqlite3.Connection, run_id: str) -> str:
+def export_doctor_markdown(conn: Any, run_id: str) -> str:
     detail = get_review_detail(conn, run_id)
     if not detail:
         raise ValueError("run not found")
@@ -988,7 +1096,7 @@ def export_doctor_markdown(conn: sqlite3.Connection, run_id: str) -> str:
     return text
 
 
-def export_review_markdown(conn: sqlite3.Connection, run_id: str) -> str:
+def export_review_markdown(conn: Any, run_id: str) -> str:
     detail = get_review_detail(conn, run_id)
     if not detail:
         raise ValueError("run not found")

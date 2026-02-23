@@ -8,7 +8,6 @@ execution model using LangGraph's StateGraph. This enables:
 """
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -29,6 +28,7 @@ from app.graph.nodes.parse_pdf import parse_pdf
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 
 
@@ -90,8 +90,9 @@ class ReviewWorkflow:
         final_state = wf.run(state)
     """
 
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn, progress_callback: ProgressCallback | None = None):
         self.conn = conn
+        self._progress_callback = progress_callback or noop_callback
         self._graph = self._build_graph()
 
     def _build_graph(self) -> StateGraph:
@@ -112,21 +113,27 @@ class ReviewWorkflow:
         # Build the graph
         graph = StateGraph(GraphState)
 
-        # Add nodes
-        graph.add_node("ingest_case", ingest_case)
+        cb = self._progress_callback
+        timer: dict = {}
+
+        def _wrap(name: str, fn):
+            return make_node_wrapper(fn, name, cb, timer)
+
+        # Add nodes (wrapped with progress callback)
+        graph.add_node("ingest_case", _wrap("ingest_case", ingest_case))
         graph.add_node("blocked_ingest", _node_set_blocked_ingest)
-        graph.add_node("parse_pdf", parse_pdf)
-        graph.add_node("chunk_and_index", chunk_and_index)
-        graph.add_node("extract_patient_facts", extract_patient_facts)
-        graph.add_node("load_skill_version", node_load_skill_version)
+        graph.add_node("parse_pdf", _wrap("parse_pdf", parse_pdf))
+        graph.add_node("chunk_and_index", _wrap("chunk_and_index", chunk_and_index))
+        graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
+        graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
-        graph.add_node("run_skill_reasoning", run_skill_reasoning)
-        graph.add_node("retrieve_evidence", node_retrieve_evidence)
-        graph.add_node("bind_evidence", bind_evidence_node)
-        graph.add_node("assess_findings", assess_findings_with_llm)
-        graph.add_node("postprocess_findings", _node_postprocess_findings)
-        graph.add_node("generate_report", generate_report)
-        graph.add_node("finalize", node_finalize)
+        graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
+        graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
+        graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
+        graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
+        graph.add_node("postprocess_findings", _wrap("postprocess_findings", _node_postprocess_findings))
+        graph.add_node("generate_report", _wrap("generate_report", generate_report))
+        graph.add_node("finalize", _wrap("finalize", node_finalize))
 
         # Set entry point
         graph.set_entry_point("ingest_case")
@@ -164,7 +171,7 @@ class ReviewWorkflow:
         self._started_at = datetime.now(timezone.utc)
         execute(
             self.conn,
-            "UPDATE review_runs SET status = ?, started_at = ? WHERE run_id = ?",
+            "UPDATE review_runs SET status = %s, started_at = %s WHERE run_id = %s",
             ("running", utc_now_iso(), state["run_id"]),
         )
 
@@ -184,15 +191,14 @@ class ReviewWorkflow:
         import uuid
 
         findings = state.get("findings", [])
-        evidence_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(evidence_links)").fetchall()}
-        has_source_scope = "source_scope" in evidence_columns
+        has_source_scope = True
         # Keep persistence idempotent for the same run in case finalize is re-entered.
         execute(
             self.conn,
-            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE run_id = ?)",
+            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE run_id = %s)",
             (state["run_id"],),
         )
-        execute(self.conn, "DELETE FROM findings WHERE run_id = ?", (state["run_id"],))
+        execute(self.conn, "DELETE FROM findings WHERE run_id = %s", (state["run_id"],))
 
         for item in findings:
             raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
@@ -204,7 +210,7 @@ class ReviewWorkflow:
                   finding_id, run_id, finding_type, risk_level,
                   trigger_conditions_json, reasoning_path, recommendation,
                   confidence_score, blocked, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     finding_id,
@@ -224,46 +230,24 @@ class ReviewWorkflow:
                 evidence_id = evidence.get("evidence_id", str(uuid.uuid4()))
                 if "::" not in evidence_id:
                     evidence_id = f"{finding_id}::{evidence_id}"
-                if has_source_scope:
-                    execute(
-                        self.conn,
-                        """
-                        INSERT INTO evidence_links(
-                          evidence_id, finding_id, doc_title, doc_version,
-                          page_no, paragraph_id, quote_text, source_scope, retrieval_score, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            evidence_id,
-                            finding_id,
-                            evidence.get("doc_title"),
-                            evidence.get("doc_version"),
-                            evidence.get("page_no"),
-                            evidence.get("paragraph_id"),
-                            evidence.get("quote_text"),
-                            evidence.get("source_scope"),
-                            evidence.get("retrieval_score"),
-                            utc_now_iso(),
-                        ),
-                    )
-                else:
-                    execute(
-                        self.conn,
-                        """
-                        INSERT INTO evidence_links(
-                          evidence_id, finding_id, doc_title, doc_version,
-                          page_no, paragraph_id, quote_text, retrieval_score, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            evidence_id,
-                            finding_id,
-                            evidence.get("doc_title"),
-                            evidence.get("doc_version"),
-                            evidence.get("page_no"),
-                            evidence.get("paragraph_id"),
-                            evidence.get("quote_text"),
-                            evidence.get("retrieval_score"),
-                            utc_now_iso(),
-                        ),
-                    )
+                execute(
+                    self.conn,
+                    """
+                    INSERT INTO evidence_links(
+                      evidence_id, finding_id, doc_title, doc_version,
+                      page_no, paragraph_id, quote_text, source_scope, retrieval_score, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        evidence_id,
+                        finding_id,
+                        evidence.get("doc_title"),
+                        evidence.get("doc_version"),
+                        evidence.get("page_no"),
+                        evidence.get("paragraph_id"),
+                        evidence.get("quote_text"),
+                        evidence.get("source_scope"),
+                        evidence.get("retrieval_score"),
+                        utc_now_iso(),
+                    ),
+                )

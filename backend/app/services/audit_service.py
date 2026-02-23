@@ -48,21 +48,21 @@ def list_audits(
     params: list[str] = []
 
     if status:
-        where_parts.append("rr.status = ?")
+        where_parts.append("rr.status = %s")
         params.append(status)
 
     if date_from:
-        where_parts.append("rr.created_at >= ?")
+        where_parts.append("rr.created_at >= %s")
         params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
 
     if date_to:
-        where_parts.append("rr.created_at <= ?")
+        where_parts.append("rr.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
 
     if skill_id:
-        skill = fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = ?", (skill_id,))
+        skill = fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,))
         if skill and skill.get("applicable_review_type"):
-            where_parts.append("rr.review_types_json LIKE ?")
+            where_parts.append("rr.review_types_json LIKE %s")
             params.append(f"%\"{skill['applicable_review_type']}\"%")
 
     if where_parts:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
 from typing import Any
 
 from app.core.database import fetch_one, loads_json
@@ -147,11 +146,11 @@ def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
 
 
 def _find_selected_published_skill(
-    conn: sqlite3.Connection, review_type: str, selected_skill_ids: list[str]
+    conn, review_type: str, selected_skill_ids: list[str]
 ) -> dict | None:
     if not selected_skill_ids:
         return None
-    placeholders = ",".join("?" for _ in selected_skill_ids)
+    placeholders = ",".join("%s" for _ in selected_skill_ids)
     return fetch_one(
         conn,
         f"""
@@ -165,7 +164,7 @@ def _find_selected_published_skill(
           FROM skill_kb_bindings
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
-        WHERE s.applicable_review_type = ? AND sv.is_published = 1
+        WHERE s.applicable_review_type = %s AND sv.is_published = 1
           AND s.skill_id IN ({placeholders})
         ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
         LIMIT 1
@@ -174,7 +173,7 @@ def _find_selected_published_skill(
     )
 
 
-def _find_auto_published_skill(conn: sqlite3.Connection, review_type: str) -> dict | None:
+def _find_auto_published_skill(conn, review_type: str) -> dict | None:
     return fetch_one(
         conn,
         """
@@ -188,7 +187,7 @@ def _find_auto_published_skill(conn: sqlite3.Connection, review_type: str) -> di
           FROM skill_kb_bindings
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
-        WHERE s.applicable_review_type = ? AND sv.is_published = 1
+        WHERE s.applicable_review_type = %s AND sv.is_published = 1
         ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
         LIMIT 1
         """,
@@ -196,7 +195,7 @@ def _find_auto_published_skill(conn: sqlite3.Connection, review_type: str) -> di
     )
 
 
-def _find_bound_doc_fallback_skill(conn: sqlite3.Connection) -> dict | None:
+def _find_bound_doc_fallback_skill(conn) -> dict | None:
     return fetch_one(
         conn,
         """
@@ -217,7 +216,7 @@ def _find_bound_doc_fallback_skill(conn: sqlite3.Connection) -> dict | None:
     )
 
 
-def load_skill_version(state: GraphState, conn: sqlite3.Connection) -> GraphState:
+def load_skill_version(state: GraphState, conn) -> GraphState:
     versions: list[str] = []
     skill_ids: list[str] = []
     skill_dsl_bundle: dict[str, dict] = {}

@@ -3,7 +3,7 @@
 Phase 1 bootstrap implementation is now in place with a runnable backend and UI skeleton.
 
 ## Implemented Scope (Phase 1 bootstrap)
-- Backend: FastAPI + SQLite workflow skeleton
+- Backend: FastAPI + PostgreSQL workflow
 - Workflow: ingest -> parse -> chunk -> extract facts -> load skill -> run rules -> retrieve evidence -> bind evidence -> report -> audit -> finalize
 - Hard gate: non-`insufficient_info` findings without evidence are forced to `status=blocked`
 - LLM integration: `backend/app/llm` with layered prompts (`system/task/context`) and structured output validation
