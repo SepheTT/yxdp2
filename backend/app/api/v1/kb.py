@@ -10,7 +10,9 @@ from app.schemas.common import ok
 from app.services.kb_service import (
     bind_docs_to_skill,
     create_kb_document,
+    create_kb_document_async,
     list_kb_documents,
+    reindex_all_kb_documents,
     reindex_kb_document,
     reparse_kb_document,
 )
@@ -37,9 +39,10 @@ def upload_kb_documents(
     file_ids = upload_result["data"]["file_ids"]
 
     doc_ids: list[str] = []
+    index_statuses: list[str] = []
     for file_id in file_ids:
         file_row = _load_files(conn, [file_id])[0]
-        doc_id = create_kb_document(
+        doc_id, index_status = create_kb_document_async(
             conn,
             file_id=file_id,
             doc_title=file_row["original_name"],
@@ -48,8 +51,9 @@ def upload_kb_documents(
             effective_date=effective_date.isoformat() if effective_date else None,
         )
         doc_ids.append(doc_id)
+        index_statuses.append(index_status)
 
-    return ok({"doc_ids": doc_ids})
+    return ok({"doc_ids": doc_ids, "index_statuses": index_statuses})
 
 
 @router.get("/kb/documents")
@@ -72,6 +76,12 @@ def reindex_kb(doc_id: str, conn=Depends(get_db)):
         result = reindex_kb_document(conn, doc_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)
+
+
+@router.post("/kb/reindex-all")
+def reindex_all_kb(conn=Depends(get_db)):
+    result = reindex_all_kb_documents(conn)
     return ok(result)
 
 

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from pathlib import Path
 from typing import Optional
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+
+logger = logging.getLogger(__name__)
 from app.parsing.chunker import chunk_pages, chunk_text
 from app.parsing.docling_parser import ParseResult, parse_document
 from app.retrieval.pg_qdrant_stack import index_kb_chunks
@@ -80,7 +83,19 @@ def _replace_kb_chunk_rows(
 
 
 def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
-    chunks = chunk_pages(parsed.pages, chunk_size=700, overlap=100, chunk_prefix=f"{doc_id}::kb")
+    prefix = f"{doc_id}::kb"
+
+    # Try semantic chunking first — better boundary detection
+    try:
+        from app.retrieval.semantic_chunker import semantic_chunk_pages
+        sem_chunks = semantic_chunk_pages(parsed.pages, chunk_prefix=prefix)
+        if sem_chunks and len(sem_chunks) >= 3:
+            return sem_chunks
+    except Exception:
+        pass
+
+    # Fallback to paragraph-based chunking (now with short-paragraph merging)
+    chunks = chunk_pages(parsed.pages, chunk_size=700, overlap=100, chunk_prefix=prefix)
     if chunks:
         return chunks
     return chunk_text(parsed.text, chunk_size=700, overlap=100)
@@ -184,6 +199,89 @@ def create_kb_document(
     )
     _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
     return doc_id
+
+
+def create_kb_document_async(
+    conn,
+    *,
+    file_id: str,
+    doc_title: str,
+    doc_type: str,
+    version_label: Optional[str],
+    effective_date: Optional[str],
+) -> tuple[str, str]:
+    """Create a KB document and enqueue indexing to ARQ.
+
+    Returns (doc_id, index_status) where index_status is 'queued' if ARQ
+    accepted the job, or 'success' if we fell back to synchronous indexing.
+    """
+    file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = %s", (file_id,))
+    if not file_row:
+        raise ValueError("file_id not found")
+
+    parsed = parse_document(Path(file_row["stored_path"]))
+
+    doc_id = str(uuid.uuid4())
+    execute(
+        conn,
+        """
+        INSERT INTO kb_documents(
+          doc_id, doc_title, doc_type, version_label, effective_date,
+          source_file_id, upload_status, parse_status, index_status,
+          total_pages, ocr_pages, parse_failed_pages, quality_score, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            doc_id,
+            doc_title,
+            doc_type,
+            version_label,
+            effective_date,
+            file_id,
+            "uploaded",
+            parsed.parse_status,
+            "queued",
+            parsed.total_pages,
+            parsed.ocr_pages,
+            0,
+            0.9,
+            utc_now_iso(),
+        ),
+    )
+    conn.commit()
+
+    # Try to enqueue to ARQ
+    index_status = "queued"
+    try:
+        import asyncio
+        from arq import create_pool
+        from arq.connections import RedisSettings
+        from urllib.parse import urlparse
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        parsed_url = urlparse(settings.redis_url)
+        redis_settings = RedisSettings(
+            host=parsed_url.hostname or "127.0.0.1",
+            port=parsed_url.port or 6379,
+        )
+
+        async def _enqueue():
+            pool = await create_pool(redis_settings)
+            await pool.enqueue_job("index_kb_document", doc_id, file_row["stored_path"])
+            await pool.close()
+
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(_enqueue())
+        except RuntimeError:
+            asyncio.run(_enqueue())
+    except Exception as exc:
+        logger.warning("ARQ enqueue failed, falling back to sync indexing: %s", exc)
+        _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
+        index_status = "success"
+
+    return doc_id, index_status
 
 
 def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
@@ -496,4 +594,47 @@ def reindex_kb_document(conn, doc_id: str) -> dict:
         "doc_title": row["doc_title"],
         "chunk_count": chunk_count,
         "index_status": "success",
+    }
+
+
+def reindex_all_kb_documents(conn) -> dict:
+    """Re-parse and re-index all KB documents.
+
+    Processes documents one by one; a single failure does not stop the batch.
+    Commits every 10 documents to avoid holding a huge transaction.
+    """
+    rows = fetch_all(
+        conn,
+        """
+        SELECT d.doc_id, f.stored_path
+        FROM kb_documents d
+        JOIN files f ON f.file_id = d.source_file_id
+        ORDER BY d.created_at ASC
+        """,
+    )
+
+    total_docs = len(rows)
+    reindexed = 0
+    total_chunks = 0
+    errors: list[dict] = []
+
+    for i, row in enumerate(rows):
+        doc_id = row["doc_id"]
+        try:
+            chunk_count = _index_document_chunks(conn, doc_id=doc_id, stored_path=row["stored_path"])
+            total_chunks += chunk_count
+            reindexed += 1
+        except Exception as exc:
+            logger.error("reindex_all: failed doc_id=%s: %s", doc_id, exc)
+            errors.append({"doc_id": doc_id, "error": str(exc)})
+
+        if (i + 1) % 10 == 0:
+            conn.commit()
+
+    conn.commit()
+    return {
+        "total_docs": total_docs,
+        "reindexed": reindexed,
+        "total_chunks": total_chunks,
+        "errors": errors[:20],  # cap error list
     }

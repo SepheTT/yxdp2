@@ -35,6 +35,45 @@ def _split_paragraphs(text: str) -> list[str]:
     return paragraphs
 
 
+def _merge_short_paragraphs(
+    paragraphs: list[str],
+    merge_threshold: int = 80,
+    max_merged: int = 700,
+) -> list[str]:
+    """Merge short paragraphs with neighbors and discard tiny fragments.
+
+    Paragraphs shorter than *merge_threshold* characters are combined with the
+    next paragraph (or the previous one if it's the last).  The merged result
+    never exceeds *max_merged* characters.  After merging, any paragraph still
+    shorter than 10 characters is dropped as noise.
+    """
+    if not paragraphs:
+        return []
+
+    merged: list[str] = []
+    buf = ""
+    for para in paragraphs:
+        if not buf:
+            buf = para
+            continue
+        if len(buf) < merge_threshold and len(buf) + len(para) + 1 <= max_merged:
+            buf = buf + "\n" + para
+        else:
+            merged.append(buf)
+            buf = para
+    if buf:
+        merged.append(buf)
+
+    # Second pass: merge trailing short tail into previous
+    if len(merged) >= 2 and len(merged[-1]) < merge_threshold:
+        if len(merged[-2]) + len(merged[-1]) + 1 <= max_merged:
+            merged[-2] = merged[-2] + "\n" + merged[-1]
+            merged.pop()
+
+    # Drop tiny fragments (single chars, bullets, etc.)
+    return [p for p in merged if len(p) >= 10]
+
+
 def _chunk_units(text: str, *, chunk_size: int, overlap: int) -> list[str]:
     normalized = _clean_text(text)
     if not normalized:
@@ -68,6 +107,7 @@ def chunk_pages(
         source_file_name = page.get("file_name") if isinstance(page, dict) else None
 
         paragraphs = _split_paragraphs(page_text)
+        paragraphs = _merge_short_paragraphs(paragraphs, max_merged=chunk_size)
         if not paragraphs:
             continue
 

@@ -10,7 +10,7 @@ import urllib.request
 from typing import Any
 
 from app.core.config import get_settings
-from app.llm.embedding import embed_single
+from app.llm.embedding import embed_single, embed_texts
 
 
 def _get_embed_dim() -> int:
@@ -131,8 +131,13 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
     batch_size = max(8, min(configured_batch, 256))
     for idx in range(0, len(rows), batch_size):
         window = rows[idx : idx + batch_size]
+
+        # Batch embed all texts in this window at once
+        texts = [str(chunk.get("text") or "") for _, chunk in window]
+        vectors = embed_texts(texts)
+
         points = []
-        for pid, chunk in window:
+        for i, (pid, chunk) in enumerate(window):
             payload = {
                 "chunk_id": chunk.get("chunk_id"),
                 "doc_title": chunk.get("doc_title"),
@@ -147,7 +152,7 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
             points.append(
                 {
                     "id": pid,
-                    "vector": _embed(str(chunk.get("text") or "")),
+                    "vector": vectors[i],
                     "payload": payload,
                 }
             )

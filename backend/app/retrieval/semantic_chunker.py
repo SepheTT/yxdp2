@@ -214,7 +214,73 @@ def _paragraph_fallback(text: str, *, max_chunk_chars: int = 1024) -> list[dict[
 def _get_default_embed_fn():
     """Try to use the app's embedding client as the default embed function."""
     try:
-        from app.llm.embedding import embed_batch
-        return embed_batch
+        from app.llm.embedding import embed_texts
+        return embed_texts
     except ImportError:
         return None
+
+
+def semantic_chunk_pages(
+    pages: list[dict[str, Any]],
+    *,
+    chunk_prefix: str = "chunk",
+    max_chunk_tokens: int = 256,
+    similarity_threshold: float = 0.5,
+    min_chunk_chars: int = 60,
+) -> list[dict[str, Any]]:
+    """Semantic chunking over a list of page dicts (same interface as chunk_pages).
+
+    Concatenates all page texts, runs semantic_chunk(), then maps each chunk
+    back to its source page number.
+
+    Returns list of dicts with keys: chunk_id, page_no, paragraph_id, text.
+    """
+    if not pages:
+        return []
+
+    # Build full text + page offset mapping
+    full_text_parts: list[str] = []
+    page_offsets: list[tuple[int, int, int]] = []  # (start_char, end_char, page_no)
+    offset = 0
+    for page_idx, page in enumerate(pages, start=1):
+        page_no = page.get("page_no") if isinstance(page, dict) else None
+        page_no = page_no if isinstance(page_no, int) and page_no > 0 else page_idx
+        page_text = page.get("text", "") if isinstance(page, dict) else ""
+        if not page_text.strip():
+            continue
+        start = offset
+        full_text_parts.append(page_text)
+        offset += len(page_text) + 1  # +1 for separator
+        page_offsets.append((start, offset - 1, page_no))
+
+    if not full_text_parts:
+        return []
+
+    full_text = "\n".join(full_text_parts)
+
+    chunks_raw = semantic_chunk(
+        full_text,
+        max_chunk_tokens=max_chunk_tokens,
+        similarity_threshold=similarity_threshold,
+        min_chunk_chars=min_chunk_chars,
+    )
+    if not chunks_raw:
+        return []
+
+    def _find_page(char_offset: int) -> int:
+        for start, end, pno in page_offsets:
+            if start <= char_offset < end:
+                return pno
+        return page_offsets[-1][2] if page_offsets else 1
+
+    result: list[dict[str, Any]] = []
+    for idx, chunk in enumerate(chunks_raw):
+        page_no = _find_page(chunk.get("start_char", 0))
+        result.append({
+            "chunk_id": f"{chunk_prefix}_{idx}",
+            "page_no": page_no,
+            "paragraph_id": f"sem_p{page_no}_{idx}",
+            "text": chunk["text"],
+        })
+
+    return result
