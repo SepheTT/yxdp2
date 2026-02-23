@@ -53,7 +53,11 @@ def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[floa
         body = resp.json()
         data = body.get("data", [])
         data.sort(key=lambda item: item.get("index", 0))
-        return [item["embedding"] for item in data]
+        result = [item["embedding"] for item in data]
+        if len(result) == len(texts):
+            return result
+        # Fallback: API returned unexpected result count
+        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
     except Exception:
         return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
 

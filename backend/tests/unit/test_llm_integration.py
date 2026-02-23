@@ -1,16 +1,30 @@
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.core.config import get_settings
 from app.llm.integration import llm_compile_skill, llm_extract_patient_facts
 from app.tools.write_audit import build_audit_payload
 
 
 class LLMIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig_mock = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        get_settings.cache_clear()
+
+    def tearDown(self) -> None:
+        if self._orig_mock is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig_mock
+        get_settings.cache_clear()
+
     def test_extract_patient_facts_returns_missing_fields(self) -> None:
         output, meta = llm_extract_patient_facts(
             {

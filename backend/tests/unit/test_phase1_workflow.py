@@ -22,6 +22,8 @@ class Phase1WorkflowTests(unittest.TestCase):
         self.tmp_dir = tempfile.TemporaryDirectory()
         root = Path(self.tmp_dir.name)
 
+        self._orig_mock = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
         os.environ["STORAGE_ROOT"] = str(root / "storage")
         get_settings.cache_clear()
 
@@ -31,6 +33,10 @@ class Phase1WorkflowTests(unittest.TestCase):
             conn.commit()
 
     def tearDown(self) -> None:
+        if self._orig_mock is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig_mock
         get_settings.cache_clear()
         self.tmp_dir.cleanup()
 

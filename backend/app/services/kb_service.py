@@ -470,7 +470,9 @@ def list_retrieval_chunks_for_skills(
           kc.chunk_text AS text,
           d.doc_id,
           d.doc_title,
-          COALESCE(d.version_label, 'uploaded') AS doc_version
+          COALESCE(d.version_label, 'uploaded') AS doc_version,
+          d.created_at,
+          kc.chunk_order
         FROM kb_chunks kc
         JOIN kb_documents d ON d.doc_id = kc.doc_id
         JOIN skill_kb_bindings skb ON skb.doc_id = d.doc_id
@@ -497,7 +499,7 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
     rows = fetch_all(
         conn,
         f"""
-        SELECT DISTINCT skb.doc_id
+        SELECT DISTINCT skb.doc_id, d.created_at
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         WHERE ({where_sql})

@@ -135,6 +135,9 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
         # Batch embed all texts in this window at once
         texts = [str(chunk.get("text") or "") for _, chunk in window]
         vectors = embed_texts(texts)
+        if len(vectors) != len(window):
+            # Fallback: embed individually if batch result size mismatches
+            vectors = [_embed(t) for t in texts]
 
         points = []
         for i, (pid, chunk) in enumerate(window):

@@ -235,10 +235,14 @@ sandbox_runs = Table(
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    """Get or create the SQLAlchemy engine (PostgreSQL only)."""
+    """Get or create the SQLAlchemy engine (PostgreSQL only, psycopg v3)."""
     settings = get_settings()
+    dsn = settings.pg_dsn
+    # Ensure we use psycopg v3 dialect, not the legacy psycopg2
+    if dsn.startswith("postgresql://"):
+        dsn = dsn.replace("postgresql://", "postgresql+psycopg://", 1)
     return create_engine(
-        settings.pg_dsn,
+        dsn,
         pool_size=5,
         max_overflow=10,
         pool_pre_ping=True,
