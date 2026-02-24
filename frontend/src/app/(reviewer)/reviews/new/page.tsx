@@ -1,9 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Form, Input, Select, Space, Switch, Tag, Typography, message } from "antd";
-import { CreateReviewPayload, REVIEW_TYPE_OPTIONS, SkillItem, createReview, listSkills, uploadFiles } from "@/lib/api";
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  Input,
+  Select,
+  Space,
+  Steps,
+  Switch,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  CloseCircleOutlined,
+  LoadingOutlined,
+} from "@ant-design/icons";
+import {
+  CreateReviewPayload,
+  PHASE_GROUPS,
+  type PhaseGroup,
+  type ProgressEvent,
+  REVIEW_TYPE_OPTIONS,
+  type SkillItem,
+  createReview,
+  listSkills,
+  subscribeReviewProgress,
+  uploadFiles,
+} from "@/lib/api";
 
 type NewReviewValues = {
   case_name: string;
@@ -48,6 +78,117 @@ function buildAutoPatientId(): string {
   return `AUTO-${stamp}`;
 }
 
+// ─── Progress tracking types ─────────────────────────────────────────
+
+type PhaseStatus = "waiting" | "running" | "done" | "error";
+
+type PhaseState = {
+  status: PhaseStatus;
+  currentNodeLabel?: string;
+  elapsed_s?: number;
+};
+
+function getPhaseIcon(status: PhaseStatus) {
+  switch (status) {
+    case "running":
+      return <LoadingOutlined />;
+    case "done":
+      return <CheckCircleOutlined />;
+    case "error":
+      return <CloseCircleOutlined />;
+    default:
+      return <ClockCircleOutlined />;
+  }
+}
+
+function getStepStatus(status: PhaseStatus): "wait" | "process" | "finish" | "error" {
+  switch (status) {
+    case "running":
+      return "process";
+    case "done":
+      return "finish";
+    case "error":
+      return "error";
+    default:
+      return "wait";
+  }
+}
+
+// ─── Progress Panel Component ────────────────────────────────────────
+
+function ProgressPanel({
+  runId,
+  phases,
+  doneNodes,
+  totalNodes,
+  errorMessage,
+  onRetry,
+}: {
+  runId: string;
+  phases: PhaseState[];
+  doneNodes: number;
+  totalNodes: number;
+  errorMessage?: string | null;
+  onRetry: () => void;
+}) {
+  return (
+    <Card
+      title="点评进行中"
+      style={{ maxWidth: 920 }}
+      extra={
+        <Typography.Text type="secondary">
+          {doneNodes}/{totalNodes} 节点完成
+        </Typography.Text>
+      }
+    >
+      <div style={{ marginBottom: 8 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          任务 ID: {runId}
+        </Typography.Text>
+      </div>
+
+      <Steps
+        direction="vertical"
+        size="small"
+        items={PHASE_GROUPS.map((group: PhaseGroup, idx: number) => {
+          const ps = phases[idx] || { status: "waiting" as PhaseStatus };
+          return {
+            title: group.label,
+            status: getStepStatus(ps.status),
+            icon: getPhaseIcon(ps.status),
+            description:
+              ps.status === "running" && ps.currentNodeLabel
+                ? `正在${ps.currentNodeLabel}...`
+                : ps.status === "done" && ps.elapsed_s != null
+                  ? `已完成 (${ps.elapsed_s.toFixed(1)}s)`
+                  : ps.status === "error"
+                    ? "执行出错"
+                    : undefined,
+          };
+        })}
+      />
+
+      {errorMessage && (
+        <div style={{ marginTop: 16 }}>
+          <Alert
+            type="error"
+            showIcon
+            message="执行失败"
+            description={errorMessage}
+            action={
+              <Button size="small" onClick={onRetry}>
+                重试
+              </Button>
+            }
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ─── Main Page Component ─────────────────────────────────────────────
+
 export default function NewReviewPage(): JSX.Element {
   const [form] = Form.useForm<NewReviewValues>();
   const [uploadFilesState, setUploadFilesState] = useState<File[]>([]);
@@ -56,6 +197,18 @@ export default function NewReviewPage(): JSX.Element {
   const [skillsLoading, setSkillsLoading] = useState(false);
   const router = useRouter();
   const [messageApi, contextHolder] = message.useMessage();
+
+  // Progress tracking state
+  const [trackingRunId, setTrackingRunId] = useState<string | null>(null);
+  const [phaseStates, setPhaseStates] = useState<PhaseState[]>(
+    PHASE_GROUPS.map(() => ({ status: "waiting" as PhaseStatus })),
+  );
+  const [doneNodeCount, setDoneNodeCount] = useState(0);
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const totalNodes = 12;
+  const cleanupRef = useRef<(() => void) | null>(null);
+  // Track per-phase elapsed time accumulation
+  const phaseElapsedRef = useRef<number[]>(PHASE_GROUPS.map(() => 0));
 
   const selectedFileNames = useMemo(() => uploadFilesState.map((file) => file.name), [uploadFilesState]);
   const selectedReviewTypes = Form.useWatch("review_types", form) ?? [];
@@ -66,9 +219,16 @@ export default function NewReviewPage(): JSX.Element {
       : skills;
     return scoped.map((skill) => ({
       label: `${skill.skill_name} (${skill.skill_code})`,
-      value: skill.skill_id
+      value: skill.skill_id,
     }));
   }, [selectedReviewTypes, skills]);
+
+  // Cleanup SSE on unmount
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -124,7 +284,7 @@ export default function NewReviewPage(): JSX.Element {
       return;
     }
     const allowedIds = new Set(
-      skills.filter((item) => reviewTypeSet.has(item.applicable_review_type)).map((item) => item.skill_id)
+      skills.filter((item) => reviewTypeSet.has(item.applicable_review_type)).map((item) => item.skill_id),
     );
     const selectedIds: string[] = Array.isArray(form.getFieldValue("selected_skill_ids"))
       ? form.getFieldValue("selected_skill_ids")
@@ -135,6 +295,80 @@ export default function NewReviewPage(): JSX.Element {
     }
   }, [form, selectedReviewTypes, skills]);
 
+  const startProgressTracking = useCallback(
+    (runId: string) => {
+      setTrackingRunId(runId);
+      setProgressError(null);
+      setDoneNodeCount(0);
+      const freshPhases = PHASE_GROUPS.map(() => ({ status: "waiting" as PhaseStatus }));
+      setPhaseStates(freshPhases);
+      phaseElapsedRef.current = PHASE_GROUPS.map(() => 0);
+
+      const cleanup = subscribeReviewProgress(
+        runId,
+        // onEvent
+        (event: ProgressEvent) => {
+          const phaseIdx = event.phase ? event.phase - 1 : -1;
+
+          setPhaseStates((prev) => {
+            const next = [...prev];
+            if (phaseIdx >= 0 && phaseIdx < next.length) {
+              if (event.status === "start") {
+                next[phaseIdx] = {
+                  status: "running",
+                  currentNodeLabel: event.label,
+                };
+              } else if (event.status === "done") {
+                // Accumulate elapsed time for this phase
+                phaseElapsedRef.current[phaseIdx] += event.elapsed_s ?? 0;
+
+                // Check if this is the last node in the phase
+                const phaseNodes = PHASE_GROUPS[phaseIdx].nodes;
+                const isLastNode = event.node === phaseNodes[phaseNodes.length - 1];
+                if (isLastNode) {
+                  next[phaseIdx] = {
+                    status: "done",
+                    elapsed_s: phaseElapsedRef.current[phaseIdx],
+                  };
+                } else {
+                  next[phaseIdx] = {
+                    status: "running",
+                    currentNodeLabel: event.label,
+                  };
+                }
+              } else if (event.status === "error") {
+                next[phaseIdx] = { status: "error" };
+              }
+            }
+            return next;
+          });
+
+          if (event.status === "done") {
+            setDoneNodeCount((c) => c + 1);
+          }
+        },
+        // onComplete
+        (status: string) => {
+          // Mark all remaining phases as done
+          setPhaseStates((prev) =>
+            prev.map((ps) => (ps.status === "waiting" || ps.status === "running" ? { ...ps, status: "done" } : ps)),
+          );
+          // Navigate to result after a short delay
+          setTimeout(() => {
+            router.push(`/reviews/${runId}`);
+          }, 1000);
+        },
+        // onError
+        (errorMsg: string) => {
+          setProgressError(errorMsg);
+        },
+      );
+
+      cleanupRef.current = cleanup;
+    },
+    [router],
+  );
+
   function onSaveDraft(): void {
     try {
       const values = form.getFieldsValue();
@@ -142,8 +376,8 @@ export default function NewReviewPage(): JSX.Element {
         REVIEW_DRAFT_KEY,
         JSON.stringify({
           saved_at: new Date().toISOString(),
-          values
-        })
+          values,
+        }),
       );
       if (!uploadFilesState.length) {
         messageApi.success("草稿已保存");
@@ -174,7 +408,7 @@ export default function NewReviewPage(): JSX.Element {
     try {
       const fileIds = await uploadFiles(uploadFilesState);
 
-        const payload: CreateReviewPayload = {
+      const payload: CreateReviewPayload = {
         case_name: caseName,
         patient_id_masked: patientIdMasked,
         file_ids: fileIds,
@@ -185,22 +419,23 @@ export default function NewReviewPage(): JSX.Element {
           chief_complaint: values.chief_complaint?.trim() || "",
           known_allergies: values.known_allergies?.trim() || "",
           comorbidities: values.comorbidities || [],
-          manual_notes: values.manual_notes?.trim() || ""
+          manual_notes: values.manual_notes?.trim() || "",
         },
         runtime_options: {
           strict_mode: values.strict_mode,
           evidence_detail_level: values.evidence_detail_level,
           allow_insufficient_judgement: values.allow_insufficient_judgement,
-          selected_skill_ids: values.selected_skill_ids || []
-        }
+          selected_skill_ids: values.selected_skill_ids || [],
+        },
       };
 
       const run = await createReview(payload);
       window.localStorage.removeItem(REVIEW_DRAFT_KEY);
-      messageApi.success(`点评任务已创建：${run.run_id}`);
-      router.push(`/reviews/${run.run_id}`);
+      messageApi.success(`点评任务已提交：${run.run_id}`);
+
+      // Switch to progress tracking view
+      startProgressTracking(run.run_id);
     } catch (error) {
-      // Keep client-side stack for local debugging while showing concise toast to users.
       console.error("create review failed", error);
       const text = error instanceof Error ? error.message : "创建点评失败";
       messageApi.error(text);
@@ -209,6 +444,35 @@ export default function NewReviewPage(): JSX.Element {
     }
   }
 
+  function handleRetry(): void {
+    setTrackingRunId(null);
+    setProgressError(null);
+    setDoneNodeCount(0);
+    setPhaseStates(PHASE_GROUPS.map(() => ({ status: "waiting" as PhaseStatus })));
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+  }
+
+  // ─── Render ──────────────────────────────────────────────────────────
+
+  // Progress tracking view
+  if (trackingRunId) {
+    return (
+      <div className="page-container">
+        {contextHolder}
+        <ProgressPanel
+          runId={trackingRunId}
+          phases={phaseStates}
+          doneNodes={doneNodeCount}
+          totalNodes={totalNodes}
+          errorMessage={progressError}
+          onRetry={handleRetry}
+        />
+      </div>
+    );
+  }
+
+  // Form view
   return (
     <div className="page-container">
       {contextHolder}
@@ -217,7 +481,7 @@ export default function NewReviewPage(): JSX.Element {
           style={{ marginBottom: 16 }}
           type="info"
           showIcon
-          message="先上传病历，再发起点评。系统会执行“无证据不出结论”的硬门禁。"
+          message={"先上传病历，再发起点评。系统会执行\u201c无证据不出结论\u201d的硬门禁。"}
         />
         <Form<NewReviewValues>
           form={form}
@@ -230,7 +494,7 @@ export default function NewReviewPage(): JSX.Element {
             strict_mode: true,
             evidence_detail_level: "full",
             allow_insufficient_judgement: true,
-            selected_skill_ids: []
+            selected_skill_ids: [],
           }}
         >
           <Form.Item label="病例名称（可选，留空自动生成）" name="case_name">
@@ -244,7 +508,7 @@ export default function NewReviewPage(): JSX.Element {
               options={[
                 { label: "住院", value: "inpatient" },
                 { label: "门诊", value: "outpatient" },
-                { label: "其他", value: "other" }
+                { label: "其他", value: "other" },
               ]}
             />
           </Form.Item>
@@ -280,9 +544,7 @@ export default function NewReviewPage(): JSX.Element {
           <Form.Item
             label="点评类型"
             name="review_types"
-            rules={[
-              { required: true, type: "array", min: 1, message: "请至少选择一个点评类型" }
-            ]}
+            rules={[{ required: true, type: "array", min: 1, message: "请至少选择一个点评类型" }]}
           >
             <Select mode="multiple" options={REVIEW_TYPE_OPTIONS} />
           </Form.Item>
@@ -319,7 +581,7 @@ export default function NewReviewPage(): JSX.Element {
             <Select
               options={[
                 { label: "简略", value: "brief" },
-                { label: "完整", value: "full" }
+                { label: "完整", value: "full" },
               ]}
             />
           </Form.Item>

@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 
 from app.api.deps import get_db
+from app.graph.progress import PHASE_GROUPS, get_progress, subscribe
 from app.schemas.common import ok
 from app.schemas.reviews import CreateReviewRequest, RetryReviewRequest
 from app.services.report_service import export_report
-from app.services.review_service import create_review, get_review_detail, list_reviews, retry_review
+from app.services.review_service import (
+    create_review_with_progress,
+    get_review_detail,
+    list_reviews,
+    retry_review,
+)
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
@@ -17,11 +24,50 @@ router = APIRouter(prefix="/reviews", tags=["reviews"])
 @router.post("")
 def create_review_job(payload: CreateReviewRequest, conn=Depends(get_db)):
     try:
-        run_id, status = create_review(conn, payload)
+        run_id, status = create_review_with_progress(conn, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return ok({"run_id": run_id, "status": status})
+
+
+@router.get("/phases")
+def get_phase_groups():
+    """Return the phase group definitions for frontend display."""
+    return ok(PHASE_GROUPS)
+
+
+@router.get("/{run_id}/progress")
+async def stream_progress(run_id: str):
+    """SSE endpoint that streams workflow progress events for a given run."""
+    # Check if run already completed (no in-memory progress)
+    progress = get_progress(run_id)
+
+    async def event_generator():
+        # If no progress data exists at all, yield a single check message
+        if progress is None:
+            # The run might have completed before we subscribed, or doesn't exist.
+            # Yield a complete event so the frontend can handle it.
+            yield f"data: {json.dumps({'type': 'complete', 'status': 'unknown', 'node': '__complete__'})}\n\n"
+            return
+
+        async for event in subscribe(run_id):
+            if event.get("type") == "keepalive":
+                yield ": keepalive\n\n"
+                continue
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if event.get("type") in ("complete", "error"):
+                return
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("")

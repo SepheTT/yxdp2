@@ -5,6 +5,7 @@ Falls back to the legacy rule_engine when LLM is unavailable.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.graph.state import GraphState
@@ -34,6 +35,51 @@ def _apply_runtime_override(rule_id: str, rule: dict[str, Any]) -> dict[str, Any
     # override 优先级最高
     return {**rule, **override}
 
+def _group_rules_by_med_group(rules: list[dict]) -> dict[str | None, list[dict]]:
+    """按 target_med_group 分组规则。无 group 的归入 None 组。"""
+    groups: dict[str | None, list[dict]] = {}
+    for rule in rules:
+        key = rule.get("target_med_group")
+        groups.setdefault(key, []).append(rule)
+    return groups
+
+
+def _reason_one_group(
+    review_type: str,
+    rules: list[dict],
+    patient_summary: dict,
+    review_label: str,
+) -> tuple[list[dict], dict]:
+    """对一组规则执行 LLM 推理，返回 (findings_list, meta_dict)。"""
+    context = {
+        "review_type": review_type,
+        "skill_rules": rules,
+        "patient_facts": patient_summary,
+        "review_label": review_label,
+    }
+    result, meta = llm_skill_reasoning(context)
+    return result.get("findings") or [], meta
+
+
+def _postprocess_finding(
+    finding: dict, review_type: str, patient_facts: dict[str, Any]
+) -> bool:
+    """后处理单个 finding，返回 True 表示应保留。"""
+    finding["review_type"] = review_type
+    finding.setdefault("finding_type", "to_verify")
+    finding.setdefault("risk_level", "medium")
+    finding.setdefault("reasoning_path", "")
+    finding.setdefault("recommendation", "")
+    finding.setdefault("evidence_queries", [])
+    finding.setdefault("confidence_score", 0.65)
+    rule_id = finding.get("rule_id", "")
+    finding_rule = _apply_runtime_override(rule_id, finding)
+    finding["trigger_conditions"] = _build_trigger_conditions(
+        review_type, finding_rule, patient_facts
+    )
+    return finding["trigger_conditions"].get("emits_finding") is not False
+
+
 def run_skill_reasoning(state: GraphState) -> GraphState:
     """Evaluate patient facts against Skill rules using LLM reasoning.
 
@@ -62,45 +108,55 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
 
         # Build a concise patient summary for the LLM context
         patient_summary = _build_patient_summary(patient_facts)
+        review_label = _review_type_label(review_type)
 
-        context = {
-            "review_type": review_type,
-            "skill_rules": rules,
-            "patient_facts": patient_summary,
-            "review_label": _review_type_label(review_type),
-        }
+        # 按 target_med_group 分组
+        groups = _group_rules_by_med_group(rules)
 
-        try:
-            result, meta = llm_skill_reasoning(context)
-            state.setdefault("llm_events", []).append(meta)
-
-            findings = result.get("findings") or []
-            for finding in findings:
-                finding["review_type"] = review_type
-                # Ensure required fields exist
-                finding.setdefault("finding_type", "to_verify")
-                finding.setdefault("risk_level", "medium")
-                finding.setdefault("reasoning_path", "")
-                finding.setdefault("recommendation", "")
-                finding.setdefault("evidence_queries", [])
-                finding.setdefault("confidence_score", 0.65)
-                # Apply runtime override
-                rule_id = finding.get("rule_id", "")
-                finding_rule = _apply_runtime_override(rule_id, finding)
-                # Generate trigger_conditions (structured dict)
-                finding["trigger_conditions"] = _build_trigger_conditions(
-                    review_type, finding_rule, patient_facts
+        if len(groups) <= 1:
+            # 只有一组，不需要并行，直接调用（避免线程开销）
+            try:
+                findings, meta = _reason_one_group(
+                    review_type, rules, patient_summary, review_label
                 )
-                # Filter: skip findings that should not emit
-                if finding["trigger_conditions"].get("emits_finding") is False:
-                    continue
-                all_findings.append(finding)
-        except Exception as exc:
-            state.setdefault("errors", []).append(
-                f"skill_reasoning failed for {review_type}: {type(exc).__name__}: {str(exc)[:200]}"
-            )
-            # Fallback to legacy rule engine
-            _run_legacy_fallback(state, review_type, patient_facts)
+                state.setdefault("llm_events", []).append(meta)
+                for finding in findings:
+                    if _postprocess_finding(finding, review_type, patient_facts):
+                        all_findings.append(finding)
+            except Exception as exc:
+                state.setdefault("errors", []).append(
+                    f"skill_reasoning failed for {review_type}: {type(exc).__name__}: {str(exc)[:200]}"
+                )
+                _run_legacy_fallback(state, review_type, patient_facts)
+        else:
+            # 多组并行调用 LLM
+            max_workers = min(4, len(groups))
+            group_errors: list[str] = []
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {
+                    executor.submit(
+                        _reason_one_group, review_type, group_rules,
+                        patient_summary, review_label
+                    ): group_name
+                    for group_name, group_rules in groups.items()
+                }
+                for future in as_completed(futures):
+                    group_name = futures[future]
+                    try:
+                        findings, meta = future.result()
+                        state.setdefault("llm_events", []).append(meta)
+                        for finding in findings:
+                            if _postprocess_finding(finding, review_type, patient_facts):
+                                all_findings.append(finding)
+                    except Exception as exc:
+                        group_errors.append(
+                            f"{review_type}/{group_name}: {type(exc).__name__}: {str(exc)[:200]}"
+                        )
+
+            if group_errors:
+                state.setdefault("errors", []).extend(
+                    f"skill_reasoning group failed: {e}" for e in group_errors
+                )
 
     if all_findings:
         state["findings"] = all_findings
