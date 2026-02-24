@@ -21,6 +21,7 @@ GROUP_DEFAULTS: list[tuple[str, re.Pattern, dict[str, Any]]] = [
         "required_facts": ["chief_complaint"],
         "target_med_group": None,
         "title_template": "病历信息: {checkpoint}",
+        "emits_finding": False,
     }),
     ("antithrombotic", re.compile(r"抗栓|抗凝|抗血小板|华法林|利伐沙班|达比加群|肝素|阿司匹林|氯吡格雷|替格瑞洛|替罗非班", re.IGNORECASE), {
         "dedupe_scope": "medication",
@@ -61,6 +62,7 @@ GROUP_DEFAULTS: list[tuple[str, re.Pattern, dict[str, Any]]] = [
         "required_facts": ["lab_lines"],
         "target_med_group": "electrolyte",
         "title_template": "电解质: {checkpoint}",
+        "emits_finding": False,
     }),
     ("blood_activating", re.compile(r"活血|化瘀|丹参|银杏|三七|血塞通|疏血通|注射用血栓通", re.IGNORECASE), {
         "dedupe_scope": "medication",
@@ -81,6 +83,18 @@ RULE_OVERRIDES: dict[str, dict[str, Any]] = {
         "title_template": "双抗治疗时限: {checkpoint}",
     },
 }
+
+# Framework checkpoint pattern — rules matching this are informational, not findings
+_FRAMEWORK_CHECKPOINT = re.compile(
+    r"(年龄|性别|体重|发病.*时间|入院时间|"
+    r"诊断[：:]|NIHSS|既往史|过敏史|"
+    r"头颅CT|头颅MRI|CTA[/、]|MRA[/、]|DSA|"
+    r"凝血[：:]|INR.*APTT|"
+    r"血脂[：:]|LDL-C|"
+    r"炎症指标|CRP[/、]PCT|"
+    r"出血线索|黑便|潜血|Hb下降)",
+    re.IGNORECASE,
+)
 
 # Unknown group fallback
 _UNKNOWN_DEFAULTS: dict[str, Any] = {
@@ -123,6 +137,10 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 rule.setdefault(key, val)
 
         stats[matched_group] = stats.get(matched_group, 0) + 1
+
+        # Framework checkpoint fallback: informational rules don't produce findings
+        if _FRAMEWORK_CHECKPOINT.search(checkpoint):
+            rule.setdefault("emits_finding", False)
 
     logger.info("normalize_rules: %d rules, groups=%s", len(rules), stats)
     return rules

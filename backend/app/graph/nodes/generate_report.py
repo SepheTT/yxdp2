@@ -92,8 +92,20 @@ def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
 
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
+    report_sections = state.get("report_sections")
     blocked = bool(state.get("flags", {}).get("blocked", False))
     final_outcome = compute_final_outcome(state)
+
+    # If aggregate_findings produced report_sections, filter findings for LLM
+    if report_sections:
+        # Only send actionable findings to the LLM (not bulk insufficient)
+        llm_findings = (
+            report_sections.get("issue", [])
+            + report_sections.get("needs_plan", [])
+            + report_sections.get("ok", [])
+        )
+        if llm_findings:
+            findings = llm_findings
 
     if not findings and not blocked:
         fallback_finding = {
@@ -144,8 +156,14 @@ def generate_report(state: GraphState) -> GraphState:
         "final_outcome": final_outcome,
         "overall_summary": summary,
         "overall_risk_level": risk_level,
-        "findings": findings,
+        "findings": state.get("findings", []),  # full findings for audit
     }
+
+    # Attach framework info for frontend display
+    if state.get("missing_facts"):
+        report["missing_facts"] = state["missing_facts"]
+    if state.get("checked_facts"):
+        report["checked_facts"] = state["checked_facts"]
 
     if final_outcome == "insufficient_info" and not blocked:
         report["overall_summary"] = "当前输入信息不足，仅输出「信息不足」结论；未产生可发布的用药判断。"

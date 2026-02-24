@@ -20,6 +20,7 @@ from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.finalize_run import finalize_run
+from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.finding_postprocess import postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
@@ -132,6 +133,7 @@ class ReviewWorkflow:
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
         graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
         graph.add_node("postprocess_findings", _wrap("postprocess_findings", _node_postprocess_findings))
+        graph.add_node("aggregate_findings", _wrap("aggregate_findings", aggregate_findings))
         graph.add_node("generate_report", _wrap("generate_report", generate_report))
         graph.add_node("finalize", _wrap("finalize", node_finalize))
 
@@ -161,7 +163,8 @@ class ReviewWorkflow:
         graph.add_edge("retrieve_evidence", "bind_evidence")
         graph.add_edge("bind_evidence", "assess_findings")
         graph.add_edge("assess_findings", "postprocess_findings")
-        graph.add_edge("postprocess_findings", "generate_report")
+        graph.add_edge("postprocess_findings", "aggregate_findings")
+        graph.add_edge("aggregate_findings", "generate_report")
         graph.add_edge("generate_report", "finalize")
         graph.add_edge("finalize", END)
 

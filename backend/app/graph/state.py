@@ -39,6 +39,8 @@ class GraphState(TypedDict, total=False):
     skill_meta_bundle: dict[str, dict[str, Any]]
     report_sections: dict[str, Any]
     aggregator_version: str
+    missing_facts: list[str]
+    checked_facts: dict[str, str]
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]

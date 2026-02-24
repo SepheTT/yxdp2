@@ -15,7 +15,19 @@ from app.graph.state import GraphState
 
 logger = logging.getLogger(__name__)
 
-AGGREGATOR_VERSION = "v2.0.0"
+AGGREGATOR_VERSION = "v2.1.0"
+
+
+def _has_evidence(finding: dict[str, Any]) -> bool:
+    """Check if a finding has any form of evidence (links or spans)."""
+    if finding.get("evidence"):
+        return True
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        spans = trigger.get("evidence_spans") or []
+        if spans:
+            return True
+    return False
 
 
 def aggregate_findings(state: GraphState) -> GraphState:
@@ -87,7 +99,7 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
         if ft == "issue":
             dk = _get_dedupe_key(finding)
-            if (finding.get("trigger_evidence") or "").strip():
+            if _has_evidence(finding):
                 if dk and dk in seen_dedupe["issue"]:
                     _merge_into(seen_dedupe["issue"][dk], finding)
                 else:
@@ -99,7 +111,7 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
         elif ft == "needs_plan":
             dk = _get_dedupe_key(finding)
-            if (finding.get("trigger_evidence") or "").strip():
+            if _has_evidence(finding):
                 if dk and dk in seen_dedupe["needs_plan"]:
                     _merge_into(seen_dedupe["needs_plan"][dk], finding)
                 else:

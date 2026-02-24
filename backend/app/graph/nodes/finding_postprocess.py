@@ -13,6 +13,11 @@ _COMPLIANT_KEYWORDS = re.compile(
     r"(合理|方案正确|符合指南|符合规范|处理恰当|用药恰当|方案恰当|处置合理|合规|无异常|正确)",
 )
 
+# Keywords that indicate reasoning says insufficient despite label saying needs_plan
+_INSUFFICIENT_INDICATORS = re.compile(
+    r"(信息不足|无法判定|证据链不完整|缺乏.*依据|无法确定|缺失.*关键|缺少.*信息)"
+)
+
 # Keywords that indicate a need for plan/supplement (→ compliant_incomplete)
 _NEEDS_PLAN_KEYWORDS = re.compile(
     r"(需补充|需明确|需完善|缺.*计划|缺.*方案|缺.*记录|缺.*随访|建议补充|建议明确|建议完善|未注明|"
@@ -55,6 +60,16 @@ _TEMPLATE_RECOMMEND_PATTERNS = [
     re.compile(r"请围绕.*补齐关键证据后确认最终结论"),
     re.compile(r"维持当前方案.*补充.*指南条款"),
 ]
+
+def _apply_insufficient_template(finding: dict[str, Any], reason: str) -> None:
+    """Unified template for degrading a finding to insufficient."""
+    finding["finding_type"] = "insufficient"
+    finding["reasoning_path"] = f"缺失关键信息：{reason}"
+    finding["recommendation"] = "请补充完整病历关键信息后重新运行点评。"
+    finding["risk_level"] = "low"
+    finding["action_item"] = None
+    finding["missing_fact"] = reason[:60]
+
 
 # Clinical fact keywords — if reasoning contains NONE of these, it's likely a template
 _CLINICAL_FACT_KEYWORDS = re.compile(
@@ -102,7 +117,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
     1. Normalize legacy labels
     2. Detect and degrade template/boilerplate reasoning
     3. Enforce target_medication requirement (issue/needs_plan must have med)
-    4. Enforce trigger_evidence constraint (no evidence → insufficient_info)
+    4. Tag findings lacking evidence_spans (degradation deferred to bind_evidence)
     5. Auto-correct label mismatches
     6. Enforce info_check constraints
     7. Enforce action_item / missing_fact mutual exclusivity
@@ -121,27 +136,18 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
 
         # Step 2: Detect template/boilerplate reasoning → degrade
         if _is_template_reasoning(finding):
-            finding["finding_type"] = "insufficient"
-            finding["risk_level"] = "low"
-            finding.setdefault("missing_fact", "LLM 未产出有效临床判定（模板复述）")
-            finding["action_item"] = None
+            _apply_insufficient_template(finding, "LLM 未产出有效临床判定（模板复述）")
             validation_stats["template_degraded"] += 1
 
         # Step 3: Enforce target_medication for issue/needs_plan
         if finding["finding_type"] in ("issue", "needs_plan"):
             med = (finding.get("target_medication") or "").strip()
             if not med:
-                finding["finding_type"] = "insufficient"
-                finding["risk_level"] = "low"
-                finding.setdefault("missing_fact", "无法定位到具体药物")
-                finding["action_item"] = None
+                _apply_insufficient_template(finding, "无法定位到具体药物")
                 validation_stats["no_med_degraded"] += 1
 
-        # Step 4: Enforce trigger_evidence constraint
+        # Step 4: Tag findings lacking evidence_spans (final check deferred to bind_evidence)
         _enforce_evidence_constraint(finding)
-        if finding["finding_type"] == "insufficient" and not finding.get("_was_insufficient"):
-            validation_stats["no_evidence_degraded"] += 1
-        finding.pop("_was_insufficient", None)
 
         # Step 5: Auto-correct label mismatches
         _correct_label_mismatch(finding)
@@ -169,8 +175,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
             struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
             continue
         if verdict == "degrade":
-            finding["finding_type"] = "insufficient"
-            finding["risk_level"] = "low"
+            _apply_insufficient_template(finding, reason or "结构验证不通过")
             validation_stats["struct_degraded"] += 1
             struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
         accepted.append(finding)
@@ -195,33 +200,27 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _enforce_evidence_constraint(finding: dict[str, Any]) -> None:
-    """If no trigger_evidence, force finding_type to insufficient."""
-    trigger_evidence = (finding.get("trigger_evidence") or "").strip()
+    """Check evidence_spans from trigger_conditions.
 
-    if not trigger_evidence:
-        # No evidence → can only be insufficient or ok
-        if finding["finding_type"] not in ("insufficient", "ok"):
-            finding["finding_type"] = "insufficient"
-            finding["risk_level"] = "low"
+    We no longer degrade here based on trigger_evidence alone.
+    The actual degradation for "no verifiable evidence" happens in
+    bind_evidence_node, which checks both evidence_spans AND
+    evidence_links (retrieval results).  This function only tags
+    findings that lack evidence_spans so downstream can inspect.
+    """
+    # ---- gather evidence_spans from structured trigger_conditions ----
+    trigger = finding.get("trigger_conditions")
+    evidence_spans: list = []
+    if isinstance(trigger, dict):
+        evidence_spans = trigger.get("evidence_spans") or []
 
-        # Move recommendation to missing_fact if no action_item
-        if not finding.get("missing_fact"):
-            rec = (finding.get("recommendation") or "").strip()
-            if rec and len(rec) < 80:
-                finding["missing_fact"] = rec
-            else:
-                # Try to extract from reasoning
-                reasoning = finding.get("reasoning_path") or ""
-                for keyword in ["缺失", "缺少", "未见", "未记录", "不明确"]:
-                    if keyword in reasoning:
-                        for line in reasoning.split("\n"):
-                            if keyword in line:
-                                finding["missing_fact"] = line.strip()[:60]
-                                break
-                        break
+    if evidence_spans:
+        # Has machine-extracted evidence spans → pass, no degradation
+        return
 
-        # Clear action_item (shouldn't have one without evidence)
-        finding["action_item"] = None
+    # No evidence_spans – tag for bind_evidence to make final call
+    # (evidence_links from retrieval might still save this finding)
+    finding["_no_evidence_spans"] = True
 
 
 def _correct_label_mismatch(finding: dict[str, Any]) -> None:
@@ -241,6 +240,12 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
         # If reasoning says "需补充/需明确" → should be needs_plan
         elif _NEEDS_PLAN_KEYWORDS.search(combined_text):
             finding["finding_type"] = "needs_plan"
+
+    # needs_plan with insufficient indicators → degrade to insufficient
+    if finding.get("finding_type") == "needs_plan":
+        if _INSUFFICIENT_INDICATORS.search(combined_text):
+            reason = (_INSUFFICIENT_INDICATORS.search(combined_text).group(1))[:60]
+            _apply_insufficient_template(finding, reason)
 
 
 def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:
@@ -301,9 +306,8 @@ def _validate_structured_trigger(finding: dict[str, Any]) -> tuple[str, str]:
     if not trigger.get("dedupe_key"):
         return ("drop", "empty_dedupe_key")
 
-    # DEGRADE: no evidence_spans
-    if not trigger.get("evidence_spans") and ft in ("issue", "needs_plan"):
-        return ("degrade", "no_evidence_spans")
+    # evidence_spans check removed — bind_evidence_node handles the
+    # combined evidence_spans + evidence_links degradation logic.
 
     return ("pass", "")
 

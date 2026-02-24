@@ -114,6 +114,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         return state
 
     all_findings: list[dict[str, Any]] = []
+    missing_facts: list[str] = list(state.get("missing_facts") or [])
+    checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
 
     for review_type in review_types:
         dsl = skill_dsl_bundle.get(review_type) or {}
@@ -140,6 +142,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 for finding in findings:
                     if _postprocess_finding(finding, review_type, patient_facts):
                         all_findings.append(finding)
+                    else:
+                        _collect_non_emitting(finding, missing_facts, checked_facts)
             except Exception as exc:
                 state.setdefault("errors", []).append(
                     f"skill_reasoning failed for {review_type}: {type(exc).__name__}: {str(exc)[:200]}"
@@ -165,6 +169,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         for finding in findings:
                             if _postprocess_finding(finding, review_type, patient_facts):
                                 all_findings.append(finding)
+                            else:
+                                _collect_non_emitting(finding, missing_facts, checked_facts)
                     except Exception as exc:
                         group_errors.append(
                             f"{review_type}/{group_name}: {type(exc).__name__}: {str(exc)[:200]}"
@@ -181,7 +187,30 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         # Neither LLM nor fallback produced findings
         _run_legacy_fallback_all(state, review_types, patient_facts)
 
+    # Persist non-emitting finding data
+    if missing_facts:
+        state["missing_facts"] = missing_facts
+    if checked_facts:
+        state["checked_facts"] = checked_facts
+
     return state
+
+
+def _collect_non_emitting(
+    finding: dict[str, Any],
+    missing_facts: list[str],
+    checked_facts: dict[str, str],
+) -> None:
+    """Route non-emitting findings into missing_facts or checked_facts."""
+    ft = finding.get("finding_type", "")
+    checkpoint = finding.get("checkpoint", "") or finding.get("rule_id", "")
+    if ft in ("insufficient", "insufficient_info", "to_verify"):
+        if checkpoint and checkpoint not in missing_facts:
+            missing_facts.append(checkpoint)
+    elif ft in ("ok", "reasonable"):
+        conclusion = (finding.get("conclusion") or finding.get("reasoning_path") or "")[:80]
+        if checkpoint:
+            checked_facts[checkpoint] = conclusion
 
 
 def _run_legacy_fallback(

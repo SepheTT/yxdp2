@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from app.graph.nodes.finding_postprocess import _apply_insufficient_template
 from app.graph.state import GraphState
 from app.tools.bind_evidence import bind_evidence
 
@@ -34,14 +35,28 @@ def bind_evidence_node(state: GraphState) -> GraphState:
             continue
 
         if len(evidence) == 0:
-            finding["blocked"] = True
-            flags["blocked"] = True
-            errors.append(
-                {
-                    "node": "bind_evidence",
-                    "message": f"finding {finding.get('finding_id')} has no evidence",
-                }
-            )
+            # Check evidence_spans from structured trigger_conditions
+            trigger = finding.get("trigger_conditions")
+            evidence_spans = []
+            if isinstance(trigger, dict):
+                evidence_spans = trigger.get("evidence_spans") or []
+
+            if evidence_spans:
+                # Has evidence_spans but no retrieval evidence_links —
+                # keep original finding_type, just annotate.
+                finding["reasoning_path"] = (
+                    f"{finding.get('reasoning_path') or ''} "
+                    "检索未命中知识库证据，已按病历内提取的证据段落保留结论。"
+                ).strip()
+            else:
+                # Both evidence_spans AND evidence_links empty → degrade
+                _apply_insufficient_template(finding, "无可验证证据（检索与病历均未命中）")
+                errors.append(
+                    {
+                        "node": "bind_evidence",
+                        "message": f"finding {finding.get('finding_id')} has no evidence_spans and no evidence_links — degraded to insufficient",
+                    }
+                )
             continue
 
         has_kb_evidence = any(str(item.get("source_scope") or "").lower() == "kb" for item in evidence)

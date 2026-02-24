@@ -117,7 +117,8 @@ class Phase1WorkflowTests(unittest.TestCase):
         self.assertEqual(row["status"], "success")
         self.assertEqual(row["final_outcome"], "insufficient_info")
 
-    def test_gate_blocks_non_insufficient_without_evidence(self) -> None:
+    def test_gate_degrades_non_insufficient_without_evidence(self) -> None:
+        """Findings without evidence_spans and evidence_links are degraded to insufficient."""
         state = {
             "findings": [
                 {
@@ -136,8 +137,9 @@ class Phase1WorkflowTests(unittest.TestCase):
 
         result = bind_evidence_node(state)
 
-        self.assertTrue(result["flags"]["blocked"])
-        self.assertTrue(result["findings"][0]["blocked"])
+        # f-1 should be degraded to insufficient (not blocked)
+        self.assertEqual(result["findings"][0]["finding_type"], "insufficient")
+        self.assertEqual(result["findings"][0]["risk_level"], "low")
 
 
 if __name__ == "__main__":
