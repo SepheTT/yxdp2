@@ -77,10 +77,22 @@ def _reason_one_group(
     return result.get("findings") or [], meta
 
 
+_RULE_META_KEYS = (
+    "emits_finding", "dedupe_template", "dedupe_scope",
+    "requires_medication", "target_med_group", "title_template",
+)
+
+
 def _postprocess_finding(
-    finding: dict, review_type: str, patient_facts: dict[str, Any]
+    finding: dict, review_type: str, patient_facts: dict[str, Any],
+    rule_meta: dict[str, Any] | None = None,
 ) -> bool:
     """后处理单个 finding，返回 True 表示应保留。"""
+    # Merge rule metadata into finding (setdefault = LLM output wins)
+    if rule_meta:
+        for key in _RULE_META_KEYS:
+            if key in rule_meta:
+                finding.setdefault(key, rule_meta[key])
     finding["review_type"] = review_type
     finding.setdefault("finding_type", "to_verify")
     finding.setdefault("risk_level", "medium")
@@ -124,6 +136,9 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
             # No Skill rules for this review type — skip LLM reasoning
             continue
 
+        # Build rule lookup table for metadata propagation
+        rules_by_id = {str(r.get("rule_id", "")): r for r in rules if r.get("rule_id")}
+
         # Build a concise patient summary for the LLM context
         patient_summary = _build_patient_summary(patient_facts)
         review_label = _review_type_label(review_type)
@@ -140,7 +155,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 )
                 state.setdefault("llm_events", []).append(meta)
                 for finding in findings:
-                    if _postprocess_finding(finding, review_type, patient_facts):
+                    rm = rules_by_id.get(str(finding.get("rule_id", "")))
+                    if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                         all_findings.append(finding)
                     else:
                         _collect_non_emitting(finding, missing_facts, checked_facts)
@@ -167,7 +183,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         findings, meta = future.result()
                         state.setdefault("llm_events", []).append(meta)
                         for finding in findings:
-                            if _postprocess_finding(finding, review_type, patient_facts):
+                            rm = rules_by_id.get(str(finding.get("rule_id", "")))
+                            if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                                 all_findings.append(finding)
                             else:
                                 _collect_non_emitting(finding, missing_facts, checked_facts)

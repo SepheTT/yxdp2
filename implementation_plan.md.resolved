@@ -17,7 +17,7 @@
 
 **理由**：API 层没有问题，Pydantic 集成好，生态成熟。
 
-**必须改的一点**：当前 [create_review()](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#528-586) 在 HTTP 请求线程内同步跑完整工作流（2-10 分钟）。必须改为异步。→ 见下方 ADD: ARQ。
+**必须改的一点**：当前 [create_review()](file://./backend/app/services/review_service.py#528-586) 在 HTTP 请求线程内同步跑完整工作流（2-10 分钟）。必须改为异步。→ 见下方 ADD: ARQ。
 
 ---
 
@@ -51,7 +51,7 @@ graph TD
 - **检查点**：长任务中途失败可恢复
 - **流式状态**：前端可实时看到进度
 
-**行动**：用 `StateGraph` + `add_conditional_edges` 重构 [workflow.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/graph/workflow.py)，不是移除 LangGraph 而是真正用上它。
+**行动**：用 `StateGraph` + `add_conditional_edges` 重构 [workflow.py](file://./backend/app/graph/workflow.py)，不是移除 LangGraph 而是真正用上它。
 
 ---
 
@@ -78,9 +78,9 @@ graph TD
 
 | 参数 | 当前 | 建议 |
 |:---|:---|:---|
-| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (extract) | 700 | **1500** |
-| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (assess) | 700 | **2000** |
-| [max_tokens](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/llm/client.py#47-56) (report) | 700 | **1500** |
+| [max_tokens](file://./backend/app/llm/client.py#47-56) (extract) | 700 | **1500** |
+| [max_tokens](file://./backend/app/llm/client.py#47-56) (assess) | 700 | **2000** |
+| [max_tokens](file://./backend/app/llm/client.py#47-56) (report) | 700 | **1500** |
 | LLM 调用限制 | 最多 4 次 | **不限制** |
 
 **中期**：抽象 LLM 接口支持热切换模型（Qwen3-72B / DeepSeek-V3 做 A/B 对比）。
@@ -103,7 +103,7 @@ graph TD
 
 ### ✅ KEEP — Docling + PaddleOCR + OCRmyPDF
 
-**理由**：[docling_parser.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/parsing/docling_parser.py) (424 行) 已经有完整的解析链路，没有问题。问题在下游消费逻辑（只传 4000 字），不在解析器。
+**理由**：[docling_parser.py](file://./backend/app/parsing/docling_parser.py) (424 行) 已经有完整的解析链路，没有问题。问题在下游消费逻辑（只传 4000 字），不在解析器。
 
 ---
 
@@ -160,7 +160,7 @@ async def run_review_task(ctx, run_id):
 
 **理由**（上次报告已说明）：你的系统是确定性批处理管线（输入→输出），不是多轮 Agent 对话。OpenViking 的 L0/L1/L2 上下文管理、session 记忆演化、目录递归检索解决的是 Agent 对话场景的问题，与你的问题域不匹配。
 
-管理几个 Skill 和几百篇文献，PostgreSQL 的 [skills](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#471-516) + `skill_versions` + [kb_documents](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/core/config.py#70-89) + `kb_chunks` 表已经够用。
+管理几个 Skill 和几百篇文献，PostgreSQL 的 [skills](file://./backend/app/services/review_service.py#471-516) + `skill_versions` + [kb_documents](file://./backend/app/core/config.py#70-89) + `kb_chunks` 表已经够用。
 
 ---
 

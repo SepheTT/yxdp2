@@ -754,6 +754,11 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     )
     conn.commit()
 
+    # Push initial progress event BEFORE starting thread to avoid SSE race condition.
+    # Without this, frontend may connect to SSE before the thread pushes any event,
+    # causing get_progress() to return None and SSE to close prematurely.
+    push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
+
     def _run_in_thread():
         try:
             with get_conn() as bg_conn:

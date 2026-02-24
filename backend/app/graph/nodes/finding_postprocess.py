@@ -140,9 +140,16 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
             validation_stats["template_degraded"] += 1
 
         # Step 3: Enforce target_medication for issue/needs_plan
+        # Check trigger_conditions.target_medications first (3-level binding),
+        # then fall back to finding.target_medication (raw LLM string)
         if finding["finding_type"] in ("issue", "needs_plan"):
-            med = (finding.get("target_medication") or "").strip()
-            if not med:
+            trigger = finding.get("trigger_conditions")
+            has_med = False
+            if isinstance(trigger, dict):
+                has_med = bool(trigger.get("target_medications"))
+            if not has_med:
+                has_med = bool((finding.get("target_medication") or "").strip())
+            if not has_med:
                 _apply_insufficient_template(finding, "无法定位到具体药物")
                 validation_stats["no_med_degraded"] += 1
 

@@ -12,7 +12,7 @@
 
 ### 1. LangGraph — ❌ 名不副实，建议重新审视
 
-**问题**：代码中没有使用 LangGraph 的任何特性。[workflow.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/graph/workflow.py) 是一个**纯顺序 Python 函数调用链**：
+**问题**：代码中没有使用 LangGraph 的任何特性。[workflow.py](file://./backend/app/graph/workflow.py) 是一个**纯顺序 Python 函数调用链**：
 
 ```python
 state = ingest_case(state)
@@ -89,7 +89,7 @@ FastAPI 适合这类 API-first 的后端。异步支持好，Pydantic 集成天�
 
 ### 6. Docling + PaddleOCR + OCRmyPDF — ⚠️ 能力有但集成未完成
 
-[docling_parser.py](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/parsing/docling_parser.py) (424 行) 实际上已经有比较完整的解析链路：Docling → PyPDF fallback → PaddleOCR OCR fallback → textutil fallback。
+[docling_parser.py](file://./backend/app/parsing/docling_parser.py) (424 行) 实际上已经有比较完整的解析链路：Docling → PyPDF fallback → PaddleOCR OCR fallback → textutil fallback。
 
 **问题**：解析能力是有的，但**上游没有把解析结果充分利用**（只传 4000 字给 LLM）。所以解决方案不是换解析器，而是改下游消费逻辑。
 
@@ -145,7 +145,7 @@ PG 全文搜索 + Qdrant 向量检索是 RAG 的标准搭配。问题是：
 
 | 论点 | 分析 |
 |:---|:---|
-| "治理 skills 和 context" | 当前只有 4 种 review_type、数个 skills。SQLite/PG 的 [skills](file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/review_service.py#471-516) + `skill_versions` 表完全够用，不需要文件系统范式 |
+| "治理 skills 和 context" | 当前只有 4 种 review_type、数个 skills。SQLite/PG 的 [skills](file://./backend/app/services/review_service.py#471-516) + `skill_versions` 表完全够用，不需要文件系统范式 |
 | "降低扩展复杂度" | 扩展到新病种的复杂度在于：编写 Skill DSL + 绑定 KB 文档 + 验证。OpenViking 不解决这些核心复杂度 |
 | "L0/L1/L2 上下文加载" | 这解决的是 Agent 对话场景的 token 优化问题。你的系统是批处理管线（输入病历→输出报告），不需要渐进式上下文加载 |
 | "目录递归检索" | 你的检索需求是"病历 chunk → 指南 chunk"的跨域匹配，不是在层级目录中导航 |

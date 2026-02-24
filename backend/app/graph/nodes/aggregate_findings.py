@@ -93,33 +93,27 @@ def aggregate_findings(state: GraphState) -> GraphState:
                 bullets.append(i_rec)
                 existing["recommendation"] = "\n".join(bullets)
 
-    # Step 1: Sort each judgment into its bucket with dedupe_key merge-best-of
+    # Step 1: Sort + dedupe (evidence-agnostic — dedupe BEFORE evidence check)
     for finding in findings:
         ft = finding.get("finding_type", "insufficient")
 
         if ft == "issue":
             dk = _get_dedupe_key(finding)
-            if _has_evidence(finding):
-                if dk and dk in seen_dedupe["issue"]:
-                    _merge_into(seen_dedupe["issue"][dk], finding)
-                else:
-                    sections["issue"].append(finding)
-                    if dk:
-                        seen_dedupe["issue"][dk] = finding
+            if dk and dk in seen_dedupe["issue"]:
+                _merge_into(seen_dedupe["issue"][dk], finding)
             else:
-                _add_missing_fact(sections["insufficient"], finding)
+                sections["issue"].append(finding)
+                if dk:
+                    seen_dedupe["issue"][dk] = finding
 
         elif ft == "needs_plan":
             dk = _get_dedupe_key(finding)
-            if _has_evidence(finding):
-                if dk and dk in seen_dedupe["needs_plan"]:
-                    _merge_into(seen_dedupe["needs_plan"][dk], finding)
-                else:
-                    sections["needs_plan"].append(finding)
-                    if dk:
-                        seen_dedupe["needs_plan"][dk] = finding
+            if dk and dk in seen_dedupe["needs_plan"]:
+                _merge_into(seen_dedupe["needs_plan"][dk], finding)
             else:
-                _add_missing_fact(sections["insufficient"], finding)
+                sections["needs_plan"].append(finding)
+                if dk:
+                    seen_dedupe["needs_plan"][dk] = finding
 
         elif ft == "insufficient":
             _add_missing_fact(sections["insufficient"], finding)
@@ -129,6 +123,16 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
         else:
             _add_missing_fact(sections["insufficient"], finding)
+
+    # Step 1b: Post-dedupe evidence check — demote without evidence to insufficient
+    for bucket_name in ("issue", "needs_plan"):
+        kept: list[dict[str, Any]] = []
+        for finding in sections[bucket_name]:
+            if _has_evidence(finding):
+                kept.append(finding)
+            else:
+                _add_missing_fact(sections["insufficient"], finding)
+        sections[bucket_name] = kept
 
     # Step 2: Add gating missing info
     for info in gating_missing_info:

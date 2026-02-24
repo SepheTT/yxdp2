@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 
 from app.api.deps import get_db
-from app.graph.progress import PHASE_GROUPS, get_progress, subscribe
+from app.graph.progress import PHASE_GROUPS, subscribe
 from app.schemas.batch import BatchReviewRequest
 from app.schemas.common import ok
 from app.schemas.reviews import CreateReviewRequest, RetryReviewRequest
@@ -42,17 +42,12 @@ def get_phase_groups():
 @router.get("/{run_id}/progress")
 async def stream_progress(run_id: str):
     """SSE endpoint that streams workflow progress events for a given run."""
-    # Check if run already completed (no in-memory progress)
-    progress = get_progress(run_id)
 
     async def event_generator():
-        # If no progress data exists at all, yield a single check message
-        if progress is None:
-            # The run might have completed before we subscribed, or doesn't exist.
-            # Yield a complete event so the frontend can handle it.
-            yield f"data: {json.dumps({'type': 'complete', 'status': 'unknown', 'node': '__complete__'})}\n\n"
-            return
-
+        # Always subscribe — even if no progress data exists yet (thread may not
+        # have pushed its first event). subscribe() will replay existing events
+        # and then wait for new ones. We rely on the initial "queued" event
+        # pushed in create_review_with_progress before thread start.
         async for event in subscribe(run_id):
             if event.get("type") == "keepalive":
                 yield ": keepalive\n\n"

@@ -5,7 +5,7 @@
 
 ## 1. Core Philosophy: Enhanced, Not Replaced
 
-The original `yxdp` architecture remains valid as the execution substrate. However, we are upgrading the **cognitive model** from a simple "Skill-based" approach to a more rigorous **"Method Distillation + Evidence-constrained"** paradigm.
+The original architecture remains valid as the execution substrate. However, we are upgrading the **cognitive model** from a simple "Skill-based" approach to a more rigorous **"Method Distillation + Evidence-constrained"** paradigm.
 
 - **Old View:** Users configure "Skills" (rules/prompts) manually.
 - **New View:** The system "distills" expert methods from uploaded guidelines/documents (Method Studio) and enforces them during runtime execution (Evidence-constrained Inference).
