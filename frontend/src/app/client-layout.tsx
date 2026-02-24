@@ -2,6 +2,7 @@
 
 import Sidebar from "@/components/Sidebar";
 import { ToastProvider } from "@/components/Toast";
+import { QueryProvider } from "@/components/query-provider";
 import { ConfigProvider } from "antd";
 
 const CLAUDE_THEME = {
@@ -121,13 +122,15 @@ const CLAUDE_THEME = {
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
     return (
-        <ConfigProvider theme={CLAUDE_THEME}>
-            <ToastProvider>
-                <div className="app-shell">
-                    <Sidebar />
-                    <main className="main-content">{children}</main>
-                </div>
-            </ToastProvider>
-        </ConfigProvider>
+        <QueryProvider>
+            <ConfigProvider theme={CLAUDE_THEME}>
+                <ToastProvider>
+                    <div className="app-shell">
+                        <Sidebar />
+                        <main className="main-content">{children}</main>
+                    </div>
+                </ToastProvider>
+            </ConfigProvider>
+        </QueryProvider>
     );
 }

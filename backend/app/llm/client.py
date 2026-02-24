@@ -4,10 +4,10 @@ import hashlib
 import json
 import re
 import time
-import urllib.request
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Type
-from urllib.error import HTTPError, URLError
+
+import httpx
 
 from pydantic import BaseModel, ValidationError
 
@@ -65,6 +65,10 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
 class LLMClient:
     def __init__(self) -> None:
         self.settings = get_settings()
+        self._http = httpx.Client(
+            timeout=httpx.Timeout(self.settings.llm_timeout_seconds, connect=10.0),
+            limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+        )
 
     def call_structured(
         self,
@@ -191,33 +195,39 @@ class LLMClient:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
-        payload_bytes = json.dumps(payload).encode("utf-8")
         url = _chat_completions_url(self.settings.llm_api_base)
         last_error: Optional[Exception] = None
         attempts = max(1, self.settings.llm_retry_attempts + 1)
         body: Dict[str, Any] = {}
 
         for attempt in range(attempts):
-            req = urllib.request.Request(
-                url=url,
-                data=payload_bytes,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.settings.llm_api_key}",
-                },
-                method="POST",
-            )
             try:
-                with urllib.request.urlopen(req, timeout=self.settings.llm_timeout_seconds) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
+                resp = self._http.post(
+                    url,
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {self.settings.llm_api_key}",
+                    },
+                )
+                resp.raise_for_status()
+                body = resp.json()
                 last_error = None
                 break
-            except (TimeoutError, URLError, HTTPError, json.JSONDecodeError) as exc:
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
                 last_error = exc
                 if attempt >= attempts - 1:
                     break
                 backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
                 time.sleep(min(backoff, 4.0))
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code >= 500:
+                    last_error = exc
+                    if attempt >= attempts - 1:
+                        break
+                    backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                    time.sleep(min(backoff, 4.0))
+                else:
+                    raise
 
         if last_error is not None:
             raise last_error

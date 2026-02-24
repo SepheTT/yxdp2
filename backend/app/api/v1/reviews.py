@@ -8,10 +8,12 @@ from fastapi.responses import Response, StreamingResponse
 
 from app.api.deps import get_db
 from app.graph.progress import PHASE_GROUPS, get_progress, subscribe
+from app.schemas.batch import BatchReviewRequest
 from app.schemas.common import ok
 from app.schemas.reviews import CreateReviewRequest, RetryReviewRequest
 from app.services.report_service import export_report
 from app.services.review_service import (
+    create_batch_reviews,
     create_review_with_progress,
     get_review_detail,
     list_reviews,
@@ -68,6 +70,17 @@ async def stream_progress(run_id: str):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post("/batch")
+def create_batch_review(payload: BatchReviewRequest, conn=Depends(get_db)):
+    if len(payload.file_ids) > 20:
+        raise HTTPException(status_code=400, detail="单批最多 20 个文件")
+    if not payload.file_ids:
+        raise HTTPException(status_code=400, detail="file_ids is required")
+
+    result = create_batch_reviews(conn, payload)
+    return ok(result)
 
 
 @router.get("")

@@ -13,7 +13,7 @@ from app.api.v1.reviews import router as reviews_router
 from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
-from app.core.database import get_conn, init_db
+from app.core.database import close_pool, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
 from app.services.bootstrap import ensure_seed_data
 from app.services.kb_service import ensure_kb_chunk_index, sync_external_kb_index
@@ -45,6 +45,7 @@ def _sync_kb_background() -> None:
 
 @app.on_event("startup")
 def startup() -> None:
+    init_pool()
     init_db()
     require_stack_or_raise()
     with get_conn() as conn:
@@ -52,6 +53,11 @@ def startup() -> None:
         ensure_kb_chunk_index(conn, force=False)
         conn.commit()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    close_pool()
 
 
 @app.get("/health")

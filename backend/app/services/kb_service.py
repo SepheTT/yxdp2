@@ -543,6 +543,75 @@ def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_sco
     return inserted
 
 
+def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list[dict]:
+    """Recommend KB documents for a skill based on clinical intent and rule keywords."""
+    from app.services.skill_service import get_skill_detail, list_skill_versions
+
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise ValueError("skill not found")
+
+    # Get latest version for keywords
+    versions = list_skill_versions(conn, skill_id)
+    if not versions:
+        return []
+
+    latest = versions[0]
+    clinical_intent = str(latest.get("clinical_intent") or "").strip()
+    rule_templates = latest.get("rule_templates") or []
+
+    # Extract keywords from clinical intent and rules
+    keywords: list[str] = []
+    if clinical_intent:
+        # Take first 200 chars of clinical intent
+        keywords.append(clinical_intent[:200])
+    for rule in rule_templates[:10]:
+        condition = str(rule.get("condition") or "").strip()
+        if condition:
+            keywords.append(condition[:100])
+
+    if not keywords:
+        return []
+
+    query = " ".join(keywords)[:500]
+
+    # Search KB FTS for matching documents
+    hits = search_retrieval_chunks_fts(query, source_scope="kb", limit=200)
+
+    # Aggregate by doc_id
+    doc_scores: dict[str, float] = {}
+    doc_info: dict[str, dict] = {}
+    for hit in hits:
+        doc_id = str(hit.get("doc_id") or "").strip()
+        if not doc_id:
+            continue
+        doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + float(hit.get("_lexical_score", 1.0))
+        if doc_id not in doc_info:
+            doc_info[doc_id] = {
+                "doc_id": doc_id,
+                "doc_title": hit.get("doc_title") or "unknown",
+            }
+
+    # Get already bound doc_ids
+    bound = fetch_all(
+        conn,
+        "SELECT doc_id FROM skill_kb_bindings WHERE skill_id = %s",
+        (skill_id,),
+    )
+    bound_ids = {str(row["doc_id"]) for row in bound}
+
+    # Sort by score and return top results
+    ranked = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True)
+    results: list[dict] = []
+    for doc_id, score in ranked[:limit]:
+        info = doc_info.get(doc_id, {})
+        info["relevance_score"] = round(score, 2)
+        info["already_bound"] = doc_id in bound_ids
+        results.append(info)
+
+    return results
+
+
 def reparse_kb_document(conn, doc_id: str) -> dict:
     row = fetch_one(
         conn,

@@ -470,7 +470,28 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             results_by_index: dict[int, tuple[dict, list, dict]] = {}
             for future in as_completed(futures):
                 idx = futures[future]
-                results_by_index[idx] = future.result()
+                try:
+                    results_by_index[idx] = future.result()
+                except Exception as exc:
+                    # Single finding retrieval failure should not terminate the batch
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "retrieve_evidence failed for finding[%d]: %s", idx, exc
+                    )
+                    # Keep original finding with empty evidence
+                    original = findings[idx]
+                    original["_evidence_candidates"] = []
+                    results_by_index[idx] = (
+                        original,
+                        [],
+                        {
+                            "finding_id": original.get("finding_id"),
+                            "query": "",
+                            "evidence_source": "error",
+                            "candidate_chunk_ids": [],
+                            "rerank_rationale": f"retrieval failed: {type(exc).__name__}",
+                        },
+                    )
 
         # Collect results in original finding order
         for idx in range(len(findings)):

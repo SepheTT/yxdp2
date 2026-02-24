@@ -10,11 +10,8 @@ from typing import Any, Optional
 import logging
 import threading
 
-import psycopg
-from psycopg.rows import dict_row
-
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.graph.workflow import ReviewWorkflow
@@ -757,41 +754,21 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     )
     conn.commit()
 
-    # Capture settings for the background thread to create its own DB connection
-    settings = get_settings()
-
     def _run_in_thread():
-        bg_conn = None
         try:
-            bg_conn = psycopg.connect(settings.pg_dsn, row_factory=dict_row)
+            with get_conn() as bg_conn:
+                def _callback(event: ProgressEvent) -> None:
+                    push_event(run_id, event)
 
-            def _callback(event: ProgressEvent) -> None:
-                push_event(run_id, event)
-
-            state = _build_workflow_state(bg_conn, run_id)
-            final_state = ReviewWorkflow(bg_conn, progress_callback=_callback).run(state)
-            bg_conn.commit()
-            push_complete(run_id, final_state.get("status", "success"))
+                state = _build_workflow_state(bg_conn, run_id)
+                final_state = ReviewWorkflow(bg_conn, progress_callback=_callback).run(state)
+                bg_conn.commit()
+                push_complete(run_id, final_state.get("status", "success"))
         except Exception as exc:
             _logger.exception("Background workflow failed for run_id=%s", run_id)
-            if bg_conn:
-                try:
-                    bg_conn.rollback()
-                except Exception:
-                    pass
             push_error(run_id, str(exc)[:500])
         finally:
-            if bg_conn:
-                try:
-                    bg_conn.close()
-                except Exception:
-                    pass
-            # Delayed cleanup: keep progress data for 5 minutes for late SSE subscribers
-            def _delayed_cleanup():
-                import time
-                time.sleep(300)
-                cleanup(run_id)
-            threading.Thread(target=_delayed_cleanup, daemon=True).start()
+            threading.Timer(300, cleanup, args=[run_id]).start()
 
     thread = threading.Thread(target=_run_in_thread, daemon=True)
     thread.start()
@@ -1168,3 +1145,47 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     report_path = get_settings().reports_dir / f"{run_id}.md"
     Path(report_path).write_text(report_text, encoding="utf-8")
     return report_text
+
+
+def create_batch_reviews(conn: Any, payload) -> dict:
+    """Create multiple reviews, one per file_id. Each runs independently."""
+    import uuid as _uuid
+
+    batch_id = str(_uuid.uuid4())
+    items = []
+
+    max_batch = 20
+    file_ids = payload.file_ids[:max_batch]
+
+    for idx, file_id in enumerate(file_ids):
+        # Build individual review request
+        from app.schemas.reviews import PatientContext, RuntimeOptions
+
+        case_name = f"{payload.case_name_prefix}_{idx + 1}"
+
+        patient_ctx = PatientContext(**(payload.patient_context if isinstance(payload.patient_context, dict) else {}))
+        runtime_opts = RuntimeOptions(**(payload.runtime_options if isinstance(payload.runtime_options, dict) else {}))
+
+        single_request = CreateReviewRequest(
+            case_name=case_name,
+            patient_id_masked=payload.patient_id_masked,
+            file_ids=[file_id],
+            source_type=payload.source_type,
+            visit_date=payload.visit_date,
+            review_types=payload.review_types,
+            patient_context=patient_ctx,
+            runtime_options=runtime_opts,
+        )
+
+        try:
+            run_id, status = create_review_with_progress(conn, single_request)
+            items.append({"file_id": file_id, "run_id": run_id, "status": status})
+        except Exception as exc:
+            _logger.warning("Batch review failed for file_id=%s: %s", file_id, exc)
+            items.append({"file_id": file_id, "run_id": "", "status": f"error: {str(exc)[:200]}"})
+
+    return {
+        "batch_id": batch_id,
+        "total": len(items),
+        "items": items,
+    }

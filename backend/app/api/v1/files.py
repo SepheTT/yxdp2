@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from app.api.deps import get_db
 from app.core.config import get_settings
 from app.core.database import execute, utc_now_iso
+from app.core.storage import get_storage
 from app.schemas.common import ok
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -31,7 +32,7 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
         suffix = Path(file.filename or "uploaded.pdf").suffix or ".pdf"
         name = f"{file_id}{suffix}"
         target = settings.uploads_dir / name
-        target.write_bytes(content)
+        get_storage().save(str(target), content)
 
         execute(
             conn,

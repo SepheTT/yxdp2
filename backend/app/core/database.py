@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+_pool: ConnectionPool | None = None
 
 
 def utc_now_iso() -> str:
@@ -28,6 +34,41 @@ def loads_json(value: Optional[str], default: Any) -> Any:
         return default
 
 
+def init_pool() -> ConnectionPool:
+    """Create the global connection pool. Call once at startup."""
+    global _pool
+    settings = get_settings()
+    _pool = ConnectionPool(
+        conninfo=settings.pg_dsn,
+        min_size=settings.pg_pool_min_size,
+        max_size=settings.pg_pool_max_size,
+        kwargs={"row_factory": dict_row},
+    )
+    logger.info(
+        "PG connection pool initialized (min=%d, max=%d)",
+        settings.pg_pool_min_size,
+        settings.pg_pool_max_size,
+    )
+    return _pool
+
+
+def get_pool() -> ConnectionPool:
+    """Return the global pool, creating it if needed."""
+    global _pool
+    if _pool is None:
+        init_pool()
+    return _pool  # type: ignore[return-value]
+
+
+def close_pool() -> None:
+    """Close the global pool. Call on shutdown."""
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+        logger.info("PG connection pool closed")
+
+
 def init_db() -> None:
     settings = get_settings()
     settings.storage_root.mkdir(parents=True, exist_ok=True)
@@ -41,12 +82,10 @@ def init_db() -> None:
 
 @contextmanager
 def get_conn() -> Iterable[psycopg.Connection]:
-    settings = get_settings()
-    conn = psycopg.connect(settings.pg_dsn, row_factory=dict_row)
-    try:
+    """Get a connection from the pool."""
+    with get_pool().connection() as conn:
+        conn.row_factory = dict_row
         yield conn
-    finally:
-        conn.close()
 
 
 def fetch_all(conn, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:

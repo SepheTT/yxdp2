@@ -30,3 +30,54 @@ services:
       - "6333:6333"
     volumes:
       - ./infra/qdrant:/qdrant/storage
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_ROOT: /data/storage
+    volumes:
+      - storage_data:/data/storage
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_ROOT: /data/storage
+    volumes:
+      - storage_data:/data/storage
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://backend:8000
+    restart: unless-stopped
+
+volumes:
+  storage_data:

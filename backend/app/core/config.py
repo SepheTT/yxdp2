@@ -51,6 +51,8 @@ class Settings:
     langfuse_public_key: str
     langfuse_secret_key: str
     langfuse_host: str
+    pg_pool_min_size: int
+    pg_pool_max_size: int
     cors_allow_origins: tuple[str, ...]
 
 
@@ -143,6 +145,8 @@ def get_settings() -> Settings:
         reranker_enabled=os.getenv("RERANKER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
+        pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
+        pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),
         langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
         langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),

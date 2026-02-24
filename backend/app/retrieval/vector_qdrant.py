@@ -62,27 +62,43 @@ def _local_search(chunks: list[dict], query: str, limit: int) -> list[dict]:
     return scored[:limit]
 
 
-def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None, *, max_retries: int = 3) -> tuple[int, dict[str, Any]]:
     settings = get_settings()
     headers = {"Content-Type": "application/json"}
     if settings.qdrant_api_key:
         headers["api-key"] = settings.qdrant_api_key
 
     body = None if payload is None else json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=settings.qdrant_timeout_seconds) as resp:
-            data = resp.read().decode("utf-8")
-            return int(resp.status), json.loads(data) if data else {}
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="ignore")
+
+    last_code = 599
+    last_data: dict[str, Any] = {}
+
+    for attempt in range(max_retries):
+        req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
         try:
-            parsed = json.loads(raw) if raw else {}
-        except json.JSONDecodeError:
-            parsed = {"raw": raw}
-        return int(exc.code), parsed
-    except Exception:
-        return 599, {}
+            with urllib.request.urlopen(req, timeout=settings.qdrant_timeout_seconds) as resp:
+                data = resp.read().decode("utf-8")
+                return int(resp.status), json.loads(data) if data else {}
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="ignore")
+            try:
+                parsed = json.loads(raw) if raw else {}
+            except json.JSONDecodeError:
+                parsed = {"raw": raw}
+            last_code = int(exc.code)
+            last_data = parsed
+            # Don't retry client errors (4xx) except 429
+            if 400 <= last_code < 500 and last_code != 429:
+                return last_code, last_data
+        except Exception:
+            last_code = 599
+            last_data = {}
+
+        if attempt < max_retries - 1:
+            import time
+            time.sleep(min(2 ** attempt, 8))
+
+    return last_code, last_data
 
 
 def _point_id(chunk_id: str) -> int:

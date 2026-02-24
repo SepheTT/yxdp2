@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 
 from app.api.deps import get_db
 from app.schemas.common import ok
+from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
     CompileSkillRequest,
     CreateSkillRequest,
@@ -143,10 +144,19 @@ def validate_skill_version(skill_id: str, payload: ValidateSkillRequest, conn=De
 @router.post("/{skill_id}/publish")
 def publish_skill_version(skill_id: str, payload: PublishSkillRequest, conn=Depends(get_db)):
     try:
-        publish_version(conn, skill_id, payload.version_id, payload.release_note)
+        warnings = publish_version(conn, skill_id, payload.version_id, payload.release_note)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published"})
+    return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings})
+
+
+@router.get("/{skill_id}/kb-recommendations")
+def get_kb_recommendations(skill_id: str, conn=Depends(get_db)):
+    try:
+        recommendations = recommend_kb_docs_for_skill(conn, skill_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ok(recommendations)
 
 
 @router.post("/{skill_id}/rollback")

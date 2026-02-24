@@ -9,6 +9,7 @@ from typing import Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.storage import get_storage
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -164,8 +165,7 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> st
     file_id = str(uuid.uuid4())
     suffix = Path(file_name).suffix or ".md"
     stored_path = settings.uploads_dir / f"{file_id}{suffix}"
-    stored_path.parent.mkdir(parents=True, exist_ok=True)
-    stored_path.write_text(markdown_text, encoding="utf-8")
+    get_storage().save(str(stored_path), markdown_text.encode("utf-8"))
     raw = markdown_text.encode("utf-8")
     execute(
         conn,
@@ -568,7 +568,7 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     return {"validation_result": result, "validation_messages": messages}
 
 
-def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> None:
+def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> list[str]:
     version = fetch_one(
         conn,
         """
@@ -643,6 +643,17 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         (release_note, skill_id, version_id),
     )
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
+
+    # Check KB bindings and return warnings
+    warnings: list[str] = []
+    binding_count = fetch_one(
+        conn,
+        "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not binding_count or int(binding_count.get("cnt", 0)) == 0:
+        warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
+    return warnings
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:

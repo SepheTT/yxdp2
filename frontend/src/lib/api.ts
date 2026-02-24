@@ -150,6 +150,37 @@ export type CreateReviewResult = {
   status: RunStatus;
 };
 
+export type BatchReviewPayload = {
+  file_ids: string[];
+  case_name_prefix?: string;
+  patient_id_masked?: string;
+  source_type?: "outpatient" | "inpatient" | "other";
+  visit_date?: string;
+  review_types: ReviewType[];
+  patient_context?: {
+    chief_complaint?: string;
+    known_allergies?: string;
+    comorbidities?: string[];
+    manual_notes?: string;
+  };
+  runtime_options?: {
+    strict_mode?: boolean;
+    evidence_detail_level?: "brief" | "full";
+    allow_insufficient_judgement?: boolean;
+    selected_skill_ids?: string[];
+  };
+};
+
+export type BatchReviewResult = {
+  batch_id: string;
+  total: number;
+  items: Array<{
+    file_id: string;
+    run_id: string;
+    status: string;
+  }>;
+};
+
 export type SkillItem = {
   skill_id: string;
   skill_name: string;
@@ -388,6 +419,13 @@ export async function createReview(payload: CreateReviewPayload): Promise<Create
   return requestJson<CreateReviewResult>("/reviews", {
     method: "POST",
     body: JSON.stringify(payload)
+  });
+}
+
+export async function createBatchReviews(payload: BatchReviewPayload): Promise<BatchReviewResult> {
+  return requestJson<BatchReviewResult>("/reviews/batch", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

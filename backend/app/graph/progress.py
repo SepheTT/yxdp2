@@ -1,6 +1,7 @@
 """Progress event model for streaming workflow status to clients."""
 from __future__ import annotations
 
+import abc
 import asyncio
 import json
 import logging
@@ -166,43 +167,325 @@ def make_node_wrapper(
     return wrapped
 
 
-# ─── In-memory progress store for SSE ────────────────────────────────
+# ─── Abstract progress backend ────────────────────────────────────────
 
-_progress_store: dict[str, dict] = {}
-_subscribers: dict[str, list[asyncio.Queue]] = {}
-_lock = threading.Lock()
+class ProgressBackend(abc.ABC):
+    """Abstract interface for progress event storage and pub/sub."""
+
+    @abc.abstractmethod
+    def push_event(self, run_id: str, event_dict: dict) -> None:
+        ...
+
+    @abc.abstractmethod
+    def push_terminal(self, run_id: str, event_dict: dict) -> None:
+        """Push a terminal event (complete/error) that signals end of stream."""
+        ...
+
+    @abc.abstractmethod
+    def get_progress(self, run_id: str) -> dict | None:
+        ...
+
+    @abc.abstractmethod
+    async def subscribe(self, run_id: str):
+        """Async generator yielding event dicts."""
+        ...
+
+    @abc.abstractmethod
+    def cleanup(self, run_id: str) -> None:
+        ...
 
 
-def push_event(run_id: str, event: ProgressEvent) -> None:
-    """Write a progress event and notify all SSE subscribers."""
-    event_dict = event.to_dict()
-    with _lock:
-        if run_id not in _progress_store:
-            _progress_store[run_id] = {
+# ─── In-memory backend (original logic) ───────────────────────────────
+
+class MemoryProgressBackend(ProgressBackend):
+    """Stores progress events in-process dicts. Works without Redis."""
+
+    def __init__(self):
+        self._store: dict[str, dict] = {}
+        self._subscribers: dict[str, list[asyncio.Queue]] = {}
+        self._lock = threading.Lock()
+
+    def _ensure_store(self, run_id: str) -> dict:
+        if run_id not in self._store:
+            self._store[run_id] = {
                 "events": [],
                 "current_node": None,
                 "current_phase": 0,
                 "done": False,
                 "error": None,
             }
-        store = _progress_store[run_id]
-        store["events"].append(event_dict)
-        store["current_node"] = event.node
-        store["current_phase"] = event.phase
+        return self._store[run_id]
 
-        if event.status == "error":
-            store["error"] = event.detail
-        if event.node == "finalize" and event.status == "done":
+    def push_event(self, run_id: str, event_dict: dict) -> None:
+        with self._lock:
+            store = self._ensure_store(run_id)
+            store["events"].append(event_dict)
+            store["current_node"] = event_dict.get("node")
+            store["current_phase"] = event_dict.get("phase", 0)
+
+            if event_dict.get("status") == "error":
+                store["error"] = event_dict.get("detail")
+            if event_dict.get("node") == "finalize" and event_dict.get("status") == "done":
+                store["done"] = True
+
+            queues = list(self._subscribers.get(run_id, []))
+
+        for q in queues:
+            try:
+                q.put_nowait(event_dict)
+            except Exception:
+                pass
+
+    def push_terminal(self, run_id: str, event_dict: dict) -> None:
+        with self._lock:
+            store = self._ensure_store(run_id)
             store["done"] = True
+            if event_dict.get("type") == "error":
+                store["error"] = event_dict.get("detail")
+            store["events"].append(event_dict)
+            queues = list(self._subscribers.get(run_id, []))
 
-        queues = list(_subscribers.get(run_id, []))
+        for q in queues:
+            try:
+                q.put_nowait(event_dict)
+            except Exception:
+                pass
 
-    # Notify subscribers outside the lock
-    for q in queues:
+    def get_progress(self, run_id: str) -> dict | None:
+        with self._lock:
+            return self._store.get(run_id)
+
+    async def subscribe(self, run_id: str):
+        queue: asyncio.Queue = asyncio.Queue()
+
+        with self._lock:
+            store = self._store.get(run_id)
+            if store:
+                for event in store["events"]:
+                    queue.put_nowait(event)
+            if not self._subscribers.get(run_id):
+                self._subscribers[run_id] = []
+            self._subscribers[run_id].append(queue)
+
         try:
-            q.put_nowait(event_dict)
-        except Exception:
-            pass
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                except asyncio.TimeoutError:
+                    yield {"type": "keepalive"}
+                    continue
+
+                yield event
+
+                if event.get("type") in ("complete", "error"):
+                    break
+        finally:
+            with self._lock:
+                subs = self._subscribers.get(run_id, [])
+                if queue in subs:
+                    subs.remove(queue)
+
+    def cleanup(self, run_id: str) -> None:
+        with self._lock:
+            self._store.pop(run_id, None)
+            self._subscribers.pop(run_id, None)
+
+
+# ─── Redis backend ────────────────────────────────────────────────────
+
+_REDIS_TTL = 600  # seconds
+
+
+class RedisProgressBackend(ProgressBackend):
+    """Uses Redis pub/sub + hash for cross-process progress streaming."""
+
+    def __init__(self, redis_url: str):
+        import redis as _redis
+        self._redis_url = redis_url
+        try:
+            self._sync_client = _redis.from_url(redis_url, decode_responses=True)
+            self._sync_client.ping()
+            logger.info("RedisProgressBackend connected to %s", redis_url)
+        except Exception as exc:
+            logger.warning("RedisProgressBackend failed to connect: %s", exc)
+            raise  # caller will fall back to memory
+
+    def _channel(self, run_id: str) -> str:
+        return f"progress:{run_id}"
+
+    def _state_key(self, run_id: str) -> str:
+        return f"progress:state:{run_id}"
+
+    def _push(self, run_id: str, event_dict: dict, is_terminal: bool = False) -> None:
+        try:
+            state_key = self._state_key(run_id)
+            pipe = self._sync_client.pipeline(transaction=False)
+
+            # Update state hash
+            state_update = {}
+            if is_terminal:
+                state_update["done"] = "1"
+                if event_dict.get("type") == "error":
+                    state_update["error"] = event_dict.get("detail", "")
+            else:
+                state_update["current_node"] = event_dict.get("node", "")
+                state_update["current_phase"] = str(event_dict.get("phase", 0))
+                if event_dict.get("status") == "error":
+                    state_update["error"] = event_dict.get("detail", "")
+                if event_dict.get("node") == "finalize" and event_dict.get("status") == "done":
+                    state_update["done"] = "1"
+
+            if state_update:
+                pipe.hset(state_key, mapping=state_update)
+
+            # Append event to the list
+            events_key = f"progress:events:{run_id}"
+            pipe.rpush(events_key, json.dumps(event_dict))
+
+            # Publish for live subscribers
+            pipe.publish(self._channel(run_id), json.dumps(event_dict))
+
+            # Set TTL
+            pipe.expire(state_key, _REDIS_TTL)
+            pipe.expire(events_key, _REDIS_TTL)
+
+            pipe.execute()
+        except Exception as exc:
+            logger.warning("RedisProgressBackend._push failed: %s", exc)
+            raise
+
+    def push_event(self, run_id: str, event_dict: dict) -> None:
+        self._push(run_id, event_dict, is_terminal=False)
+
+    def push_terminal(self, run_id: str, event_dict: dict) -> None:
+        self._push(run_id, event_dict, is_terminal=True)
+
+    def get_progress(self, run_id: str) -> dict | None:
+        try:
+            state_key = self._state_key(run_id)
+            events_key = f"progress:events:{run_id}"
+
+            state_data = self._sync_client.hgetall(state_key)
+            if not state_data:
+                return None
+
+            raw_events = self._sync_client.lrange(events_key, 0, -1)
+            events = [json.loads(e) for e in raw_events]
+
+            return {
+                "events": events,
+                "current_node": state_data.get("current_node"),
+                "current_phase": int(state_data.get("current_phase", 0)),
+                "done": state_data.get("done") == "1",
+                "error": state_data.get("error"),
+            }
+        except Exception as exc:
+            logger.warning("RedisProgressBackend.get_progress failed: %s", exc)
+            return None
+
+    async def subscribe(self, run_id: str):
+        import redis.asyncio as aioredis
+
+        try:
+            r = aioredis.from_url(self._redis_url, decode_responses=True)
+        except Exception as exc:
+            logger.warning("RedisProgressBackend.subscribe failed to connect: %s", exc)
+            return
+
+        pubsub = r.pubsub()
+        try:
+            await pubsub.subscribe(self._channel(run_id))
+
+            # Replay existing events
+            events_key = f"progress:events:{run_id}"
+            try:
+                raw_events = await r.lrange(events_key, 0, -1)
+                for raw in raw_events:
+                    event = json.loads(raw)
+                    yield event
+                    if event.get("type") in ("complete", "error"):
+                        return
+            except Exception as exc:
+                logger.warning("RedisProgressBackend replay failed: %s", exc)
+
+            # Listen for new events
+            while True:
+                try:
+                    msg = await asyncio.wait_for(
+                        pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0),
+                        timeout=30.0,
+                    )
+                except asyncio.TimeoutError:
+                    yield {"type": "keepalive"}
+                    continue
+
+                if msg is None:
+                    continue
+
+                if msg["type"] == "message":
+                    event = json.loads(msg["data"])
+                    yield event
+                    if event.get("type") in ("complete", "error"):
+                        break
+        finally:
+            await pubsub.unsubscribe(self._channel(run_id))
+            await pubsub.aclose()
+            await r.aclose()
+
+    def cleanup(self, run_id: str) -> None:
+        try:
+            pipe = self._sync_client.pipeline(transaction=False)
+            pipe.delete(self._state_key(run_id))
+            pipe.delete(f"progress:events:{run_id}")
+            pipe.execute()
+        except Exception as exc:
+            logger.warning("RedisProgressBackend.cleanup failed: %s", exc)
+
+
+# ─── Backend singleton ────────────────────────────────────────────────
+
+_backend: ProgressBackend | None = None
+_backend_lock = threading.Lock()
+
+
+def get_backend() -> ProgressBackend:
+    """Return the progress backend, trying Redis first, falling back to memory."""
+    global _backend
+    if _backend is not None:
+        return _backend
+
+    with _backend_lock:
+        # Double-check inside lock
+        if _backend is not None:
+            return _backend
+
+        # Try Redis
+        try:
+            from app.core.config import get_settings
+            settings = get_settings()
+            redis_url = getattr(settings, "redis_url", None)
+            if redis_url:
+                _backend = RedisProgressBackend(redis_url)
+                return _backend
+        except Exception as exc:
+            logger.warning("Failed to initialize RedisProgressBackend, falling back to memory: %s", exc)
+
+        _backend = MemoryProgressBackend()
+        return _backend
+
+
+# ─── Public API (delegates to the backend) ────────────────────────────
+
+def push_event(run_id: str, event: ProgressEvent) -> None:
+    """Write a progress event and notify all SSE subscribers."""
+    event_dict = event.to_dict()
+    backend = get_backend()
+    try:
+        backend.push_event(run_id, event_dict)
+    except Exception:
+        # If Redis backend fails mid-flight, fall back to memory
+        _fallback_to_memory()
+        get_backend().push_event(run_id, event_dict)
 
 
 def push_complete(run_id: str, final_status: str = "success") -> None:
@@ -212,17 +495,12 @@ def push_complete(run_id: str, final_status: str = "success") -> None:
         "status": final_status,
         "node": "__complete__",
     }
-    with _lock:
-        if run_id in _progress_store:
-            _progress_store[run_id]["done"] = True
-            _progress_store[run_id]["events"].append(complete_dict)
-        queues = list(_subscribers.get(run_id, []))
-
-    for q in queues:
-        try:
-            q.put_nowait(complete_dict)
-        except Exception:
-            pass
+    backend = get_backend()
+    try:
+        backend.push_terminal(run_id, complete_dict)
+    except Exception:
+        _fallback_to_memory()
+        get_backend().push_terminal(run_id, complete_dict)
 
 
 def push_error(run_id: str, error_msg: str) -> None:
@@ -233,63 +511,34 @@ def push_error(run_id: str, error_msg: str) -> None:
         "node": "__error__",
         "detail": error_msg[:500],
     }
-    with _lock:
-        if run_id in _progress_store:
-            _progress_store[run_id]["done"] = True
-            _progress_store[run_id]["error"] = error_msg[:500]
-            _progress_store[run_id]["events"].append(error_dict)
-        queues = list(_subscribers.get(run_id, []))
-
-    for q in queues:
-        try:
-            q.put_nowait(error_dict)
-        except Exception:
-            pass
+    backend = get_backend()
+    try:
+        backend.push_terminal(run_id, error_dict)
+    except Exception:
+        _fallback_to_memory()
+        get_backend().push_terminal(run_id, error_dict)
 
 
 def get_progress(run_id: str) -> dict | None:
     """Get current progress snapshot for a run."""
-    with _lock:
-        return _progress_store.get(run_id)
+    return get_backend().get_progress(run_id)
 
 
 async def subscribe(run_id: str):
     """Async generator that yields new progress events for SSE streaming."""
-    queue: asyncio.Queue = asyncio.Queue()
-
-    # Replay existing events and register subscriber
-    with _lock:
-        store = _progress_store.get(run_id)
-        if store:
-            for event in store["events"]:
-                queue.put_nowait(event)
-        if not _subscribers.get(run_id):
-            _subscribers[run_id] = []
-        _subscribers[run_id].append(queue)
-
-    try:
-        while True:
-            try:
-                event = await asyncio.wait_for(queue.get(), timeout=30.0)
-            except asyncio.TimeoutError:
-                # Send keepalive
-                yield {"type": "keepalive"}
-                continue
-
-            yield event
-
-            # Stop on complete or error terminal events
-            if event.get("type") in ("complete", "error"):
-                break
-    finally:
-        with _lock:
-            subs = _subscribers.get(run_id, [])
-            if queue in subs:
-                subs.remove(queue)
+    async for event in get_backend().subscribe(run_id):
+        yield event
 
 
 def cleanup(run_id: str) -> None:
     """Remove progress data for a completed run."""
-    with _lock:
-        _progress_store.pop(run_id, None)
-        _subscribers.pop(run_id, None)
+    get_backend().cleanup(run_id)
+
+
+def _fallback_to_memory() -> None:
+    """Switch the global backend to in-memory if Redis fails."""
+    global _backend
+    with _backend_lock:
+        if not isinstance(_backend, MemoryProgressBackend):
+            logger.warning("Switching progress backend to in-memory fallback")
+            _backend = MemoryProgressBackend()

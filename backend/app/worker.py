@@ -14,6 +14,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.core.database import get_conn
+from app.graph.progress import ProgressCallback, ProgressEvent, push_complete, push_error, push_event
 from app.graph.workflow import ReviewWorkflow
 from app.services.review_service import _build_workflow_state
 
@@ -28,15 +29,24 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
     logger.info("Starting review workflow for run_id=%s", run_id)
 
     def _execute_sync(rid: str) -> dict[str, Any]:
+        def _callback(event: ProgressEvent) -> None:
+            push_event(rid, event)
+
         with get_conn() as conn:
             state = _build_workflow_state(conn, rid)
-            final_state = ReviewWorkflow(conn).run(state)
-            conn.commit()
-            return {
-                "run_id": rid,
-                "status": final_state.get("status", "failed"),
-                "final_outcome": final_state.get("final_outcome", "normal"),
-            }
+            try:
+                final_state = ReviewWorkflow(conn, progress_callback=_callback).run(state)
+                conn.commit()
+                result = {
+                    "run_id": rid,
+                    "status": final_state.get("status", "failed"),
+                    "final_outcome": final_state.get("final_outcome", "normal"),
+                }
+                push_complete(rid, result["status"])
+                return result
+            except Exception as exc:
+                push_error(rid, str(exc)[:500])
+                raise
 
     # Run the synchronous workflow in a thread to not block the event loop
     loop = asyncio.get_event_loop()

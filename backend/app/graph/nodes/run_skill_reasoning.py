@@ -44,6 +44,22 @@ def _group_rules_by_med_group(rules: list[dict]) -> dict[str | None, list[dict]]
     return groups
 
 
+MAX_RULES_PER_LLM_CALL = 8
+
+
+def _split_large_groups(groups: dict[str | None, list[dict]], max_per_call: int = MAX_RULES_PER_LLM_CALL) -> list[tuple[str, list[dict]]]:
+    """Split groups with too many rules into smaller sub-groups."""
+    result: list[tuple[str, list[dict]]] = []
+    for name, rules in groups.items():
+        label = name or "default"
+        if len(rules) <= max_per_call:
+            result.append((label, rules))
+        else:
+            for i in range(0, len(rules), max_per_call):
+                result.append((f"{label}__part{i // max_per_call}", rules[i:i + max_per_call]))
+    return result
+
+
 def _reason_one_group(
     review_type: str,
     rules: list[dict],
@@ -110,14 +126,15 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         patient_summary = _build_patient_summary(patient_facts)
         review_label = _review_type_label(review_type)
 
-        # 按 target_med_group 分组
+        # 按 target_med_group 分组，再拆分大组
         groups = _group_rules_by_med_group(rules)
+        split_groups = _split_large_groups(groups)
 
-        if len(groups) <= 1:
+        if len(split_groups) <= 1:
             # 只有一组，不需要并行，直接调用（避免线程开销）
             try:
                 findings, meta = _reason_one_group(
-                    review_type, rules, patient_summary, review_label
+                    review_type, split_groups[0][1], patient_summary, review_label
                 )
                 state.setdefault("llm_events", []).append(meta)
                 for finding in findings:
@@ -130,7 +147,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 _run_legacy_fallback(state, review_type, patient_facts)
         else:
             # 多组并行调用 LLM
-            max_workers = min(4, len(groups))
+            max_workers = min(4, len(split_groups))
             group_errors: list[str] = []
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = {
@@ -138,7 +155,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         _reason_one_group, review_type, group_rules,
                         patient_summary, review_label
                     ): group_name
-                    for group_name, group_rules in groups.items()
+                    for group_name, group_rules in split_groups
                 }
                 for future in as_completed(futures):
                     group_name = futures[future]

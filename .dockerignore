@@ -1,0 +1,15 @@
+.git
+node_modules
+__pycache__
+*.pyc
+.env
+.venv
+storage/
+*.egg-info
+.next
+.next-dev
+.next-build
+infra/postgres/pgdata*/
+.claude/
+.agent/
+.agents/
