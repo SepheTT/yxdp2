@@ -72,6 +72,27 @@ function formatScore(value?: number | null): string {
   return value.toFixed(2);
 }
 
+function formatDateTime(value?: string | null): string {
+  if (!value) return "-";
+  try {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return value;
+    return d.toLocaleString("zh-CN", { hour12: false });
+  } catch {
+    return value;
+  }
+}
+
+function formatDuration(ms?: number | null): string {
+  if (ms === undefined || ms === null) return "-";
+  if (ms < 1000) return `${ms}ms`;
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}秒`;
+  const minutes = Math.floor(seconds / 60);
+  const remainSeconds = seconds % 60;
+  return `${minutes}分${remainSeconds}秒`;
+}
+
 function sourceScopeLabel(value?: string | null): string {
   const raw = String(value || "").toLowerCase();
   if (raw === "kb") {
@@ -344,7 +365,10 @@ export default function ReviewDetailPage(): JSX.Element {
                 { label: "总体结论", value: detail.overall_summary || "-" },
                 { label: "模型", value: detail.model_info },
                 { label: "技能版本", value: (Array.isArray(detail.skill_versions_used) ? detail.skill_versions_used : []).join(", ") || "-" },
-                { label: "知识库快照", value: detail.kb_snapshot_id || "-" }
+                { label: "知识库快照", value: detail.kb_snapshot_id || "-" },
+                { label: "创建时间", value: formatDateTime(detail.created_at) },
+                { label: "结束时间", value: formatDateTime(detail.ended_at) },
+                { label: "耗时", value: formatDuration(detail.duration_ms) }
               ]}
               renderItem={(item) => (
                 <List.Item>

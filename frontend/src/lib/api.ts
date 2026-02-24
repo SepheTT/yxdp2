@@ -116,6 +116,10 @@ export type ReviewDetail = {
   model_info: string;
   skill_versions_used: string[];
   kb_snapshot_id?: string | null;
+  created_at?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_ms?: number | null;
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
 };
@@ -587,6 +591,74 @@ export async function createSandboxRun(payload: SandboxRunPayload): Promise<Sand
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+// ─── Progress SSE ────────────────────────────────────────────────────
+
+export type ProgressEvent = {
+  node: string;
+  status: "start" | "done" | "error" | "skip";
+  label?: string;
+  detail?: string;
+  elapsed_s?: number;
+  step_index?: number;
+  total_steps?: number;
+  phase?: number;
+  type?: "complete" | "error" | "keepalive";
+};
+
+export type PhaseGroup = {
+  phase: number;
+  label: string;
+  nodes: string[];
+};
+
+export const PHASE_GROUPS: PhaseGroup[] = [
+  { phase: 1, label: "解析病历文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
+  { phase: 2, label: "提取患者信息", nodes: ["extract_patient_facts", "load_skill_version"] },
+  { phase: 3, label: "AI 推理与证据检索", nodes: ["run_skill_reasoning", "retrieve_evidence", "bind_evidence", "assess_findings", "postprocess_findings"] },
+  { phase: 4, label: "生成审方报告", nodes: ["generate_report", "finalize"] },
+];
+
+export function subscribeReviewProgress(
+  runId: string,
+  onEvent: (event: ProgressEvent) => void,
+  onComplete: (status: string) => void,
+  onError: (error: string) => void,
+): () => void {
+  const url = `${API_BASE}/reviews/${runId}/progress`;
+  const eventSource = new EventSource(url);
+
+  eventSource.onmessage = (msg) => {
+    try {
+      const event = JSON.parse(msg.data) as ProgressEvent;
+      if (event.type === "complete") {
+        onComplete(event.status ?? "success");
+        eventSource.close();
+        return;
+      }
+      if (event.type === "error") {
+        onError(event.detail ?? "工作流执行失败");
+        eventSource.close();
+        return;
+      }
+      onEvent(event);
+    } catch {
+      // Ignore parse errors
+    }
+  };
+
+  eventSource.onerror = () => {
+    // EventSource will auto-reconnect; if readyState is CLOSED the server ended the stream
+    if (eventSource.readyState === EventSource.CLOSED) {
+      // Stream ended — treat as complete if we didn't get an explicit complete event
+      onComplete("unknown");
+    }
+  };
+
+  return () => {
+    eventSource.close();
+  };
 }
 
 export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {

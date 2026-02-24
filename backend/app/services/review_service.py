@@ -1077,6 +1077,10 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         ),
         "skill_versions_used": loads_json(audit["skill_version_bundle_json"], []) if audit else [],
         "kb_snapshot_id": audit["kb_snapshot_id"] if audit else None,
+        "created_at": run.get("created_at"),
+        "started_at": run.get("started_at"),
+        "ended_at": run.get("ended_at"),
+        "duration_ms": run.get("duration_ms"),
         "findings": findings,
     }
     detail["doctor_report"] = _build_doctor_report(detail)
