@@ -10,6 +10,13 @@ Codex 对 Claude 上轮修复后的代码进行了二次复审（`tasks/review b
 - **2 个是已有 P3 待办**（F-09 错误码、F-10 服务拆分），跳过
 - F-04（trigger_conditions 解析）为中等影响——dict 迭代得到 keys 不会崩溃但药物提取失效
 
+## 额外执行约束（必须遵守）
+
+1. **F-04 修复方式约束：** 禁止使用“把 dict 的 `values()` 直接转字符串”作为主方案。必须优先显式读取 `target_medications` / `target_medication_text` / `title` 等结构化字段，再做 legacy list 兼容解析。
+2. **F-06 稳定性约束：** SSE `onerror` 必须带“单次回查 + 终态幂等”保护，避免网络抖动触发多次 `onComplete/onError`。
+3. **F-05 API 语义约束：** `format=pdf` 未实现时返回 `501 Not Implemented`（不是 400）；前端需禁用或标注 PDF 按钮为“暂未实现”，避免用户下载损坏文件。
+4. **F-07 审计链约束：** 重跑必须同时记录 `retry_reason` 与 `retry_parent_run_id`，确保可追溯完整重跑链路。
+
 ## 验证结论汇总
 
 | ID | 优先级 | 发现 | 验证结果 |
@@ -65,15 +72,22 @@ Codex 对 Claude 上轮修复后的代码进行了二次复审（`tasks/review b
 
 文件: `backend/app/graph/nodes/assess_findings_with_llm.py`
 
-`_extract_medication_name` (≈line 166) 和 `_extract_finding_subject` (≈line 188) 在迭代 `trigger_conditions` 前加归一化：
+`_extract_medication_name` (≈line 166) 和 `_extract_finding_subject` (≈line 188) 改为“dict 优先、legacy 兼容”：
 
 ```python
-trigger_conds = finding.get("trigger_conditions") or []
-if isinstance(trigger_conds, dict):
-    trigger_conds = [str(v) for v in trigger_conds.values() if v]
+trigger = finding.get("trigger_conditions")
+if isinstance(trigger, dict):
+    # 优先结构化字段
+    meds = trigger.get("target_medications") or []
+    med_text = str(trigger.get("target_medication_text") or "").strip()
+    title = str(trigger.get("title") or "").strip()
+    ...
+else:
+    # legacy list[str] 解析
+    ...
 ```
 
-参照 `retrieve_evidence.py:320-322` 已有的相同模式。
+禁止仅靠 `dict.values()` 拼串，否则会产生 `['阿司匹林']` 之类噪声文本并降低命中率。
 
 **F-05 改动:**
 
@@ -86,8 +100,12 @@ if fmt == "pdf":
 ```
 
 文件: `backend/app/api/v1/reviews.py` — 导出端点的 ValueError 捕获区分：
-- 包含 "not yet implemented" → HTTP 400
+- 包含 "not yet implemented" → HTTP 501
 - 包含 "not found" → HTTP 404
+
+前端同步：
+- `frontend/src/app/(reviewer)/reviews/[runId]/page.tsx` 暂时禁用 PDF 按钮或标记“暂未实现”
+- 避免用户拿到损坏 PDF 文件
 
 ---
 
@@ -97,12 +115,15 @@ if fmt == "pdf":
 
 **当前逻辑:** `onerror` 中 `readyState === CLOSED` 直接调用 `onComplete("unknown")`
 
-**改为:** 调用 `getReviewDetail(runId)` 查询真实状态后决定：
+**改为:** `onerror` 调用 `getReviewDetail(runId)` 查询真实状态后决定：
 - 终态 (`success`/`failed`/`blocked`) → 调用 `onComplete()` 并传入真实状态
 - 非终态 → 调用 `onError("连接中断，点评仍在进行中。请刷新页面查看最新状态。")`
 - 查询失败 → 调用 `onError("连接中断，无法获取点评状态。请刷新页面重试。")`
 
-**注意:** 正常流结束时，`onmessage` handler (line 673-676) 会先处理 `type=complete` 事件，`onerror` 仅在异常关闭时触发。
+**额外约束（必须实现）:**
+- 增加 `let finalized = false`（或等价状态）防止重复调用终态回调
+- `onerror` 内增加“只回查一次”的 guard，避免断线重连风暴导致多次请求
+- 正常流结束时，`onmessage` 的 `type=complete/error` 优先设置终态并关闭连接
 
 ---
 
@@ -115,7 +136,9 @@ if fmt == "pdf":
    new_run_id, status = retry_review(conn, run_id, reason=payload.reason)
    ```
 
-2. `backend/app/services/review_service.py` — `retry_review` 接收 `reason` 参数，写入 `runtime_options_json["retry_reason"]`
+2. `backend/app/services/review_service.py` — `retry_review` 接收 `reason` 参数，写入：
+   - `runtime_options_json["retry_reason"]`
+   - `runtime_options_json["retry_parent_run_id"] = run_id`
 
 **F-08 改动:**
 
@@ -143,7 +166,7 @@ PR-B、PR-C、PR-D 无文件重叠，可同时进行。
 
 1. **PR-A:** 检查 fallback SQL 包含 `applicable_review_type` 过滤 + 运行现有测试
 2. **PR-B:** 验证 canonical 枚举值 (`"ok"`, `"insufficient"`) 能触发降级/计数
-3. **PR-C:** 验证 dict 格式 trigger_conditions 的药物提取正确；`format=pdf` 返回 HTTP 400
-4. **PR-D:** `npm run build` TypeScript 编译通过
-5. **PR-E:** 验证 retry 带 reason；详情 API 返回 warnings 字段
+3. **PR-C:** 验证 dict 格式 trigger_conditions 的药物提取正确（不出现 dict/list 字符串噪声）；`format=pdf` 返回 HTTP 501；前端 PDF 按钮禁用或明确提示
+4. **PR-D:** 模拟 SSE 断连，仅触发一次状态回查，不会重复 `onComplete/onError`；`npm run build` 通过
+5. **PR-E:** 验证 retry 带 `reason` 且记录 `retry_parent_run_id`；详情 API 返回 warnings 字段
 6. **全量回归:** `PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v`
