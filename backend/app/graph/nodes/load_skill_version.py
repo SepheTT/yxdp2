@@ -116,12 +116,63 @@ _UNKNOWN_DEFAULTS: dict[str, Any] = {
 }
 
 
+def _clean_rule_text(value: Any, *, max_len: int = 220) -> str:
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    return text[:max_len]
+
+
+def _canonicalize_rule_fields(rule: dict[str, Any], *, idx: int) -> None:
+    """Normalize rule field aliases from imported DSLs into a stable shape."""
+    if not rule.get("rule_id"):
+        legacy_id = _clean_rule_text(rule.get("id"), max_len=80)
+        if legacy_id:
+            rule["rule_id"] = legacy_id
+    if not rule.get("rule_id"):
+        rule["rule_id"] = f"rule_{idx + 1}"
+
+    checkpoint = _clean_rule_text(
+        rule.get("checkpoint") or rule.get("check") or rule.get("title") or rule.get("rule_id"),
+        max_len=160,
+    )
+    condition = _clean_rule_text(
+        rule.get("condition") or rule.get("criteria") or rule.get("description"),
+        max_len=220,
+    )
+    action = _clean_rule_text(
+        rule.get("action") or rule.get("recommendation") or rule.get("guidance"),
+        max_len=220,
+    )
+
+    if checkpoint:
+        rule.setdefault("checkpoint", checkpoint)
+    if condition:
+        rule.setdefault("condition", condition)
+    if action:
+        rule.setdefault("action", action)
+
+    if not rule.get("retrieval_query_template"):
+        query = " ".join(
+            item
+            for item in (checkpoint, condition[:120], action[:100], "指南 推荐 适应证 禁忌证")
+            if item
+        ).strip()
+        if query:
+            rule["retrieval_query_template"] = query[:300]
+
+
 def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Inject normalization metadata into each rule for downstream processing."""
     stats: dict[str, int] = {}
-    for rule in rules:
+    for idx, rule in enumerate(rules):
+        _canonicalize_rule_fields(rule, idx=idx)
         rule_id = str(rule.get("rule_id") or "")
         checkpoint = str(rule.get("checkpoint") or rule.get("rule_id") or "")
+        condition = str(rule.get("condition") or "")
+        action = str(rule.get("action") or "")
+        description = str(rule.get("description") or "")
+        search_text = " ".join(item for item in (checkpoint, condition, action, description) if item)
 
         # 1. Apply per-rule override if exists
         if rule_id in RULE_OVERRIDES:
@@ -133,7 +184,7 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # 2. Match group by keyword
         matched_group = None
         for group_name, pattern, defaults in GROUP_DEFAULTS:
-            if pattern.search(checkpoint) or pattern.search(str(rule.get("description") or "")):
+            if search_text and pattern.search(search_text):
                 matched_group = group_name
                 for key, val in defaults.items():
                     rule.setdefault(key, val)
@@ -156,7 +207,9 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue  # DSL already specified
 
         # Priority 2: Narrow regex fallback (only for rules without metadata)
-        if _FRAMEWORK_CHECKPOINT.search(checkpoint) and not _ACTION_KEYWORDS.search(checkpoint):
+        framework_text = " ".join(item for item in (checkpoint, condition) if item)
+        action_text = " ".join(item for item in (action, checkpoint) if item)
+        if _FRAMEWORK_CHECKPOINT.search(framework_text) and not _ACTION_KEYWORDS.search(action_text):
             rule["emits_finding"] = False
             stats["framework_regex"] = stats.get("framework_regex", 0) + 1
 

@@ -8,9 +8,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# Keywords that indicate reasoning says "compliant" despite label saying otherwise
+# Keywords that indicate reasoning says "compliant" despite label saying otherwise.
+# NOTE: Avoid bare "合理" to prevent false match on "不合理".
 _COMPLIANT_KEYWORDS = re.compile(
-    r"(合理|方案正确|符合指南|符合规范|处理恰当|用药恰当|方案恰当|处置合理|合规|无异常|正确)",
+    r"(方案正确|符合指南|符合规范|处理恰当|用药恰当|方案恰当|处置合理|合规|无异常|"
+    r"总体合理|基本合理|可认为合理|结论合理|判断合理|方案合理|处理合理|用药合理)",
+)
+
+# Counter-signals that should block compliant downgrade.
+_NON_COMPLIANT_INDICATORS = re.compile(
+    r"(不合理|不恰当|不规范|不合规|不符合|禁忌|冲突|风险升高|错误|问题)",
 )
 
 # Keywords that indicate reasoning says insufficient despite label saying needs_plan
@@ -243,9 +250,11 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     conclusion = finding.get("conclusion", "")
     combined_text = f"{reasoning} {recommendation} {conclusion}"
 
+    has_non_compliant = bool(_NON_COMPLIANT_INDICATORS.search(combined_text))
+
     if ft == "issue":
         # If reasoning says "合理/方案正确" → downgrade to needs_plan
-        if _COMPLIANT_KEYWORDS.search(combined_text):
+        if (not has_non_compliant) and _COMPLIANT_KEYWORDS.search(combined_text):
             finding["finding_type"] = "needs_plan"
             if finding.get("risk_level") == "high":
                 finding["risk_level"] = "medium"

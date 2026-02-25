@@ -434,13 +434,10 @@ def list_retrieval_chunks_for_skills(
     if limit <= 0:
         return []
 
-    where_clauses = ["skb.binding_scope = 'global'"] if not include_all_bound else ["1=1"]
-    skill_params: list = []
-    if skill_ids:
-        placeholders = ",".join("%s" for _ in skill_ids)
-        where_clauses.append(f"skb.skill_id IN ({placeholders})")
-        skill_params.extend(skill_ids)
-    where_sql = " OR ".join(where_clauses)
+    where_sql, skill_params = _build_binding_scope_filter(
+        skill_ids=skill_ids,
+        include_all_bound=include_all_bound,
+    )
 
     def _merge_unique(rows: list[dict], merged: dict[str, dict]) -> None:
         for row in rows:
@@ -502,17 +499,10 @@ def list_retrieval_chunks_for_skills(
 
 
 def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bound: bool = False) -> list[str]:
-    where_clauses = []
-    params: list = []
-    if skill_ids:
-        placeholders = ",".join("%s" for _ in skill_ids)
-        where_clauses.append(f"skb.skill_id IN ({placeholders})")
-        params.extend(skill_ids)
-    if not include_all_bound:
-        where_clauses.append("skb.binding_scope = 'global'")
-    if not where_clauses:
-        return []
-    where_sql = " AND ".join(where_clauses)
+    where_sql, params = _build_binding_scope_filter(
+        skill_ids=skill_ids,
+        include_all_bound=include_all_bound,
+    )
 
     rows = fetch_all(
         conn,
@@ -534,6 +524,24 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
         seen.add(doc_id)
         output.append(doc_id)
     return output
+
+
+def _build_binding_scope_filter(*, skill_ids: list[str], include_all_bound: bool) -> tuple[str, list]:
+    """Build a SQL filter for selecting bound KB docs.
+
+    Rules:
+    - include_all_bound=True: return all bound docs (cross-skill fallback).
+    - include_all_bound=False and skill_ids provided:
+      include selected skills (specific/global) plus globally scoped docs.
+    - include_all_bound=False and no skill_ids:
+      include globally scoped docs only.
+    """
+    if include_all_bound:
+        return ("1=1", [])
+    if skill_ids:
+        placeholders = ",".join("%s" for _ in skill_ids)
+        return (f"(skb.binding_scope = 'global' OR skb.skill_id IN ({placeholders}))", list(skill_ids))
+    return ("skb.binding_scope = 'global'", [])
 
 
 def _table_exists(conn, table_name: str) -> bool:

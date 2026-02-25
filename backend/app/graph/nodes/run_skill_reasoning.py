@@ -95,6 +95,7 @@ def _reason_one_group(
 _RULE_META_KEYS = (
     "emits_finding", "dedupe_template", "dedupe_scope",
     "requires_medication", "target_med_group", "title_template",
+    "checkpoint", "condition", "action", "retrieval_query_template",
 )
 
 

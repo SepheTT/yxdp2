@@ -29,6 +29,39 @@ MEDICATION_ALIASES: dict[str, list[str]] = {
     "银杏叶提取物": ["银杏叶提取物", "银杏", "ginkgo"],
 }
 
+_QUERY_TERM_STOPWORDS = {
+    "skill", "skills", "rule", "rules", "md", "markdown", "import", "template",
+    "check", "condition", "action", "trigger", "finding", "findings",
+    "review", "pipeline", "node", "graph", "json", "yaml", "dsl", "runtime",
+    "checkpoint", "dedupe", "fact", "facts", "rule_id", "ruleid",
+    "md_import_rule", "gated_rules", "trigger_conditions", "patient_facts",
+    "emits_finding", "specific_skill", "global", "version", "label",
+    "规则", "模板", "导入", "技能", "节点", "流程", "字段",
+}
+
+_QUERY_TERM_NOISE_PATTERNS = [
+    re.compile(r"^[a-f0-9]{8}-[a-f0-9-]{27,}$", re.IGNORECASE),  # UUID-like
+    re.compile(r"^(?:md_)?rule[_-]?\d+$", re.IGNORECASE),  # md_rule_12 / rule-3
+    re.compile(r"^[a-z_]+(?:\.[a-z_]+){1,4}$", re.IGNORECASE),  # dotted field paths
+]
+
+
+def _is_noisy_query_term(value: str) -> bool:
+    text = " ".join(str(value or "").split()).strip()
+    if not text:
+        return True
+    lower = text.lower()
+    if lower in _QUERY_TERM_STOPWORDS:
+        return True
+    if any(pattern.search(lower) for pattern in _QUERY_TERM_NOISE_PATTERNS):
+        return True
+
+    # Mostly technical tokens without clinical semantics.
+    latin_tokens = re.findall(r"[a-z]{2,}", lower)
+    if latin_tokens and all(token in _QUERY_TERM_STOPWORDS for token in latin_tokens):
+        return True
+    return False
+
 
 def _normalize_query_terms(values: list[str], *, max_items: int = 40, max_term_len: int = 60) -> list[str]:
     seen: set[str] = set()
@@ -39,6 +72,8 @@ def _normalize_query_terms(values: list[str], *, max_items: int = 40, max_term_l
             continue
         if len(value) > max_term_len:
             value = value[:max_term_len]
+        if _is_noisy_query_term(value):
+            continue
         if value in seen:
             continue
         seen.add(value)
@@ -55,6 +90,8 @@ def _extract_short_tokens(values: list[str], *, limit: int = 8) -> list[str]:
         for token in re.findall(r"[A-Za-z]{2,}|[\u4e00-\u9fff]{2,}", text):
             value = token.strip()
             if not value:
+                continue
+            if _is_noisy_query_term(value):
                 continue
             terms.append(value)
             if len(terms) >= limit * 3:
@@ -105,6 +142,12 @@ def _is_noisy_text(value: str) -> bool:
         return True
     if re.search(r"(?:w:tab|w:spacing|xmlns:|</?w:)", text, flags=re.IGNORECASE):
         return True
+    lower = text.lower()
+    if re.search(r"(doi:|pmid|all rights reserved|copyright|published online|journal|vol\.|issue)", lower):
+        return True
+    english_names = re.findall(r"[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}", text)
+    if len(english_names) >= 5 and not re.search(r"(recommend|guideline|dose|contraindication)", lower):
+        return True
     meaningful = re.findall(r"[A-Za-z0-9\u4e00-\u9fff]", text)
     if len(meaningful) < 14:
         return True
@@ -115,8 +158,24 @@ def _extract_medication_name(finding: dict[str, Any]) -> str:
     target = str(finding.get("target_medication") or "").strip()
     if target:
         return target
-    for item in finding.get("trigger_conditions", []) or []:
-        text = str(item or "")
+
+    trigger = finding.get("trigger_conditions") or {}
+    trigger_values: list[str] = []
+    if isinstance(trigger, dict):
+        meds = trigger.get("target_medications") or []
+        if isinstance(meds, list):
+            for med in meds:
+                value = str(med or "").strip()
+                if value:
+                    return value
+        target_text = str(trigger.get("target_medication_text") or "").strip()
+        if target_text:
+            return target_text
+        trigger_values = [str(value) for value in trigger.values() if isinstance(value, str) and value.strip()]
+    else:
+        trigger_values = [str(item or "") for item in trigger or []]
+
+    for text in trigger_values:
         match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
         if match:
             return match.group(1).strip()
@@ -149,7 +208,7 @@ def _quality_bonus(item: dict[str, Any], medication: str) -> float:
         bonus += min(0.32, hits * 0.05)
 
     if _is_noisy_text(text):
-        bonus -= 0.40
+        bonus -= 0.65
     return bonus
 
 
@@ -162,6 +221,30 @@ def _reweight_hits(hits: list[dict], medication: str) -> list[dict]:
         weighted.append(enriched)
     weighted.sort(key=lambda row: float(row.get("_adjusted_score", 0.0)), reverse=True)
     return weighted
+
+
+def _filter_noisy_kb_hits(hits: list[dict]) -> tuple[list[dict], int]:
+    """Drop obvious KB noise; keep one fallback KB item if all KB hits are noisy."""
+    clean: list[dict] = []
+    noisy_kb: list[dict] = []
+    for item in hits:
+        source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+        if source == "kb" and _is_noisy_text(str(item.get("text") or "")):
+            noisy_kb.append(item)
+            continue
+        clean.append(item)
+
+    has_kb_clean = any(
+        str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"
+        for item in clean
+    )
+    if has_kb_clean:
+        return clean, len(noisy_kb)
+
+    # Keep one noisy KB fallback to avoid turning KB source into hard-zero.
+    if noisy_kb:
+        return clean + noisy_kb[:1], max(0, len(noisy_kb) - 1)
+    return clean, 0
 
 
 def _merge_case_and_kb_hits(case_hits: list[dict], kb_hits: list[dict]) -> list[dict]:
@@ -244,10 +327,13 @@ def _source_specificity_score(
     medication: str,
     query_terms: list[str],
 ) -> float:
-    text = _normalize_text(str(item.get("text") or "")).lower()
+    raw_text = _normalize_text(str(item.get("text") or ""))
+    text = raw_text.lower()
     score = 0.0
     aliases = [token.lower() for token in _medication_aliases(medication)]
     if source == "kb":
+        if _is_noisy_text(raw_text):
+            score -= 1.4
         if aliases and any(token in text for token in aliases):
             score += 3.0
         for term in query_terms[:10]:
@@ -344,7 +430,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
 
         # Phase 3: Use LLM-generated evidence queries from skill reasoning
-        evidence_queries = finding.get("evidence_queries") or []
+        evidence_queries = _normalize_query_terms(
+            [str(item) for item in (finding.get("evidence_queries") or [])],
+            max_items=10,
+            max_term_len=80,
+        )
         if evidence_queries:
             query_terms.extend(evidence_queries)
         else:
@@ -365,7 +455,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         }
         if not evidence_queries:
             query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
-        query = " ".join(_normalize_query_terms(query_terms)).strip()
+        query_terms = _normalize_query_terms(query_terms, max_items=36, max_term_len=60)
+        query = " ".join(query_terms).strip()
         if len(query) > 220:
             query = query[:220]
         if not query:
@@ -381,7 +472,9 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             else:
                 f_kb_scope = "none"
         f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
-        hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:24]
+        ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]
+        hits, kb_noisy_filtered_count = _filter_noisy_kb_hits(ranked_hits)
+        hits = hits[:24]
 
         if f_case_hits and f_kb_hits:
             evidence_source = "case+kb"
@@ -455,6 +548,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "retrieval_path": retrieval_path,
             "kb_scope": f_kb_scope,
             "vector_backend": settings.vector_backend,
+            "kb_noisy_filtered_count": kb_noisy_filtered_count,
             "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
             "case_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "case"]),
             "kb_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "kb"]),
