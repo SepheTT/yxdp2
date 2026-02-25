@@ -86,13 +86,22 @@ RULE_OVERRIDES: dict[str, dict[str, Any]] = {
 
 # Framework checkpoint pattern — rules matching this are informational, not findings
 _FRAMEWORK_CHECKPOINT = re.compile(
-    r"(年龄|性别|体重|发病.*时间|入院时间|"
+    r"(年龄|性别|体重|身高|BMI|发病.*时间|入院时间|"
     r"诊断[：:]|NIHSS|既往史|过敏史|"
     r"头颅CT|头颅MRI|CTA[/、]|MRA[/、]|DSA|"
     r"凝血[：:]|INR.*APTT|"
     r"血脂[：:]|LDL-C|"
     r"炎症指标|CRP[/、]PCT|"
-    r"出血线索|黑便|潜血|Hb下降)",
+    r"出血线索|黑便|潜血|Hb下降|"
+    r"基本信息|患者信息|一般情况|入院记录|"
+    r"用药清单|用药列表|当前用药|"
+    r"文档覆盖|病历完整|信息完备|资料齐全)",
+    re.IGNORECASE,
+)
+
+# Action keywords — if a checkpoint matches both framework AND action, keep it as a finding
+_ACTION_KEYWORDS = re.compile(
+    r"(调整|禁忌|用量|剂量|给药|停药|换药|减量|增量|方案|治疗|干预)",
     re.IGNORECASE,
 )
 
@@ -138,9 +147,18 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         stats[matched_group] = stats.get(matched_group, 0) + 1
 
-        # Framework checkpoint fallback: informational rules don't produce findings
-        if _FRAMEWORK_CHECKPOINT.search(checkpoint):
-            rule.setdefault("emits_finding", False)
+        # Priority 1: DSL metadata (rule_type=info_check)
+        if rule.get("rule_type") == "info_check":
+            rule["emits_finding"] = False
+            stats["info_check_meta"] = stats.get("info_check_meta", 0) + 1
+            continue
+        if "emits_finding" in rule:
+            continue  # DSL already specified
+
+        # Priority 2: Narrow regex fallback (only for rules without metadata)
+        if _FRAMEWORK_CHECKPOINT.search(checkpoint) and not _ACTION_KEYWORDS.search(checkpoint):
+            rule["emits_finding"] = False
+            stats["framework_regex"] = stats.get("framework_regex", 0) + 1
 
     logger.info("normalize_rules: %d rules, groups=%s", len(rules), stats)
     return rules

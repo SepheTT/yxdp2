@@ -76,6 +76,7 @@ class Phase1WorkflowTests(unittest.TestCase):
                 "strict_mode": True,
                 "evidence_detail_level": "full",
                 "allow_insufficient_judgement": True,
+                "allow_case_only": True,
             },
         )
 
@@ -108,6 +109,7 @@ class Phase1WorkflowTests(unittest.TestCase):
                 "strict_mode": True,
                 "evidence_detail_level": "full",
                 "allow_insufficient_judgement": True,
+                "allow_case_only": True,
             },
         )
 

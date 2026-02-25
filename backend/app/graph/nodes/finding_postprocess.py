@@ -134,14 +134,17 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
         ft = finding.get("finding_type", "insufficient")
         finding["finding_type"] = normalize_finding_type(ft)
 
+        # Step 1.5: Ensure any newly-normalized insufficient goes through template
+        if finding["finding_type"] == "insufficient" and ft != "insufficient":
+            _apply_insufficient_template(finding, finding.get("missing_fact") or "信息不足")
+
         # Step 2: Detect template/boilerplate reasoning → degrade
         if _is_template_reasoning(finding):
             _apply_insufficient_template(finding, "LLM 未产出有效临床判定（模板复述）")
             validation_stats["template_degraded"] += 1
 
-        # Step 3: Enforce target_medication for issue/needs_plan
-        # Check trigger_conditions.target_medications first (3-level binding),
-        # then fall back to finding.target_medication (raw LLM string)
+        # Step 3: Tag (not degrade) findings lacking target_medication
+        # Actual degradation deferred to aggregate_findings post-bind
         if finding["finding_type"] in ("issue", "needs_plan"):
             trigger = finding.get("trigger_conditions")
             has_med = False
@@ -150,8 +153,8 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
             if not has_med:
                 has_med = bool((finding.get("target_medication") or "").strip())
             if not has_med:
-                _apply_insufficient_template(finding, "无法定位到具体药物")
-                validation_stats["no_med_degraded"] += 1
+                finding["_no_target_med"] = True
+                validation_stats["no_med_tagged"] = validation_stats.get("no_med_tagged", 0) + 1
 
         # Step 4: Tag findings lacking evidence_spans (final check deferred to bind_evidence)
         _enforce_evidence_constraint(finding)
@@ -164,6 +167,8 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
         if rule_type == "info_check":
             if finding["finding_type"] == "issue":
                 finding["finding_type"] = "insufficient"
+            if finding["finding_type"] == "insufficient":
+                _apply_insufficient_template(finding, "信息核查项不产出问题判定")
             if finding.get("risk_level") == "high":
                 finding["risk_level"] = "medium"
 
@@ -248,11 +253,10 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
         elif _NEEDS_PLAN_KEYWORDS.search(combined_text):
             finding["finding_type"] = "needs_plan"
 
-    # needs_plan with insufficient indicators → degrade to insufficient
+    # needs_plan with insufficient indicators → tag only (deferred to aggregate)
     if finding.get("finding_type") == "needs_plan":
         if _INSUFFICIENT_INDICATORS.search(combined_text):
-            reason = (_INSUFFICIENT_INDICATORS.search(combined_text).group(1))[:60]
-            _apply_insufficient_template(finding, reason)
+            finding["_insufficient_indicator"] = True
 
 
 def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:

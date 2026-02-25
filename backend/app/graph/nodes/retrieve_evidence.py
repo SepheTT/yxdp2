@@ -13,7 +13,7 @@ from app.retrieval.pg_qdrant_stack import (
     search_case_hybrid,
     search_kb_hybrid,
 )
-from app.services.kb_service import list_bound_doc_ids_for_skills
+from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -293,6 +293,26 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         state.setdefault("flags", {})["blocked"] = True
         state["retrieval_trace"] = []
         return state
+
+    # === Run-level KB readiness pre-flight (P0-1) ===
+    kb_check = check_kb_readiness(conn, skill_ids)
+    if not kb_check["ready"]:
+        state.setdefault("warnings", []).append({
+            "node": "retrieve_evidence",
+            "message": f"KB not ready: {kb_check['detail']}",
+            "severity": "high",
+            "kb_diagnostic": kb_check,
+        })
+        runtime_opts = state.get("runtime_options") or {}
+        if runtime_opts.get("strict_mode", True) and not runtime_opts.get("allow_case_only", False):
+            state.setdefault("flags", {})["blocked"] = True
+            state.setdefault("errors", []).append({
+                "node": "retrieve_evidence",
+                "message": f"KB pre-flight failed ({kb_check['reason']}): {kb_check['detail']}",
+            })
+            state["retrieval_trace"] = []
+            return state
+    # === End pre-flight ===
 
     if retrieval_path == "pg_qdrant":
         index_case_chunks(

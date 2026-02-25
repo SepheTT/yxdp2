@@ -354,6 +354,14 @@ def _review_type_label(review_type: str) -> str:
     return labels.get(key, key or "-")
 
 
+def _safe_get(item: dict, key: str, default="") -> str:
+    """Safe accessor for aggregated finding fields."""
+    val = item.get(key)
+    if val is None:
+        return str(default)
+    return str(val)
+
+
 def _build_doctor_report(detail: dict) -> dict:
     AGGREGATOR_VERSION = "v1"
 
@@ -370,7 +378,16 @@ def _build_doctor_report(detail: dict) -> dict:
 
     _RISK_RANK = {"high": 0, "medium": 1, "low": 2}
 
-    raw_findings = list(detail.get("findings") or [])
+    # Prefer aggregated findings (post-dedup, capped, schema-validated) over raw
+    import json as _json
+    agg_json = detail.get("aggregated_findings_json")
+    if agg_json:
+        try:
+            raw_findings = list(_json.loads(agg_json))
+        except (ValueError, TypeError):
+            raw_findings = list(detail.get("findings") or [])
+    else:
+        raw_findings = list(detail.get("findings") or [])
 
     # --- dedupe_key aggregation ---
     groups: dict[str, list[dict]] = {}
@@ -543,10 +560,25 @@ def _build_doctor_report(detail: dict) -> dict:
         lines.append("- 无。")
     else:
         for idx, item in enumerate(others, start=1):
-            lines.append(
-                f"- {idx}) {item.get('problem')} | {item.get('finding_type')} | "
-                + f"原因：{item.get('reason') or '-'} | 建议：{item.get('recommendation') or '-'}"
+            ft_label = {"needs_plan": "待核验", "ok": "合理", "insufficient": "信息不足"}.get(
+                _safe_get(item, "finding_type"), _safe_get(item, "finding_type")
             )
+            lines.append(f"### {idx}. {_safe_get(item, 'problem', '未知项')} [{ft_label}]")
+            lines.append(f"- 原因：{_safe_get(item, 'reason', '-')}")
+            if item.get("plain_reason"):
+                lines.append(f"- 人话解释：{_safe_get(item, 'plain_reason')}")
+            case_ev = item.get("case_evidence") or []
+            kb_ev = item.get("kb_evidence") or []
+            if case_ev:
+                lines.append("- 病历证据：")
+                for ev in case_ev:
+                    lines.append(f"  - {ev}")
+            if kb_ev:
+                lines.append("- 指南证据：")
+                for ev in kb_ev:
+                    lines.append(f"  - {ev}")
+            lines.append(f"- 建议：{_safe_get(item, 'recommendation', '-')}")
+            lines.append("")
 
     return {
         "aggregator_version": AGGREGATOR_VERSION,

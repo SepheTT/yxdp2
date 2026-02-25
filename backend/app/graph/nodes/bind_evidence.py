@@ -73,7 +73,12 @@ def bind_evidence_node(state: GraphState) -> GraphState:
             kb_scope = str((trace_item or {}).get("kb_scope") or "").lower()
             kb_candidate_count = int((trace_item or {}).get("kb_candidate_count") or 0)
             if kb_scope in {"none", ""} or kb_candidate_count <= 0:
-                # No KB candidate exists in this run context; keep flow runnable without hard block.
+                runtime_opts = state.get("runtime_options") or {}
+                if runtime_opts.get("strict_mode", True) and not runtime_opts.get("allow_case_only", False):
+                    finding["blocked"] = True
+                    flags["blocked"] = True
+                    continue
+                # Soft degrade: keep flow runnable without hard block
                 finding["reasoning_path"] = (
                     f"{finding.get('reasoning_path') or ''} 当前运行未检索到可用知识库证据，已按病历证据输出待核验结论。"
                 ).strip()

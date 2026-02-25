@@ -502,13 +502,17 @@ def list_retrieval_chunks_for_skills(
 
 
 def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bound: bool = False) -> list[str]:
-    where_clauses = ["skb.binding_scope = 'global'"] if not include_all_bound else ["1=1"]
+    where_clauses = []
     params: list = []
     if skill_ids:
         placeholders = ",".join("%s" for _ in skill_ids)
         where_clauses.append(f"skb.skill_id IN ({placeholders})")
         params.extend(skill_ids)
-    where_sql = " OR ".join(where_clauses)
+    if not include_all_bound:
+        where_clauses.append("skb.binding_scope = 'global'")
+    if not where_clauses:
+        return []
+    where_sql = " AND ".join(where_clauses)
 
     rows = fetch_all(
         conn,
@@ -530,6 +534,113 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
         seen.add(doc_id)
         output.append(doc_id)
     return output
+
+
+def _table_exists(conn, table_name: str) -> bool:
+    """Cross-environment schema probe. Works on both PostgreSQL and SQLite."""
+    try:
+        row = fetch_one(
+            conn,
+            "SELECT 1 AS ok FROM information_schema.tables WHERE table_name = %s LIMIT 1",
+            (table_name,),
+        )
+        return bool(row)
+    except Exception:
+        try:
+            fetch_one(conn, f"SELECT 1 FROM {table_name} LIMIT 0", ())
+            return True
+        except Exception:
+            return False
+
+
+def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
+    """Run-level KB readiness check with cross-environment fallback.
+
+    Returns diagnostic dict with keys: ready, reason, detail.
+    Guaranteed never to raise.
+    """
+    if not skill_ids:
+        return {"ready": False, "reason": "no_skills", "detail": "No skill IDs provided"}
+
+    try:
+        placeholders = ",".join("%s" for _ in skill_ids)
+
+        # Check 1: bindings exist?
+        row = fetch_one(
+            conn,
+            f"SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id IN ({placeholders})",
+            tuple(skill_ids),
+        )
+        binding_count = int((row or {}).get("cnt", 0))
+        if binding_count == 0:
+            return {
+                "ready": False,
+                "reason": "no_bindings",
+                "detail": f"skill_kb_bindings=0 for skills {skill_ids}",
+            }
+
+        # Check 2: bound docs indexed?
+        row2 = fetch_one(
+            conn,
+            f"""
+            SELECT COUNT(DISTINCT d.doc_id) AS indexed_count
+            FROM skill_kb_bindings skb
+            JOIN kb_documents d ON d.doc_id = skb.doc_id
+            WHERE skb.skill_id IN ({placeholders})
+              AND d.index_status = 'success'
+            """,
+            tuple(skill_ids),
+        )
+        indexed_count = int((row2 or {}).get("indexed_count", 0))
+        if indexed_count == 0:
+            return {
+                "ready": False,
+                "reason": "not_indexed",
+                "detail": f"Bindings exist ({binding_count}) but no docs with index_status=success",
+            }
+
+        # Check 3: retrieval_chunks have kb data?
+        if _table_exists(conn, "retrieval_chunks"):
+            row3 = fetch_one(
+                conn,
+                f"""
+                SELECT COUNT(1) AS chunk_count
+                FROM retrieval_chunks rc
+                JOIN skill_kb_bindings skb ON rc.doc_id = skb.doc_id
+                WHERE skb.skill_id IN ({placeholders})
+                  AND rc.source_scope = 'kb'
+                LIMIT 1
+                """,
+                tuple(skill_ids),
+            )
+            chunk_count = int((row3 or {}).get("chunk_count", 0))
+            if chunk_count == 0:
+                return {
+                    "ready": False,
+                    "reason": "no_chunks",
+                    "detail": f"Docs indexed ({indexed_count}) but no kb chunks in retrieval_chunks",
+                }
+        else:
+            logger.warning("check_kb_readiness: retrieval_chunks table not found, skipping chunk check")
+            return {
+                "ready": True,
+                "reason": "ok_no_chunk_table",
+                "detail": f"bindings={binding_count}, indexed_docs={indexed_count}, retrieval_chunks=unavailable",
+            }
+
+        return {
+            "ready": True,
+            "reason": "ok",
+            "detail": f"bindings={binding_count}, indexed_docs={indexed_count}, has_chunks=True",
+        }
+
+    except Exception as e:
+        logger.error("check_kb_readiness unexpected error: %s", e)
+        return {
+            "ready": False,
+            "reason": "unknown",
+            "detail": f"Unexpected error: {str(e)[:200]}",
+        }
 
 
 def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_scope: str) -> int:

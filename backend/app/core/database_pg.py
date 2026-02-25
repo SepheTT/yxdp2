@@ -163,6 +163,8 @@ review_runs = Table(
     Column("started_at", String),
     Column("ended_at", String),
     Column("duration_ms", Integer),
+    Column("aggregated_findings_json", Text),
+    Column("missing_facts_raw_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
 )
@@ -260,6 +262,8 @@ def init_pg_tables() -> None:
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS warning_text TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
     ]
     with engine.connect() as conn:
         for sql in _migrations:

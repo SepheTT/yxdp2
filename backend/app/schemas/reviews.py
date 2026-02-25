@@ -33,6 +33,7 @@ class RuntimeOptions(BaseModel):
     strict_mode: bool = True
     evidence_detail_level: Literal["brief", "full"] = "full"
     allow_insufficient_judgement: bool = True
+    allow_case_only: bool = False
     selected_skill_ids: list[str] = Field(default_factory=list)
 
 
@@ -132,6 +133,32 @@ class ReviewDetailResponse(BaseModel):
     kb_snapshot_id: Optional[str] = None
     findings: list[FindingItem]
     doctor_report: Optional[DoctorReport] = None
+
+
+class AggregatedFindingItem(BaseModel):
+    """P1-1: Single source of truth for aggregated finding schema.
+
+    Used for persistence (aggregated_findings_json) and doctor report rendering.
+    """
+    rule_id: str = ""
+    finding_id: str = ""
+    finding_type: str = "insufficient"
+    risk_level: Optional[RiskLevel] = "low"
+    medication_name: Optional[str] = None
+    target_medication: Optional[str] = None
+    target_medications: list[str] = Field(default_factory=list)
+    conclusion: Optional[str] = None
+    conclusion_text: Optional[str] = None
+    reasoning_path: Optional[str] = None
+    recommendation: Optional[str] = None
+    missing_fact: Optional[str] = None
+    confidence_score: Optional[float] = None
+    blocked: bool = False
+    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    evidence: list[dict] = Field(default_factory=list)
+    case_evidence: list[str] = Field(default_factory=list)
+    kb_evidence: list[str] = Field(default_factory=list)
+    dedupe_key: Optional[str] = None
 
 
 class ExportFormat(BaseModel):

@@ -13,19 +13,34 @@ from app.llm.integration import llm_skill_reasoning
 
 
 # --- Runtime rule overrides (do NOT modify compiled_dsl_json) ---
-RULE_RUNTIME_OVERRIDES: dict[str, dict[str, Any]] = {
-    # 框架章节：不应产出 finding，只用于风险上下文（case_flags）
-    "skill_rule_35": {
-        "emits_finding": False,            # 后面直接过滤
-        "rule_kind": "meta",
-        "dedupe_scope": "global",
-        "dedupe_template": "{rule_id}",
-        "title_template": "{checkpoint}",
-        "requires_medication": False,
-        "target_med_group": None,
-        "required_facts": [],
-    },
+# Cleared: framework filtering now handled by normalize_rules in load_skill_version.py
+RULE_RUNTIME_OVERRIDES: dict[str, dict[str, Any]] = {}
+
+# --- Missing fact key mapping (enum keys for missing_facts) ---
+_MISSING_FACT_KEYS: dict[str, str] = {
+    "年龄": "patient_age",
+    "性别": "patient_gender",
+    "体重": "patient_weight",
+    "NIHSS": "nihss_score",
+    "凝血": "coagulation_panel",
+    "INR": "coagulation_panel",
+    "血脂": "lipid_panel",
+    "LDL-C": "lipid_panel",
+    "头颅CT": "brain_imaging",
+    "头颅MRI": "brain_imaging",
+    "CTA": "brain_imaging",
+    "肝功能": "liver_function",
+    "肾功能": "renal_function",
+    "血常规": "cbc_panel",
+    "电解质": "electrolyte_panel",
 }
+
+
+def _checkpoint_to_fact_key(checkpoint: str) -> str:
+    for keyword, key in _MISSING_FACT_KEYS.items():
+        if keyword in checkpoint:
+            return key
+    return "other"
 
 
 def _apply_runtime_override(rule_id: str, rule: dict[str, Any]) -> dict[str, Any]:
@@ -127,6 +142,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
 
     all_findings: list[dict[str, Any]] = []
     missing_facts: list[str] = list(state.get("missing_facts") or [])
+    missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
 
     for review_type in review_types:
@@ -159,7 +175,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                     if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                         all_findings.append(finding)
                     else:
-                        _collect_non_emitting(finding, missing_facts, checked_facts)
+                        _collect_non_emitting(finding, missing_facts, missing_facts_raw, checked_facts)
             except Exception as exc:
                 state.setdefault("warnings", []).append(
                     {
@@ -190,7 +206,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                             if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                                 all_findings.append(finding)
                             else:
-                                _collect_non_emitting(finding, missing_facts, checked_facts)
+                                _collect_non_emitting(finding, missing_facts, missing_facts_raw, checked_facts)
                     except Exception as exc:
                         group_errors.append(
                             f"{review_type}/{group_name}: {type(exc).__name__}: {str(exc)[:200]}"
@@ -214,6 +230,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     # Persist non-emitting finding data
     if missing_facts:
         state["missing_facts"] = missing_facts
+    if missing_facts_raw:
+        state["missing_facts_raw"] = missing_facts_raw
     if checked_facts:
         state["checked_facts"] = checked_facts
 
@@ -223,14 +241,21 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
 def _collect_non_emitting(
     finding: dict[str, Any],
     missing_facts: list[str],
+    missing_facts_raw: dict[str, list[str]],
     checked_facts: dict[str, str],
 ) -> None:
     """Route non-emitting findings into missing_facts or checked_facts."""
     ft = finding.get("finding_type", "")
     checkpoint = finding.get("checkpoint", "") or finding.get("rule_id", "")
     if ft in ("insufficient", "insufficient_info", "to_verify"):
-        if checkpoint and checkpoint not in missing_facts:
-            missing_facts.append(checkpoint)
+        fact_key = _checkpoint_to_fact_key(checkpoint)
+        if fact_key not in missing_facts:
+            missing_facts.append(fact_key)
+        # Append raw text (deduped, max 5 per key)
+        raw_list = missing_facts_raw.setdefault(fact_key, [])
+        raw_text = checkpoint[:60]
+        if raw_text and raw_text not in raw_list and len(raw_list) < 5:
+            raw_list.append(raw_text)
     elif ft in ("ok", "reasonable"):
         conclusion = (finding.get("conclusion") or finding.get("reasoning_path") or "")[:80]
         if checkpoint:

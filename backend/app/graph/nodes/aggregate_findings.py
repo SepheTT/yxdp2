@@ -12,21 +12,33 @@ import logging
 from typing import Any
 
 from app.graph.state import GraphState
+from app.schemas.reviews import AggregatedFindingItem
 
 logger = logging.getLogger(__name__)
 
-AGGREGATOR_VERSION = "v2.1.0"
+AGGREGATOR_VERSION = "v2.2.0"
+
+
+def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """P1-1: Validate + fill defaults via Pydantic before persistence."""
+    validated = []
+    for f in findings:
+        try:
+            item = AggregatedFindingItem.model_validate(f)
+            validated.append(item.model_dump())
+        except Exception as e:
+            logger.warning("Aggregated finding validation failed for %s: %s", f.get("finding_id"), e)
+            f["_validation_failed"] = True
+            validated.append(f)
+    return validated
 
 
 def _has_evidence(finding: dict[str, Any]) -> bool:
-    """Check if a finding has any form of evidence (links or spans)."""
+    """Only verified evidence (post-bind). NOT LLM claims (evidence_spans)."""
     if finding.get("evidence"):
         return True
-    trigger = finding.get("trigger_conditions")
-    if isinstance(trigger, dict):
-        spans = trigger.get("evidence_spans") or []
-        if spans:
-            return True
+    if finding.get("evidence_links"):
+        return True
     return False
 
 
@@ -134,6 +146,19 @@ def aggregate_findings(state: GraphState) -> GraphState:
                 _add_missing_fact(sections["insufficient"], finding)
         sections[bucket_name] = kept
 
+    # Step 1c: Deferred degradation from postprocess tags
+    for bucket_name in ("issue", "needs_plan"):
+        kept2: list[dict[str, Any]] = []
+        for finding in sections[bucket_name]:
+            if finding.get("_no_target_med") and not _has_evidence(finding):
+                _add_missing_fact(sections["insufficient"], finding)
+                continue
+            if finding.get("_insufficient_indicator") and not _has_evidence(finding):
+                _add_missing_fact(sections["insufficient"], finding)
+                continue
+            kept2.append(finding)
+        sections[bucket_name] = kept2
+
     # Step 2: Add gating missing info
     for info in gating_missing_info:
         info_text = info.strip()
@@ -153,15 +178,20 @@ def aggregate_findings(state: GraphState) -> GraphState:
     )
 
     # Step 4: Apply hard caps
-    sections["issue"] = sections["issue"][:3]
-    sections["needs_plan"] = sections["needs_plan"][:5]
-    sections["insufficient"] = sections["insufficient"][:5]
+    sections["issue"] = sections["issue"][:5]
+    sections["needs_plan"] = sections["needs_plan"][:7]
+    sections["insufficient"] = sections["insufficient"][:8]
     # ok: no cap needed (only counted)
 
     state["report_sections"] = sections
     state["aggregator_version"] = AGGREGATOR_VERSION
-    # Keep full findings list for audit
+    # Keep full findings list for audit (raw)
     state["findings"] = findings
+    # Dual-track: aggregated findings for report/persistence
+    aggregated: list[dict[str, Any]] = []
+    for bucket_name in ("issue", "needs_plan", "insufficient", "ok"):
+        aggregated.extend(sections[bucket_name])
+    state["aggregated_findings"] = _validate_aggregated(aggregated)
 
     total_actionable = len(sections["issue"]) + len(sections["needs_plan"])
     logger.info(
@@ -200,9 +230,18 @@ def _add_missing_fact(bucket: list[dict[str, Any]], finding: dict[str, Any]) -> 
 
     bucket.append({
         "rule_id": finding.get("rule_id", ""),
+        "finding_id": finding.get("finding_id", ""),
+        "finding_type": "insufficient",
+        "risk_level": "low",
         "missing_fact": missing[:60],
         "conclusion": (finding.get("conclusion") or missing)[:80],
         "target_medication": finding.get("target_medication"),
+        "reasoning_path": f"缺失关键信息：{missing[:50]}",
+        "recommendation": "请补充完整病历关键信息后重新运行点评。",
+        "trigger_conditions": finding.get("trigger_conditions") or {},
+        "evidence": [],
+        "blocked": False,
+        "confidence_score": 0.0,
     })
 
 

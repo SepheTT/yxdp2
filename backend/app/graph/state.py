@@ -40,7 +40,9 @@ class GraphState(TypedDict, total=False):
     report_sections: dict[str, Any]
     aggregator_version: str
     missing_facts: list[str]
+    missing_facts_raw: dict[str, list[str]]
     checked_facts: dict[str, str]
+    aggregated_findings: list[dict[str, Any]]
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]

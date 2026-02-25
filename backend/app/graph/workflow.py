@@ -68,6 +68,20 @@ def _node_set_blocked_skills(state: GraphState) -> GraphState:
     return state
 
 
+def _check_kb_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
+def _node_set_blocked_kb(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report(
+        "知识库文献未绑定或未就绪，无法产出证据约束的点评结果。"
+    )
+    state["report"]["status"] = "blocked"
+    return state
+
+
 def _node_set_error_report(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("流程执行失败。")
     return state
@@ -128,6 +142,7 @@ class ReviewWorkflow:
         graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
         graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
@@ -160,7 +175,12 @@ class ReviewWorkflow:
         graph.add_edge("blocked_skills", "finalize")
 
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
-        graph.add_edge("retrieve_evidence", "bind_evidence")
+        graph.add_conditional_edges(
+            "retrieve_evidence",
+            _check_kb_blocked,
+            {"blocked": "blocked_kb", "continue": "bind_evidence"},
+        )
+        graph.add_edge("blocked_kb", "finalize")
         graph.add_edge("bind_evidence", "assess_findings")
         graph.add_edge("assess_findings", "postprocess_findings")
         graph.add_edge("postprocess_findings", "aggregate_findings")
@@ -191,6 +211,7 @@ class ReviewWorkflow:
             return finalize_run(state, self.conn, self._started_at)
 
     def _persist_findings(self, state: GraphState) -> None:
+        import json
         import uuid
 
         findings = state.get("findings", [])
@@ -254,3 +275,17 @@ class ReviewWorkflow:
                         utc_now_iso(),
                     ),
                 )
+
+        # Persist aggregated findings + missing_facts_raw (dual-track)
+        agg = state.get("aggregated_findings") or []
+        mfr = state.get("missing_facts_raw") or {}
+        if agg or mfr:
+            execute(
+                self.conn,
+                "UPDATE review_runs SET aggregated_findings_json = %s, missing_facts_raw_json = %s WHERE run_id = %s",
+                (
+                    json.dumps(agg, ensure_ascii=False, default=str),
+                    json.dumps(mfr, ensure_ascii=False),
+                    state["run_id"],
+                ),
+            )
