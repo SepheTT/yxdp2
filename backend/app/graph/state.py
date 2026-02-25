@@ -44,4 +44,5 @@ class GraphState(TypedDict, total=False):
     status: RunStatus
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]
+    warnings: list[dict[str, Any]]
     flags: GraphFlags

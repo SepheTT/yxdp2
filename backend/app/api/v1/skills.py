@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+
+logger = logging.getLogger(__name__)
 
 from app.api.deps import get_db
 from app.schemas.common import ok
@@ -30,6 +33,16 @@ from app.services.skill_service import (
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
+_NOT_FOUND_KEYWORDS = ("not found",)
+
+
+def _raise_for_value_error(exc: ValueError) -> None:
+    """Map service-layer ValueError to the correct HTTP status code."""
+    msg = str(exc).lower()
+    if any(kw in msg for kw in _NOT_FOUND_KEYWORDS):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @router.get("")
 def get_skills(
@@ -45,8 +58,11 @@ def get_skills(
 def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db)):
     try:
         skill_id = create_skill(conn, payload.model_dump())
+    except ValueError as exc:
+        _raise_for_value_error(exc)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.exception("Unexpected error creating skill")
+        raise HTTPException(status_code=500, detail="Internal server error") from exc
     return ok({"skill_id": skill_id})
 
 
@@ -91,8 +107,11 @@ async def import_markdown_to_skill(
                 "version_label": version_label,
             },
         )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.exception("Unexpected error importing markdown skill")
+        raise HTTPException(status_code=500, detail="Internal server error") from exc
 
     return ok(result)
 
@@ -110,7 +129,7 @@ def get_skill_versions(skill_id: str, conn=Depends(get_db)):
     try:
         items = list_skill_versions(conn, skill_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok(items)
 
 
@@ -119,7 +138,7 @@ def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest,
     try:
         version_id = create_skill_version(conn, skill_id, payload.model_dump())
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok({"version_id": version_id})
 
 
@@ -128,7 +147,7 @@ def compile_skill_version(skill_id: str, payload: CompileSkillRequest, conn=Depe
     try:
         result = compile_version(conn, skill_id, payload.version_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok(result)
 
 
@@ -137,7 +156,7 @@ def validate_skill_version(skill_id: str, payload: ValidateSkillRequest, conn=De
     try:
         result = validate_version(conn, skill_id, payload.version_id, payload.compiled_dsl)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok(result)
 
 
@@ -146,7 +165,7 @@ def publish_skill_version(skill_id: str, payload: PublishSkillRequest, conn=Depe
     try:
         warnings = publish_version(conn, skill_id, payload.version_id, payload.release_note)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings})
 
 
@@ -155,7 +174,7 @@ def get_kb_recommendations(skill_id: str, conn=Depends(get_db)):
     try:
         recommendations = recommend_kb_docs_for_skill(conn, skill_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok(recommendations)
 
 
@@ -164,5 +183,5 @@ def rollback_skill_version(skill_id: str, payload: RollbackSkillRequest, conn=De
     try:
         rollback_skill(conn, skill_id, payload.target_version)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "target_version": payload.target_version, "status": "rolled_back"})

@@ -106,3 +106,52 @@
 
 **核心优势**：方法蒸馏 + 证据约束 + 审计追踪，设计扎实。
 **后续可选**：S3 存储后端、LangGraph checkpoint 断点恢复、前端页面逐步迁移到 TanStack Query hooks。
+
+---
+
+## 2026-02-25: Code Review 修复
+
+> 基于 Codex + Claude 交叉 code review，共确认 13 个问题（2 个不成立），已修复 P0-P2 共 12 项。
+
+### PR-1 (P0)：枚举统一 + final_outcome + 前后端契约 — **已完成**
+
+- [x] `routers.py`: `is_insufficient_only` 同时识别 `"insufficient"` 和 `"insufficient_info"`（F-02）
+- [x] `review_service.py`: `_build_doctor_report` counts 使用 canonical keys（F-03）
+- [x] `api.ts`: `DoctorReport.counts` 类型收紧为 canonical keys only
+- [x] `page.tsx`: 提取 `isIssueFinding` helper 消除 3 处重复过滤（F-03 + I3）
+- [x] `page.tsx`: `findingVerdictText` 同时匹配新旧枚举值
+
+### PR-2 (P0)：状态机 warnings vs errors — **已完成**
+
+- [x] `state.py`: 新增 `warnings: list[dict]` 字段（F-01）
+- [x] `finalize_run.py`: `errors` 非空 → `status="failed"`；`errors` 只写 `error_text`，`warnings` 只写 `warning_text`（F-01 + C1 + C3）
+- [x] `bind_evidence.py`: 可恢复降级写 `warnings`；删除 dead code `errors` 变量（C2）
+- [x] `run_skill_reasoning.py`: LLM fallback 写 `warnings` 而非 `errors`
+- [x] `database_pg.py`: 新增 `warning_text` 列 + 幂等 `ALTER TABLE` 迁移
+- [x] `review_service.py`: `_build_workflow_state` 初始化 `warnings=[]`
+- [x] `test_phase1_workflow.py`: 更新测试断言匹配正确行为
+
+### PR-3 (P1)：retry 异步化 + Docker URL + 线程安全 — **已完成**
+
+- [x] `review_service.py`: `retry_review` 改用 `create_review_with_progress`（F-06）
+- [x] `docker-compose.yml`: `NEXT_PUBLIC_API_BASE_URL` 改为 `http://localhost:8000/api/v1`（F-07 + I3）
+- [x] `progress.py`: `MemoryProgressBackend` subscribers 存 `(queue, loop)` 元组，用 `call_soon_threadsafe` 推送（F-05）
+- [x] `progress.py`: `finally` 中 `remove` 加 `try/except ValueError` 保护（L2）
+
+### PR-4 (P2)：N+1 查询消除 — **已完成**
+
+- [x] `review_service.py`: evidence 批量查询用 `ANY(%s)` 替代 `IN (...)` 拼接（F-09 + I1）
+- [x] `skill_service.py`: 单个 CTE + 双 `ROW_NUMBER` 窗口函数，一次查询获取 latest + published 版本（F-10 + L1）
+
+### PR-5 (P2)：KB 异步 + 错误分类 — **已完成**
+
+- [x] `kb_service.py`: `create_kb_document_async` 延迟 parse 到 worker，插入 `parse_status=pending`（F-08）
+- [x] `kb_service.py`: `create_task` 加 `add_done_callback` 记录 ARQ 入队异常（I5）
+- [x] `kb_service.py`: binding 失败加 `logger.warning`（F-12）
+- [x] `skills.py`: 提取 `_raise_for_value_error` helper 统一错误码映射（F-12 + I6）
+
+### P3 待改进（暂不动）
+
+- [ ] F-11: 时间字段从 `String` 迁移到 `TIMESTAMPTZ`
+- [ ] F-13: `review_service.py` 拆分为 `review_service` + `report_service` + `review_helpers`
+- [ ] F-15: 新接口遵循 REST 风格，旧接口保持兼容

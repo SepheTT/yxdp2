@@ -161,8 +161,11 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                     else:
                         _collect_non_emitting(finding, missing_facts, checked_facts)
             except Exception as exc:
-                state.setdefault("errors", []).append(
-                    f"skill_reasoning failed for {review_type}: {type(exc).__name__}: {str(exc)[:200]}"
+                state.setdefault("warnings", []).append(
+                    {
+                        "node": "run_skill_reasoning",
+                        "message": f"skill_reasoning fallback for {review_type}: {type(exc).__name__}: {str(exc)[:200]}",
+                    }
                 )
                 _run_legacy_fallback(state, review_type, patient_facts)
         else:
@@ -194,8 +197,12 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         )
 
             if group_errors:
-                state.setdefault("errors", []).extend(
-                    f"skill_reasoning group failed: {e}" for e in group_errors
+                state.setdefault("warnings", []).extend(
+                    {
+                        "node": "run_skill_reasoning",
+                        "message": f"skill_reasoning group failed: {e}",
+                    }
+                    for e in group_errors
                 )
 
     if all_findings:

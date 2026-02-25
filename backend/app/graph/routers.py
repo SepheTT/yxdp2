@@ -11,7 +11,7 @@ def is_insufficient_only(state: GraphState) -> bool:
     findings = state.get("findings", [])
     if not findings:
         return True
-    return all(f.get("finding_type") == "insufficient_info" for f in findings)
+    return all(f.get("finding_type") in ("insufficient", "insufficient_info") for f in findings)
 
 
 def compute_final_outcome(state: GraphState) -> str:

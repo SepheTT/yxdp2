@@ -77,7 +77,7 @@ export type FindingItem = {
 
 export type DoctorReportItem = {
   finding_id: string;
-  finding_type: "reasonable" | "unreasonable" | "to_verify" | "insufficient_info" | string;
+  finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info" | string;
   risk_level?: "high" | "medium" | "low" | null;
   problem: string;
   reason: string;
@@ -94,10 +94,10 @@ export type DoctorReportItem = {
 export type DoctorReport = {
   headline: string;
   counts: {
-    unreasonable: number;
-    to_verify: number;
-    reasonable: number;
-    insufficient_info: number;
+    issue: number;
+    needs_plan: number;
+    ok: number;
+    insufficient: number;
   };
   items: DoctorReportItem[];
   markdown: string;

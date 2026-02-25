@@ -202,7 +202,7 @@ class MemoryProgressBackend(ProgressBackend):
 
     def __init__(self):
         self._store: dict[str, dict] = {}
-        self._subscribers: dict[str, list[asyncio.Queue]] = {}
+        self._subscribers: dict[str, list[tuple[asyncio.Queue, asyncio.AbstractEventLoop]]] = {}
         self._lock = threading.Lock()
 
     def _ensure_store(self, run_id: str) -> dict:
@@ -228,11 +228,11 @@ class MemoryProgressBackend(ProgressBackend):
             if event_dict.get("node") == "finalize" and event_dict.get("status") == "done":
                 store["done"] = True
 
-            queues = list(self._subscribers.get(run_id, []))
+            subscribers = list(self._subscribers.get(run_id, []))
 
-        for q in queues:
+        for q, loop in subscribers:
             try:
-                q.put_nowait(event_dict)
+                loop.call_soon_threadsafe(q.put_nowait, event_dict)
             except Exception:
                 pass
 
@@ -243,11 +243,11 @@ class MemoryProgressBackend(ProgressBackend):
             if event_dict.get("type") == "error":
                 store["error"] = event_dict.get("detail")
             store["events"].append(event_dict)
-            queues = list(self._subscribers.get(run_id, []))
+            subscribers = list(self._subscribers.get(run_id, []))
 
-        for q in queues:
+        for q, loop in subscribers:
             try:
-                q.put_nowait(event_dict)
+                loop.call_soon_threadsafe(q.put_nowait, event_dict)
             except Exception:
                 pass
 
@@ -256,6 +256,7 @@ class MemoryProgressBackend(ProgressBackend):
             return self._store.get(run_id)
 
     async def subscribe(self, run_id: str):
+        loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
 
         with self._lock:
@@ -265,7 +266,7 @@ class MemoryProgressBackend(ProgressBackend):
                     queue.put_nowait(event)
             if not self._subscribers.get(run_id):
                 self._subscribers[run_id] = []
-            self._subscribers[run_id].append(queue)
+            self._subscribers[run_id].append((queue, loop))
 
         try:
             while True:
@@ -282,8 +283,10 @@ class MemoryProgressBackend(ProgressBackend):
         finally:
             with self._lock:
                 subs = self._subscribers.get(run_id, [])
-                if queue in subs:
-                    subs.remove(queue)
+                try:
+                    subs.remove((queue, loop))
+                except ValueError:
+                    pass
 
     def cleanup(self, run_id: str) -> None:
         with self._lock:

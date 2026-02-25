@@ -26,6 +26,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    text,
 )
 from sqlalchemy.engine import Engine
 
@@ -158,6 +159,7 @@ review_runs = Table(
     Column("overall_risk_level", String),
     Column("overall_summary", Text),
     Column("error_text", Text),
+    Column("warning_text", Text),
     Column("started_at", String),
     Column("ended_at", String),
     Column("duration_ms", Integer),
@@ -254,6 +256,15 @@ def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
     metadata.create_all(engine)
+
+    # Idempotent schema migrations for columns added after initial release
+    _migrations = [
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS warning_text TEXT",
+    ]
+    with engine.connect() as conn:
+        for sql in _migrations:
+            conn.execute(text(sql))
+        conn.commit()
 
 
 # ─── Convenience Helpers ─────────────────────────────────────────────

@@ -890,7 +890,7 @@ def retry_review(conn: Any, run_id: str) -> tuple[str, str]:
         runtime_options=loads_json(base["runtime_options_json"], {}),
     )
 
-    return create_review(conn, payload)
+    return create_review_with_progress(conn, payload)
 
 
 def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
@@ -916,6 +916,7 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         files=case_files,
         llm_events=[],
         errors=[],
+        warnings=[],
         flags={"insufficient_info": False, "blocked": False},
     )
 
@@ -1019,12 +1020,20 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         (run_id,),
     )
 
-    for finding in findings:
-        evidence = fetch_all(
+    # Batch-fetch all evidence to avoid N+1 queries
+    finding_ids = [f["finding_id"] for f in findings]
+    evidence_map: dict[str, list] = {}
+    if finding_ids:
+        all_evidence = fetch_all(
             conn,
-            "SELECT * FROM evidence_links WHERE finding_id = %s ORDER BY created_at ASC",
-            (finding["finding_id"],),
+            "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
+            (finding_ids,),
         )
+        for ev in all_evidence:
+            evidence_map.setdefault(ev["finding_id"], []).append(ev)
+
+    for finding in findings:
+        evidence = evidence_map.get(finding["finding_id"], [])
         finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
         finding["blocked"] = bool(finding.get("blocked"))
         finding["evidence"] = evidence

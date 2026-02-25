@@ -261,25 +261,38 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))
 
-    for row in rows:
-        version = fetch_one(
-            conn,
-            "SELECT version_label FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
-            (row["skill_id"],),
-        )
-        published = fetch_one(
+    # Batch-fetch latest and published versions in a single query
+    skill_ids = [row["skill_id"] for row in rows]
+    latest_map: dict[str, str] = {}
+    published_map: dict[str, str] = {}
+    if skill_ids:
+        version_rows = fetch_all(
             conn,
             """
-            SELECT version_label
-            FROM skill_versions
-            WHERE skill_id = %s AND is_published = 1
-            ORDER BY created_at DESC
-            LIMIT 1
+            WITH ranked AS (
+                SELECT skill_id, version_label, is_published,
+                       ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
+                       ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
+                FROM skill_versions
+                WHERE skill_id = ANY(%s)
+            )
+            SELECT skill_id, version_label, is_published, rn_latest, rn_pub
+            FROM ranked
+            WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
             """,
-            (row["skill_id"],),
+            (skill_ids,),
         )
-        row["current_version"] = published["version_label"] if published else (version["version_label"] if version else None)
-        row["published_version"] = published["version_label"] if published else None
+        for vr in version_rows:
+            if vr["rn_latest"] == 1:
+                latest_map[vr["skill_id"]] = vr["version_label"]
+            if vr["is_published"] and vr["rn_pub"] == 1:
+                published_map[vr["skill_id"]] = vr["version_label"]
+
+    for row in rows:
+        sid = row["skill_id"]
+        pub_ver = published_map.get(sid)
+        row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
+        row["published_version"] = pub_ver
     return rows
 
 

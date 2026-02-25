@@ -19,7 +19,6 @@ def _doc_title_key(value: str) -> str:
 
 def bind_evidence_node(state: GraphState) -> GraphState:
     flags = state.setdefault("flags", {})
-    errors = state.setdefault("errors", [])
     trace_by_finding = {
         str(item.get("finding_id")): item
         for item in (state.get("retrieval_trace") or [])
@@ -51,7 +50,7 @@ def bind_evidence_node(state: GraphState) -> GraphState:
             else:
                 # Both evidence_spans AND evidence_links empty → degrade
                 _apply_insufficient_template(finding, "无可验证证据（检索与病历均未命中）")
-                errors.append(
+                state.setdefault("warnings", []).append(
                     {
                         "node": "bind_evidence",
                         "message": f"finding {finding.get('finding_id')} has no evidence_spans and no evidence_links — degraded to insufficient",
@@ -85,7 +84,7 @@ def bind_evidence_node(state: GraphState) -> GraphState:
 
             finding["blocked"] = True
             flags["blocked"] = True
-            errors.append(
+            state.setdefault("warnings", []).append(
                 {
                     "node": "bind_evidence",
                     "message": f"finding {finding.get('finding_id')} missing kb evidence",

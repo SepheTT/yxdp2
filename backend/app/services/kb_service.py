@@ -210,16 +210,16 @@ def create_kb_document_async(
     version_label: Optional[str],
     effective_date: Optional[str],
 ) -> tuple[str, str]:
-    """Create a KB document and enqueue indexing to ARQ.
+    """Create a KB document record and enqueue parse+index to ARQ.
 
     Returns (doc_id, index_status) where index_status is 'queued' if ARQ
     accepted the job, or 'success' if we fell back to synchronous indexing.
+    The document is inserted with parse_status='pending' — the worker handles
+    parse → chunk → index so the upload request returns immediately.
     """
     file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = %s", (file_id,))
     if not file_row:
         raise ValueError("file_id not found")
-
-    parsed = parse_document(Path(file_row["stored_path"]))
 
     doc_id = str(uuid.uuid4())
     execute(
@@ -239,12 +239,12 @@ def create_kb_document_async(
             effective_date,
             file_id,
             "uploaded",
-            parsed.parse_status,
+            "pending",
             "queued",
-            parsed.total_pages,
-            parsed.ocr_pages,
             0,
-            0.9,
+            0,
+            0,
+            0.0,
             utc_now_iso(),
         ),
     )
@@ -271,13 +271,27 @@ def create_kb_document_async(
             await pool.enqueue_job("index_kb_document", doc_id, file_row["stored_path"])
             await pool.close()
 
+        def _on_enqueue_done(task):
+            if task.cancelled():
+                return
+            exc = task.exception()
+            if exc:
+                logger.error("ARQ enqueue failed (fire-and-forget): %s", exc)
+
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(_enqueue())
+            task = loop.create_task(_enqueue())
+            task.add_done_callback(_on_enqueue_done)
         except RuntimeError:
             asyncio.run(_enqueue())
     except Exception as exc:
-        logger.warning("ARQ enqueue failed, falling back to sync indexing: %s", exc)
+        logger.warning("ARQ enqueue failed, falling back to sync parse+index: %s", exc)
+        parsed = parse_document(Path(file_row["stored_path"]))
+        execute(
+            conn,
+            "UPDATE kb_documents SET parse_status = %s, total_pages = %s, ocr_pages = %s WHERE doc_id = %s",
+            (parsed.parse_status, parsed.total_pages, parsed.ocr_pages, doc_id),
+        )
         _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
         index_status = "success"
 
@@ -537,7 +551,8 @@ def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_sco
                 (str(uuid.uuid4()), skill_id, doc_id, binding_scope, utc_now_iso()),
             )
             inserted += 1
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to bind doc %s to skill %s: %s", doc_id, skill_id, exc)
             continue
 
     return inserted

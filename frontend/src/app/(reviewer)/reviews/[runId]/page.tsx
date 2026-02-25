@@ -5,6 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { Alert, Button, Card, Divider, Empty, List, Space, Table, Tag, Typography, message } from "antd";
 import { ReviewDetail, downloadReviewReport, getReviewDetail, retryReview } from "@/lib/api";
 
+const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
+const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
+
 const STATUS_COLOR: Record<string, string> = {
   queued: "default",
   running: "processing",
@@ -113,13 +116,13 @@ function findingVerdictText(
     return conclusionText.trim();
   }
   const med = (medicationName || "该检查点").trim();
-  if (findingType === "reasonable") {
+  if (findingType === "ok" || findingType === "reasonable") {
     return `${med}：判定为合理。`;
   }
-  if (findingType === "unreasonable") {
+  if (findingType === "issue" || findingType === "unreasonable") {
     return `${med}：判定为不合理。`;
   }
-  if (findingType === "to_verify") {
+  if (findingType === "needs_plan" || findingType === "to_verify") {
     return `${med}：证据尚不足，暂列待核验。`;
   }
   return `${med}：信息不足，暂无法完成有效点评。`;
@@ -391,17 +394,18 @@ export default function ReviewDetailPage(): JSX.Element {
                 <Space direction="vertical" size={12} style={{ width: "100%" }}>
                   <Alert type="info" showIcon message={detail.doctor_report.headline || "医生版报告已生成。"} />
                   <Space wrap>
-                    <Tag color="error">不合理: {detail.doctor_report.counts?.unreasonable ?? 0}</Tag>
-                    <Tag color="gold">待核验: {detail.doctor_report.counts?.to_verify ?? 0}</Tag>
-                    <Tag color="green">合理: {detail.doctor_report.counts?.reasonable ?? 0}</Tag>
+                    <Tag color="error">不合理: {detail.doctor_report.counts?.issue ?? 0}</Tag>
+                    <Tag color="gold">待核验: {detail.doctor_report.counts?.needs_plan ?? 0}</Tag>
+                    <Tag color="green">合理: {detail.doctor_report.counts?.ok ?? 0}</Tag>
                   </Space>
 
                   <Divider style={{ margin: "8px 0" }}>不合理项（优先处理）</Divider>
-                  {(detail.doctor_report.items || []).filter((item) => item.finding_type === "unreasonable").length === 0 ? (
+                  {(() => {
+                    const issueItems = (detail.doctor_report.items || []).filter(isIssueFinding);
+                    return issueItems.length === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未识别到明确不合理项" />
                   ) : (
-                    (detail.doctor_report.items || [])
-                      .filter((item) => item.finding_type === "unreasonable")
+                    issueItems
                       .map((item, idx) => (
                         <Card
                           key={item.finding_id || `doctor-unreasonable-${idx}`}
@@ -481,13 +485,14 @@ export default function ReviewDetailPage(): JSX.Element {
                           </Space>
                         </Card>
                       ))
-                  )}
+                  );
+                  })()}
 
                   <Divider style={{ margin: "8px 0" }}>其他项（待核验/合理）</Divider>
                   <List
                     size="small"
                     bordered
-                    dataSource={(detail.doctor_report.items || []).filter((item) => item.finding_type !== "unreasonable")}
+                    dataSource={(detail.doctor_report.items || []).filter((item) => !isIssueFinding(item))}
                     locale={{ emptyText: "无" }}
                     renderItem={(item) => (
                       <List.Item>
