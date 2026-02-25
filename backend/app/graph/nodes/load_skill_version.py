@@ -213,7 +213,7 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
     )
 
 
-def _find_bound_doc_fallback_skill(conn) -> dict | None:
+def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
     return fetch_one(
         conn,
         """
@@ -227,10 +227,11 @@ def _find_bound_doc_fallback_skill(conn) -> dict | None:
           FROM skill_kb_bindings
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
-        WHERE sv.is_published = 1
+        WHERE sv.is_published = 1 AND s.applicable_review_type = %s
         ORDER BY kb.bound_doc_count DESC, sv.created_at DESC
         LIMIT 1
         """,
+        (review_type,),
     )
 
 
@@ -256,7 +257,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             continue
 
         if row_source != "selected" and int(row.get("bound_doc_count") or 0) <= 0:
-            fallback = _find_bound_doc_fallback_skill(conn)
+            fallback = _find_bound_doc_fallback_skill(conn, review_type)
             if fallback and int(fallback.get("bound_doc_count") or 0) > 0:
                 row = fallback
 

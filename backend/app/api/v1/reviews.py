@@ -115,16 +115,16 @@ def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db)):
     try:
         text, content_type = export_report(conn, run_id, format)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        status = 501 if "not yet implemented" in str(exc) else 404
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
 
     return Response(content=text.encode("utf-8"), media_type=content_type)
 
 
 @router.post("/{run_id}/retry")
 def retry_review_job(run_id: str, payload: RetryReviewRequest, conn=Depends(get_db)):
-    _ = payload
     try:
-        new_run_id, status = retry_review(conn, run_id)
+        new_run_id, status = retry_review(conn, run_id, reason=payload.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"run_id": new_run_id, "status": status})

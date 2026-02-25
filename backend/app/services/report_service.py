@@ -8,8 +8,7 @@ def export_report(conn, run_id: str, fmt: str) -> tuple[str, str]:
         text = export_doctor_markdown(conn, run_id)
         return text, "text/markdown; charset=utf-8"
 
-    text = export_review_markdown(conn, run_id)
     if fmt == "pdf":
-        # Phase 1 bootstrap: return markdown bytes with pdf mime placeholder.
-        return text, "application/pdf"
+        raise ValueError("PDF export is not yet implemented. Use 'markdown' or 'doctor_markdown'.")
+    text = export_review_markdown(conn, run_id)
     return text, "text/markdown; charset=utf-8"

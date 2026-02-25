@@ -163,8 +163,20 @@ def _extract_medication_name(finding: dict[str, Any]) -> str:
     target = str(finding.get("target_medication") or "").strip()
     if target:
         return target
-    for item in finding.get("trigger_conditions", []) or []:
-        text = str(item or "")
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        # Structured dict: read fields directly
+        meds = trigger.get("target_medications") or []
+        if isinstance(meds, list) and meds:
+            return str(meds[0]).strip()
+        med_text = str(trigger.get("target_medication_text") or "").strip()
+        if med_text:
+            return med_text
+        # Fall through to regex on stringified values
+        trigger_items = [str(v) for v in trigger.values() if v]
+    else:
+        trigger_items = [str(item or "") for item in (trigger or [])]
+    for text in trigger_items:
         match = re.search(r"(?:病历用药|用药)\s*[=:：]\s*([^\s；;，,]+)", text)
         if match:
             return match.group(1).strip()
@@ -185,8 +197,15 @@ def _extract_finding_subject(finding: dict[str, Any]) -> str:
     if medication:
         return medication
 
-    for item in finding.get("trigger_conditions", []) or []:
-        text = str(item or "")
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        title = str(trigger.get("title") or "").strip()
+        if title:
+            return _compact(title, max_len=56)
+        trigger_items = [str(v) for v in trigger.values() if v]
+    else:
+        trigger_items = [str(item or "") for item in (trigger or [])]
+    for text in trigger_items:
         checkpoint = re.search(r"(?:检查点|条件)\s*[=:：]\s*([^\n；;]{2,80})", text)
         if checkpoint:
             return _compact(checkpoint.group(1), max_len=56)

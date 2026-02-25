@@ -77,7 +77,7 @@ def bind_evidence_node(state: GraphState) -> GraphState:
                 finding["reasoning_path"] = (
                     f"{finding.get('reasoning_path') or ''} 当前运行未检索到可用知识库证据，已按病历证据输出待核验结论。"
                 ).strip()
-                if finding.get("finding_type") == "reasonable":
+                if finding.get("finding_type") in ("reasonable", "ok"):
                     finding["finding_type"] = "to_verify"
                 finding["risk_level"] = finding.get("risk_level") or "medium"
                 continue
@@ -96,7 +96,7 @@ def bind_evidence_node(state: GraphState) -> GraphState:
             finding["reasoning_path"] = (
                 f"{finding.get('reasoning_path') or ''} 当前指南依据来源偏单一，需补充至少2份不同指南文献后再定性。"
             ).strip()
-            if finding.get("finding_type") == "reasonable":
+            if finding.get("finding_type") in ("reasonable", "ok"):
                 finding["finding_type"] = "to_verify"
             if str(finding.get("risk_level") or "").lower() == "low":
                 finding["risk_level"] = "medium"

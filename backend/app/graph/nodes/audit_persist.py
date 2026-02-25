@@ -13,7 +13,7 @@ def audit_persist(state: GraphState, conn) -> GraphState:
 
     evidence_count = sum(len(item.get("evidence", [])) for item in findings)
     link_rate = 0.0 if not findings else evidence_count / max(1, len(findings))
-    insufficient_count = sum(1 for item in findings if item.get("finding_type") == "insufficient_info")
+    insufficient_count = sum(1 for item in findings if item.get("finding_type") in ("insufficient_info", "insufficient"))
 
     payload = build_audit_payload(
         run_id=state["run_id"],

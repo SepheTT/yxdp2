@@ -871,13 +871,17 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
 
 
 
-def retry_review(conn: Any, run_id: str) -> tuple[str, str]:
+def retry_review(conn: Any, run_id: str, reason: str = "manual_retry") -> tuple[str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
 
     case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (base["case_id"],))
     files = fetch_all(conn, "SELECT file_id FROM review_case_files WHERE case_id = %s", (base["case_id"],))
+
+    runtime_opts = loads_json(base["runtime_options_json"], {})
+    runtime_opts["retry_reason"] = reason
+    runtime_opts["retry_parent_run_id"] = run_id
 
     payload = CreateReviewRequest(
         case_name=case["case_name"],
@@ -887,7 +891,7 @@ def retry_review(conn: Any, run_id: str) -> tuple[str, str]:
         visit_date=case["visit_date"],
         review_types=loads_json(base["review_types_json"], []),
         patient_context=loads_json(case["patient_context_json"], {}),
-        runtime_options=loads_json(base["runtime_options_json"], {}),
+        runtime_options=runtime_opts,
     )
 
     return create_review_with_progress(conn, payload)
@@ -1061,6 +1065,7 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "overall_risk_level": run["overall_risk_level"],
         "overall_summary": run["overall_summary"],
         "errors": loads_json(run["error_text"], []) if run.get("error_text") else [],
+        "warnings": loads_json(run["warning_text"], []) if run.get("warning_text") else [],
         "model_info": (
             f"{audit['model_name']} ({audit['model_version']})"
             if audit and audit.get("model_name")

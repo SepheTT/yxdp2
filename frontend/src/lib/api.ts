@@ -113,6 +113,7 @@ export type ReviewDetail = {
   overall_risk_level?: "high" | "medium" | "low" | null;
   overall_summary?: string | null;
   errors?: Array<Record<string, unknown>>;
+  warnings?: Array<Record<string, unknown>>;
   model_info: string;
   skill_versions_used: string[];
   kb_snapshot_id?: string | null;
@@ -667,16 +668,25 @@ export function subscribeReviewProgress(
   const url = `${API_BASE}/reviews/${runId}/progress`;
   const eventSource = new EventSource(url);
 
+  let finalized = false;
+  let polled = false;
+
+  const finalizeOnce = (cb: () => void) => {
+    if (finalized) return;
+    finalized = true;
+    cb();
+  };
+
   eventSource.onmessage = (msg) => {
     try {
       const event = JSON.parse(msg.data) as ProgressEvent;
       if (event.type === "complete") {
-        onComplete(event.status ?? "success");
+        finalizeOnce(() => onComplete(event.status ?? "success"));
         eventSource.close();
         return;
       }
       if (event.type === "error") {
-        onError(event.detail ?? "工作流执行失败");
+        finalizeOnce(() => onError(event.detail ?? "工作流执行失败"));
         eventSource.close();
         return;
       }
@@ -687,14 +697,27 @@ export function subscribeReviewProgress(
   };
 
   eventSource.onerror = () => {
-    // EventSource will auto-reconnect; if readyState is CLOSED the server ended the stream
     if (eventSource.readyState === EventSource.CLOSED) {
-      // Stream ended — treat as complete if we didn't get an explicit complete event
-      onComplete("unknown");
+      if (finalized || polled) return;
+      polled = true;
+      // Stream closed unexpectedly — poll actual run status before deciding
+      getReviewDetail(runId)
+        .then((detail) => {
+          const st = detail.status;
+          if (st === "success" || st === "failed" || st === "blocked") {
+            finalizeOnce(() => onComplete(st === "success" ? (detail.final_outcome ?? "normal") : st));
+          } else {
+            finalizeOnce(() => onError("连接中断，点评仍在进行中。请刷新页面查看最新状态。"));
+          }
+        })
+        .catch(() => {
+          finalizeOnce(() => onError("连接中断，无法获取点评状态。请刷新页面重试。"));
+        });
     }
   };
 
   return () => {
+    finalized = true;
     eventSource.close();
   };
 }

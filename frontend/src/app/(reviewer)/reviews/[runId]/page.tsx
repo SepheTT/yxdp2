@@ -328,7 +328,7 @@ export default function ReviewDetailPage(): JSX.Element {
           <Space>
             <Button onClick={() => void onDownload("markdown")}>导出 Markdown</Button>
             <Button onClick={() => void onDownload("doctor_markdown")}>导出医生版 Markdown</Button>
-            <Button onClick={() => void onDownload("pdf")}>导出 PDF</Button>
+            <Button disabled title="PDF 导出暂未实现">导出 PDF</Button>
             <Button onClick={() => void onRetry()}>重跑</Button>
           </Space>
         }

@@ -126,6 +126,7 @@ class ReviewDetailResponse(BaseModel):
     overall_risk_level: Optional[RiskLevel] = None
     overall_summary: Optional[str] = None
     errors: list[dict] = Field(default_factory=list)
+    warnings: list[dict] = Field(default_factory=list)
     model_info: str
     skill_versions_used: list[str]
     kb_snapshot_id: Optional[str] = None
