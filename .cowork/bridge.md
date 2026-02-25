@@ -1,80 +1,80 @@
 ---
 agent: Claude Code
-timestamp: 2026-02-23T22:30:00+08:00
+timestamp: 2026-02-25T23:50:00+08:00
 ---
 
 # Cowork Bridge
 
 ## Session Summary
 
-本次会话完成了两项主要工作：
+本次会话对药学点评系统 (yxdp2) 执行了一次全面的 code review 并修复了所有已确认的问题。工作分为三个阶段：
 
-**1. 规则推理 LLM 调用并行化（已完成）：** 对 `run_skill_reasoning` 节点进行了重构，将原来的"所有规则一次性传给 LLM"改为按 `target_med_group` 分组后用 `ThreadPoolExecutor` 并行调用。新增了 `_group_rules_by_med_group()`、`_reason_one_group()`、`_postprocess_finding()` 三个辅助函数，单组时跳过线程池避免开销，多组时 `max_workers=min(4, len(groups))`。语法检查通过。
+**阶段一：实施修复计划。** 根据 Codex + Claude 交叉 code review 报告确认的 13 个问题（F-04、F-14 不成立），按 PR-1 到 PR-5 的优先级依次实施修复。涵盖枚举统一 (P0)、状态机 warnings vs errors (P0)、retry 异步化 + Docker URL + SSE 线程安全 (P1)、N+1 查询消除 (P2)、KB 异步上传 + API 错误码分类 (P2)。
 
-**2. KB 分块质量深度诊断（已完成分析，待实现修复）：** 用户反映 KB 知识库产生了 85,200 个 chunk，大多只有几十个字符。通过查询 PostgreSQL 数据库确认：66% 的 chunk 不到 50 字符，37% 不到 20 字符（包含单字符 `.`、`•`、数字）。追踪了完整的 KB 上传→解析→分块→索引→检索链路，对比了设计文档中规划的技术路径 vs 实际实现，给出了严格的改进意见。
+**阶段二：Code Review 二轮。** 对阶段一的修改启动了 3 个并行 reviewer agent（简洁性/DRY、功能正确性、项目规范），发现 3 个 Critical + 7 个 Important + 2 个 Low 问题。去重验证后（排除 2 个误报），修复了全部 C1-C3 和 I1-I6、L1-L2。
+
+**阶段三：文档归档。** 将所有经验教训写入 `tasks/lessons.md`，将完成状态和 P3 待办项写入 `tasks/todo.md`，最终 squash 为单个 commit `5ad694b` 推送到 main。
 
 ## Key Changes
 
-- `backend/app/graph/nodes/run_skill_reasoning.py` — 新增 `concurrent.futures` import、`_group_rules_by_med_group()`（按药物组分组规则）、`_reason_one_group()`（单组 LLM 调用封装）、`_postprocess_finding()`（finding 后处理提取）；重写核心循环支持单组直调/多组并行
+### 后端 — Graph 层
+- `backend/app/graph/state.py` — 新增 `warnings: list[dict]` 字段
+- `backend/app/graph/routers.py` — `is_insufficient_only` 同时识别 `"insufficient"` 和 `"insufficient_info"`
+- `backend/app/graph/nodes/finalize_run.py` — errors 非空即 failed；errors/warnings 分别持久化到 error_text/warning_text
+- `backend/app/graph/nodes/bind_evidence.py` — 可恢复降级写 warnings；删除 dead code errors 变量
+- `backend/app/graph/nodes/run_skill_reasoning.py` — LLM fallback 失败写 warnings 而非 errors
+- `backend/app/graph/progress.py` — MemoryProgressBackend 线程安全：(queue, loop) 元组 + call_soon_threadsafe；finally remove 加 ValueError 保护
+
+### 后端 — Service 层
+- `backend/app/services/review_service.py` — retry 改用 create_review_with_progress；evidence 批量查询用 ANY(%s)；counts 去除 legacy 双写；初始化 warnings=[]
+- `backend/app/services/skill_service.py` — 单个 CTE + 双 ROW_NUMBER 窗口函数替代两次 DB 往返
+- `backend/app/services/kb_service.py` — create_kb_document_async 延迟 parse 到 worker；create_task 加 done_callback；binding 失败加 logger.warning
+
+### 后端 — API 层 + Schema
+- `backend/app/api/v1/skills.py` — 提取 _raise_for_value_error helper 统一 ValueError → 404/422 映射
+- `backend/app/core/database_pg.py` — 新增 warning_text 列 + 幂等 ALTER TABLE 迁移；导入 text
+
+### 前端
+- `frontend/src/lib/api.ts` — DoctorReport.counts 类型收紧为 canonical keys；DoctorReportItem.finding_type 扩展
+- `frontend/src/app/(reviewer)/reviews/[runId]/page.tsx` — 提取 isIssueFinding helper；counts 直接读 canonical；findingVerdictText 匹配新旧枚举
+
+### 基础设施
+- `docker-compose.yml` — NEXT_PUBLIC_API_BASE_URL 改为 http://localhost:8000/api/v1
+
+### 测试
+- `backend/tests/unit/test_phase1_workflow.py` — 更新 final_outcome 断言匹配修复后的正确行为
+
+### 文档
+- `tasks/lessons.md` — [NEW] 经验教训 + P3 备忘
+- `tasks/todo.md` — 追加 code review 修复完成记录 + P3 待办
 
 ## Decisions Made
 
-1. **并行化分组 key = `target_med_group`**：已由 `normalize_rules()` 自动注入，语义天然适合分组
-2. **单组不开线程池**：避免只有 1 组时的额外线程开销
-3. **部分失败不触发 legacy fallback**：多组并行时，个别组失败仅记录 error，其他组结果保留
-4. **KB 分块修复方案确定为两级策略**：(1) 先做段落合并预处理+最小长度过滤（零成本立即修复碎片）；(2) 再接入已有的 `semantic_chunker.py` 做精细化语义分块
+1. **不引入 fatal flag**：原计划用 `fatal: True` 区分致命/非致命错误，review 发现没有节点设置该 flag 导致死代码。最终回归简单方案：errors 非空 → failed，可恢复降级写 warnings。
+2. **不做 legacy 双写**：后端 `_CANONICAL_TYPE` 已完成归一化，legacy counts 双写值永远等于 canonical 值，删除双写，前端直接读 canonical。
+3. **Docker URL 用 localhost**：`NEXT_PUBLIC_*` 在 build 时 bake 进客户端 JS，必须用浏览器可达地址。生产环境应替换为实际域名。
+4. **统一错误码策略**：service 层 `raise ValueError("xxx not found")` → API 层 helper 按消息内容映射 404/422，避免每个端点散落不同状态码。
+5. **单个 CTE 替代两次查询**：skill 版本查询用双 `ROW_NUMBER` 窗口函数在一次 SQL 中获取 latest + published。
 
 ## Pending Tasks
 
-按优先级排序：
-
-- [ ] **[P0] 修复 KB 分块质量** — 这是整个检索系统的地基问题
-  - 在 `chunker.py` 的 `chunk_pages()` 中加入短段落合并逻辑（同页相邻短段落合并到 chunk_size）
-  - 加入最小长度过滤（< 10 字符的 chunk 直接丢弃）
-  - 将 `semantic_chunker.py` 接入 `kb_service.py` 的 `_build_document_chunks()` 管线
-  - 修复 `semantic_chunker.py` 中的 bug：`_get_default_embed_fn()` 引用 `embed_batch` 但实际函数名是 `embed_texts`
-  - `semantic_chunk()` 接收 `text: str` 但 KB 管线传的是 `pages: list[dict]`，需要适配
-- [ ] **[P1] embedding batch 化** — `vector_qdrant.py` 中 `upsert_semantic_chunks()` 逐条调 `embed_single()`，85K chunk = 85K 次 HTTP roundtrip，应改用 `embed_texts()` 批量调用
-- [ ] **[P2] KB 上传异步化** — 当前 `create_kb_document()` 在 HTTP 请求线程内同步执行全部解析+分块+索引，应接入 ARQ 异步队列
-- [ ] **[P3] 重新索引已有 KB 文档** — 用新分块策略重新处理所有已导入的 KB 文档，可通过 `ensure_kb_chunk_index(conn, force=True)` 或新建批量重索引脚本
+- [ ] F-11 (P3): 时间字段从 `String` 迁移到 `TIMESTAMPTZ` — 分阶段双写迁移
+- [ ] F-13 (P3): `review_service.py` 拆分为 `review_service` + `report_service` + `review_helpers`（当前 1100+ 行）
+- [ ] F-15 (P3): 新接口遵循 REST 风格，旧接口保持兼容
+- [ ] KB worker 端实现 parse → chunk → index 全流程（配合 create_kb_document_async 的 deferred parse）
+- [ ] 生产部署时 docker-compose.yml 的 NEXT_PUBLIC_API_BASE_URL 需替换为实际域名
 
 ## Blockers & Notes
 
-### 核心问题量化数据
-- **retrieval_chunks 表**：总计 87,848 条（KB: 85,200 + Case: 2,648）
-- **KB chunk 长度分布**：<20 chars: 32,240 (37.8%) | 20-49: 24,367 (28.6%) | 50-99: 10,983 | 100-199: 10,340 | 200-499: 5,295 | 500+: 1,975
-- **最大文档** `prabhakaran` 有 9,130 个 chunk 全部在 page=1，说明 pypdf 把整个 PDF 提取成 1 页文本，然后 `_split_paragraphs()` 按 `\n\n` 拆出 1000+ 个碎片段落
-
-### 根因链路
-```
-pypdf 提取 → 文本充满 \n\n 分隔碎片（标点/编号/表格残片/页眉页脚）
-  → _split_paragraphs() 每个碎片当独立段落
-  → _chunk_units() 每段 < 700 字符直接原样保留
-  → 1 字符的 "." 也变成独立 chunk
-  → BM25 空 tsvector + 向量检索噪音 + RRF 融合无意义
-  → 整个检索管线（混合搜索/LLM再排/BGE重排）在垃圾数据上运行
-```
-
-### 已有但未启用的组件
-- `backend/app/retrieval/semantic_chunker.py`：完整的语义分块器（基于 embedding 相似度切分），从未接入 KB 管线
-- `backend/app/llm/embedding.py` 的 `embed_texts()`：支持批量 embedding，但 Qdrant 索引只用了逐条的 `embed_single()`
-
-### 关键文件参考
-| 文件 | 作用 |
-|------|------|
-| `backend/app/parsing/chunker.py` | 当前字符分块器（需要改造） |
-| `backend/app/retrieval/semantic_chunker.py` | 语义分块器（需要接入） |
-| `backend/app/services/kb_service.py` | KB 上传+索引服务（分块入口在 `_build_document_chunks()`） |
-| `backend/app/retrieval/vector_qdrant.py` | Qdrant 向量索引（embed 逐条调用需改 batch） |
-| `backend/app/retrieval/pg_qdrant_stack.py` | 混合检索栈 |
-| `backend/app/graph/nodes/pre_retrieve_kb.py` | 规则级预检索 |
-| `backend/app/graph/nodes/retrieve_evidence.py` | Finding 级证据检索 |
+- **KB async 依赖 ARQ worker**: `create_kb_document_async` 现在插入 `parse_status=pending`，依赖 worker 的 `index_kb_document` job 完成 parse+index。如果 worker 未运行，会 fallback 到同步处理。
+- **12 个测试全部通过**，前端 TypeScript 编译通过。
+- **retry_review 的 conn 参数语义变化**: conn 只用于读取原始 run 数据，实际写入在 create_review_with_progress 内部的新连接中完成。
 
 ## Context
 
-- **分支**: main
-- **未提交改动**: `run_skill_reasoning.py` 的并行化重构（已完成未 commit）
-- **数据库**: PostgreSQL 16 @ `postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review`
-- **向量库**: Qdrant @ `http://127.0.0.1:6333`
-- **设计文档**: `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`（最高优先级规范）、`00_READ_FIRST_FOR_CODER_CLAUDE.md`
-- **用户意图**: 已完成讨论分析阶段，下次会话直接进入 P0 分块质量修复的实现
+- **分支**: main（最新 commit: `5ad694b`）
+- **远程**: https://github.com/SepheTT/yxdp2.git（已推送）
+- **环境**: Python 3.9 + psycopg (PostgreSQL) + FastAPI + Next.js 14.2
+- **LLM 模式**: 测试使用 `LLM_MOCK_MODE=true`
+- **经验教训**: `tasks/lessons.md`
+- **完整 TODO**: `tasks/todo.md`
