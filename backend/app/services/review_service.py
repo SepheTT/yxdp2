@@ -378,6 +378,60 @@ def _build_doctor_report(detail: dict) -> dict:
 
     _RISK_RANK = {"high": 0, "medium": 1, "low": 2}
 
+    run_id = str(detail.get("run_id") or "")
+    case_name = str(detail.get("case_name") or "-")
+    patient_id = str(detail.get("patient_id_masked") or "-")
+    review_types = [_review_type_label(str(item)) for item in (detail.get("review_types") or []) if str(item or "").strip()]
+
+    # Blocked runs should not emit misleading doctor findings assembled from pre-bind raw outputs.
+    if str(detail.get("status") or "").lower() == "blocked":
+        errors = detail.get("errors") or []
+        blocked_reason = ""
+        if isinstance(errors, list) and errors:
+            first = errors[0]
+            if isinstance(first, dict):
+                blocked_reason = str(first.get("message") or "").strip()
+            else:
+                blocked_reason = str(first).strip()
+        overall_summary = str(detail.get("overall_summary") or "").strip()
+        headline = "任务被阻断，未产出可发布的结构化点评结果。"
+        summary_text = overall_summary or headline
+        if blocked_reason and blocked_reason not in summary_text:
+            summary_text = f"{summary_text} 原因：{blocked_reason}"
+
+        lines = [
+            f"# 医生版用药点评报告（Run: {run_id}）",
+            "",
+            "## 基本信息",
+            f"- 病例名称：{case_name}",
+            f"- 患者标识：{patient_id}",
+            f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
+            f"- 任务状态：{detail.get('status')}",
+            f"- 输出结论：{detail.get('final_outcome')}",
+            f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
+            "",
+            "## 医生可读总结",
+            f"- {summary_text}",
+            "",
+            "## 下一步建议",
+        ]
+        if "no_bindings" in blocked_reason:
+            lines.append("- 所选 skill 尚未绑定任何知识库文献，请先在「知识库绑定」中完成绑定。")
+        lines.extend(
+            [
+                "- 请确认绑定文献索引状态为 success。",
+                "- 完成绑定后重新发起点评。",
+            ]
+        )
+
+        return {
+            "aggregator_version": AGGREGATOR_VERSION,
+            "headline": headline,
+            "counts": {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0},
+            "items": [],
+            "markdown": "\n".join(lines).strip(),
+        }
+
     # Prefer aggregated findings (post-dedup, capped, schema-validated) over raw
     import json as _json
     agg_json = detail.get("aggregated_findings_json")
@@ -437,11 +491,6 @@ def _build_doctor_report(detail: dict) -> dict:
         raw_ft = str(ff.get("finding_type") or "").lower()
         ff["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
         findings.append(ff)
-
-    run_id = str(detail.get("run_id") or "")
-    case_name = str(detail.get("case_name") or "-")
-    patient_id = str(detail.get("patient_id_masked") or "-")
-    review_types = [_review_type_label(str(item)) for item in (detail.get("review_types") or []) if str(item or "").strip()]
 
     counts = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
     for item in findings:
@@ -658,6 +707,49 @@ def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_typ
     return normalized
 
 
+def _assert_kb_bindings_ready(
+    conn: Any,
+    selected_skill_ids: list[str],
+    *,
+    strict_mode: bool,
+    allow_case_only: bool,
+) -> None:
+    """Fail fast when strict mode requires KB-bound skills but bindings are missing."""
+    if not selected_skill_ids or not strict_mode or allow_case_only:
+        return
+
+    placeholders = ",".join("%s" for _ in selected_skill_ids)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name, COUNT(skb.binding_id) AS binding_count
+        FROM skills s
+        LEFT JOIN skill_kb_bindings skb ON skb.skill_id = s.skill_id
+        WHERE s.skill_id IN ({placeholders})
+        GROUP BY s.skill_id, s.skill_name
+        """,
+        tuple(selected_skill_ids),
+    )
+
+    missing: list[str] = []
+    for row in rows:
+        if int(row.get("binding_count") or 0) > 0:
+            continue
+        skill_name = str(row.get("skill_name") or "").strip()
+        skill_id = str(row.get("skill_id") or "").strip()
+        if skill_name:
+            missing.append(f"{skill_name}({skill_id})")
+        else:
+            missing.append(skill_id)
+
+    if missing:
+        raise ValueError(
+            "strict_mode 已开启，所选 skill 未绑定知识库文献："
+            + ", ".join(missing)
+            + "。请先完成 skill-文献绑定后重试，或关闭严格模式。"
+        )
+
+
 def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     files: list[dict] = []
     for file_id in file_ids:
@@ -678,6 +770,12 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
 
     execute(
         conn,
@@ -742,6 +840,12 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
 
     execute(
         conn,
@@ -828,6 +932,12 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
 
     execute(
         conn,
@@ -1049,37 +1159,40 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
     if not run:
         return None
     case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (run["case_id"],))
+    blocked_run = str(run.get("status") or "").lower() == "blocked"
 
-    findings = fetch_all(
-        conn,
-        "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
-        (run_id,),
-    )
-
-    # Batch-fetch all evidence to avoid N+1 queries
-    finding_ids = [f["finding_id"] for f in findings]
-    evidence_map: dict[str, list] = {}
-    if finding_ids:
-        all_evidence = fetch_all(
+    findings: list[dict] = []
+    if not blocked_run:
+        findings = fetch_all(
             conn,
-            "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
-            (finding_ids,),
+            "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
+            (run_id,),
         )
-        for ev in all_evidence:
-            evidence_map.setdefault(ev["finding_id"], []).append(ev)
 
-    for finding in findings:
-        evidence = evidence_map.get(finding["finding_id"], [])
-        finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
-        finding["blocked"] = bool(finding.get("blocked"))
-        finding["evidence"] = evidence
-        finding["medication_name"] = _extract_medication_name(
-            finding["trigger_conditions"],
-            reasoning_path=finding.get("reasoning_path"),
-            recommendation=finding.get("recommendation"),
-        )
-        finding["citation_summary"] = _build_citation_summary(evidence)
-        finding["conclusion_text"] = _build_conclusion_text(finding)
+        # Batch-fetch all evidence to avoid N+1 queries
+        finding_ids = [f["finding_id"] for f in findings]
+        evidence_map: dict[str, list] = {}
+        if finding_ids:
+            all_evidence = fetch_all(
+                conn,
+                "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
+                (finding_ids,),
+            )
+            for ev in all_evidence:
+                evidence_map.setdefault(ev["finding_id"], []).append(ev)
+
+        for finding in findings:
+            evidence = evidence_map.get(finding["finding_id"], [])
+            finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
+            finding["blocked"] = bool(finding.get("blocked"))
+            finding["evidence"] = evidence
+            finding["medication_name"] = _extract_medication_name(
+                finding["trigger_conditions"],
+                reasoning_path=finding.get("reasoning_path"),
+                recommendation=finding.get("recommendation"),
+            )
+            finding["citation_summary"] = _build_citation_summary(evidence)
+            finding["conclusion_text"] = _build_conclusion_text(finding)
 
     audit = fetch_one(
         conn,
@@ -1109,6 +1222,8 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "started_at": run.get("started_at"),
         "ended_at": run.get("ended_at"),
         "duration_ms": run.get("duration_ms"),
+        "aggregated_findings_json": run.get("aggregated_findings_json"),
+        "missing_facts_raw_json": run.get("missing_facts_raw_json"),
         "findings": findings,
     }
     detail["doctor_report"] = _build_doctor_report(detail)

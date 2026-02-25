@@ -337,7 +337,7 @@ export default function ReviewDetailPage(): JSX.Element {
           <Empty description="暂无数据" />
         ) : (
           <Space direction="vertical" size={16} style={{ width: "100%" }}>
-            {detail.status === "failed" || (Array.isArray(detail.errors) && detail.errors.length > 0) ? (
+            {detail.status === "failed" ? (
               <Alert
                 type="error"
                 showIcon
@@ -347,6 +347,30 @@ export default function ReviewDetailPage(): JSX.Element {
                     ? JSON.stringify(detail.errors[0], null, 2)
                     : "流程执行失败，请重试。"
                 }
+              />
+            ) : detail.status === "blocked" ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="本次点评被阻断"
+                description={
+                  (() => {
+                    const first = Array.isArray(detail.errors) && detail.errors.length > 0 ? detail.errors[0] : null;
+                    if (first && typeof first === "object") {
+                      const msg = (first as Record<string, unknown>).message;
+                      if (typeof msg === "string" && msg.trim()) return msg;
+                      return JSON.stringify(first, null, 2);
+                    }
+                    return detail.overall_summary || "知识库文献未绑定或未就绪，请先完成绑定后重试。";
+                  })()
+                }
+              />
+            ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="本次点评包含告警"
+                description={JSON.stringify(detail.errors[0], null, 2)}
               />
             ) : null}
 
@@ -511,7 +535,14 @@ export default function ReviewDetailPage(): JSX.Element {
 
             <Divider style={{ margin: "8px 0" }}>Findings</Divider>
 
-            {(Array.isArray(detail.findings) ? detail.findings : []).length === 0 ? (
+            {detail.status === "blocked" ? (
+              <Alert
+                type="info"
+                showIcon
+                message="任务已阻断，结构化 findings 已隐藏"
+                description="请先完成知识库文献绑定并确保文献索引成功，再重新发起点评。"
+              />
+            ) : (Array.isArray(detail.findings) ? detail.findings : []).length === 0 ? (
               <Empty description="无 findings" />
             ) : (
               (Array.isArray(detail.findings) ? detail.findings : []).map((finding, index) => (

@@ -7,7 +7,11 @@ Verifies that when flags.blocked=True after retrieve_evidence:
 """
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 class TestBlockedKbRoute(unittest.TestCase):
