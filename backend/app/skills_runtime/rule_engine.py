@@ -584,6 +584,7 @@ def _run_compiled_skill_rules(
                     "related_medications": related_medications,
                     "finding_subject": subject,
                     "rule_id": rule_id,
+                    "review_type": review_type,
                 }
             )
             rule_index += 1
@@ -645,6 +646,7 @@ def run_rules(
                     "recommendation": "请上传包含完整病程、诊断、用药医嘱、检验和影像结果的病历后重试。",
                     "confidence_score": 0.45,
                     "focus_terms": common_focus_terms,
+                    "review_type": review_type,
                 }
             )
             continue
@@ -660,6 +662,7 @@ def run_rules(
                     "recommendation": "请上传包含明确医嘱/处方的病历后重试。",
                     "confidence_score": 0.45,
                     "focus_terms": common_focus_terms,
+                    "review_type": review_type,
                 }
             )
             continue
@@ -716,6 +719,7 @@ def run_rules(
                         [medication, "指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"] + common_focus_terms
                     )[:24],
                     "target_medication": medication,
+                    "review_type": review_type,
                 }
             )
     return findings

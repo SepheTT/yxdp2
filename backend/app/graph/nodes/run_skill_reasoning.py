@@ -277,6 +277,10 @@ def _run_legacy_fallback(
             False,
             skill_dsl_bundle=skill_dsl_bundle,
         )
+        # Defensive: ensure every finding has review_type
+        for f in findings:
+            if not f.get("review_type"):
+                f["review_type"] = review_type
         existing = state.get("findings") or []
         state["findings"] = existing + findings
     except Exception:
@@ -297,6 +301,11 @@ def _run_legacy_fallback_all(
             False,
             skill_dsl_bundle=skill_dsl_bundle,
         )
+        # Defensive: ensure every finding has review_type
+        primary_type = review_types[0] if review_types else "unknown"
+        for f in findings:
+            if not f.get("review_type"):
+                f["review_type"] = primary_type
         state["findings"] = findings
     except Exception:
         pass

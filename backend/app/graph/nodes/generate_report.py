@@ -124,6 +124,7 @@ def generate_report(state: GraphState) -> GraphState:
             "recommendation": "请检查上传病历是否完整，或点击「重跑」重新执行。",
             "confidence_score": 0.3,
             "evidence": [],
+            "review_type": (state.get("review_types") or ["unknown"])[0],
         }
         findings = [fallback_finding]
         state["findings"] = findings
