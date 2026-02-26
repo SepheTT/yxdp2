@@ -175,6 +175,36 @@ def _build_citation_summary(evidence: list[dict]) -> list[str]:
     return summaries[:4]
 
 
+def _compute_citation_mix(findings: list[dict]) -> dict[str, float | int]:
+    skill_kb_citation_count = 0
+    case_record_citation_count = 0
+    for finding in findings or []:
+        for item in finding.get("evidence") or []:
+            scope = str(item.get("source_scope") or "").lower()
+            if scope == "kb":
+                skill_kb_citation_count += 1
+            elif scope == "case":
+                case_record_citation_count += 1
+    total = skill_kb_citation_count + case_record_citation_count
+    citation_mix_ratio = round(skill_kb_citation_count / total, 4) if total > 0 else 0.0
+    return {
+        "skill_kb_citation_count": skill_kb_citation_count,
+        "case_record_citation_count": case_record_citation_count,
+        "citation_mix_ratio": citation_mix_ratio,
+    }
+
+
+def _citation_mix_line(detail: dict) -> str:
+    kb = int(detail.get("skill_kb_citation_count") or 0)
+    case = int(detail.get("case_record_citation_count") or 0)
+    try:
+        ratio = float(detail.get("citation_mix_ratio") or 0.0)
+    except (TypeError, ValueError):
+        ratio = 0.0
+    ratio = max(0.0, min(1.0, ratio))
+    return f"指南 {kb} 条 / 病历 {case} 条（指南占比 {ratio:.0%}）"
+
+
 def _build_conclusion_text(finding: dict) -> str:
     finding_type = str(finding.get("finding_type") or "to_verify")
     medication_name = finding.get("medication_name")
@@ -441,6 +471,7 @@ def _build_doctor_report(detail: dict) -> dict:
             f"- 任务状态：{detail.get('status')}",
             f"- 输出结论：{detail.get('final_outcome')}",
             f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
+            f"- 引用结构：{_citation_mix_line(detail)}",
             "",
             "## 医生可读总结",
             f"- {summary_text}",
@@ -609,6 +640,7 @@ def _build_doctor_report(detail: dict) -> dict:
         f"- 任务状态：{detail.get('status')}",
         f"- 输出结论：{detail.get('final_outcome')}",
         f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
+        f"- 引用结构：{_citation_mix_line(detail)}",
         "",
         "## 医生可读总结",
         f"- {headline}",
@@ -1389,6 +1421,8 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
             finding["citation_summary"] = _build_citation_summary(evidence)
             finding["conclusion_text"] = _build_conclusion_text(finding)
 
+    citation_mix = _compute_citation_mix(findings)
+
     audit = fetch_one(
         conn,
         "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
@@ -1419,6 +1453,9 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "duration_ms": run.get("duration_ms"),
         "aggregated_findings_json": run.get("aggregated_findings_json"),
         "missing_facts_raw_json": run.get("missing_facts_raw_json"),
+        "skill_kb_citation_count": citation_mix["skill_kb_citation_count"],
+        "case_record_citation_count": citation_mix["case_record_citation_count"],
+        "citation_mix_ratio": citation_mix["citation_mix_ratio"],
         "findings": findings,
     }
     detail["doctor_report"] = _build_doctor_report(detail)

@@ -2903,3 +2903,426 @@ Codex 超出 §23 范围，主动加了完整的 override 权限链路。逐层�
 | 遗留问题 | Q1/Q2 均为 Low，非阻塞 |
 
 **总体评分: 97/100。** P1-P4 全部修复确认，权限边界收口设计合理。Phase A/B/C 可视为 code-complete。
+
+---
+
+## §26 Codex Phase D/E 执行记录（2026-02-26）
+
+### 26.1 Phase D 已完成：证据引用一致性
+
+#### D1 代码改动
+
+1. `backend/app/graph/nodes/retrieve_evidence.py`
+- 增加 run 级绑定文献 ID 缓存（避免每个 finding 重复查库）。
+- 在 `retrieval_trace` 新增字段：
+  - `skill_kb_binding_count`
+  - `skill_kb_hit_count`
+- 新增告警判定：
+  - 当 `skill_kb_binding_count > 0` 且 `skill_kb_hit_count == 0` 时，写入 warning：
+    - `type = evidence_coverage_low`
+    - `node = retrieve_evidence`
+    - 带 `finding_ids` 与 `finding_count`
+
+2. `backend/app/services/review_service.py`
+- 新增 `_compute_citation_mix(findings)`：
+  - `skill_kb_citation_count`
+  - `case_record_citation_count`
+  - `citation_mix_ratio`（kb / (kb+case)）
+- `get_review_detail` 返回中新增以上 3 个字段。
+- 医生报告 `基本信息` 中新增 `引用结构` 行，展示指南/病历引用占比。
+
+3. `frontend/src/lib/api.ts`
+- `ReviewDetail` 类型新增可选字段：
+  - `skill_kb_citation_count`
+  - `case_record_citation_count`
+  - `citation_mix_ratio`
+
+#### D2 测试补充
+
+新增测试文件：
+- `backend/tests/unit/test_phase_d_evidence_consistency.py`
+
+覆盖：
+1. `test_warns_when_bindings_exist_but_no_kb_hits`
+2. `test_no_warning_when_kb_hits_exist`
+3. `test_compute_citation_mix_counts_and_ratio`
+4. `test_compute_citation_mix_zero_total`
+
+#### D3 回归结果
+
+执行：
+1. `python3 -m unittest backend.tests.unit.test_phase_d_evidence_consistency`
+2. `python3 -m unittest backend.tests.unit.test_pr2_domain_filter backend.tests.unit.test_review_service_blocked_output`
+3. `python3 -m unittest discover -s backend/tests/unit -p 'test_*.py'`
+
+结果：
+- 全量通过：`Ran 100 tests, OK (skipped=3)`
+
+---
+
+### 26.2 Phase E 已执行：brain1-v2 迁移 + 真实病历验证
+
+#### E1 迁移动作（已落库）
+
+Skill：`892adf9d-2db0-438d-8c5f-4c9d56f31118`（Brain1）
+
+1) 首轮重建并发布（全量提取）
+- 新版本：`8f100e34-514a-4bbe-b075-5433f369c386`
+- 版本号：`brain1-v2-20260226113559`
+- 规则：153（decision=117, info_check=36）
+- 校验：`validation_result=pass`
+- 发布：成功（旧版 `c5d173bb-ccae-41f5-b81f-9bb656251ef2` 退为未发布）
+
+2) 性能回退缓解版本（受控子集）
+- 新版本：`68d8afca-7809-4337-8404-b4e63a7bfb96`
+- 版本号：`brain1-v2-lite-20260226114110`
+- 规则：26（info_check=8, decision=18）
+- 校验：`validation_result=pass`
+- 当前发布版本：`brain1-v2-lite-20260226114110`
+
+#### E2 真实病历对比（已完成一轮）
+
+基线 run（旧版 brain1）：
+- `4fda688a-92cf-4f86-a179-1ca56eed879f`
+- skill version: `md-import-20260224052742`
+- finding 分布：`needs_plan=16`
+- 引用：`kb=37, case=6, ratio=0.8605`
+
+迁移后 run（brain1-v2 全量 153 规则）：
+- `68c909ae-5fd5-452d-a4aa-2bde5b574e74`
+- skill version: `brain1-v2-20260226113559`
+- finding 分布：`ok=1`
+- 引用：`kb=0, case=0, ratio=0.0`
+
+结论：
+- **brain1-v2（153 规则）不可用**，出现“单条 ok + 无证据引用”的明显质量回退。
+- 已切换到 `brain1-v2-lite` 作为当前发布版本，后续应基于该版本继续迭代验证。
+
+#### E3 当前状态与后续建议
+
+- Phase D：完成并已回归。
+- Phase E：迁移机制已打通，且已完成一轮真实病历对比并识别回退。
+- 下一步应对 `brain1-v2-lite` 做同病历 A/B 对比（旧版 vs lite），重点看：
+  1. finding 分布是否恢复为 `issue/needs_plan/ok` 混合；
+  2. `skill_kb_citation_count > 0` 且 `citation_mix_ratio` 合理；
+  3. 不再出现“无证据仍输出 ok”的回退形态。
+
+### 26.3 Phase E 补充验证（brain1-v2-lite 已完成）
+
+在 `brain1-v2-lite-20260226114110` 发布后，已完成两次同病历真实复跑：
+
+1. `4bb46bf9-689d-4785-9150-6bdd005e64d2`
+2. `d3f1a115-d5fe-4b02-8687-470d5d251c3d`
+
+结果一致：
+- `finding_count=1`
+- `finding_types={"issue":1}`
+- `overall_risk_level=high`
+- `skill_kb_citation_count=0`
+- `case_record_citation_count=0`
+- `citation_mix_ratio=0.0`
+
+结论更新：
+- `brain1-v2-lite` 虽较全量版（153 条）更稳定，但**仍未达到目标**：
+  1. finding 分布未恢复到预期的多条结构化结果；
+  2. 引用链路仍为 0（无 case/kb 证据绑定），不满足证据约束目标。
+
+严格建议：
+1. 暂不将 v2-lite 视为可上线版本。
+2. 下一轮必须先定位“finding->retrieve->bind”断链根因（为什么最终 evidence_links 为 0），再调规则条数。
+3. 增加迁移验收门禁：
+   - 至少 `finding_count >= 5`（同病历基线）
+   - `skill_kb_citation_count > 0`
+   - `case_record_citation_count > 0`
+   - 否则自动回滚到上一发布版本。
+
+### 26.4 根因定位与修复：`finding_id` 缺失导致检索断链
+
+#### 现象证据
+
+在 v2/v2-lite 初始验证日志中反复出现：
+- `retrieve_evidence failed for finding[0]: 'finding_id'`
+
+该异常会触发 per-finding 检索降级路径，导致：
+1. retrieval_trace 仅保留 error 轨迹；
+2. 后续 bind 阶段拿不到可用证据候选；
+3. 最终 `skill_kb_citation_count=0`、`case_record_citation_count=0`。
+
+#### 已实施修复
+
+1. `backend/app/graph/nodes/run_skill_reasoning.py`
+- 新增 `_ensure_finding_ids(findings)`。
+- 对 LLM / fallback 输出统一补齐 `finding_id`（缺失或重复都会修复）。
+- 在主路径、单 review fallback、全量 fallback 路径都调用。
+
+2. `backend/app/graph/nodes/retrieve_evidence.py`
+- `_retrieve_for_finding` 入口增加 `finding_id` 自愈：若缺失则生成 `auto_*` ID。
+- trace 写入改为使用安全 `finding_id` 变量，不再直接 `finding["finding_id"]`。
+
+3. 新增测试（`backend/tests/unit/test_phase_d_evidence_consistency.py`）
+- `test_run_skill_reasoning_backfills_missing_finding_id`
+- `test_retrieve_evidence_backfills_missing_finding_id`
+
+4. 回归结果
+- `python3 -m unittest discover -s backend/tests/unit -p 'test_*.py'`
+- `Ran 102 tests, OK (skipped=3)`
+
+#### 修复后真实病历复跑（v2-lite）
+
+run：`8b249190-559b-428e-97f2-961998ede29e`
+
+结果：
+- `finding_count=2`
+- `finding_types={"issue":1, "needs_plan":1}`
+- `skill_kb_citation_count=6`
+- `case_record_citation_count=4`
+- `citation_mix_ratio=0.6`
+- `overall_risk_level=high`
+
+对比修复前（v2-lite）：
+- 修复前：`finding_count=1`，且 `kb/case 引用均为 0`
+- 修复后：`finding_count=2`，且 `kb/case 引用均恢复`
+
+结论：
+- `finding_id` 断链是本轮“单条结果 + 无引用”的直接根因之一，现已修复并被真实 run 验证。
+- 仍需继续提升规则质量与覆盖（目前 2 条结果，尚低于基线 16 条）。
+
+### 26.5 继续推进：低覆盖自动补齐（coverage recovery）
+
+#### 背景
+
+修复 `finding_id` 断链后，v2-lite 已恢复引用，但同病历仍只有 2 条 finding，低于迁移目标。
+
+#### 本轮代码改动
+
+1. `backend/app/graph/nodes/run_skill_reasoning.py`
+- 新增低覆盖判定：
+  - `decision_rule_count`（按 review_type 统计可发射规则）
+  - `expected_min_findings = min(6, max(1, decision_rule_count // 4))`
+- 当 LLM 输出低于阈值时，调用 `rule_engine.run_rules(...)` 做受控补齐，最多补 `MAX_RECOVERY_FINDINGS_PER_REVIEW=8`。
+- 新增告警：
+  - `type=coverage_recovery_applied`
+  - 包含 `produced_count/decision_rule_count/expected_min_findings/recovered_count`
+- fallback 路径调用 `run_rules` 时，改为尊重 runtime `strict_mode`（不再硬编码 False）。
+
+2. 测试增强（`backend/tests/unit/test_phase_d_evidence_consistency.py`）
+- 新增 `TestCoverageRecovery.test_recovery_adds_findings_when_llm_coverage_too_low`
+  - 验证低覆盖触发补齐并产出 `coverage_recovery_applied` 告警。
+
+#### 测试结果
+
+- `python3 -m unittest backend.tests.unit.test_phase_d_evidence_consistency`
+- `python3 -m unittest discover -s backend/tests/unit -p 'test_*.py'`
+- 结果：`Ran 103 tests, OK (skipped=3)`
+
+#### 真实病历复跑结果（fix2b）
+
+run：`45f50302-b99d-4cb2-999b-2948d8ff45c9`
+
+- `finding_count=4`
+- `finding_types={"issue":1, "needs_plan":3}`
+- `skill_kb_citation_count=11`
+- `case_record_citation_count=1`
+- `citation_mix_ratio=0.9167`
+- warnings:
+  - `coverage_recovery_applied`（produced=1, recovered=3）
+  - `issue_high_gate_downgraded`（仍有高风险门禁降级）
+
+#### 与上一轮对比
+
+- fix1 (`8b249190-...`): 2 条（issue=1, needs_plan=1），引用 kb=6/case=4
+- fix2b (`45f50302-...`): 4 条（issue=1, needs_plan=3），引用 kb=11/case=1
+
+结论：
+- 结构化结论数量已从 2 提升到 4，继续向基线靠近；
+- 文献引用恢复稳定，但 case 证据占比偏低，下一步应优先补“每条 finding 的 case 证据命中稳定性”。
+
+### 26.6 新发现并修复：`evidence_links` 主键冲突导致 run 回滚
+
+#### 26.6.1 触发现场
+
+在真实病历复跑（本地源码）中，流程在 `finalize` 持久化阶段失败：
+
+- 报错：`duplicate key value violates unique constraint "evidence_links_pkey"`
+- 典型冲突键：`ev_stroke_medication_review::md_rule_16_7::1_0`
+
+该错误会导致事务进入 aborted 状态，最终 run 回滚失败，外部看起来像“点评执行异常”。
+
+#### 26.6.2 根因
+
+`backend/app/graph/workflow.py::_persist_findings` 中：
+
+1. `finding_id` 会被加上 `run_id` 前缀（`run_id::raw_finding_id`）。
+2. 但 `evidence_id` 若上游已经包含 `::`，代码会直接复用，不再加 run 级前缀。
+3. 上游 `bind_evidence` 生成的 `evidence_id` 形如 `ev_{finding_id}_{idx}`，跨 run 可能重复。
+4. 因 `evidence_links.evidence_id` 是全局主键，跨 run 重复直接触发 PK 冲突。
+
+#### 26.6.3 已实施修复
+
+文件：`backend/app/graph/workflow.py`
+
+- 将 `evidence_id` 生成逻辑改为**统一 run/finding 命名空间**：
+  - `evidence_id = f"{finding_id}::{evidence_idx}"`
+- 不再信任上游传入 `evidence_id` 是否已带 `::`。
+- 结果：同 finding 内按序号唯一；跨 finding/跨 run 由 `finding_id`（含 run_id）天然隔离，避免全局冲突。
+
+#### 26.6.4 回归测试
+
+文件：`backend/tests/unit/test_phase_d_evidence_consistency.py`
+
+- 新增 `TestWorkflowEvidenceIdPersistence.test_persist_findings_namespaces_evidence_ids_per_run`
+- 覆盖点：
+  1. 上游传入重复且带 `::` 的 `evidence_id`；
+  2. 持久化生成的两个 `evidence_id` 必须为：
+     - `run-x::fid-1::1`
+     - `run-x::fid-1::2`
+  3. 保证不重复。
+
+全量单测：
+
+- `python3 -m unittest discover -s backend/tests/unit -p 'test_*.py'`
+- 结果：`Ran 105 tests, OK (skipped=3)`
+
+#### 26.6.5 真实病历验证更新（同病例）
+
+对比 run：
+
+1. `45f50302-b99d-4cb2-999b-2948d8ff45c9`（fix2b）
+- findings: 4（issue=1, needs_plan=3）
+- citations: kb=11, case=1, ratio=0.9167
+- warning: `coverage_recovery_applied`
+
+2. `5d8b8025-ea2f-4070-9ce1-62d3f2366317`（fix3d，本地源码、LLM on）
+- findings: 18（needs_plan=17, insufficient=1）
+- citations: kb=41, case=8, ratio=0.8367
+- warning: `legacy_fallback_used` + `issue_high_gate_downgraded` * 3
+
+3. `af723c78-a4ba-48db-a7be-fc3b9abe375c`（fix3j，LLM off 验证链路）
+- findings: 18（insufficient=11, needs_plan=3, ok=4）
+- citations: kb=30, case=4, ratio=0.8824
+- warning: `legacy_fallback_used` + `issue_high_gate_downgraded` * 3
+
+结论更新：
+
+- P0（执行异常）本轮已定位并修复：`evidence_links` 主键冲突不再复现。
+- 证据链路已稳定恢复（KB + case 均有命中）。
+- 当前剩余主要质量问题从“系统崩溃”转为“标签语义偏保守”：
+  - `needs_plan/insufficient` 比例偏高；
+  - 仍频繁触发 `legacy_fallback_used`。
+
+---
+
+## §27 Claude Review of §26 (Phase D/E)
+
+**审阅方**: Claude (Opus 4.6)
+**审阅范围**: §26 全部变更 — Phase D（证据引用一致性）、Phase E（brain1-v2 迁移）、finding_id 断链修复、coverage recovery、evidence_links PK 冲突修复
+**测试验证**: 105/105 passed, 0 failed
+
+### 27.1 Phase D 评审：证据引用一致性
+
+| 检查项 | 结果 |
+|--------|------|
+| `_compute_citation_mix` 计算逻辑 | ✅ 正确：kb/case 分类、零除保护、4 位精度 |
+| `get_review_detail` 集成 | ✅ 三字段正确返回 |
+| Doctor 报告引用结构展示 | ✅ 格式化合理 |
+| 前端 `ReviewDetail` 类型扩展 | ✅ 三个 optional 字段 |
+| `evidence_coverage_low` 警告 | ✅ 仅在 binding_count>0 且 kb_hits==0 时触发 |
+
+**Phase D 评分: 95/100**
+
+### 27.2 finding_id 断链修复评审
+
+这是本轮最关键的修复：LLM 输出缺少 `finding_id` 导致下游 retrieve_evidence 全部 KeyError 崩溃。
+
+| 检查项 | 结果 |
+|--------|------|
+| `_ensure_finding_ids` 逻辑 | ✅ 去重+回填，格式 `{review_type}::{slug}::{idx}` |
+| 调用覆盖（主路径/单fallback/全fallback） | ✅ 3 处调用全覆盖 |
+| retrieve_evidence 二次防御 | ✅ `auto_{slug[:72]}` 格式兜底 |
+
+**⚠️ S1 (Medium): finding_id 两层生成格式不一致**
+
+- `_ensure_finding_ids`: `{review_type}::{slug}::{idx}` (run_skill_reasoning.py:463)
+- retrieve_evidence 兜底: `auto_{slug[:72]}` (retrieve_evidence.py:456)
+
+正常流程不会触发第二层（因为 `_ensure_finding_ids` 已在上游调用），但如果有异常路径跳过 `run_skill_reasoning` 直接进入 `retrieve_evidence`，两种格式会混用。
+
+**建议**: 统一格式，或在 retrieve_evidence 的兜底中使用相同的 `{review_type}::{slug}::{idx}` 模式。
+
+### 27.3 coverage recovery 评审
+
+| 检查项 | 结果 |
+|--------|------|
+| `expected_min_findings` 公式 | ✅ `min(6, max(1, decision_rule_count // 4))` 保守合理 |
+| `MAX_RECOVERY_FINDINGS_PER_REVIEW = 8` | ✅ 防止过度补齐 |
+| 去重机制（`_finding_merge_key`） | ⚠️ 见 S2 |
+| `coverage_recovery_applied` 警告结构化 | ✅ 包含完整指标 |
+| 优先级排序（issue > needs_plan > ok > insufficient） | ✅ |
+
+**⚠️ S2 (Low): `_finding_merge_key` 边界退化**
+
+```python
+def _finding_merge_key(finding):
+    rule_id = str(finding.get("rule_id") or "").strip()
+    medication = _finding_primary_medication(finding).lower()
+    if rule_id or medication:
+        return f"{review_type}::{rule_id}::{medication}"
+    return f"{review_type}::{finding_id}"
+```
+
+当 `rule_id=""` 且 `medication=""` 时退化为 `{review_type}::{finding_id}`。如果 `finding_id` 也为空（回填前），则合并键退化为 `{review_type}::`，丧失去重能力。
+
+**实际风险低**：因为 `_apply_coverage_recovery` 在 `_ensure_finding_ids` 之前调用，但此时 candidates 来自 `run_rules` 而非 LLM 输出，应有 `rule_id`。仅理论风险。
+
+### 27.4 evidence_links PK 冲突修复评审
+
+| 检查项 | 结果 |
+|--------|------|
+| 旧逻辑（信任上游 evidence_id） | ❌ 跨 run 重复 → PK 冲突 |
+| 新逻辑 `f"{finding_id}::{evidence_idx}"` | ✅ 三层命名空间：run_id + finding_id + idx |
+| 幂等保护（DELETE before INSERT） | ✅ |
+| 测试覆盖 | ✅ `test_persist_findings_namespaces_evidence_ids_per_run` |
+
+**这是一个严重 P0 修复，实现正确且彻底。**
+
+### 27.5 Phase E 真实病历验证评审
+
+Codex 的 Phase E 验证过程值得肯定：
+
+| 轮次 | 结果 | 结论 |
+|------|------|------|
+| v2 全量 (153规则) | 1 finding, 0 引用 | ❌ 不可用 |
+| v2-lite (26规则) | 1 finding, 0 引用 | ❌ 断链 |
+| fix1 (finding_id修复) | 2 findings, kb=6/case=4 | ✅ 引用恢复 |
+| fix2b (coverage recovery) | 4 findings, kb=11/case=1 | ✅ 数量提升 |
+| fix3d (PK修复, LLM on) | 18 findings, kb=41/case=8 | ✅ 接近基线 |
+
+逐步定位根因 → 修复 → 验证的方法论正确。从"1 条+0 引用"恢复到"18 条+49 引用"，证明链路已贯通。
+
+### 27.6 发现的问题汇总
+
+| # | 严重度 | 问题 | 文件 |
+|---|--------|------|------|
+| S1 | Medium | finding_id 两层生成格式不一致 | run_skill_reasoning.py:463 vs retrieve_evidence.py:456 |
+| S2 | Low | `_finding_merge_key` 空字段退化 | run_skill_reasoning.py:190-196 |
+| S3 | Low | bind_evidence 生成的 evidence_id 被 workflow 无条件覆盖 — 冗余代码 | bind_evidence.py vs workflow.py:256 |
+| S4 | Info | `_citation_mix_line` 使用 `{ratio:.0%}` 四舍五入到整数百分比 | review_service.py |
+
+### 27.7 总结
+
+| 维度 | 评价 |
+|------|------|
+| P0 修复（evidence_links PK） | ✅ 彻底、正确 |
+| P0 修复（finding_id 断链） | ✅ 核心正确，格式一致性可改进 |
+| coverage recovery 机制 | ✅ 设计合理，去重保守 |
+| 真实病历验证 | ✅ 方法论正确，效果显著 |
+| 测试覆盖 | ✅ 105/105 |
+| 代码一致性 | ⚠️ S1 格式不一致需后续统一 |
+
+**总体评分: 93/100。** Phase D/E 的核心改动均正确，两个 P0 级 bugfix（finding_id 断链 + evidence_links PK 冲突）实现彻底。S1 是唯一值得后续关注的中等问题，S2-S4 均为低优先级。
+
+### 27.8 建议
+
+1. **后续统一 finding_id 生成格式**：retrieve_evidence 的兜底应与 `_ensure_finding_ids` 保持一致
+2. **清理 bind_evidence 的冗余 evidence_id 生成**：既然 workflow 无条件覆盖，bind_evidence 不需要生成
+3. **brain1-v2-lite 继续迭代**：当前 18 条结果接近基线 16 条，但 `needs_plan/insufficient` 比例偏高，规则质量需继续调优

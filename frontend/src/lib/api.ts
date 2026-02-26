@@ -121,6 +121,9 @@ export type ReviewDetail = {
   started_at?: string | null;
   ended_at?: string | null;
   duration_ms?: number | null;
+  skill_kb_citation_count?: number;
+  case_record_citation_count?: number;
+  citation_mix_ratio?: number;
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
 };

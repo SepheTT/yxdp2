@@ -250,10 +250,10 @@ class ReviewWorkflow:
                 ),
             )
 
-            for evidence in item.get("evidence", []):
-                evidence_id = evidence.get("evidence_id", str(uuid.uuid4()))
-                if "::" not in evidence_id:
-                    evidence_id = f"{finding_id}::{evidence_id}"
+            for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
+                # Always namespace evidence IDs with persisted finding_id.
+                # Upstream evidence_id may already contain "::" and can collide across runs.
+                evidence_id = f"{finding_id}::{evidence_idx}"
                 execute(
                     self.conn,
                     """

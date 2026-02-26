@@ -5,6 +5,7 @@ Falls back to the legacy rule_engine when LLM is unavailable.
 """
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -60,6 +61,7 @@ def _group_rules_by_med_group(rules: list[dict]) -> dict[str | None, list[dict]]
 
 
 MAX_RULES_PER_LLM_CALL = 8
+MAX_RECOVERY_FINDINGS_PER_REVIEW = 8
 
 
 def _split_large_groups(groups: dict[str | None, list[dict]], max_per_call: int = MAX_RULES_PER_LLM_CALL) -> list[tuple[str, list[dict]]]:
@@ -90,6 +92,25 @@ def _reason_one_group(
     }
     result, meta = llm_skill_reasoning(context)
     return result.get("findings") or [], meta
+
+
+def _decision_rule_count(rules: list[dict[str, Any]]) -> int:
+    count = 0
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("emits_finding") is False:
+            continue
+        if str(rule.get("rule_type") or "").lower() == "info_check":
+            continue
+        count += 1
+    return count
+
+
+def _expected_min_findings(decision_rule_count: int) -> int:
+    if decision_rule_count <= 0:
+        return 0
+    return min(6, max(1, decision_rule_count // 4))
 
 
 _RULE_META_KEYS = (
@@ -142,6 +163,126 @@ def _postprocess_finding(
     return finding["trigger_conditions"].get("emits_finding") is not False
 
 
+def _finding_primary_medication(finding: dict[str, Any]) -> str:
+    direct = str(finding.get("target_medication") or "").strip()
+    if direct:
+        return direct
+    meds = finding.get("target_medications") or []
+    if isinstance(meds, list):
+        for item in meds:
+            value = str(item or "").strip()
+            if value:
+                return value
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        trigger_meds = trigger.get("target_medications") or []
+        if isinstance(trigger_meds, list):
+            for item in trigger_meds:
+                value = str(item or "").strip()
+                if value:
+                    return value
+        med_text = str(trigger.get("target_medication_text") or "").strip()
+        if med_text:
+            return med_text
+    return ""
+
+
+def _finding_merge_key(finding: dict[str, Any]) -> str:
+    review_type = str(finding.get("review_type") or "")
+    rule_id = str(finding.get("rule_id") or "").strip()
+    medication = _finding_primary_medication(finding).lower()
+    if rule_id or medication:
+        return f"{review_type}::{rule_id}::{medication}"
+    return f"{review_type}::{str(finding.get('finding_id') or '').strip()}"
+
+
+def _apply_coverage_recovery(
+    *,
+    state: GraphState,
+    review_type: str,
+    decision_count: int,
+    produced_count: int,
+    all_findings: list[dict[str, Any]],
+    patient_facts: dict[str, Any],
+    skill_dsl_bundle: dict[str, dict[str, Any]],
+) -> int:
+    expected_min = _expected_min_findings(decision_count)
+    if expected_min <= 0 or produced_count >= expected_min:
+        return 0
+
+    strict_mode = bool((state.get("runtime_options") or {}).get("strict_mode", True))
+    try:
+        from app.skills_runtime.rule_engine import run_rules
+
+        candidates = run_rules(
+            [review_type],
+            patient_facts,
+            strict_mode,
+            skill_dsl_bundle=skill_dsl_bundle,
+        )
+    except Exception as exc:  # noqa: BLE001
+        state.setdefault("warnings", []).append(
+            {
+                "node": "run_skill_reasoning",
+                "type": "coverage_recovery_failed",
+                "review_type": review_type,
+                "reason": f"{type(exc).__name__}: {str(exc)[:180]}",
+            }
+        )
+        return 0
+
+    existing_keys = {
+        _finding_merge_key(item)
+        for item in all_findings
+        if str(item.get("review_type") or "") == review_type
+    }
+
+    def _priority(item: dict[str, Any]) -> tuple[int, int]:
+        finding_type = str(item.get("finding_type") or "").lower()
+        risk = str(item.get("risk_level") or "").lower()
+        type_rank = {
+            "issue": 0,
+            "unreasonable": 0,
+            "needs_plan": 1,
+            "to_verify": 1,
+            "ok": 2,
+            "reasonable": 2,
+            "insufficient": 3,
+            "insufficient_info": 3,
+        }.get(finding_type, 4)
+        risk_rank = {"high": 0, "medium": 1, "low": 2}.get(risk, 3)
+        return type_rank, risk_rank
+
+    added = 0
+    for raw in sorted(candidates, key=_priority):
+        item = dict(raw or {})
+        item["review_type"] = review_type
+        key = _finding_merge_key(item)
+        if key in existing_keys:
+            continue
+        all_findings.append(item)
+        existing_keys.add(key)
+        added += 1
+        if produced_count + added >= expected_min:
+            break
+        if added >= MAX_RECOVERY_FINDINGS_PER_REVIEW:
+            break
+
+    if added > 0:
+        state.setdefault("warnings", []).append(
+            {
+                "node": "run_skill_reasoning",
+                "type": "coverage_recovery_applied",
+                "review_type": review_type,
+                "produced_count": produced_count,
+                "decision_rule_count": decision_count,
+                "expected_min_findings": expected_min,
+                "recovered_count": added,
+            }
+        )
+    return added
+
+
 def run_skill_reasoning(state: GraphState) -> GraphState:
     """Evaluate patient facts against Skill rules using LLM reasoning.
 
@@ -160,6 +301,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         return state
 
     all_findings: list[dict[str, Any]] = []
+    produced_by_review: dict[str, int] = {}
+    decision_rules_by_review: dict[str, int] = {}
     missing_facts: list[str] = list(state.get("missing_facts") or [])
     missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
@@ -170,6 +313,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         if not isinstance(rules, list) or not rules:
             # No Skill rules for this review type — skip LLM reasoning
             continue
+        decision_rules_by_review[review_type] = _decision_rule_count(rules)
+        produced_by_review.setdefault(review_type, 0)
 
         # Build rule lookup table for metadata propagation
         rules_by_id = {str(r.get("rule_id", "")): r for r in rules if r.get("rule_id")}
@@ -193,6 +338,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                     rm = rules_by_id.get(str(finding.get("rule_id", "")))
                     if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                         all_findings.append(finding)
+                        produced_by_review[review_type] = produced_by_review.get(review_type, 0) + 1
                     else:
                         _collect_non_emitting(finding, missing_facts, missing_facts_raw, checked_facts)
             except Exception as exc:
@@ -229,6 +375,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                             rm = rules_by_id.get(str(finding.get("rule_id", "")))
                             if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
                                 all_findings.append(finding)
+                                produced_by_review[review_type] = produced_by_review.get(review_type, 0) + 1
                             else:
                                 _collect_non_emitting(finding, missing_facts, missing_facts_raw, checked_facts)
                     except Exception as exc:
@@ -246,6 +393,20 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 )
 
     if all_findings:
+        for review_type, decision_count in decision_rules_by_review.items():
+            produced_count = int(produced_by_review.get(review_type) or 0)
+            added = _apply_coverage_recovery(
+                state=state,
+                review_type=review_type,
+                decision_count=decision_count,
+                produced_count=produced_count,
+                all_findings=all_findings,
+                patient_facts=patient_facts,
+                skill_dsl_bundle=skill_dsl_bundle,
+            )
+            if added:
+                produced_by_review[review_type] = produced_count + added
+        _ensure_finding_ids(all_findings)
         state["findings"] = all_findings
     elif not state.get("findings"):
         # Neither LLM nor fallback produced findings
@@ -291,6 +452,19 @@ def _collect_non_emitting(
             checked_facts[checkpoint] = conclusion
 
 
+def _ensure_finding_ids(findings: list[dict[str, Any]]) -> None:
+    seen: set[str] = set()
+    for idx, finding in enumerate(findings, start=1):
+        finding_id = str(finding.get("finding_id") or "").strip()
+        if not finding_id or finding_id in seen:
+            review_type = str(finding.get("review_type") or "review")
+            rule_id = str(finding.get("rule_id") or "rule")
+            slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", rule_id).strip("_") or "auto"
+            finding_id = f"{review_type}::{slug[:48]}::{idx}"
+        finding["finding_id"] = finding_id
+        seen.add(finding_id)
+
+
 def _run_legacy_fallback(
     state: GraphState,
     review_type: str,
@@ -304,10 +478,11 @@ def _run_legacy_fallback(
         from app.skills_runtime.rule_engine import run_rules
 
         skill_dsl_bundle = state.get("skill_dsl_bundle") or {}
+        strict_mode = bool((state.get("runtime_options") or {}).get("strict_mode", True))
         findings = run_rules(
             [review_type],
             patient_facts,
-            False,
+            strict_mode,
             skill_dsl_bundle=skill_dsl_bundle,
         )
         # Defensive: ensure every finding has review_type
@@ -315,7 +490,9 @@ def _run_legacy_fallback(
             if not f.get("review_type"):
                 f["review_type"] = review_type
         existing = state.get("findings") or []
-        state["findings"] = existing + findings
+        merged_findings = existing + findings
+        _ensure_finding_ids(merged_findings)
+        state["findings"] = merged_findings
         fallback_count = len(findings)
         _record_legacy_fallback_warning(
             state,
@@ -348,10 +525,11 @@ def _run_legacy_fallback_all(
         from app.skills_runtime.rule_engine import run_rules
 
         skill_dsl_bundle = state.get("skill_dsl_bundle") or {}
+        strict_mode = bool((state.get("runtime_options") or {}).get("strict_mode", True))
         findings = run_rules(
             review_types,
             patient_facts,
-            False,
+            strict_mode,
             skill_dsl_bundle=skill_dsl_bundle,
         )
         # Defensive: warn and skip findings that lack review_type
@@ -365,6 +543,7 @@ def _run_legacy_fallback_all(
                 })
             else:
                 valid_findings.append(f)
+        _ensure_finding_ids(valid_findings)
         state["findings"] = valid_findings
         fallback_count = len(valid_findings)
         counts: dict[str, int] = {}

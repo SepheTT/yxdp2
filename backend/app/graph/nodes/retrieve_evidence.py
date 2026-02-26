@@ -430,6 +430,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             return state
     # === End pre-flight ===
 
+    # Cache bound doc IDs once per run; avoid per-finding repeated DB queries.
+    selected_bound_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+    fallback_bound_doc_ids: list[str] = []
+    if not selected_bound_doc_ids:
+        fallback_bound_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+
     if retrieval_path == "pg_qdrant":
         index_case_chunks(
             run_id=str(state.get("run_id") or ""),
@@ -441,10 +447,19 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         finding: dict[str, Any],
     ) -> tuple[dict[str, Any], list[dict], dict]:
         """Retrieve evidence for a single finding. Returns (finding, selected_hits, trace_entry)."""
+        finding_id = str(finding.get("finding_id") or "").strip()
+        if not finding_id:
+            review_type = str(finding.get("review_type") or "review")
+            rule_id = str(finding.get("rule_id") or "rule")
+            finding_type = str(finding.get("finding_type") or "finding")
+            fallback = re.sub(r"[^a-zA-Z0-9_\u4e00-\u9fff]+", "_", f"{review_type}_{rule_id}_{finding_type}").strip("_")
+            finding_id = f"auto_{fallback[:72] or 'finding'}"
+            finding["finding_id"] = finding_id
+
         if finding.get("finding_type") in ("insufficient_info", "insufficient"):
             finding["_evidence_candidates"] = []
             return finding, [], {
-                "finding_id": finding.get("finding_id"),
+                "finding_id": finding_id,
                 "query": "",
                 "evidence_source": "skipped",
                 "candidate_chunk_ids": [],
@@ -500,14 +515,37 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             query = "病历 用药 诊断 检验 病程"
 
         f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
-        f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+        case_fallback_used = False
+        case_fallback_query = ""
+        if not f_case_hits:
+            fallback_terms: list[str] = []
+            if target_medication:
+                fallback_terms.extend(_medication_aliases(target_medication))
+            fallback_terms.extend(trigger_terms[:4])
+            fallback_terms.extend(focus_terms[:3])
+            fallback_terms.append("病历用药")
+            fallback_terms.append("病程记录")
+            case_fallback_query = " ".join(
+                _normalize_query_terms(fallback_terms, max_items=10, max_term_len=40)
+            ).strip()
+            if case_fallback_query and case_fallback_query != query:
+                fallback_hits = search_case_hybrid(
+                    run_id=str(state.get("run_id") or ""),
+                    query=case_fallback_query,
+                    top_k=24,
+                )
+                if fallback_hits:
+                    f_case_hits = fallback_hits
+                    case_fallback_used = True
+        f_kb_doc_ids = list(selected_bound_doc_ids)
         f_kb_scope = "selected_skills"
         if not f_kb_doc_ids:
-            f_kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+            f_kb_doc_ids = list(fallback_bound_doc_ids)
             if f_kb_doc_ids:
                 f_kb_scope = "all_bound_fallback"
             else:
                 f_kb_scope = "none"
+        f_kb_binding_count = len(f_kb_doc_ids)
         f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
         ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]
         hits, kb_noisy_filtered_count = _filter_noisy_kb_hits(ranked_hits)
@@ -580,11 +618,13 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
         }
         trace_entry = {
-            "finding_id": finding["finding_id"],
+            "finding_id": finding_id,
             "query": query,
             "evidence_source": evidence_source,
             "retrieval_path": retrieval_path,
             "kb_scope": f_kb_scope,
+            "skill_kb_binding_count": f_kb_binding_count,
+            "skill_kb_hit_count": len(f_kb_hits),
             "vector_backend": settings.vector_backend,
             "kb_noisy_filtered_count": kb_noisy_filtered_count,
             "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
@@ -609,6 +649,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "rerank_rationale": rerank_output.get("rationale", ""),
             "cross_domain_count": cross_domain_count,
             "domain_profile_confidence": dp.confidence if dp else None,
+            "case_fallback_used": case_fallback_used,
+            "case_fallback_query": case_fallback_query if case_fallback_used else "",
         }
         return finding, selected_hits, trace_entry
 
@@ -652,6 +694,33 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             finding, selected_hits, trace_entry = results_by_index[idx]
             state["findings"][idx] = finding
             trace.append(trace_entry)
+
+    if trace:
+        coverage_low_ids: list[str] = []
+        for item in trace:
+            source = str(item.get("evidence_source") or "").lower()
+            if source in {"skipped", "error"}:
+                continue
+            binding_count = int(item.get("skill_kb_binding_count") or 0)
+            kb_hits = int(item.get("skill_kb_hit_count") or 0)
+            if binding_count > 0 and kb_hits == 0:
+                fid = str(item.get("finding_id") or "").strip()
+                if fid:
+                    coverage_low_ids.append(fid)
+        if coverage_low_ids:
+            state.setdefault("warnings", []).append(
+                {
+                    "node": "retrieve_evidence",
+                    "type": "evidence_coverage_low",
+                    "severity": "medium",
+                    "message": (
+                        f"skill_kb_bindings>0 but skill_kb_hits=0 for "
+                        f"{len(coverage_low_ids)} findings"
+                    ),
+                    "finding_count": len(coverage_low_ids),
+                    "finding_ids": coverage_low_ids[:20],
+                }
+            )
 
     if not trace:
         state.setdefault("flags", {})["insufficient_info"] = True
