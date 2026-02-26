@@ -13,7 +13,7 @@ ReviewType = Literal[
 ]
 
 RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
-FinalOutcome = Literal["normal", "insufficient_info"]
+FinalOutcome = Literal["normal", "insufficient_info", "blocked"]
 FindingType = Literal[
     "issue", "needs_plan", "ok", "insufficient",
     # Legacy values kept for backward compatibility
@@ -34,6 +34,8 @@ class RuntimeOptions(BaseModel):
     evidence_detail_level: Literal["brief", "full"] = "full"
     allow_insufficient_judgement: bool = True
     allow_case_only: bool = False
+    strict_high_risk_gate: bool = True
+    cross_bucket_dedup: bool = True
     selected_skill_ids: list[str] = Field(default_factory=list)
 
 

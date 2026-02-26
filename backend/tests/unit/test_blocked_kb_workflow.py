@@ -41,6 +41,7 @@ class TestBlockedKbRoute(unittest.TestCase):
         self.assertIn("report", result)
         report = result["report"]
         self.assertEqual(report["status"], "blocked")
+        self.assertEqual(report["final_outcome"], "blocked")
         self.assertIn("知识库文献未绑定", report.get("overall_summary", ""))
         self.assertEqual(len(report.get("findings", [])), 0)
 

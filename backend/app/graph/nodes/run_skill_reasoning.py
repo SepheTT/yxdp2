@@ -301,12 +301,18 @@ def _run_legacy_fallback_all(
             False,
             skill_dsl_bundle=skill_dsl_bundle,
         )
-        # Defensive: ensure every finding has review_type
-        primary_type = review_types[0] if review_types else "unknown"
+        # Defensive: warn and skip findings that lack review_type
+        # (should not happen after M2 — run_rules now sets review_type)
+        valid_findings = []
         for f in findings:
             if not f.get("review_type"):
-                f["review_type"] = primary_type
-        state["findings"] = findings
+                state.setdefault("warnings", []).append({
+                    "node": "run_skill_reasoning",
+                    "message": f"finding {f.get('finding_id', '?')} missing review_type in fallback_all, skipped",
+                })
+            else:
+                valid_findings.append(f)
+        state["findings"] = valid_findings
     except Exception:
         pass
 

@@ -25,6 +25,34 @@ _INSUFFICIENT_INDICATORS = re.compile(
     r"(信息不足|无法判定|证据链不完整|缺乏.*依据|无法确定|缺失.*关键|缺少.*信息)"
 )
 
+# ── Label-text strong consistency gate (PR1-A) ──
+# Strong issue semantics that should NOT appear in needs_plan findings
+_STRONG_ISSUE_IN_NEEDS_PLAN = re.compile(
+    r"(判定不合理|判定为不合理|明确不合理|禁忌冲突|禁忌症冲突|明确不推荐|"
+    r"严重冲突|用药错误|方案错误|必须停用|立即停药)"
+)
+
+# Insufficient semantics that should NOT appear in issue findings
+_INSUFFICIENT_IN_ISSUE = re.compile(
+    r"(信息不足无法判定|无法判定|证据不足以定性|缺乏.*判定依据|"
+    r"现有信息不足|无法确定是否合理|尚无法判定)"
+)
+
+# Replacement map: strong issue wording → neutral wording for needs_plan
+_ISSUE_TO_NEUTRAL_MAP = [
+    ("判定为不合理", "存在潜在问题需进一步核实"),
+    ("判定不合理", "存在潜在问题需进一步核实"),
+    ("明确不合理", "存在潜在问题需进一步核实"),
+    ("禁忌症冲突", "可能存在禁忌相关问题"),
+    ("禁忌冲突", "可能存在禁忌相关问题"),
+    ("明确不推荐", "可能不推荐使用"),
+    ("严重冲突", "可能存在冲突"),
+    ("用药错误", "用药方案待核实"),
+    ("方案错误", "方案待核实"),
+    ("必须停用", "建议评估是否需要调整"),
+    ("立即停药", "建议评估是否需要调整"),
+]
+
 # Keywords that indicate a need for plan/supplement (→ compliant_incomplete)
 _NEEDS_PLAN_KEYWORDS = re.compile(
     r"(需补充|需明确|需完善|缺.*计划|缺.*方案|缺.*记录|缺.*随访|建议补充|建议明确|建议完善|未注明|"
@@ -242,6 +270,17 @@ def _enforce_evidence_constraint(finding: dict[str, Any]) -> None:
     finding["_no_evidence_spans"] = True
 
 
+def _sanitize_strong_issue_wording(finding: dict[str, Any]) -> None:
+    """Replace strong issue wording with neutral phrasing in needs_plan findings."""
+    for field in ("reasoning_path", "recommendation", "conclusion"):
+        text = finding.get(field, "")
+        if not text:
+            continue
+        for old, new in _ISSUE_TO_NEUTRAL_MAP:
+            text = text.replace(old, new)
+        finding[field] = text
+
+
 def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     """Detect and correct cases where reasoning says compliant but label says otherwise."""
     ft = finding.get("finding_type", "")
@@ -266,6 +305,26 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     if finding.get("finding_type") == "needs_plan":
         if _INSUFFICIENT_INDICATORS.search(combined_text):
             finding["_insufficient_indicator"] = True
+
+    # ── Label-text strong consistency gate (PR1-A) ──
+    ft = finding.get("finding_type", "")
+
+    # needs_plan with strong issue semantics → upgrade if has evidence, else sanitize wording
+    if ft == "needs_plan" and _STRONG_ISSUE_IN_NEEDS_PLAN.search(combined_text):
+        # R1: only evidence/evidence_links can trigger upgrade, NOT evidence_spans alone
+        has_evidence = bool(finding.get("evidence") or finding.get("evidence_links"))
+        if has_evidence:
+            finding["finding_type"] = "issue"
+            finding["_reclassified_from"] = "needs_plan"
+        else:
+            _sanitize_strong_issue_wording(finding)
+
+    # issue with insufficient semantics → downgrade to needs_plan
+    if finding.get("finding_type") == "issue" and _INSUFFICIENT_IN_ISSUE.search(combined_text):
+        finding["finding_type"] = "needs_plan"
+        finding["_reclassified_from"] = "issue"
+        if finding.get("risk_level") == "high":
+            finding["risk_level"] = "medium"
 
 
 def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:

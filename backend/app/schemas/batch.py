@@ -19,6 +19,9 @@ class BatchReviewRequest(BaseModel):
         "strict_mode": True,
         "evidence_detail_level": "full",
         "allow_insufficient_judgement": True,
+        "allow_case_only": False,
+        "strict_high_risk_gate": True,
+        "cross_bucket_dedup": True,
     })
 
 

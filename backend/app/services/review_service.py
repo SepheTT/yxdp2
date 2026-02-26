@@ -467,62 +467,72 @@ def _build_doctor_report(detail: dict) -> dict:
     # Prefer aggregated findings (post-dedup, capped, schema-validated) over raw
     import json as _json
     agg_json = detail.get("aggregated_findings_json")
+    used_aggregated = False
     if agg_json:
         try:
             raw_findings = list(_json.loads(agg_json))
+            used_aggregated = True
         except (ValueError, TypeError):
             raw_findings = list(detail.get("findings") or [])
     else:
         raw_findings = list(detail.get("findings") or [])
 
-    # --- dedupe_key aggregation ---
-    groups: dict[str, list[dict]] = {}
-    ungrouped: list[dict] = []
-    for f in raw_findings:
-        tc = f.get("trigger_conditions")
-        dk = tc.get("dedupe_key") if isinstance(tc, dict) else None
-        if dk:
-            groups.setdefault(str(dk), []).append(f)
-        else:
-            ungrouped.append(f)
-
     findings: list[dict] = []
-    for dk, members in groups.items():
-        if len(members) == 1:
-            merged = dict(members[0])
-        else:
-            # keep highest risk_level
-            best = min(members, key=lambda m: _RISK_RANK.get(str(m.get("risk_level") or "").lower(), 9))
-            merged = dict(best)
-            # merge evidence (up to 3)
-            all_evidence: list[dict] = []
-            seen_ev: set[str] = set()
-            for m in members:
-                for ev in (m.get("evidence") or []):
-                    ev_key = str(ev.get("quote_text") or "") + str(ev.get("doc_title") or "")
-                    if ev_key not in seen_ev:
-                        seen_ev.add(ev_key)
-                        all_evidence.append(ev)
-            merged["evidence"] = all_evidence[:3]
-            # merge recommendations (up to 3 bullets)
-            recs: list[str] = []
-            seen_recs: set[str] = set()
-            for m in members:
-                rec = str(m.get("recommendation") or "").strip()
-                if rec and rec not in seen_recs:
-                    seen_recs.add(rec)
-                    recs.append(rec)
-            merged["recommendation"] = "; ".join(recs[:3])
-        # map finding_type through canonical
-        raw_ft = str(merged.get("finding_type") or "").lower()
-        merged["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
-        findings.append(merged)
+    if used_aggregated:
+        # aggregated_findings_json is already post-dedup + capped, avoid re-aggregating.
+        for f in raw_findings:
+            item = dict(f)
+            raw_ft = str(item.get("finding_type") or "").lower()
+            item["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
+            findings.append(item)
+    else:
+        # --- dedupe_key aggregation ---
+        groups: dict[str, list[dict]] = {}
+        ungrouped: list[dict] = []
+        for f in raw_findings:
+            tc = f.get("trigger_conditions")
+            dk = tc.get("dedupe_key") if isinstance(tc, dict) else None
+            if dk:
+                groups.setdefault(str(dk), []).append(f)
+            else:
+                ungrouped.append(f)
 
-    for f in ungrouped:
-        ff = dict(f)
-        raw_ft = str(ff.get("finding_type") or "").lower()
-        ff["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
-        findings.append(ff)
+        for dk, members in groups.items():
+            if len(members) == 1:
+                merged = dict(members[0])
+            else:
+                # keep highest risk_level
+                best = min(members, key=lambda m: _RISK_RANK.get(str(m.get("risk_level") or "").lower(), 9))
+                merged = dict(best)
+                # merge evidence (up to 3)
+                all_evidence: list[dict] = []
+                seen_ev: set[str] = set()
+                for m in members:
+                    for ev in (m.get("evidence") or []):
+                        ev_key = str(ev.get("quote_text") or "") + str(ev.get("doc_title") or "")
+                        if ev_key not in seen_ev:
+                            seen_ev.add(ev_key)
+                            all_evidence.append(ev)
+                merged["evidence"] = all_evidence[:3]
+                # merge recommendations (up to 3 bullets)
+                recs: list[str] = []
+                seen_recs: set[str] = set()
+                for m in members:
+                    rec = str(m.get("recommendation") or "").strip()
+                    if rec and rec not in seen_recs:
+                        seen_recs.add(rec)
+                        recs.append(rec)
+                merged["recommendation"] = "; ".join(recs[:3])
+            # map finding_type through canonical
+            raw_ft = str(merged.get("finding_type") or "").lower()
+            merged["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
+            findings.append(merged)
+
+        for f in ungrouped:
+            ff = dict(f)
+            raw_ft = str(ff.get("finding_type") or "").lower()
+            ff["finding_type"] = _CANONICAL_TYPE.get(raw_ft, raw_ft)
+            findings.append(ff)
 
     counts = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
     for item in findings:
@@ -739,45 +749,159 @@ def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_typ
     return normalized
 
 
+def _find_selected_published_skill_for_review_type(conn: Any, review_type: str, selected_skill_ids: list[str]) -> dict | None:
+    if not selected_skill_ids:
+        return None
+    placeholders = ",".join("%s" for _ in selected_skill_ids)
+    return fetch_one(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               sv.skill_version_id, sv.version_label,
+               COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        LEFT JOIN (
+          SELECT skill_id, COUNT(1) AS bound_doc_count
+          FROM skill_kb_bindings
+          GROUP BY skill_id
+        ) kb ON kb.skill_id = s.skill_id
+        WHERE s.applicable_review_type = %s AND sv.is_published = 1
+          AND s.skill_id IN ({placeholders})
+        ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
+        LIMIT 1
+        """,
+        tuple([review_type, *selected_skill_ids]),
+    )
+
+
+def _find_auto_published_skill_for_review_type(conn: Any, review_type: str) -> dict | None:
+    return fetch_one(
+        conn,
+        """
+        SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               sv.skill_version_id, sv.version_label,
+               COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        LEFT JOIN (
+          SELECT skill_id, COUNT(1) AS bound_doc_count
+          FROM skill_kb_bindings
+          GROUP BY skill_id
+        ) kb ON kb.skill_id = s.skill_id
+        WHERE s.applicable_review_type = %s AND sv.is_published = 1
+        ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
+        LIMIT 1
+        """,
+        (review_type,),
+    )
+
+
+def _find_bound_doc_fallback_skill_for_review_type(conn: Any, review_type: str) -> dict | None:
+    return fetch_one(
+        conn,
+        """
+        SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               sv.skill_version_id, sv.version_label,
+               COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        JOIN (
+          SELECT skill_id, COUNT(1) AS bound_doc_count
+          FROM skill_kb_bindings
+          GROUP BY skill_id
+        ) kb ON kb.skill_id = s.skill_id
+        WHERE sv.is_published = 1 AND s.applicable_review_type = %s
+        ORDER BY kb.bound_doc_count DESC, sv.created_at DESC
+        LIMIT 1
+        """,
+        (review_type,),
+    )
+
+
+def _resolve_effective_skill_for_review_type(
+    conn: Any,
+    review_type: str,
+    selected_skill_ids: list[str],
+) -> tuple[dict | None, str]:
+    source = "auto"
+    row = _find_selected_published_skill_for_review_type(conn, review_type, selected_skill_ids)
+    if row:
+        source = "selected"
+    if not row:
+        row = _find_auto_published_skill_for_review_type(conn, review_type)
+    if not row:
+        return None, source
+
+    if source != "selected" and int(row.get("bound_doc_count") or 0) <= 0:
+        fallback = _find_bound_doc_fallback_skill_for_review_type(conn, review_type)
+        if fallback and int(fallback.get("bound_doc_count") or 0) > 0:
+            row = fallback
+            source = "bound_fallback"
+
+    return row, source
+
+
 def _assert_kb_bindings_ready(
     conn: Any,
     selected_skill_ids: list[str],
+    review_types: list[str],
     *,
     strict_mode: bool,
     allow_case_only: bool,
 ) -> None:
     """Fail fast when strict mode requires KB-bound skills but bindings are missing."""
-    if not selected_skill_ids or not strict_mode or allow_case_only:
+    if not strict_mode or allow_case_only:
         return
 
-    placeholders = ",".join("%s" for _ in selected_skill_ids)
-    rows = fetch_all(
-        conn,
-        f"""
-        SELECT s.skill_id, s.skill_name, COUNT(skb.binding_id) AS binding_count
-        FROM skills s
-        LEFT JOIN skill_kb_bindings skb ON skb.skill_id = s.skill_id
-        WHERE s.skill_id IN ({placeholders})
-        GROUP BY s.skill_id, s.skill_name
-        """,
-        tuple(selected_skill_ids),
-    )
+    if selected_skill_ids:
+        placeholders = ",".join("%s" for _ in selected_skill_ids)
+        rows = fetch_all(
+            conn,
+            f"""
+            SELECT s.skill_id, s.skill_name, COUNT(skb.binding_id) AS binding_count
+            FROM skills s
+            LEFT JOIN skill_kb_bindings skb ON skb.skill_id = s.skill_id
+            WHERE s.skill_id IN ({placeholders})
+            GROUP BY s.skill_id, s.skill_name
+            """,
+            tuple(selected_skill_ids),
+        )
 
-    missing: list[str] = []
-    for row in rows:
-        if int(row.get("binding_count") or 0) > 0:
+        missing_selected: list[str] = []
+        for row in rows:
+            if int(row.get("binding_count") or 0) > 0:
+                continue
+            skill_name = str(row.get("skill_name") or "").strip()
+            skill_id = str(row.get("skill_id") or "").strip()
+            if skill_name:
+                missing_selected.append(f"{skill_name}({skill_id})")
+            else:
+                missing_selected.append(skill_id)
+        if missing_selected:
+            raise ValueError(
+                "strict_mode 已开启，所选 skill 未绑定知识库文献："
+                + ", ".join(missing_selected)
+                + "。请先完成 skill-文献绑定后重试，或关闭严格模式。"
+            )
+
+    missing_by_review_type: list[str] = []
+    for review_type in review_types:
+        row, source = _resolve_effective_skill_for_review_type(conn, review_type, selected_skill_ids)
+        if not row:
+            missing_by_review_type.append(f"{review_type}: 未找到已发布 skill")
             continue
-        skill_name = str(row.get("skill_name") or "").strip()
+        if int(row.get("bound_doc_count") or 0) > 0:
+            continue
         skill_id = str(row.get("skill_id") or "").strip()
-        if skill_name:
-            missing.append(f"{skill_name}({skill_id})")
-        else:
-            missing.append(skill_id)
+        skill_name = str(row.get("skill_name") or "").strip()
+        label = f"{skill_name}({skill_id})" if skill_name else skill_id
+        missing_by_review_type.append(f"{review_type}: {label} 来源={source}")
 
-    if missing:
+    if missing_by_review_type:
         raise ValueError(
-            "strict_mode 已开启，所选 skill 未绑定知识库文献："
-            + ", ".join(missing)
+            "strict_mode 已开启，但存在 review_type 无可用知识库绑定 skill："
+            + "; ".join(missing_by_review_type)
             + "。请先完成 skill-文献绑定后重试，或关闭严格模式。"
         )
 
@@ -805,6 +929,7 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
+        payload.review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
@@ -875,6 +1000,7 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
+        payload.review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
@@ -967,6 +1093,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
+        payload.review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )

@@ -16,7 +16,26 @@ from app.schemas.reviews import AggregatedFindingItem
 
 logger = logging.getLogger(__name__)
 
-AGGREGATOR_VERSION = "v2.2.0"
+AGGREGATOR_VERSION = "v2.3.0"
+
+_MEDICATION_ALIASES: dict[str, list[str]] = {
+    "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
+    "氯吡格雷": ["氯吡格雷", "波立维", "clopidogrel"],
+    "替格瑞洛": ["替格瑞洛", "ticagrelor"],
+    "替罗非班": ["替罗非班", "tirofiban"],
+    "瑞舒伐他汀": ["瑞舒伐他汀", "瑞舒伐他汀钙", "rosuvastatin"],
+    "阿托伐他汀": ["阿托伐他汀", "阿托伐他汀钙", "atorvastatin"],
+    "依洛尤单抗": ["依洛尤单抗", "evolocumab", "pcsk9"],
+    "奥美拉唑": ["奥美拉唑", "omeprazole", "ppi"],
+    "泮托拉唑": ["泮托拉唑", "pantoprazole", "ppi"],
+    "艾司奥美拉唑": ["艾司奥美拉唑", "esomeprazole", "ppi"],
+    "银杏叶提取物": ["银杏叶提取物", "银杏", "ginkgo"],
+}
+_ALIAS_TO_CANONICAL = {
+    alias.lower(): canonical
+    for canonical, aliases in _MEDICATION_ALIASES.items()
+    for alias in aliases
+}
 
 
 def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -42,6 +61,198 @@ def _has_evidence(finding: dict[str, Any]) -> bool:
     return False
 
 
+def _extract_primary_target_medication(finding: dict[str, Any]) -> str:
+    value = str(finding.get("target_medication") or "").strip()
+    if value:
+        return value
+
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        meds = trigger.get("target_medications") or []
+        if isinstance(meds, list):
+            for med in meds:
+                token = str(med or "").strip()
+                if token:
+                    return token
+        text = str(trigger.get("target_medication_text") or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _canonicalize_medication(value: str) -> str:
+    token = " ".join(str(value or "").split()).strip()
+    if not token:
+        return ""
+    return _ALIAS_TO_CANONICAL.get(token.lower(), token)
+
+
+def _requires_medication(finding: dict[str, Any]) -> bool:
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        value = trigger.get("requires_medication")
+        if isinstance(value, bool):
+            return value
+    return bool(finding.get("requires_medication", False))
+
+
+def _conflict_key(finding: dict[str, Any]) -> str:
+    """Conflict key = review_type + canonical_target + dedupe/facts token."""
+    if not _requires_medication(finding):
+        return ""
+
+    target = _canonicalize_medication(_extract_primary_target_medication(finding))
+    if not target:
+        return ""
+
+    trigger = finding.get("trigger_conditions")
+    token = ""
+    if isinstance(trigger, dict):
+        token = str(
+            trigger.get("dedupe_key")
+            or trigger.get("facts_id")
+            or trigger.get("rule_id")
+            or ""
+        ).strip()
+    if not token:
+        token = str(finding.get("rule_id") or "").strip()
+    if not token:
+        return ""
+
+    review_type = str(finding.get("review_type") or "").strip()
+    return f"{review_type}|{target}|{token}"
+
+
+def _has_case_and_kb_evidence(finding: dict[str, Any]) -> tuple[bool, bool]:
+    case = False
+    kb = False
+    for item in finding.get("evidence") or []:
+        scope = str(item.get("source_scope") or "").lower()
+        if scope == "case":
+            case = True
+        elif scope == "kb":
+            kb = True
+    return case, kb
+
+
+def _degrade_issue_high_without_dual_evidence(finding: dict[str, Any]) -> str | None:
+    """High-risk issue must have explicit medication + case/kb evidence."""
+    if str(finding.get("finding_type") or "").lower() != "issue":
+        return None
+    if str(finding.get("risk_level") or "").lower() != "high":
+        return None
+
+    medication = _canonicalize_medication(_extract_primary_target_medication(finding))
+    has_case, has_kb = _has_case_and_kb_evidence(finding)
+    if medication and has_case and has_kb:
+        return None
+
+    reason_parts: list[str] = []
+    if not medication:
+        reason_parts.append("缺少明确目标用药")
+    if not has_case or not has_kb:
+        reason_parts.append("缺少病历/指南双源证据")
+    reason = "；".join(reason_parts) or "证据链不足"
+
+    finding["finding_type"] = "needs_plan"
+    finding["risk_level"] = "medium"
+    note = f" 高风险门槛降级：{reason}。"
+    finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
+    if not str(finding.get("recommendation") or "").strip():
+        finding["recommendation"] = "请补充直接病历证据与指南证据后再做高风险定性。"
+    return reason
+
+
+def _resolve_cross_bucket_conflicts(
+    *,
+    issue_list: list[dict[str, Any]],
+    needs_plan_list: list[dict[str, Any]],
+    warnings: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Resolve cross-bucket conflicts for the same med+dedupe scope."""
+    bucket_rank = {"issue": 0, "needs_plan": 1}
+
+    def _score(bucket: str, finding: dict[str, Any]) -> tuple[int, int, float]:
+        return (
+            bucket_rank.get(bucket, 9),
+            _risk_priority(str(finding.get("risk_level") or "").lower()),
+            -float(finding.get("confidence_score") or 0.0),
+        )
+
+    winners: dict[str, tuple[str, dict[str, Any]]] = {}
+    all_candidates: list[tuple[str, dict[str, Any]]] = [("issue", item) for item in issue_list] + [
+        ("needs_plan", item) for item in needs_plan_list
+    ]
+
+    for bucket, finding in all_candidates:
+        key = _conflict_key(finding)
+        if not key:
+            continue
+        existing = winners.get(key)
+        if existing is None:
+            winners[key] = (bucket, finding)
+            continue
+        if _score(bucket, finding) < _score(existing[0], existing[1]):
+            winners[key] = (bucket, finding)
+
+    def _keep(bucket: str, finding: dict[str, Any]) -> bool:
+        key = _conflict_key(finding)
+        if not key:
+            return True
+        winner = winners.get(key)
+        return bool(winner and winner[1] is finding and winner[0] == bucket)
+
+    filtered_issue: list[dict[str, Any]] = []
+    filtered_needs_plan: list[dict[str, Any]] = []
+    for item in issue_list:
+        if _keep("issue", item):
+            filtered_issue.append(item)
+            continue
+        key = _conflict_key(item)
+        winner_bucket, winner_item = winners[key]
+        merged_from = winner_item.setdefault("merged_from", [])
+        drop_id = str(item.get("finding_id") or "")
+        if drop_id and drop_id not in merged_from:
+            merged_from.append(drop_id)
+        warnings.append(
+            {
+                "node": "aggregate_findings",
+                "type": "cross_bucket_conflict_resolved",
+                "kept_finding_id": winner_item.get("finding_id"),
+                "dropped_finding_id": item.get("finding_id"),
+                "conflict_key": key,
+                "kept_bucket": winner_bucket,
+                "dropped_bucket": "issue",
+                "reason": "same review_type+medication+dedupe scope, higher priority kept",
+            }
+        )
+
+    for item in needs_plan_list:
+        if _keep("needs_plan", item):
+            filtered_needs_plan.append(item)
+            continue
+        key = _conflict_key(item)
+        winner_bucket, winner_item = winners[key]
+        merged_from = winner_item.setdefault("merged_from", [])
+        drop_id = str(item.get("finding_id") or "")
+        if drop_id and drop_id not in merged_from:
+            merged_from.append(drop_id)
+        warnings.append(
+            {
+                "node": "aggregate_findings",
+                "type": "cross_bucket_conflict_resolved",
+                "kept_finding_id": winner_item.get("finding_id"),
+                "dropped_finding_id": item.get("finding_id"),
+                "conflict_key": key,
+                "kept_bucket": winner_bucket,
+                "dropped_bucket": "needs_plan",
+                "reason": "same review_type+medication+dedupe scope, higher priority kept",
+            }
+        )
+
+    return filtered_issue, filtered_needs_plan
+
+
 def aggregate_findings(state: GraphState) -> GraphState:
     """Sort judgments into 4 fixed report sections.
 
@@ -55,6 +266,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
     """
     findings: list[dict[str, Any]] = state.get("findings") or []
     gating_missing_info: list[str] = state.get("gating_missing_info") or []
+    runtime_opts = state.get("runtime_options") or {}
+    strict_high_risk_gate = bool(runtime_opts.get("strict_high_risk_gate", True))
+    cross_bucket_dedup = bool(runtime_opts.get("cross_bucket_dedup", True))
 
     # Initialize 4 buckets (new enum: issue/needs_plan/insufficient/ok)
     sections: dict[str, list[dict[str, Any]]] = {
@@ -158,6 +372,33 @@ def aggregate_findings(state: GraphState) -> GraphState:
                 continue
             kept2.append(finding)
         sections[bucket_name] = kept2
+
+    # Step 1d: High-risk gate — downgrade issue/high without explicit med + case/kb evidence
+    if strict_high_risk_gate and sections["issue"]:
+        kept3: list[dict[str, Any]] = []
+        for finding in sections["issue"]:
+            reason = _degrade_issue_high_without_dual_evidence(finding)
+            if reason:
+                sections["needs_plan"].append(finding)
+                state.setdefault("warnings", []).append(
+                    {
+                        "node": "aggregate_findings",
+                        "type": "issue_high_gate_downgraded",
+                        "finding_id": finding.get("finding_id"),
+                        "reason": reason,
+                    }
+                )
+                continue
+            kept3.append(finding)
+        sections["issue"] = kept3
+
+    # Step 1e: Cross-bucket conflict resolution
+    if cross_bucket_dedup:
+        sections["issue"], sections["needs_plan"] = _resolve_cross_bucket_conflicts(
+            issue_list=sections["issue"],
+            needs_plan_list=sections["needs_plan"],
+            warnings=state.setdefault("warnings", []),
+        )
 
     # Step 2: Add gating missing info
     for info in gating_missing_info:

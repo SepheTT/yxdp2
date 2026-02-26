@@ -5,7 +5,7 @@ export type ReviewType =
   | "antibiotic_medication_review";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
-export type FinalOutcome = "normal" | "insufficient_info";
+export type FinalOutcome = "normal" | "insufficient_info" | "blocked";
 
 export type ApiError = {
   code?: string;
@@ -142,6 +142,9 @@ export type CreateReviewPayload = {
     strict_mode: boolean;
     evidence_detail_level: "brief" | "full";
     allow_insufficient_judgement: boolean;
+    allow_case_only?: boolean;
+    strict_high_risk_gate?: boolean;
+    cross_bucket_dedup?: boolean;
     selected_skill_ids?: string[];
   };
 };
@@ -168,6 +171,9 @@ export type BatchReviewPayload = {
     strict_mode?: boolean;
     evidence_detail_level?: "brief" | "full";
     allow_insufficient_judgement?: boolean;
+    allow_case_only?: boolean;
+    strict_high_risk_gate?: boolean;
+    cross_bucket_dedup?: boolean;
     selected_skill_ids?: string[];
   };
 };

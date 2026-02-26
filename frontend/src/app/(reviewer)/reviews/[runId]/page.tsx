@@ -26,7 +26,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 const FINAL_OUTCOME_LABEL: Record<string, string> = {
   normal: "正常输出",
-  insufficient_info: "信息不足"
+  insufficient_info: "信息不足",
+  blocked: "阻断"
 };
 
 const FINDING_TYPE_LABEL: Record<string, string> = {

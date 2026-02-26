@@ -108,27 +108,34 @@ def generate_report(state: GraphState) -> GraphState:
             findings = llm_findings
 
     if not findings and not blocked:
-        fallback_finding = {
-            "finding_id": "finding_fallback_0",
-            "finding_type": "insufficient",
-            "risk_level": "low",
-            "trigger_conditions": {
-                "rule_id": "system_fallback",
-                "rule_type": "system",
-                "title": "系统兜底",
-                "dedupe_key": "system_fallback",
-                "target_medications": [],
-                "evidence_spans": [],
-            },
-            "reasoning_path": "当前任务未产出可核验的结构化 finding，已触发兜底逻辑。",
-            "recommendation": "请检查上传病历是否完整，或点击「重跑」重新执行。",
-            "confidence_score": 0.3,
-            "evidence": [],
-            "review_type": (state.get("review_types") or ["unknown"])[0],
-        }
-        findings = [fallback_finding]
-        state["findings"] = findings
-        final_outcome = "insufficient_info"
+        review_types = state.get("review_types") or []
+        if not review_types:
+            state.setdefault("warnings", []).append({
+                "node": "generate_report",
+                "message": "review_types is empty at generate_report, fallback finding skipped",
+            })
+        else:
+            fallback_finding = {
+                "finding_id": "finding_fallback_0",
+                "finding_type": "insufficient",
+                "risk_level": "low",
+                "trigger_conditions": {
+                    "rule_id": "system_fallback",
+                    "rule_type": "system",
+                    "title": "系统兜底",
+                    "dedupe_key": "system_fallback",
+                    "target_medications": [],
+                    "evidence_spans": [],
+                },
+                "reasoning_path": "当前任务未产出可核验的结构化 finding，已触发兜底逻辑。",
+                "recommendation": "请检查上传病历是否完整，或点击「重跑」重新执行。",
+                "confidence_score": 0.3,
+                "evidence": [],
+                "review_type": review_types[0],
+            }
+            findings = [fallback_finding]
+            state["findings"] = findings
+            final_outcome = "insufficient_info"
 
     llm_input = {
         "blocked": blocked,
@@ -150,8 +157,11 @@ def generate_report(state: GraphState) -> GraphState:
     if not summary:
         summary = _fallback_summary(findings)
     risk_level = str(llm_result.get("overall_risk_level") or "").lower()
+    max_finding_risk = _fallback_overall_risk(findings, blocked)
     if risk_level not in {"high", "medium", "low"}:
-        risk_level = _fallback_overall_risk(findings, blocked)
+        risk_level = max_finding_risk
+    elif RISK_ORDER.get(max_finding_risk, 0) > RISK_ORDER.get(risk_level, 0):
+        risk_level = max_finding_risk
 
     report = {
         "final_outcome": final_outcome,

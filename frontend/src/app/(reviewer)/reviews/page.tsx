@@ -106,7 +106,10 @@ export default function ReviewListPage(): JSX.Element {
       dataIndex: "final_outcome",
       key: "final_outcome",
       width: 140,
-      render: (value: string) => <Tag color={value === "insufficient_info" ? "gold" : "blue"}>{value}</Tag>
+      render: (value: string) => {
+        const color = value === "insufficient_info" ? "gold" : value === "blocked" ? "warning" : "blue";
+        return <Tag color={color}>{value}</Tag>;
+      }
     },
     { title: "创建时间", dataIndex: "created_at", key: "created_at", width: 240 },
     {

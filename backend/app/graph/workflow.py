@@ -39,7 +39,7 @@ from app.graph.state import GraphState
 
 def _make_blocked_report(message: str) -> dict:
     return {
-        "final_outcome": "normal",
+        "final_outcome": "blocked",
         "overall_summary": message,
         "overall_risk_level": "high",
         "findings": [],
