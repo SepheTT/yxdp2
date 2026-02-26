@@ -87,6 +87,31 @@ def _finding_type_text(finding_type: str, medication_name: str | None) -> str:
     return f"{target}：当前信息不足，无法完成有效判断"
 
 
+# ── Read-only semantic mismatch check (PR1-R2) ──
+_STRONG_ISSUE_WORDS = re.compile(
+    r"(判定不合理|判定为不合理|明确不合理|禁忌冲突|禁忌症冲突|明确不推荐|"
+    r"严重冲突|用药错误|方案错误|必须停用|立即停药)"
+)
+_INSUFFICIENT_WORDS = re.compile(
+    r"(信息不足无法判定|无法判定|证据不足以定性|缺乏.*判定依据|"
+    r"现有信息不足|无法确定是否合理|尚无法判定)"
+)
+
+
+def _check_semantic_mismatch(finding: dict) -> str | None:
+    """Read-only check: detect label vs text semantic conflict. Returns warning text or None."""
+    ft = str(finding.get("finding_type") or "").lower()
+    reasoning = str(finding.get("reasoning_path") or "")
+    recommendation = str(finding.get("recommendation") or "")
+    combined = f"{reasoning} {recommendation}"
+
+    if ft == "needs_plan" and _STRONG_ISSUE_WORDS.search(combined):
+        return "文案含强不合理判定语义，与待核验标签可能存在冲突"
+    if ft == "issue" and _INSUFFICIENT_WORDS.search(combined):
+        return "文案含信息不足语义，与不合理标签可能存在冲突"
+    return None
+
+
 def _format_evidence_ref(evidence: dict) -> str:
     source_scope = str(evidence.get("source_scope") or "").lower()
     source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
@@ -112,9 +137,13 @@ def _doc_title_key(value: str) -> str:
 
 
 def _build_citation_summary(evidence: list[dict]) -> list[str]:
-    kb_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
+    # Sort KB items: in-domain first, cross-domain last
+    kb_items_raw = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
+    kb_in_domain = [item for item in kb_items_raw if not item.get("_cross_domain")]
+    kb_cross_domain = [item for item in kb_items_raw if item.get("_cross_domain")]
+    kb_items = kb_in_domain + kb_cross_domain
     case_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "case"]
-    fallback_items = [item for item in evidence if item not in kb_items and item not in case_items]
+    fallback_items = [item for item in evidence if item not in kb_items_raw and item not in case_items]
 
     selected: list[dict] = []
     if case_items:
@@ -172,9 +201,12 @@ def _build_conclusion_text(finding: dict) -> str:
         reasoning = reasoning[:120] + "..."
     citations = finding.get("citation_summary") or []
     citation_text = f"；引用：{'; '.join(citations)}" if citations else ""
+    # R2: read-only semantic mismatch warning (does NOT modify finding_type)
+    mismatch_warning = _check_semantic_mismatch(finding)
+    warning_text = f" [!] {mismatch_warning}" if mismatch_warning else ""
     if reasoning:
-        return f"{verdict}。理由：{reasoning}{citation_text}"
-    return f"{verdict}{citation_text}"
+        return f"{verdict}。理由：{reasoning}{citation_text}{warning_text}"
+    return f"{verdict}{citation_text}{warning_text}"
 
 
 def _split_trigger_items(trigger_conditions: "dict | list[str]") -> list[str]:

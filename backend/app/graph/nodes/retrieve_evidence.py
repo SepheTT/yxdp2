@@ -13,6 +13,7 @@ from app.retrieval.pg_qdrant_stack import (
     search_case_hybrid,
     search_kb_hybrid,
 )
+from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
@@ -247,6 +248,35 @@ def _filter_noisy_kb_hits(hits: list[dict]) -> tuple[list[dict], int]:
     return clean, 0
 
 
+def _apply_domain_filter(hits: list[dict], dp: DomainProfile | None) -> tuple[list[dict], int]:
+    """Penalise cross-domain KB hits based on DomainProfile forbidden_topics.
+
+    Returns (filtered_hits, cross_domain_count).
+    """
+    if not dp or dp.is_weak_filter() or not dp.forbidden_topics:
+        return hits, 0
+
+    cross_domain_count = 0
+    result: list[dict] = []
+    for item in hits:
+        source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+        if source != "kb":
+            result.append(item)
+            continue
+
+        text = str(item.get("text") or "")
+        domain_check = dp.is_in_domain(text)
+        enriched = dict(item)
+        if domain_check is False:
+            enriched["_adjusted_score"] = float(enriched.get("_adjusted_score", 0.0)) - 2.0
+            enriched["_cross_domain"] = True
+            cross_domain_count += 1
+        result.append(enriched)
+
+    result.sort(key=lambda row: float(row.get("_adjusted_score", 0.0)), reverse=True)
+    return result, cross_domain_count
+
+
 def _merge_case_and_kb_hits(case_hits: list[dict], kb_hits: list[dict]) -> list[dict]:
     merged: dict[str, dict] = {}
 
@@ -445,8 +475,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         if target_medication:
             query_terms.extend(_medication_aliases(target_medication))
 
-        # Review-type-specific fallback terms (replacing hardcoded "脑卒中" for all types)
+        # Review-type-specific fallback terms — prefer domain profile required_topics
         review_type = finding.get("review_type", "")
+        dp_bundle = state.get("domain_profile_bundle") or {}
+        dp_dict = dp_bundle.get(review_type)
+        dp = DomainProfile.from_dict(dp_dict) if dp_dict else None
+        dp_required = (dp_dict or {}).get("required_topics", []) if dp_dict else []
         _REVIEW_TYPE_TERMS = {
             "stroke_medication_review": ["脑卒中", "缺血性卒中", "脑血管", "抗血小板", "抗凝"],
             "pneumonia_medication_review": ["肺炎", "社区获得性肺炎", "抗感染", "抗菌药"],
@@ -454,7 +488,10 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "antibiotic_medication_review": ["抗菌药", "抗生素", "抗感染", "耐药"],
         }
         if not evidence_queries:
-            query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
+            if dp_required:
+                query_terms.extend(dp_required)
+            else:
+                query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
         query_terms = _normalize_query_terms(query_terms, max_items=36, max_term_len=60)
         query = " ".join(query_terms).strip()
         if len(query) > 220:
@@ -474,6 +511,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
         ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]
         hits, kb_noisy_filtered_count = _filter_noisy_kb_hits(ranked_hits)
+        hits, cross_domain_count = _apply_domain_filter(hits, dp)
         hits = hits[:24]
 
         if f_case_hits and f_kb_hits:
@@ -569,6 +607,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 ]
             ),
             "rerank_rationale": rerank_output.get("rationale", ""),
+            "cross_domain_count": cross_domain_count,
+            "domain_profile_confidence": dp.confidence if dp else None,
         }
         return finding, selected_hits, trace_entry
 

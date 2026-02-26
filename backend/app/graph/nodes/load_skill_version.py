@@ -116,6 +116,28 @@ _UNKNOWN_DEFAULTS: dict[str, Any] = {
 }
 
 
+# Placeholder checkpoint patterns — these generate retrieval noise
+_PLACEHOLDER_CHECKPOINT = re.compile(
+    r"^(md_import_rule|rule_\d+|skill_rule_\d+|imported_rule_\d+|check_\d+|"
+    r"[a-z_]{1,20})$",
+    re.IGNORECASE,
+)
+
+
+def _is_placeholder_checkpoint(text: str) -> bool:
+    """Detect placeholder checkpoint values that should not be used for retrieval."""
+    text = text.strip()
+    if not text:
+        return True
+    # Pure ASCII short identifiers are likely placeholders
+    if _PLACEHOLDER_CHECKPOINT.match(text):
+        return True
+    # Very short text with no Chinese characters is likely a placeholder
+    if len(text) <= 15 and not re.search(r"[\u4e00-\u9fff]", text):
+        return True
+    return False
+
+
 def _clean_rule_text(value: Any, *, max_len: int = 220) -> str:
     text = " ".join(str(value or "").split())
     if not text:
@@ -145,19 +167,33 @@ def _canonicalize_rule_fields(rule: dict[str, Any], *, idx: int) -> None:
         max_len=220,
     )
 
-    if checkpoint:
-        rule.setdefault("checkpoint", checkpoint)
     if condition:
         rule.setdefault("condition", condition)
     if action:
         rule.setdefault("action", action)
 
+    # Placeholder interception: replace placeholder checkpoints with clinical content
+    if _is_placeholder_checkpoint(checkpoint):
+        # Try condition first, then action
+        replacement = condition or action
+        if replacement and not _is_placeholder_checkpoint(replacement):
+            checkpoint = replacement[:160]
+        else:
+            # All fields are placeholders — mark as draft, suppress finding
+            rule["_draft_reason"] = "placeholder_checkpoint"
+            rule["emits_finding"] = False
+
+    # Use assignment (not setdefault) to override placeholder values
+    rule["checkpoint"] = checkpoint
+
     if not rule.get("retrieval_query_template"):
-        query = " ".join(
-            item
-            for item in (checkpoint, condition[:120], action[:100], "指南 推荐 适应证 禁忌证")
-            if item
-        ).strip()
+        # Exclude placeholder parts from retrieval query
+        query_parts = []
+        for part in (checkpoint, condition[:120], action[:100]):
+            if part and not _is_placeholder_checkpoint(part):
+                query_parts.append(part)
+        query_parts.append("指南 推荐 适应证 禁忌证")
+        query = " ".join(query_parts).strip()
         if query:
             rule["retrieval_query_template"] = query[:300]
 
@@ -348,8 +384,16 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
         }
 
+    # Build domain profiles for cross-disease filtering
+    from app.graph.domain_profile import build_domain_profile
+    domain_profile_bundle: dict[str, dict] = {}
+    for review_type, dsl in skill_dsl_bundle.items():
+        dp = build_domain_profile(review_type, dsl.get("domain_profile"))
+        domain_profile_bundle[review_type] = dp.to_dict()
+
     state["skill_versions_used"] = versions
     state["skill_ids_used"] = skill_ids
     state["skill_dsl_bundle"] = skill_dsl_bundle
     state["skill_meta_bundle"] = skill_meta_bundle
+    state["domain_profile_bundle"] = domain_profile_bundle
     return state

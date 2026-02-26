@@ -37,6 +37,7 @@ class GraphState(TypedDict, total=False):
     skill_ids_used: list[str]
     skill_dsl_bundle: dict[str, dict[str, Any]]
     skill_meta_bundle: dict[str, dict[str, Any]]
+    domain_profile_bundle: dict[str, dict[str, Any]]
     report_sections: dict[str, Any]
     aggregator_version: str
     missing_facts: list[str]

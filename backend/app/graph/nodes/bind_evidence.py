@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from app.graph.domain_profile import DomainProfile
 from app.graph.nodes.finding_postprocess import _apply_insufficient_template
 from app.graph.state import GraphState
 from app.tools.bind_evidence import bind_evidence
@@ -25,10 +26,25 @@ def bind_evidence_node(state: GraphState) -> GraphState:
         if item.get("finding_id") is not None
     }
 
+    dp_bundle = state.get("domain_profile_bundle") or {}
+
     for finding in state.get("findings", []):
         candidates = finding.pop("_evidence_candidates", [])
         evidence = bind_evidence(finding=finding, evidence_chunks=candidates)
         finding["evidence"] = evidence
+
+        # Tag cross-domain KB evidence using domain profile
+        review_type = finding.get("review_type", "")
+        dp_dict = dp_bundle.get(review_type)
+        if dp_dict:
+            dp = DomainProfile.from_dict(dp_dict)
+            if not dp.is_weak_filter():
+                for ev in evidence:
+                    if str(ev.get("source_scope") or "").lower() != "kb":
+                        continue
+                    quote = str(ev.get("quote_text") or ev.get("text") or "")
+                    if dp.is_in_domain(quote) is False:
+                        ev["_cross_domain"] = True
 
         if finding.get("finding_type") == "insufficient_info":
             continue
