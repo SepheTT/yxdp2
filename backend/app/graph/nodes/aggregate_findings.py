@@ -87,20 +87,8 @@ def _canonicalize_medication(value: str) -> str:
     return _ALIAS_TO_CANONICAL.get(token.lower(), token)
 
 
-def _requires_medication(finding: dict[str, Any]) -> bool:
-    trigger = finding.get("trigger_conditions")
-    if isinstance(trigger, dict):
-        value = trigger.get("requires_medication")
-        if isinstance(value, bool):
-            return value
-    return bool(finding.get("requires_medication", False))
-
-
 def _conflict_key(finding: dict[str, Any]) -> str:
     """Conflict key = review_type + canonical_target + dedupe/facts token."""
-    if not _requires_medication(finding):
-        return ""
-
     target = _canonicalize_medication(_extract_primary_target_medication(finding))
     if not target:
         return ""

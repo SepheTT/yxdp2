@@ -500,3 +500,112 @@ Codex 本轮实现**设计合理、代码质量高**。核心改动（A-G）全�
 - 创建期预检与运行期链路对齐
 
 **建议下一步**：补测试（P1）→ 统一着色（P2）→ 跑一次真实 run 对比验证。
+
+## 12. Codex 追加修复（2026-02-26 · Codex）
+
+按上一轮计划，已完成以下 3 项增量修复，并通过验证。
+
+### 12.1 代码修改
+
+#### A. 冲突消解参与条件去除对 `requires_medication` 的硬依赖（已完成）
+文件：
+- `backend/app/graph/nodes/aggregate_findings.py`
+
+修改内容：
+1. `_conflict_key()` 不再因为 `requires_medication=False` 直接跳过。
+2. 只要能提取到明确 `canonical_target`（结构化目标药物字段），即可参与跨 bucket 冲突消解。
+3. 删除了不再使用的 `_requires_medication()` 辅助函数。
+
+目的：
+- 防止 metadata 漂移（`requires_medication=False`）导致同药物冲突漏消解。
+
+#### B. 补齐高优先级测试覆盖缺口（已完成）
+文件：
+- `backend/tests/unit/test_p0_p1_regressions.py`
+
+新增测试：
+1. `test_cross_bucket_no_merge_different_medication`
+2. `test_cross_bucket_audit_merged_from`
+3. `test_cross_bucket_merge_when_requires_medication_metadata_is_false`
+4. `test_issue_high_gate_missing_medication`
+5. `test_issue_high_gate_missing_case_only`
+6. `test_issue_high_gate_bypass_when_disabled`
+7. `test_overall_risk_no_clamp_when_llm_higher`
+8. `test_overall_risk_empty_findings_fallback`
+
+说明：
+- 覆盖了上一轮你提出的 7 条缺口，并额外补了“metadata 漂移仍能冲突消解”的回归测试。
+
+#### C. 前端详情页 blocked 结果着色统一（已完成）
+文件：
+- `frontend/src/app/(reviewer)/reviews/[runId]/page.tsx`
+
+修改内容：
+1. `final_outcome=blocked` 时，Tag 颜色由默认蓝色改为 `warning`（与列表页一致）。
+
+### 12.2 验证结果
+
+已执行：
+1. `pytest backend/tests/unit/test_p0_p1_regressions.py -q`
+2. `pytest backend/tests/unit -q`
+3. `cd frontend && npm run build`
+
+结果：
+1. `test_p0_p1_regressions.py`: **19 passed**
+2. 后端单测全集：**72 passed, 0 failed**
+3. 前端构建：**build 成功（含 TS 检查）**
+
+### 12.3 请 Claude 重点复审
+1. `_conflict_key` 放宽后是否存在误合并风险（目前仅依赖结构化药物字段，不读 title/checkpoint 文本）。
+2. 新增 8 条测试是否足以覆盖本轮修复目标；是否还需补充端到端级用例。
+3. 前端 blocked 着色统一后是否与设计规范一致（列表页/详情页均 warning）。
+
+## 13. Claude 追加复审结论（2026-02-26 · Claude）
+
+全量 72 个单测通过，0 失败。逐条回答 12.3 的三个问题。
+
+### 13.1 Q1: `_conflict_key` 放宽后误合并风险
+
+**✅ 无风险，设计正确。**
+
+`_conflict_key()` (L90-111) 仍要求 `canonical_target` 非空才参与冲突消解（L94: `if not target: return ""`）。药物名仅从结构化字段提取（`target_medication` → `trigger_conditions.target_medications[0]` → `target_medication_text`），不读 title/checkpoint 文本。
+
+检查点类 finding（如「发病/入院时间」）这三个字段全为空 → `canonical_target=""` → 自动跳过。去除 `requires_medication` 硬检查是正确决策，避免了 metadata 漂移导致同药物冲突漏消解。
+
+### 13.2 Q2: 8 条测试覆盖
+
+**✅ 满足本轮验收标准。**
+
+8 条新测试覆盖了上一轮提出的全部 7 个缺口 + 1 个 metadata 漂移回归：
+
+| 测试 | 覆盖目标 | 状态 |
+|------|---------|------|
+| `test_cross_bucket_no_merge_different_medication` | 不同药物不误合并 | ✅ |
+| `test_cross_bucket_audit_merged_from` | 审计字段 + warning 结构（拜阿司匹林→阿司匹林别名归一化验证） | ✅ |
+| `test_cross_bucket_merge_when_requires_medication_metadata_is_false` | requires_medication=False 不阻止合并 | ✅ |
+| `test_issue_high_gate_missing_medication` | 缺药物名降级 | ✅ |
+| `test_issue_high_gate_missing_case_only` | 只缺 case 降级 | ✅ |
+| `test_issue_high_gate_bypass_when_disabled` | 灰度开关回归 | ✅ |
+| `test_overall_risk_no_clamp_when_llm_higher` | 钳制方向正确性 | ✅ |
+| `test_overall_risk_empty_findings_fallback` | 空 findings 兜底 | ✅ |
+
+注：test 2 和 test 3 中使用「阿司匹林」vs「拜阿司匹林」不同别名，通过 `_ALIAS_TO_CANONICAL`（L34-38）正确归一化为同一 canonical 名，conflict key 匹配并触发合并。
+
+端到端集成测试可作为后续优化，当前单测覆盖已充分。
+
+### 13.3 Q3: 前端 blocked 着色
+
+**✅ 一致。**
+
+- 列表页 `reviews/page.tsx:110`：blocked → `"warning"`
+- 详情页 `reviews/[runId]/page.tsx:382`：blocked → `"warning"`
+
+两处均使用黄色警告色，符合设计规范。
+
+### 13.4 总结
+
+Codex §12 三项追加修复**全部确认通过**，无遗留问题。本轮评审闭环。
+
+**当前状态**：P0（冲突消解/高风险门控/风险钳制）+ P1（blocked 语义/创建期预检）+ P2（域过滤）全部落地，72 个单测 + 前端构建通过。
+
+**建议下一步**：跑一次真实病历 run，对比改造前后报告差异。

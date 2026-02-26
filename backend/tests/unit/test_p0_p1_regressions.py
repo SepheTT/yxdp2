@@ -183,6 +183,115 @@ class P0P1RegressionTests(unittest.TestCase):
             any(item.get("type") == "cross_bucket_conflict_resolved" for item in out.get("warnings", []))
         )
 
+    def test_cross_bucket_no_merge_different_medication(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_issue_aspirin",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_same", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+                {
+                    "finding_id": "f_needs_clopi",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "氯吡格雷",
+                    "trigger_conditions": {"dedupe_key": "k_same", "target_medications": ["氯吡格雷"]},
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+            ],
+            "runtime_options": {"cross_bucket_dedup": True, "strict_high_risk_gate": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        sections = out.get("report_sections") or {}
+        self.assertEqual(len(sections.get("issue", [])), 1)
+        self.assertEqual(len(sections.get("needs_plan", [])), 1)
+
+    def test_cross_bucket_audit_merged_from(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_issue",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_audit", "facts_id": "f_audit", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+                {
+                    "finding_id": "f_needs",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "拜阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_audit", "facts_id": "f_audit", "target_medications": ["拜阿司匹林"]},
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+            ],
+            "runtime_options": {"cross_bucket_dedup": True, "strict_high_risk_gate": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        kept = (out.get("report_sections") or {}).get("issue", [])[0]
+        self.assertIn("f_needs", kept.get("merged_from", []))
+        warning = next(
+            item for item in out.get("warnings", [])
+            if item.get("type") == "cross_bucket_conflict_resolved"
+        )
+        self.assertEqual(warning.get("kept_finding_id"), "f_issue")
+        self.assertEqual(warning.get("dropped_finding_id"), "f_needs")
+
+    def test_cross_bucket_merge_when_requires_medication_metadata_is_false(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_issue",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {
+                        "requires_medication": False,
+                        "dedupe_key": "k_meta_drift",
+                        "target_medications": ["阿司匹林"],
+                    },
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+                {
+                    "finding_id": "f_needs",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "拜阿司匹林",
+                    "trigger_conditions": {
+                        "requires_medication": False,
+                        "dedupe_key": "k_meta_drift",
+                        "target_medications": ["拜阿司匹林"],
+                    },
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                },
+            ],
+            "runtime_options": {"cross_bucket_dedup": True, "strict_high_risk_gate": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        sections = out.get("report_sections") or {}
+        self.assertEqual(len(sections.get("issue", [])), 1)
+        self.assertEqual(len(sections.get("needs_plan", [])), 0)
+
     def test_issue_high_gate_downgrades_without_case_and_kb(self) -> None:
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
@@ -218,6 +327,73 @@ class P0P1RegressionTests(unittest.TestCase):
             any(item.get("type") == "issue_high_gate_downgraded" for item in out.get("warnings", []))
         )
 
+    def test_issue_high_gate_missing_medication(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_missing_med",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "trigger_conditions": {"dedupe_key": "k_med_missing", "target_medications": []},
+                    "evidence": [{"source_scope": "case"}, {"source_scope": "kb"}],
+                }
+            ],
+            "runtime_options": {"strict_high_risk_gate": True, "cross_bucket_dedup": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        item = (out.get("report_sections") or {}).get("needs_plan", [])[0]
+        self.assertEqual(item.get("finding_type"), "needs_plan")
+        self.assertEqual(item.get("risk_level"), "medium")
+
+    def test_issue_high_gate_missing_case_only(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_missing_case",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_case_missing", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "kb"}],
+                }
+            ],
+            "runtime_options": {"strict_high_risk_gate": True, "cross_bucket_dedup": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        item = (out.get("report_sections") or {}).get("needs_plan", [])[0]
+        self.assertEqual(item.get("risk_level"), "medium")
+
+    def test_issue_high_gate_bypass_when_disabled(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_gate_off",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_gate_off", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "kb"}],
+                }
+            ],
+            "runtime_options": {"strict_high_risk_gate": False, "cross_bucket_dedup": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        sections = out.get("report_sections") or {}
+        self.assertEqual(len(sections.get("issue", [])), 1)
+        self.assertEqual(sections["issue"][0].get("risk_level"), "high")
+
     @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_overall_risk_clamped_by_findings_max(self, mock_llm_generate_report) -> None:
         from app.graph.nodes.generate_report import generate_report
@@ -240,6 +416,49 @@ class P0P1RegressionTests(unittest.TestCase):
         }
         out = generate_report(state)
         self.assertEqual(out.get("report", {}).get("overall_risk_level"), "high")
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_overall_risk_no_clamp_when_llm_higher(self, mock_llm_generate_report) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        mock_llm_generate_report.return_value = (
+            {"overall_summary": "模型判高风险", "overall_risk_level": "high"},
+            {"task": "generate_report"},
+        )
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f1",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "evidence": [{"source_scope": "case"}],
+                }
+            ],
+            "flags": {"blocked": False},
+            "llm_events": [],
+        }
+        out = generate_report(state)
+        self.assertEqual(out.get("report", {}).get("overall_risk_level"), "high")
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_overall_risk_empty_findings_fallback(self, mock_llm_generate_report) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        mock_llm_generate_report.return_value = (
+            {"overall_summary": "", "overall_risk_level": "unknown"},
+            {"task": "generate_report"},
+        )
+        state = {
+            "findings": [],
+            "review_types": ["stroke_medication_review"],
+            "flags": {"blocked": False},
+            "llm_events": [],
+        }
+        out = generate_report(state)
+        report = out.get("report", {})
+        self.assertEqual(report.get("overall_risk_level"), "low")
+        self.assertEqual(report.get("final_outcome"), "insufficient_info")
+        self.assertEqual(len(out.get("findings") or []), 1)
 
     def test_compute_final_outcome_blocked(self) -> None:
         from app.graph.routers import compute_final_outcome

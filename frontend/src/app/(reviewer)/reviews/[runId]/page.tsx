@@ -379,7 +379,7 @@ export default function ReviewDetailPage(): JSX.Element {
               <Tag color={STATUS_COLOR[detail.status] ?? "default"}>
                 状态: {STATUS_LABEL[detail.status] ?? detail.status}
               </Tag>
-              <Tag color={detail.final_outcome === "insufficient_info" ? "gold" : "blue"}>
+              <Tag color={detail.final_outcome === "insufficient_info" ? "gold" : detail.final_outcome === "blocked" ? "warning" : "blue"}>
                 结论: {FINAL_OUTCOME_LABEL[detail.final_outcome] ?? detail.final_outcome}
               </Tag>
               <Tag color="purple">风险: {detail.overall_risk_level ?? "未知"}</Tag>
