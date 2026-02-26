@@ -5,7 +5,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
@@ -99,32 +99,255 @@ def _extract_section(markdown_text: str, heading_keywords: list[str], *, max_cha
     return ""
 
 
-def _extract_rule_templates(markdown_text: str, *, limit: int = 20) -> list[dict]:
-    lines = markdown_text.splitlines()
-    rules: list[dict] = []
-    for idx, raw in enumerate(lines, start=1):
+def _split_by_headings(markdown_text: str) -> list[dict[str, Any]]:
+    sections: list[dict[str, Any]] = []
+    current_title = "文档主体"
+    current_level = 1
+    current_lines: list[str] = []
+
+    def _flush() -> None:
+        nonlocal current_lines, sections, current_title, current_level
+        body = _normalize_text("\n".join(current_lines))
+        if not body:
+            current_lines = []
+            return
+        sections.append(
+            {
+                "title": current_title[:80] or "未命名章节",
+                "level": current_level,
+                "body": body,
+                "section_idx": len(sections),
+            }
+        )
+        current_lines = []
+
+    for raw in markdown_text.splitlines():
+        heading = re.match(r"^(#{1,6})\s*(.+?)\s*$", raw.strip())
+        if heading:
+            _flush()
+            current_level = len(heading.group(1))
+            current_title = heading.group(2).strip() or "未命名章节"
+            continue
+        current_lines.append(raw.rstrip())
+    _flush()
+    if not sections and _normalize_text(markdown_text):
+        sections.append({"title": "文档主体", "level": 1, "body": _normalize_text(markdown_text), "section_idx": 0})
+    return sections
+
+
+def _classify_section(title: str) -> tuple[str, str]:
+    title_text = str(title or "").strip().lower()
+    info_keywords = [
+        "输入", "信息采集", "信息要求", "基本信息", "检验", "影像", "用药清单", "采集", "输出规范", "话术", "模板",
+    ]
+    decision_keywords = [
+        "规则", "策略", "点评", "判定", "风险", "处理", "建议", "禁忌", "叠加", "再启动", "监测", "抗栓",
+        "调脂", "胃", "感染", "活血", "循环", "保护", "电解质", "边缘", "自检",
+    ]
+    if any(token in title_text for token in info_keywords):
+        return "info_check", "high"
+    if any(token in title_text for token in decision_keywords):
+        return "decision", "high"
+    return "decision", "low"
+
+
+def _extract_list_items(body: str) -> list[str]:
+    items: list[str] = []
+    for raw in body.splitlines():
         line = raw.strip()
         if not line:
             continue
+        content = ""
         if line.startswith(("-", "*")):
             content = line[1:].strip()
         elif re.match(r"^\d+[.)、]\s+", line):
             content = re.sub(r"^\d+[.)、]\s+", "", line).strip()
-        else:
+        if len(content) >= 6:
+            items.append(content)
+    return items
+
+
+def _extract_paragraph_rules(body: str) -> list[str]:
+    rules: list[str] = []
+    paragraphs = [seg.strip() for seg in re.split(r"\n\s*\n", body) if seg.strip()]
+    trigger_pattern = re.compile(r"(若|如果|当|但若|但如果).{2,}(则|应|需|建议|禁用|停用|恢复|考虑|避免|不应)")
+    for paragraph in paragraphs:
+        if "|" in paragraph:
             continue
-        if len(content) < 6:
+        first = paragraph.lstrip().splitlines()[0].strip() if paragraph.splitlines() else paragraph
+        if first.startswith(("-", "*")) or re.match(r"^\d+[.)、]\s+", first):
             continue
-        rules.append(
-            {
-                "id": f"md_rule_{idx}",
-                "check": "md_import_rule",
-                "condition": content[:220],
-                "action": "请结合病历与指南证据完成核验并输出可执行建议",
-            }
-        )
-        if len(rules) >= limit:
-            break
+        normalized = " ".join(paragraph.split())
+        if len(normalized) < 12:
+            continue
+        if trigger_pattern.search(normalized) or "→" in normalized or "->" in normalized:
+            rules.append(normalized[:260])
     return rules
+
+
+def _extract_table_rules(body: str) -> list[str]:
+    rules: list[str] = []
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    if len(lines) < 3:
+        return rules
+
+    idx = 0
+    header_tokens = ("条件", "处理", "建议", "禁忌", "措施", "风险", "阈值", "动作", "判定")
+    while idx + 2 < len(lines):
+        header_line = lines[idx]
+        sep_line = lines[idx + 1]
+        if "|" not in header_line or "|" not in sep_line or "---" not in sep_line:
+            idx += 1
+            continue
+        header_cells = [cell.strip() for cell in header_line.strip("|").split("|")]
+        if not header_cells or not any(token in "".join(header_cells) for token in header_tokens):
+            idx += 1
+            continue
+        idx += 2
+        while idx < len(lines) and "|" in lines[idx]:
+            row = lines[idx]
+            row_cells = [cell.strip() for cell in row.strip("|").split("|")]
+            merged = "；".join(cell for cell in row_cells if cell and cell != "-")
+            if len(merged) >= 8:
+                rules.append(merged[:260])
+            idx += 1
+    return rules
+
+
+def _extract_action_from_context(section: dict[str, Any], item_text: str, section_type: str) -> str:
+    if section_type == "info_check":
+        return "补充病历关键信息并标注缺失项"
+    text = " ".join([str(section.get("title") or ""), str(item_text or "")])
+    if any(token in text for token in ("停用", "暂停", "降阶")):
+        return "评估停药或降阶，并明确再启动条件"
+    if any(token in text for token in ("剂量", "疗程", "给药")):
+        return "核对适应证、剂量与疗程并给出调整建议"
+    if any(token in text for token in ("监测", "复查", "随访")):
+        return "补充监测指标与复评时间点"
+    return "结合病历与文献证据输出可执行建议"
+
+
+def _normalize_text_hash(value: str) -> str:
+    text = "".join(str(value or "").strip().lower().split())
+    if not text:
+        return ""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _rule_text_hash(rule: dict[str, Any]) -> str:
+    return _normalize_text_hash(str(rule.get("condition") or rule.get("check") or rule.get("checkpoint") or ""))
+
+
+def _extract_rules_from_markdown(markdown_text: str, *, limit: int = 200) -> tuple[list[dict], dict]:
+    sections = _split_by_headings(markdown_text)
+    rules: list[dict] = []
+    stats = {
+        "decision_count": 0,
+        "info_check_count": 0,
+        "list_rule_count": 0,
+        "paragraph_rule_count": 0,
+        "table_rule_count": 0,
+        "truncated": False,
+        "unparsed_decision_sections": [],
+        "low_confidence_sections": [],
+    }
+
+    for section in sections:
+        section_type, confidence = _classify_section(str(section.get("title") or ""))
+        if confidence == "low":
+            stats["low_confidence_sections"].append(str(section.get("title") or ""))
+
+        extracted: list[tuple[str, str]] = []
+        extracted.extend((item, "list") for item in _extract_list_items(str(section.get("body") or "")))
+        extracted.extend((item, "paragraph") for item in _extract_paragraph_rules(str(section.get("body") or "")))
+        extracted.extend((item, "table") for item in _extract_table_rules(str(section.get("body") or "")))
+        if section_type == "decision" and not extracted:
+            stats["unparsed_decision_sections"].append(str(section.get("title") or ""))
+
+        for local_idx, (item_text, source_kind) in enumerate(extracted, start=1):
+            text = " ".join(str(item_text or "").split())[:260]
+            if len(text) < 6:
+                continue
+            source_anchor = {
+                "section_idx": int(section.get("section_idx") or 0),
+                "item_idx": local_idx,
+                "source_kind": source_kind,
+                "text_hash": _normalize_text_hash(text),
+            }
+            rule = {
+                "id": f"md_rule_{int(section.get('section_idx') or 0) + 1}_{local_idx}",
+                "check": text[:160],
+                "condition": text[:220],
+                "action": _extract_action_from_context(section, text, section_type),
+                "rule_type": section_type,
+                "section_title": str(section.get("title") or "")[:80],
+                "_source_section": int(section.get("level") or 1),
+                "source_anchor": source_anchor,
+                "emits_finding": section_type == "decision",
+            }
+            if section_type == "decision":
+                stats["decision_count"] += 1
+            else:
+                stats["info_check_count"] += 1
+            if source_kind == "list":
+                stats["list_rule_count"] += 1
+            if source_kind == "paragraph":
+                stats["paragraph_rule_count"] += 1
+            if source_kind == "table":
+                stats["table_rule_count"] += 1
+            rules.append(rule)
+            if len(rules) >= limit:
+                stats["truncated"] = True
+                return rules, stats
+    return rules, stats
+
+
+def _protect_import_semantics(compiled_rules: list[dict], original_templates: list[dict]) -> tuple[list[dict], float]:
+    protected_keys = {"rule_type", "emits_finding", "section_title", "_source_section", "source_anchor"}
+    by_id: dict[str, dict] = {}
+    by_anchor_hash: dict[str, dict] = {}
+    by_text_hash: dict[str, dict] = {}
+    for template in original_templates:
+        rid = str(template.get("id") or template.get("rule_id") or "").strip()
+        if rid and rid not in by_id:
+            by_id[rid] = template
+        anchor = template.get("source_anchor") or {}
+        anchor_hash = str(anchor.get("text_hash") or "").strip()
+        if anchor_hash and anchor_hash not in by_anchor_hash:
+            by_anchor_hash[anchor_hash] = template
+        text_hash = _rule_text_hash(template)
+        if text_hash and text_hash not in by_text_hash:
+            by_text_hash[text_hash] = template
+
+    matched = 0
+    total = len(compiled_rules)
+    for idx, rule in enumerate(compiled_rules):
+        origin = None
+        rid = str(rule.get("id") or rule.get("rule_id") or "").strip()
+        if rid:
+            origin = by_id.get(rid)
+        if not origin:
+            anchor = rule.get("source_anchor") or {}
+            origin = by_anchor_hash.get(str(anchor.get("text_hash") or "").strip())
+        if not origin:
+            origin = by_text_hash.get(_rule_text_hash(rule))
+        if not origin and idx < len(original_templates):
+            origin = original_templates[idx]
+        if not origin:
+            continue
+        matched += 1
+        if not rule.get("id") and origin.get("id"):
+            rule["id"] = origin.get("id")
+        for key in protected_keys:
+            current = rule.get(key)
+            if key in origin and (key not in rule or current in ("", None, [], {})):
+                rule[key] = origin[key]
+
+    if total == 0:
+        coverage = 0.0 if original_templates else 1.0
+    else:
+        coverage = matched / total
+    return compiled_rules, round(float(coverage), 4)
 
 
 def _extract_contraindication_notes(markdown_text: str, *, limit: int = 12) -> str:
@@ -427,7 +650,7 @@ def create_skill_from_markdown(
     clinical_intent = _extract_clinical_intent(content, title)
     logic_notes = content[:12000]
     contraindication_notes = _extract_contraindication_notes(content)
-    rule_templates = _extract_rule_templates(content)
+    rule_templates, extract_stats = _extract_rules_from_markdown(content)
     risk_mapping_rules = _default_risk_mapping_rules()
 
     skill_name = str(overrides.get("skill_name") or title).strip()[:120]
@@ -518,6 +741,14 @@ def create_skill_from_markdown(
         "parse_summary": {
             "title": title,
             "rule_template_count": len(rule_templates),
+            "decision_rule_count": int(extract_stats.get("decision_count") or 0),
+            "info_check_rule_count": int(extract_stats.get("info_check_count") or 0),
+            "list_rule_count": int(extract_stats.get("list_rule_count") or 0),
+            "paragraph_rule_count": int(extract_stats.get("paragraph_rule_count") or 0),
+            "table_rule_count": int(extract_stats.get("table_rule_count") or 0),
+            "truncated": bool(extract_stats.get("truncated")),
+            "unparsed_decision_sections": list(extract_stats.get("unparsed_decision_sections") or []),
+            "low_confidence_sections": list(extract_stats.get("low_confidence_sections") or []),
             "has_contraindication_notes": bool(contraindication_notes),
             "markdown_chars": len(content),
         },
@@ -530,7 +761,12 @@ def create_skill_from_markdown(
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
     row = fetch_one(
         conn,
-        "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        """
+        SELECT sv.*, s.applicable_review_type
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
         (skill_id, version_id),
     )
     if not row:
@@ -544,7 +780,22 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
     }
 
     dsl = compile_skill(payload)
-    validation_result, validation_messages = validate_compiled_skill(dsl)
+    original_templates = payload.get("rule_templates") if isinstance(payload.get("rule_templates"), list) else []
+    compiled_rules = dsl.get("rules") if isinstance(dsl.get("rules"), list) else []
+    merge_coverage = 1.0
+    if isinstance(compiled_rules, list):
+        protected_rules, merge_coverage = _protect_import_semantics(compiled_rules, original_templates)
+        dsl["rules"] = protected_rules
+    elif original_templates:
+        merge_coverage = 0.0
+    compile_meta = dsl.get("compile_meta") if isinstance(dsl.get("compile_meta"), dict) else {}
+    compile_meta["merge_coverage"] = round(float(merge_coverage), 4)
+    compile_meta["original_rule_count"] = len(original_templates)
+    compile_meta["compiled_rule_count"] = len(dsl.get("rules") or [])
+    dsl["compile_meta"] = compile_meta
+
+    review_type = str(row.get("applicable_review_type") or "")
+    validation_result, validation_messages = validate_compiled_skill(dsl, review_type=review_type)
 
     execute(
         conn,
@@ -560,19 +811,25 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
         "compiled_dsl": dsl,
         "validation_result": validation_result,
         "validation_messages": validation_messages,
+        "merge_coverage": compile_meta["merge_coverage"],
     }
 
 
 def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     row = fetch_one(
         conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        """
+        SELECT sv.skill_version_id, s.applicable_review_type
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
         (skill_id, version_id),
     )
     if not row:
         raise ValueError("version not found")
 
-    result, messages = validate_compiled_skill(dsl)
+    result, messages = validate_compiled_skill(dsl, review_type=str(row.get("applicable_review_type") or ""))
     execute(
         conn,
         "UPDATE skill_versions SET validation_result = %s, validation_messages_json = %s WHERE skill_version_id = %s",
@@ -593,6 +850,9 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     )
     if not version:
         raise ValueError("version not found")
+    validation_result = str(version.get("validation_result") or "").strip().lower()
+    if validation_result == "error":
+        raise ValueError("cannot publish: validation_result is error")
 
     sandbox = fetch_one(
         conn,

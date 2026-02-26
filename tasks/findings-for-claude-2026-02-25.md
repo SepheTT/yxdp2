@@ -2056,3 +2056,94 @@ def test_blocked_kb_skips_downstream(self):
 ### 6. 下一步
 
 **需要退出规划模式进入实施。** 只有实际编写代码并运行测试后，才能提供 Codex 要求的真实证据（文件路径+行号+diff+测试通过输出）。请批准实施。
+
+---
+
+## 16) Codex 本轮已实施回执（P0+P1，2026-02-26）
+
+> 性质：**已落地代码**，不是方案草稿。  
+> 范围：修复本轮讨论的 5 个点（2 个 P0 + 3 个 P1），并补回归测试。
+
+### 16.1 状态总览
+
+| 项 | 状态 | 结论 |
+|---|---|---|
+| P0-1 | `done` | 修复 `不合理` 被 `合理` 误命中的降级逻辑 |
+| P0-2 | `done` | 修复 skill 绑定范围查询，避免误落 `all_bound_fallback` |
+| P1-1 | `done` | 规则归一化兼容 `id/check/condition/action` 导入格式 |
+| P1-2 | `done` | 检索 query 词清洗 + KB 噪声片段过滤 |
+| P1-3 | `done` | `trigger_conditions=dict` 时目标用药提取修复 |
+
+### 16.2 代码落地证据（文件+行号）
+
+1. **P0-1：postprocess 误降级修复**
+   - 文件：`backend/app/graph/nodes/finding_postprocess.py`
+   - 证据：
+     - `_COMPLIANT_KEYWORDS` 去掉裸词“合理”，改为短语匹配（避免命中“**不合理**”）
+     - 新增 `_NON_COMPLIANT_INDICATORS`
+     - `_correct_label_mismatch` 中先判断不合规信号，再决定是否 downgrade
+   - 参考行：`11-21`, `245-258`
+
+2. **P0-2：KB 绑定范围修复**
+   - 文件：`backend/app/services/kb_service.py`
+   - 证据：
+     - 新增 `_build_binding_scope_filter(...)`
+     - `include_all_bound=False` 且有 `skill_ids` 时改为：
+       - `skb.binding_scope='global' OR skb.skill_id IN (...)`
+     - `list_bound_doc_ids_for_skills` 与 `list_retrieval_chunks_for_skills` 统一复用该过滤器
+   - 参考行：`437-440`, `501-505`, `529-544`
+
+3. **P1-1：规则字段归一化兼容导入 DSL**
+   - 文件：`backend/app/graph/nodes/load_skill_version.py`
+   - 证据：
+     - 新增 `_canonicalize_rule_fields(...)`：
+       - `id -> rule_id`
+       - `check -> checkpoint`
+       - 兼容 `condition/action/description/recommendation/guidance`
+       - 自动补 `retrieval_query_template`
+     - 分组匹配与 framework/action 判定改为组合文本，不只看 `checkpoint`
+   - 参考行：`119-163`, `165-176`, `184-214`
+
+4. **P1-1（透传补丁）：规则元字段向 finding 透传**
+   - 文件：`backend/app/graph/nodes/run_skill_reasoning.py`
+   - 证据：
+     - `_RULE_META_KEYS` 新增 `checkpoint/condition/action/retrieval_query_template`
+   - 参考行：`95-99`
+
+5. **P1-2 + P1-3：检索噪声治理与目标用药提取修复**
+   - 文件：`backend/app/graph/nodes/retrieve_evidence.py`
+   - 证据：
+     - 新增 query 噪声词表与模式：`_QUERY_TERM_STOPWORDS`, `_QUERY_TERM_NOISE_PATTERNS`, `_is_noisy_query_term`
+     - `_normalize_query_terms`/`_extract_short_tokens` 过滤技术噪声词（如 `md_import_rule`, `rule_id`, `skill`）
+     - `_extract_medication_name` 兼容 `trigger_conditions=dict`，优先读取 `target_medications`
+     - 新增 `_filter_noisy_kb_hits`，过滤作者列表/期刊元数据类噪声 chunk
+     - trace 增加 `kb_noisy_filtered_count`
+   - 参考行：`32-63`, `66-102`, `157-187`, `226-247`, `433-477`, `545-552`
+
+### 16.3 新增测试与结果
+
+1. 新增测试文件：
+   - `backend/tests/unit/test_p0_p1_regressions.py`
+   - 覆盖点：
+     - `不合理` 不应触发 `issue -> needs_plan` 降级
+     - `binding_scope` 查询 SQL 语义（selected/global/all_bound）
+     - `normalize_rules` 对导入字段兼容
+     - query 噪声词清洗
+     - `trigger_conditions=dict` 目标用药提取
+     - KB 噪声片段过滤
+
+2. 运行结果：
+   - `backend/.venv/bin/python -m pytest -q backend/tests/unit/test_p0_p1_regressions.py`
+   - 结果：`6 passed`
+
+3. 全量单测回归：
+   - `backend/.venv/bin/python -m pytest -q backend/tests/unit`
+   - 结果：`23 passed`
+
+### 16.4 给 Claude 的下一步要求（基于已实施代码）
+
+1. 先不要回退本节列出的改动；如果不同意某条，请逐条给“反例输入 + 预期输出 + 替代实现 + 回归测试”。
+2. 用真实病历再跑一次，重点核查：
+   - `retrieval_trace.kb_scope` 是否从 `all_bound_fallback` 回到 `selected_skills`
+   - 报告是否还出现“待核验 + 判定不合理”冲突
+   - 引文中噪声片段（作者列表/期刊元数据）是否明显下降

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
 from app.api.deps import get_db
+from app.core.config import get_settings
+from app.core.database import fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
 from app.schemas.batch import BatchReviewRequest
 from app.schemas.common import ok
@@ -23,8 +26,56 @@ from app.services.review_service import (
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 
+def _rt_get(runtime_options, key: str):
+    if isinstance(runtime_options, dict):
+        return runtime_options.get(key)
+    return getattr(runtime_options, key, None)
+
+
+def _rt_set(runtime_options, key: str, value) -> None:
+    if isinstance(runtime_options, dict):
+        runtime_options[key] = value
+        return
+    setattr(runtime_options, key, value)
+
+
+def _authorize_debug_override(runtime_options, request: Request, debug_token: Optional[str]) -> None:
+    reason = str(_rt_get(runtime_options, "debug_override_reason") or "").strip()
+    _rt_set(runtime_options, "debug_override_reason", reason or None)
+    _rt_set(runtime_options, "debug_override_authorized", False)
+    _rt_set(runtime_options, "debug_override_actor", None)
+    _rt_set(runtime_options, "debug_override_source", None)
+    _rt_set(runtime_options, "debug_override_requested_at", None)
+    if not reason:
+        return
+
+    expected = str(get_settings().debug_override_token or "").strip()
+    provided = str(debug_token or "").strip()
+    if not expected:
+        raise HTTPException(status_code=403, detail="debug override is disabled: DEBUG_OVERRIDE_TOKEN is not configured")
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="invalid X-Debug-Override-Token")
+
+    actor = (
+        request.headers.get("X-Operator-Id")
+        or request.headers.get("X-User-Id")
+        or ((request.client.host if request.client else "") or "api_token_user")
+    )
+    _rt_set(runtime_options, "debug_override_reason", reason[:200])
+    _rt_set(runtime_options, "debug_override_authorized", True)
+    _rt_set(runtime_options, "debug_override_actor", str(actor)[:120])
+    _rt_set(runtime_options, "debug_override_source", "api/reviews")
+    _rt_set(runtime_options, "debug_override_requested_at", utc_now_iso())
+
+
 @router.post("")
-def create_review_job(payload: CreateReviewRequest, conn=Depends(get_db)):
+def create_review_job(
+    payload: CreateReviewRequest,
+    request: Request,
+    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
+    conn=Depends(get_db),
+):
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
     try:
         run_id, status = create_review_with_progress(conn, payload)
     except ValueError as exc:
@@ -68,12 +119,18 @@ async def stream_progress(run_id: str):
 
 
 @router.post("/batch")
-def create_batch_review(payload: BatchReviewRequest, conn=Depends(get_db)):
+def create_batch_review(
+    payload: BatchReviewRequest,
+    request: Request,
+    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
+    conn=Depends(get_db),
+):
     if len(payload.file_ids) > 20:
         raise HTTPException(status_code=400, detail="单批最多 20 个文件")
     if not payload.file_ids:
         raise HTTPException(status_code=400, detail="file_ids is required")
 
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
     result = create_batch_reviews(conn, payload)
     return ok(result)
 
@@ -122,9 +179,32 @@ def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db)):
 
 
 @router.post("/{run_id}/retry")
-def retry_review_job(run_id: str, payload: RetryReviewRequest, conn=Depends(get_db)):
+def retry_review_job(
+    run_id: str,
+    payload: RetryReviewRequest,
+    request: Request,
+    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
+    conn=Depends(get_db),
+):
+    base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
+    runtime_options_patch = None
+    if base:
+        runtime_opts = loads_json(base.get("runtime_options_json"), {})
+        _authorize_debug_override(runtime_opts, request, x_debug_override_token)
+        runtime_options_patch = {
+            "debug_override_reason": runtime_opts.get("debug_override_reason"),
+            "debug_override_authorized": bool(runtime_opts.get("debug_override_authorized")),
+            "debug_override_actor": runtime_opts.get("debug_override_actor"),
+            "debug_override_source": runtime_opts.get("debug_override_source"),
+            "debug_override_requested_at": runtime_opts.get("debug_override_requested_at"),
+        }
     try:
-        new_run_id, status = retry_review(conn, run_id, reason=payload.reason)
+        new_run_id, status = retry_review(
+            conn,
+            run_id,
+            reason=payload.reason,
+            runtime_options_patch=runtime_options_patch,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"run_id": new_run_id, "status": status})

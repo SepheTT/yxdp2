@@ -77,6 +77,8 @@ class Phase1WorkflowTests(unittest.TestCase):
                 "evidence_detail_level": "full",
                 "allow_insufficient_judgement": True,
                 "allow_case_only": True,
+                "debug_override_reason": "unit_test_non_actionable_seed",
+                "debug_override_authorized": True,
             },
         )
 
@@ -110,6 +112,8 @@ class Phase1WorkflowTests(unittest.TestCase):
                 "evidence_detail_level": "full",
                 "allow_insufficient_judgement": True,
                 "allow_case_only": True,
+                "debug_override_reason": "unit_test_non_actionable_seed",
+                "debug_override_authorized": True,
             },
         )
 

@@ -374,6 +374,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         # Normalize rules with group defaults and overrides
         if isinstance(dsl.get("rules"), list):
             dsl["rules"] = normalize_rules(dsl["rules"])
+        actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
         skill_dsl_bundle[review_type] = dsl
         skill_meta_bundle[review_type] = {
             "skill_id": str(row.get("skill_id")),
@@ -382,7 +383,51 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "version_label": str(row.get("version_label") or ""),
             "validation_result": str(row.get("validation_result") or ""),
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
+            "row_source": row_source,
+            "actionable_rule_count": actionable_rule_count,
         }
+        if actionable_rule_count <= 0:
+            runtime_opts = state.get("runtime_options", {}) or {}
+            override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
+            override_authorized = bool(runtime_opts.get("debug_override_authorized"))
+            if override_reason and override_authorized:
+                state.setdefault("warnings", []).append(
+                    {
+                        "node": "load_skill_version",
+                        "type": "non_actionable_skill_debug_override",
+                        "review_type": review_type,
+                        "row_source": row_source,
+                        "debug_override_reason": override_reason[:200],
+                        "debug_override_actor": str(runtime_opts.get("debug_override_actor") or "")[:120],
+                        "debug_override_source": str(runtime_opts.get("debug_override_source") or "")[:120],
+                        "debug_override_requested_at": str(runtime_opts.get("debug_override_requested_at") or "")[:64],
+                    }
+                )
+            elif override_reason and not override_authorized:
+                state.setdefault("flags", {})["blocked"] = True
+                state.setdefault("errors", []).append(
+                    {
+                        "node": "load_skill_version",
+                        "message": (
+                            f"skill for {review_type} has 0 actionable rules and debug override is unauthorized"
+                        ),
+                        "error_type": "debug_override_unauthorized",
+                        "row_source": row_source,
+                    }
+                )
+            else:
+                state.setdefault("flags", {})["blocked"] = True
+                state.setdefault("errors", []).append(
+                    {
+                        "node": "load_skill_version",
+                        "message": (
+                            f"skill for {review_type} has 0 actionable rules "
+                            "(all emits_finding=False or rules missing)"
+                        ),
+                        "error_type": "skill_rules_non_actionable",
+                        "row_source": row_source,
+                    }
+                )
 
     # Build domain profiles for cross-disease filtering
     from app.graph.domain_profile import build_domain_profile

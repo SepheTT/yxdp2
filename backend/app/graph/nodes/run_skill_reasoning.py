@@ -99,6 +99,24 @@ _RULE_META_KEYS = (
 )
 
 
+def _record_legacy_fallback_warning(
+    state: GraphState,
+    *,
+    review_type: str,
+    reason: str,
+    fallback_finding_count: int,
+) -> None:
+    state.setdefault("warnings", []).append(
+        {
+            "node": "run_skill_reasoning",
+            "type": "legacy_fallback_used",
+            "review_type": review_type,
+            "reason": reason[:240],
+            "fallback_finding_count": int(max(fallback_finding_count, 0)),
+        }
+    )
+
+
 def _postprocess_finding(
     finding: dict, review_type: str, patient_facts: dict[str, Any],
     rule_meta: dict[str, Any] | None = None,
@@ -184,7 +202,12 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         "message": f"skill_reasoning fallback for {review_type}: {type(exc).__name__}: {str(exc)[:200]}",
                     }
                 )
-                _run_legacy_fallback(state, review_type, patient_facts)
+                _run_legacy_fallback(
+                    state,
+                    review_type,
+                    patient_facts,
+                    reason=f"llm_exception:{type(exc).__name__}",
+                )
         else:
             # 多组并行调用 LLM
             max_workers = min(4, len(split_groups))
@@ -226,7 +249,12 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         state["findings"] = all_findings
     elif not state.get("findings"):
         # Neither LLM nor fallback produced findings
-        _run_legacy_fallback_all(state, review_types, patient_facts)
+        _run_legacy_fallback_all(
+            state,
+            review_types,
+            patient_facts,
+            reason="llm_no_findings",
+        )
 
     # Persist non-emitting finding data
     if missing_facts:
@@ -264,9 +292,14 @@ def _collect_non_emitting(
 
 
 def _run_legacy_fallback(
-    state: GraphState, review_type: str, patient_facts: dict[str, Any]
-) -> None:
+    state: GraphState,
+    review_type: str,
+    patient_facts: dict[str, Any],
+    *,
+    reason: str = "fallback",
+) -> int:
     """Fall back to the hardcoded rule engine for a single review_type."""
+    fallback_count = 0
     try:
         from app.skills_runtime.rule_engine import run_rules
 
@@ -283,14 +316,34 @@ def _run_legacy_fallback(
                 f["review_type"] = review_type
         existing = state.get("findings") or []
         state["findings"] = existing + findings
+        fallback_count = len(findings)
+        _record_legacy_fallback_warning(
+            state,
+            review_type=review_type,
+            reason=reason,
+            fallback_finding_count=fallback_count,
+        )
     except Exception:
-        pass
+        state.setdefault("warnings", []).append(
+            {
+                "node": "run_skill_reasoning",
+                "type": "legacy_fallback_failed",
+                "review_type": review_type,
+                "reason": reason[:240],
+            }
+        )
+    return fallback_count
 
 
 def _run_legacy_fallback_all(
-    state: GraphState, review_types: list[str], patient_facts: dict[str, Any]
-) -> None:
+    state: GraphState,
+    review_types: list[str],
+    patient_facts: dict[str, Any],
+    *,
+    reason: str = "fallback_all",
+) -> int:
     """Fall back to the hardcoded rule engine for all review_types."""
+    fallback_count = 0
     try:
         from app.skills_runtime.rule_engine import run_rules
 
@@ -313,8 +366,31 @@ def _run_legacy_fallback_all(
             else:
                 valid_findings.append(f)
         state["findings"] = valid_findings
+        fallback_count = len(valid_findings)
+        counts: dict[str, int] = {}
+        for item in valid_findings:
+            rt = str(item.get("review_type") or "unknown")
+            counts[rt] = counts.get(rt, 0) + 1
+        if not counts:
+            for rt in review_types:
+                counts[str(rt)] = 0
+        for rt, cnt in counts.items():
+            _record_legacy_fallback_warning(
+                state,
+                review_type=rt,
+                reason=reason,
+                fallback_finding_count=cnt,
+            )
     except Exception:
-        pass
+        state.setdefault("warnings", []).append(
+            {
+                "node": "run_skill_reasoning",
+                "type": "legacy_fallback_failed",
+                "review_type": ",".join(review_types[:4]) if review_types else "none",
+                "reason": reason[:240],
+            }
+        )
+    return fallback_count
 
 
 def _build_patient_summary(patient_facts: dict[str, Any]) -> dict[str, Any]:

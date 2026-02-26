@@ -138,7 +138,10 @@ def run_sandbox(conn, payload: dict) -> dict:
         raise ValueError("test_file_id not found")
 
     compiled_dsl = loads_json(version.get("compiled_dsl_json"), {})
-    result, messages = validate_compiled_skill(compiled_dsl)
+    result, messages = validate_compiled_skill(
+        compiled_dsl,
+        review_type=str(version.get("applicable_review_type") or ""),
+    )
 
     hard_blockers: list[str] = []
     if result == "error":

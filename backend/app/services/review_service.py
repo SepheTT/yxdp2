@@ -916,6 +916,32 @@ def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     return files
 
 
+def _sanitize_debug_override_runtime(runtime_options: dict[str, Any]) -> dict[str, Any]:
+    reason = str(runtime_options.get("debug_override_reason") or "").strip()
+    if not reason:
+        runtime_options["debug_override_reason"] = None
+        runtime_options["debug_override_authorized"] = False
+        runtime_options["debug_override_actor"] = None
+        runtime_options["debug_override_source"] = None
+        runtime_options["debug_override_requested_at"] = None
+        return runtime_options
+
+    runtime_options["debug_override_reason"] = reason[:200]
+    authorized = bool(runtime_options.get("debug_override_authorized"))
+    if not authorized:
+        raise ValueError(
+            "debug_override_reason is set but not authorized; "
+            "API call must include a valid X-Debug-Override-Token"
+        )
+    runtime_options["debug_override_authorized"] = True
+    runtime_options["debug_override_actor"] = str(runtime_options.get("debug_override_actor") or "api_token_user")[:120]
+    runtime_options["debug_override_source"] = str(runtime_options.get("debug_override_source") or "api/reviews")[:120]
+    runtime_options["debug_override_requested_at"] = str(
+        runtime_options.get("debug_override_requested_at") or utc_now_iso()
+    )[:64]
+    return runtime_options
+
+
 def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
@@ -926,6 +952,7 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
@@ -997,6 +1024,7 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
@@ -1090,6 +1118,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
@@ -1172,7 +1201,12 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
 
 
 
-def retry_review(conn: Any, run_id: str, reason: str = "manual_retry") -> tuple[str, str]:
+def retry_review(
+    conn: Any,
+    run_id: str,
+    reason: str = "manual_retry",
+    runtime_options_patch: Optional[dict[str, Any]] = None,
+) -> tuple[str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
@@ -1181,6 +1215,8 @@ def retry_review(conn: Any, run_id: str, reason: str = "manual_retry") -> tuple[
     files = fetch_all(conn, "SELECT file_id FROM review_case_files WHERE case_id = %s", (base["case_id"],))
 
     runtime_opts = loads_json(base["runtime_options_json"], {})
+    if isinstance(runtime_options_patch, dict) and runtime_options_patch:
+        runtime_opts.update(runtime_options_patch)
     runtime_opts["retry_reason"] = reason
     runtime_opts["retry_parent_run_id"] = run_id
 

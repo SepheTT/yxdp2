@@ -54,6 +54,7 @@ class Settings:
     pg_pool_min_size: int
     pg_pool_max_size: int
     cors_allow_origins: tuple[str, ...]
+    debug_override_token: str
 
 
 def _load_env_file(path: Path) -> None:
@@ -159,4 +160,5 @@ def get_settings() -> Settings:
             ).split(",")
             if origin.strip()
         ),
+        debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
     )

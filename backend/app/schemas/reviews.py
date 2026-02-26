@@ -37,6 +37,11 @@ class RuntimeOptions(BaseModel):
     strict_high_risk_gate: bool = True
     cross_bucket_dedup: bool = True
     selected_skill_ids: list[str] = Field(default_factory=list)
+    debug_override_reason: Optional[str] = None
+    debug_override_authorized: bool = False
+    debug_override_actor: Optional[str] = None
+    debug_override_source: Optional[str] = None
+    debug_override_requested_at: Optional[str] = None
 
 
 class CreateReviewRequest(BaseModel):
