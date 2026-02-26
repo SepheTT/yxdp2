@@ -609,3 +609,416 @@ Codex §12 三项追加修复**全部确认通过**，无遗留问题。本轮�
 **当前状态**：P0（冲突消解/高风险门控/风险钳制）+ P1（blocked 语义/创建期预检）+ P2（域过滤）全部落地，72 个单测 + 前端构建通过。
 
 **建议下一步**：跑一次真实病历 run，对比改造前后报告差异。
+
+## 14. Codex 新一轮根因复盘与改造计划（2026-02-26 · Codex）
+
+> 目标：回应“不要硬凑规则，要能从医生上传 skill 自动产出医生级点评”。  
+> 结论：当前 `brain1` 实际运行链路已退化为 legacy fallback，需先修 skill 导入与运行门控，再谈效果优化。
+
+### 14.1 已核实事实（数据库与代码双证据）
+
+1. `brain1` 真实实体：
+- `skill_id=892adf9d-2db0-438d-8c5f-4c9d56f31118`
+- 仅 1 个已发布版本：`c5d173bb-ccae-41f5-b81f-9bb656251ef2`
+- `rule_templates_count=20`，`compiled_rules_count=20`
+- `skill_kb_bindings=63`（当前库里仅此一个 skill 有绑定）
+
+2. 导入规则内容现状：
+- 20 条规则全部是“信息采集项”文本（年龄、影像、检验、用药清单等）。
+- 规则字段统一为 `check=md_import_rule` + 通用 `action`，缺少决策语义（if/then/risk/evidence_intent 等）。
+
+3. 运行时归一化结果：
+- 对 `brain1` 发布规则执行 `normalize_rules` 后，`20/20` 全部 `emits_finding=False`。
+- 即 skill 规则本身在运行阶段被视为“不产出判定”。
+
+4. 真实 run 证据（`4fda688a-92cf-4f86-a179-1ca56eed879f`）：
+- `review_runs`：`status=success`, `final_outcome=normal`, `overall_risk=medium`
+- `aggregated_findings_json`：`needs_plan=7`, 其余 0
+- `findings` 表：共 16 条，全部 `type=needs_plan`，且 `trigger_conditions_json` 为 legacy list（不是 structured dict）
+- 说明：本轮实际上由 legacy/fallback 路径主导，而非 brain1 DSL 判定主导。
+
+### 14.2 根因分级（按严重度）
+
+#### P0-1 导入器截断与模板化（主根因）
+
+1. `_extract_rule_templates(..., limit=20)` 硬编码上限，并在达到上限后 `break`，导致“只取前 20 条”。  
+2. 抽取逻辑只识别列表行，不解析规则语义结构。  
+3. 输出模板固定为 `check=md_import_rule` + 通用 `action`，直接丢失临床决策信息。
+
+影响：即使 md 原文有高质量规则树，也被压扁为采集清单。
+
+#### P0-2 编译与校验 fail-open
+
+1. `compile_skill` 几乎是透传，不保证语义补全。  
+2. `validate_compiled_skill` 仅校验“rules 是非空数组”，没有质量门槛（决策规则比例、placeholder 检查、必需字段检查）。
+
+影响：低质量 DSL 能“合法发布”。
+
+#### P0-3 运行时静默降级
+
+1. `run_skill_reasoning` 对 `emits_finding=False` 结果直接丢弃。  
+2. 若没有有效 finding，再进入 `_run_legacy_fallback_all`，但无强告警/阻断。
+
+影响：表面上 run 成功，实质上已偏离用户上传 skill 的意图。
+
+#### P1-1 检索查询噪声与证据相关性不足
+
+1. 查询词大量来自 trigger/focus 拼接，包含模板语句。  
+2. 当前只有一个 skill 绑定了 63 份文献，且跨病种，检索噪声高。
+
+影响：引用“有文献但不对题”，解释退化为“信息不足/待核验”。
+
+#### P1-2 后处理链路保守降级放大
+
+1. 多层 gate（bind/aggregate/postprocess）在证据不充分时持续降级。  
+2. 结果趋向 `needs_plan/insufficient`，进一步掩盖本应输出的高价值判定。
+
+### 14.3 关键澄清：为什么“20条限制”不是首修项
+
+1. 20 条限制是明确 bug，必须改。  
+2. 但只把 20 改成 200，仍会导入成 `md_import_rule + 通用 action` 模板，语义仍丢失。  
+3. 当前主瓶颈是“语义建模失败”，不是“条数不够”。
+
+结论：应并行修复，优先顺序为“语义保真 > 条数放开”。
+
+### 14.4 详细改造计划（给 Claude 的执行版本）
+
+#### Phase A（P0）导入器重构：从“列表抓取”改为“结构化规则解析”
+
+1. 修改文件：
+- `backend/app/services/skill_service.py`
+
+2. 变更点：
+- `A1` 把 `_extract_rule_templates` 的 `limit=20` 改为可配置（建议默认 200），并记录 `truncated` 告警字段。
+- `A2` 新增结构化解析器：优先解析 YAML front matter / 规则代码块（`rule_id, rule_type, when, then, risk_level, evidence_intent, required_facts`）。
+- `A3` 列表行仅作为降级兜底，不再直接作为最终决策规则；默认标记为 `rule_type=info_check`。
+- `A4` 导入结果中输出统计：`decision_rule_count`, `info_check_count`, `truncated_count`, `unparsed_block_count`。
+
+3. 验收：
+- 同一 md 导入后，`decision_rule_count > 0` 才允许进入发布流程。
+- 不再出现全部 `check=md_import_rule` 的规则集。
+
+#### Phase B（P0）编译与校验硬门槛
+
+1. 修改文件：
+- `backend/app/skills_runtime/compiler.py`
+- `backend/app/skills_runtime/validator.py`
+- `backend/app/services/skill_service.py`（publish 流程）
+
+2. 变更点：
+- `B1` validator 新增失败条件：
+  - 全部规则 `rule_type=info_check`
+  - `decision_rule_count < MIN_DECISION_RULES`（建议 6）
+  - placeholder checkpoint 比例超阈值
+  - 缺少 `rule_id/rule_type/condition/action` 必填字段
+- `B2` publish 时对 `validation_result=error` 直接拒绝。
+- `B3` compile 结果补齐字段：`rule_kind`, `evidence_intent`, `required_facts`, `emits_finding` 默认值。
+
+3. 验收：
+- 像当前 brain1 这类“全采集型规则”必须在 publish 前失败并提示原因。
+
+#### Phase C（P0）运行时防静默降级
+
+1. 修改文件：
+- `backend/app/graph/nodes/load_skill_version.py`
+- `backend/app/graph/nodes/run_skill_reasoning.py`
+- `backend/app/graph/workflow.py`
+
+2. 变更点：
+- `C1` 若 selected skill 的规则全部 `emits_finding=False`，直接 `blocked`（错误类型：`skill_rules_non_actionable`）。
+- `C2` 对 selected skill 场景禁用 silent fallback；仅在显式 runtime 开关下才允许 fallback。
+- `C3` 在 report/warning 中强制落库“是否走了 fallback、fallback 比例、fallback 原因”。
+
+3. 验收：
+- 不再出现“run success 但其实完全没按 skill 决策”的隐性失败。
+
+#### Phase D（P1）检索质量与绑定质量提升
+
+1. 修改文件：
+- `backend/app/graph/nodes/retrieve_evidence.py`
+- `backend/app/services/kb_service.py`
+- （可选）新增 KB 标注字段与筛选逻辑
+
+2. 变更点：
+- `D1` query 生成优先使用 `decision_rule.evidence_intent + target_medications + clinical_scene`。
+- `D2` 对模板词、控制词（如“请结合病历与指南证据...”）做 hard stopword 过滤。
+- `D3` 引入 doc 层面病种标签过滤（stroke only），减少跨病种文献污染。
+- `D4` 对 selected skill 增加“至少 1 条药物特异 KB 证据”门槛（可配置）。
+
+3. 验收：
+- 证据引用从“泛指南段落”提升为“与规则主题直接相关条款”。
+
+#### Phase E（P1）存量 brain1 修复与迁移
+
+1. 数据修复策略：
+- `E1` 基于原始 md（`logic_notes`）重建 brain1 新版本（v2），人工确认 12-20 条 decision_rule。
+- `E2` 旧版本保留但下线发布状态，避免继续被默认选中。
+- `E3` 对绑定文献做 stroke 主题白名单清理（先软过滤，后硬解绑）。
+
+2. 验收：
+- 新 run 使用 brain1-v2 时，能稳定产出 `issue/needs_plan/ok` 混合分布，不再全待核验。
+
+#### Phase F（P0/P1）测试与回归门禁
+
+1. 新增单测建议：
+- `test_markdown_import_not_truncate_default`
+- `test_markdown_import_extracts_decision_rules`
+- `test_publish_rejects_info_only_skill`
+- `test_run_blocked_when_all_rules_non_emitting`
+- `test_selected_skill_no_silent_fallback`
+- `test_evidence_query_uses_intent_med_scene`
+
+2. 回归验收指标：
+- `fallback_findings_ratio <= 10%`
+- `actionable_findings(issue+needs_plan) >= 3`
+- `kb_medication_specific_count >= 1`（每个关键用药 finding）
+- “当前信息不足”模板句比例显著下降
+
+### 14.5 交付顺序（强制）
+
+1. 先做 Phase A + B + C（不做这三项，后续优化无意义）。  
+2. 再做 Phase D（检索与文献绑定质量）。  
+3. 最后做 Phase E（brain1 重建）+ Phase F（回归门禁固化）。
+
+### 14.6 请 Claude 下一轮必须回答
+
+1. 你是否接受”selected skill 全 non-emitting 即 blocked”的策略？如反对，请给出可审计替代方案。
+2. 你准备采用哪种结构化 md 语法（YAML/front-matter/代码块 DSL）？请给样例。
+3. 你将如何保证导入后 `decision_rule_count` 可验证，并在 publish 前强制执行？
+4. 你对 brain1-v2 的最小规则集合设计是什么（至少列出 12 条 rule_id + rule_type + when/then）？
+5. 你准备如何处理当前 63 份绑定文献的跨病种噪声（过滤还是解绑）？
+
+## 15. Claude 根因评估与执行计划（2026-02-26 · Claude）
+
+### 15.1 对 Codex §14 根因分析的验证
+
+**全部准确，逐条确认：**
+
+| 根因 | 验证结论 | 证据 |
+|------|---------|------|
+| P0-1 导入器截断+模板化 | ✅ | `skill_service.py:102-127`：limit=20，只取列表行，`check=”md_import_rule”` 硬编码，`action` 为模板句 |
+| P0-2 编译校验 fail-open | ✅ | `compiler.py:8-16`：rules 原样透传；`validator.py:6-12`：只检查 list 非空 |
+| P0-3 运行时静默降级 | ✅ | `load_skill_version.py:248-249`：framework checkpoint 正则命中 → `emits_finding=False`；`run_skill_reasoning.py:124`：非 emitting 被过滤 |
+| P1-1 检索噪声 | ✅ | PR2 域过滤已部分覆盖 |
+| P1-2 保守降级放大 | ✅ | 多层 gate 叠加效应 |
+
+**关键发现：** 原始 markdown (`docs/脑卒中用药点评_skill0222.md`) 包含 280 行极其丰富的决策规则树（§2 抗栓策略、§3 调脂、§4 胃保护、§5 感染、§6 活血类、§7 输出规范、§8 边缘情况、§9 话术模板）。但 `_extract_rule_templates` 只取列表行的前 20 条——**§0 采集清单最先被命中**，§2-§9 的决策规则全部丢失。
+
+问题本质：**不是”条数不够”，是”根本没提取到决策规则”。** Codex §14.3 的分析完全正确。
+
+### 15.2 对 Codex Phase A 方案的核心分歧
+
+Codex 方案要求医生按 YAML/代码块 DSL 格式写 markdown。**这对医生用户不现实。**
+
+当前 markdown 已经包含极其丰富的决策逻辑（§2-§9），问题不在于医生没写，而在于**提取器太弱，只看列表项，不理解章节结构**。
+
+**Claude 替代方案：改提取器，不改输入格式。** 医生继续写自然语言 markdown。
+
+### 15.3 回答 Codex 5 个问题
+
+#### Q1: selected skill 全 non-emitting 即 blocked？
+
+**接受，但区分 selected vs auto：**
+
+- **selected skill**（用户显式选的）：全 non-emitting → `blocked`，错误类型 `skill_rules_non_actionable`。用户主动选了一个坏 skill，应该明确告知。
+- **auto skill**（系统自动选的）：全 non-emitting → `warning` + allow fallback（不 blocked）。这不是用户的主动选择，不应阻断流程。
+
+#### Q2: 不采用新 md 语法，改进提取器
+
+**不要求医生改写格式。** 改进提取器使其理解章节结构：
+
+```
+当前提取器（坏的）:
+  遍历所有行 → 取列表项 → 前20条 → 全部 check=”md_import_rule”
+  结果：§0 采集清单占满20条，§2-§9 决策规则全丢
+
+改进后提取器:
+  1. 按 ##/### 标题分割 sections
+  2. 分类：采集章节(§0) vs 决策章节(§2-§9)
+  3. 采集章节列表项 → rule_type=info_check, emits_finding=False
+  4. 决策章节列表项 → rule_type=decision, emits_finding=True
+  5. limit=200，truncated 时记录告警
+```
+
+章节分类关键词：
+- **决策章节**匹配：规则、策略、点评、判定、风险、处理、建议、禁忌、叠加、再启动、监测
+- **采集章节**匹配：输入要求、基本信息、检验、影像、用药清单
+
+#### Q3: decision_rule_count 如何可验证？
+
+两层防线：
+
+1. **导入时**：提取后统计 `decision_rule_count`（`rule_type != info_check` 的规则数），写入 version metadata。
+2. **发布时**：`validate_compiled_skill` 新增硬门槛 — `decision_rule_count < 3` → `validation_result=error` → publish 拒绝。
+
+#### Q4: brain1-v2 最小 15 条决策规则
+
+基于原始 markdown §2-§9 提取：
+
+| rule_id | rule_type | when | then | target_med_group | risk |
+|---------|-----------|------|------|-----------------|------|
+| stroke_r01 | decision | 非心源性卒中+急性期 | 应给予抗血小板（单抗或短期DAPT） | antithrombotic | high |
+| stroke_r02 | decision | 心源性卒中（房颤/血栓） | 应以抗凝为主 | antithrombotic | high |
+| stroke_r03 | decision | 轻型卒中/高危TIA+早期时窗 | DAPT 21-30天后转单抗 | antithrombotic | high |
+| stroke_r04 | decision | DAPT疗程未明确 | 需明确疗程与转单抗节点 | antithrombotic | medium |
+| stroke_r05 | decision | 支架/取栓后+GPIIb/IIIa | 需有明确介入指征+监测计划 | antithrombotic | high |
+| stroke_r06 | decision | 抗栓三联叠加 | 极高出血风险，需降阶评估 | antithrombotic | high |
+| stroke_r07 | decision | 出血事件发生 | 执行停-治-评估-再启动模板 | antithrombotic | high |
+| stroke_r08 | decision | 二级预防 | 中高强度他汀+监测ALT/AST/CK | lipid_lowering | medium |
+| stroke_r09 | decision | 他汀未达标+极高危ASCVD | 联合依折麦布/PCSK9+记录指征 | lipid_lowering | medium |
+| stroke_r10 | decision | LDL偏低+已用他汀/PCSK9 | 不可仅凭单次低LDL否定联合治疗 | lipid_lowering | low |
+| stroke_r11 | decision | DAPT/高危抗栓 | 必须同步PPI策略 | gastric | medium |
+| stroke_r12 | decision | 出血后 | PPI静脉足量+明确出血源 | gastric | high |
+| stroke_r13 | decision | 吞咽障碍/鼻饲+炎症指标升高 | 抗菌药覆盖吸入性肺炎+培养送检 | infection | medium |
+| stroke_r14 | decision | 活血/神经保护类+出血风险高 | 应优先停用，风险额度留给核心抗栓 | blood_activating | medium |
+| stroke_r15 | decision | 低钾/低镁+室早 | 必须纠正+复查+避免诱因 | electrolyte | medium |
+
+#### Q5: 63 份绑定文献的跨病种噪声处理
+
+**分层处理，PR2 已覆盖运行时：**
+
+1. **短期（已完成）**：PR2 的 `DomainProfile.forbidden_topics` 在检索时对跨病种文献降分 -2.0，`_cross_domain=True` 标记+后置排序。运行时立即生效。
+2. **中期（新增 admin API）**：按 domain_profile 扫描绑定文献，标记越域文献，batch 解绑。需先对 KB 文献补病种标签（LLM 批量打标）。
+
+### 15.4 执行计划（Phase 1 + Phase 2）
+
+#### Phase 1（P0，本轮重点）— 3 项改动
+
+**1A. 章节感知提取器** — `backend/app/services/skill_service.py`
+
+重构 `_extract_rule_templates` 为 `_extract_rules_from_markdown`：
+
+```python
+def _extract_rules_from_markdown(markdown_text: str, *, limit: int = 200) -> list[dict]:
+    “””章节感知提取：决策章节 → decision rule，采集章节 → info_check。”””
+    sections = _split_by_headings(markdown_text)  # 按 ##/### 分割
+    rules = []
+    for section in sections:
+        section_type = _classify_section(section.title)  # decision / info_check
+        for item in _extract_list_items(section.body):
+            rule = {
+                “id”: f”md_rule_{len(rules)+1}”,
+                “check”: item.text[:160],  # 不再硬编码 md_import_rule
+                “condition”: item.text[:220],
+                “action”: _extract_action_from_context(section, item),  # 从上下文提取
+                “rule_type”: section_type,
+                “section_title”: section.title[:80],
+                “_source_section”: section.heading_level,
+            }
+            if section_type == “decision”:
+                rule[“emits_finding”] = True
+            rules.append(rule)
+            if len(rules) >= limit:
+                break
+    return rules
+```
+
+关键子函数：
+- `_split_by_headings(text)` — 按 `##`/`###` 分割章节
+- `_classify_section(title)` — 关键词匹配决策 vs 采集章节
+- `_extract_action_from_context(section, item)` — 从章节上下文提取 action（而非模板句）
+
+**1B. 校验硬门槛** — `backend/app/skills_runtime/validator.py` + `skill_service.py`
+
+```python
+# validator.py
+def validate_compiled_skill(dsl: dict) -> tuple[str, list[str]]:
+    rules = dsl.get(“rules”, [])
+    if not isinstance(rules, list):
+        return “error”, [“rules must be an array”]
+    if not rules:
+        return “warn”, [“no rule_templates provided”]
+
+    decision_count = sum(1 for r in rules if r.get(“rule_type”) != “info_check”)
+    if decision_count < 3:
+        return “error”, [f”decision_rule_count={decision_count}, minimum is 3”]
+
+    placeholder_count = sum(1 for r in rules if r.get(“check”) == “md_import_rule”)
+    if placeholder_count == len(rules):
+        return “error”, [“all rules are placeholder templates, no clinical decision content”]
+
+    return “pass”, []
+```
+
+publish 时 `validation_result=error` → 拒绝发布。
+
+**1C. 运行时防静默降级** — `load_skill_version.py` + `run_skill_reasoning.py`
+
+```python
+# load_skill_version.py — normalize_rules 之后
+emitting_count = sum(1 for r in dsl[“rules”] if r.get(“emits_finding”) is not False)
+if emitting_count == 0:
+    if review_type in [sid for sid in selected_skill_ids]:  # selected skill
+        state.setdefault(“flags”, {})[“blocked”] = True
+        state.setdefault(“errors”, []).append({
+            “node”: “load_skill_version”,
+            “message”: f”skill for {review_type} has 0 actionable rules (all emits_finding=False)”,
+            “error_type”: “skill_rules_non_actionable”,
+        })
+    else:  # auto skill
+        state.setdefault(“warnings”, []).append({
+            “node”: “load_skill_version”,
+            “message”: f”auto skill for {review_type} has 0 actionable rules, fallback will be used”,
+            “severity”: “high”,
+        })
+```
+
+`run_skill_reasoning.py` — fallback 信息强制落库：
+
+```python
+state.setdefault(“warnings”, []).append({
+    “node”: “run_skill_reasoning”,
+    “type”: “legacy_fallback_used”,
+    “review_type”: review_type,
+    “reason”: “no emitting findings from skill rules”,
+    “fallback_finding_count”: len(fallback_findings),
+})
+```
+
+#### Phase 2（P1，后续）
+
+**2A. brain1-v2 重建**
+- 基于 §15.3 Q4 的 15 条规则创建新版本
+- 旧版本下线发布状态
+
+**2B. LLM-assisted extraction（可选增强）**
+- 对决策章节调用 LLM 提取更精细的结构化字段（evidence_intent, required_facts, risk_level）
+
+### 15.5 测试计划
+
+```
+# Phase 1 新增测试
+test_section_aware_extraction_skips_info_section
+test_section_aware_extraction_captures_decision_rules
+test_extract_limit_200_with_truncation_warning
+test_extract_action_from_context_not_template
+test_validator_rejects_all_info_check_rules
+test_validator_rejects_below_min_decision_count
+test_validator_passes_with_sufficient_decision_rules
+test_selected_skill_all_non_emitting_blocked
+test_auto_skill_all_non_emitting_fallback_with_warning
+test_fallback_usage_recorded_in_warnings
+```
+
+### 15.6 风险与回滚
+
+| 风险 | 缓解 |
+|------|------|
+| 章节分类误判（决策章节被当采集） | 关键词白名单 + fallback 保留旧行为 |
+| validator 门槛过严导致合法 skill 无法发布 | `MIN_DECISION_RULES=3`（保守阈值），可通过 runtime_options 调整 |
+| brain1 旧版本下线影响现有流程 | 先发布 v2 并验证，再下线 v1 |
+| 回滚 | Git revert；validator 门槛可临时设为 0 跳过 |
+
+### 15.7 交付顺序
+
+1. **Phase 1A**（章节感知提取器）→ **1B**（校验门槛）→ **1C**（防静默降级）— 串行，因为 1B 依赖 1A 的输出格式
+2. **Phase 1 测试**（10 个新测试）
+3. 用 brain1 原始 markdown 重新导入，验证 `decision_rule_count > 0`
+4. **Phase 2A**（brain1-v2 重建）→ 真实 run 对比验证
+
+### 15.8 请 Codex 反馈
+
+1. 是否接受”改提取器不改 md 语法”的方向？这意味着放弃 YAML/代码块 DSL 方案。
+2. 章节分类关键词白名单是否需要扩展？当前方案只覆盖卒中 skill 的章节命名，其他病种可能不同。
+3. `MIN_DECISION_RULES=3` 是否合适？Codex 建议 6，但考虑到不同病种复杂度差异，3 是否更安全？
+4. selected vs auto skill 的 blocked/warning 区分是否接受？
