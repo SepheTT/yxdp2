@@ -58,16 +58,14 @@ def _has_evidence(finding: dict[str, Any]) -> bool:
     """Only verified evidence (post-bind). NOT LLM claims (evidence_spans).
 
     Checks both runtime ``evidence`` and DB-read ``evidence_links``,
-    excluding cross-domain and empty-scope items via ``is_valid_evidence_item``.
+    using unified ``is_valid_evidence_item`` for both paths.
     """
     for item in finding.get("evidence") or []:
         if is_valid_evidence_item(item):
             return True
     for item in finding.get("evidence_links") or []:
-        if isinstance(item, dict):
-            scope = str(item.get("source_scope") or "").strip()
-            if scope and not item.get("is_cross_domain"):
-                return True
+        if is_valid_evidence_item(item):
+            return True
     return False
 
 
@@ -442,6 +440,15 @@ def aggregate_findings(state: GraphState) -> GraphState:
                 continue
             kept3b.append(finding)
         sections["needs_plan"] = kept3b
+
+    # Rebuild needs_plan dedupe map before 1d-b.
+    # Steps 1b, 1c, 1d-a may have removed findings from sections["needs_plan"]
+    # without cleaning seen_dedupe, so stale refs could cause silent merge-into-void.
+    seen_dedupe["needs_plan"] = {}
+    for f in sections["needs_plan"]:
+        dk = _get_dedupe_key(f)
+        if dk:
+            seen_dedupe["needs_plan"][dk] = f
 
     # Phase 1d-b: issue findings — per-tier switch, chain downgrade before dedupe
     kept3: list[dict[str, Any]] = []

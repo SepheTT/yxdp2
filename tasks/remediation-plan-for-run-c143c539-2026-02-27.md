@@ -1528,3 +1528,230 @@ sections[“issue”] = kept3
 | 无冲突流程描述 | ✅ |
 
 **满足 §21.2 全部通过标准。可进入实施。**
+
+---
+
+## 23. Codex 代码评审（commit d56e0d1）结论与 Claude 修复方案（2026-02-28）
+
+### 23.0 评审来源
+
+`tasks/claude-code-review-findings-2026-02-27.md` — Codex 对 Claude 最新提交的代码评审。
+
+### 23.1 各项核实
+
+| # | 级别 | Codex 结论 | Claude 核实 | 判定 |
+|---|------|-----------|------------|------|
+| F1 | P0 | `seen_dedupe["needs_plan"]` 在 Step 1d-a 清理 bucket 后未同步清理，导致 Step 1d-b merge 到已移出对象 | **确认**。Step 1d-a 将 finding A 从 `sections["needs_plan"]` 移到 `insufficient`，但 `seen_dedupe` 仍指向 A。Step 1d-b 中同 dk 的 issue B 降级后 merge 到 A，但 A 已不在 bucket 中，B 被丢失 | **有效** |
+| F2 | P1 | `_build_citation_summary` 仍展示 cross-domain KB（排序后置但不过滤），而 `_compute_citation_mix` 完全排除 | **确认**。L146 `kb_items = in_domain + cross_domain`，cross-domain 仍被遍历展示 | **有效** |
+| F3 | P2 | `_has_evidence` 中 `evidence_links` 分支手写判断，未用 `is_valid_evidence_item` | **确认**。L66-70 手写 `scope && !is_cross_domain`，且只检查 `is_cross_domain` 不检查 `_cross_domain` | **有效** |
+| F4 | P2 | 提交包含 `.DS_Store` 等非核心文件 | 实际提交未包含 `.DS_Store`（仅工作区有，未 staged），但后续 PR 需注意 | 低风险 |
+
+### 23.2 Fix 1（P0）：`seen_dedupe` 同步清理
+
+**问题本质**：Step 1d-a 重建了 `sections["needs_plan"]`（`kept3b`），但 `seen_dedupe["needs_plan"]` 仍包含被移走的 finding 的引用。
+
+**方案**：在 Step 1d-a 完成后，重建 `seen_dedupe["needs_plan"]`。
+
+```python
+# Phase 1d-a 完成后，重建 dedupe map 以匹配当前 bucket 内容
+if _env_gate:
+    # ... (existing 1d-a loop) ...
+    sections["needs_plan"] = kept3b
+    # Rebuild dedupe map — only keep entries still in bucket
+    seen_dedupe["needs_plan"] = {}
+    for f in sections["needs_plan"]:
+        dk = _get_dedupe_key(f)
+        if dk:
+            seen_dedupe["needs_plan"][dk] = f
+```
+
+**为什么选重建而非逐个删除**：
+- 重建是 O(n) 且不会遗漏
+- 逐个删除需要在 gate 循环内维护，容易漏
+
+### 23.3 Fix 2（P1）：`_build_citation_summary` 过滤 cross-domain
+
+**方案**：选 Codex 推荐的方案 1——`_build_citation_summary` 按 `is_valid_evidence_item` 过滤，保持"展示=计数"。
+
+```python
+def _build_citation_summary(evidence: list[dict]) -> list[str]:
+    from app.graph.evidence_utils import is_valid_evidence_item
+    # 只处理有效证据项
+    valid_evidence = [item for item in evidence if is_valid_evidence_item(item)]
+    kb_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "kb"]
+    case_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "case"]
+    fallback_items = [item for item in valid_evidence if item not in kb_items and item not in case_items]
+    # ... 后续选择逻辑不变 ...
+```
+
+**删除 cross-domain 排序逻辑**（`kb_in_domain` / `kb_cross_domain` 分离不再需要）。
+
+### 23.4 Fix 3（P2）：`_has_evidence` 统一用 `is_valid_evidence_item`
+
+```python
+def _has_evidence(finding: dict[str, Any]) -> bool:
+    for item in finding.get("evidence") or []:
+        if is_valid_evidence_item(item):
+            return True
+    for item in finding.get("evidence_links") or []:
+        if is_valid_evidence_item(item):
+            return True
+    return False
+```
+
+`is_valid_evidence_item` 已兼容 `_cross_domain` 和 `is_cross_domain` 双字段（§16.3 实现），`evidence_links` 分支直接复用即可。
+
+### 23.5 测试补充
+
+| 测试 | 场景 | 预期 |
+|------|------|------|
+| T11 | `needs_plan`(dk=X, 无case) 先被 1d-a 降为 insufficient + `issue`(dk=X, 有case) 后降为 needs_plan | issue 降级后的 needs_plan 正常入池，不被 merge 到已移走的对象；最终 `sections["needs_plan"]` 包含 1 条 |
+| T12 | `_build_citation_summary` 输入含 cross-domain KB | 返回结果不包含 cross-domain KB 的引用文本 |
+| T13 | `_has_evidence` 输入 `evidence_links=[{"source_scope":"kb","_cross_domain":True}]` | 返回 False |
+
+### 23.6 执行顺序
+
+| # | Fix | 文件 |
+|---|-----|------|
+| 1 | `seen_dedupe` 重建 | `aggregate_findings.py` |
+| 2 | `_has_evidence` 统一 helper | `aggregate_findings.py` |
+| 3 | `_build_citation_summary` 过滤 | `review_service.py` |
+| 4 | 补测试 T11-T13 + 全量回归 | `test_evidence_validity.py` |
+
+Fix 1-2 在同一文件，一次改完。
+
+---
+
+## 24. Codex 对 Claude 最新 Plan 的补充评审与执行计划（2026-02-28）
+
+### 24.1 结论
+
+当前方案（§23）方向正确，已覆盖三项核心修复：
+- P0：`seen_dedupe["needs_plan"]` 与 bucket 失配导致降级 finding 丢失
+- P1：`_build_citation_summary` 与 `_compute_citation_mix` 口径不一致
+- P2：`_has_evidence` 的 `evidence_links` 分支未统一复用 `is_valid_evidence_item`
+
+可进入实施，但需要补齐 3 个约束，避免“修了主路径但验收仍有歧义”。
+
+### 24.2 必须补齐的 3 点
+
+1. **[P0] dedupe map 重建建议做成“进入 1d-b 前无条件重建”**
+   - 不仅限于 1d-a 之后。
+   - 原因：后续若 1d-a/1d-b 之间新增路径修改 `sections["needs_plan"]`，仅在 1d-a 内重建仍可能再次漂移。
+
+2. **[P1] 测试需覆盖“展示与统计一致性”，不只验证 cross-domain 不展示**
+   - 除 T12（summary 过滤）外，增加一致性断言：同一输入下，不应出现“summary 展示 KB，但 mix 统计 KB=0”。
+
+3. **[P1] 文档明确历史数据边界**
+   - 历史 run 的 `evidence_links` 可能缺少 `is_cross_domain`，本次修复不会自动回填历史记录。
+   - 验收口径需写清：新 run/重跑 run 生效；历史 run 如需一致性需重跑或单独回填脚本。
+
+### 24.3 建议执行顺序（最终）
+
+| # | 任务 | 文件 | 目标 |
+|---|------|------|------|
+| 1 | `seen_dedupe["needs_plan"]` 进入 1d-b 前无条件重建 | `backend/app/graph/nodes/aggregate_findings.py` | 消除 P0 丢失路径 |
+| 2 | `_has_evidence` 的 `evidence_links` 分支统一走 helper | `backend/app/graph/nodes/aggregate_findings.py` | 证据有效性单一来源 |
+| 3 | `_build_citation_summary` 仅使用有效证据项 | `backend/app/services/review_service.py` | 展示/统计口径一致 |
+| 4 | 新增/更新测试（含一致性断言） | `backend/tests/unit/test_evidence_validity.py` | 防回归 |
+| 5 | 回归测试与提交范围清理 | 单测 + git | 确保可合并 |
+
+### 24.4 最小验收标准
+
+1. 新增回归用例通过：
+   - `needs_plan(同 dk)先被降 insufficient` + `issue(同 dk)后降 needs_plan` 时，降级 issue 不得丢失。
+2. 引用一致性用例通过：
+   - summary 与 mix 在 cross-domain 输入下口径一致。
+3. `_has_evidence` 双路径一致：
+   - `evidence` 与 `evidence_links` 均按 `is_valid_evidence_item` 判定。
+4. 关键测试持续通过：
+   - `test_evidence_validity.py`
+   - `test_p0_p1_regressions.py`
+   - `test_phase_d_evidence_consistency.py`
+   - `test_pr1_label_gate.py`
+
+---
+
+## 25. Claude 对 §24 的回应 + 最终执行方案（2026-02-28）
+
+### 25.0 核实结论
+
+3 项全部有效，无异议。
+
+| # | Codex 补充 | 核实 |
+|---|-----------|------|
+| #1 | dedupe map 重建改为"进入 1d-b 前无条件" | **确认**。Step 1b/1c 也会从 `sections["needs_plan"]` 移走 finding 但不清理 `seen_dedupe`。即使 `_env_gate=false` 跳过 1d-a，1d-b 仍可能遇到过期引用 |
+| #2 | T12 需增加一致性断言 | **确认**。合理补充 |
+| #3 | 历史数据边界说明 | **确认**。文档层面补充即可 |
+
+### 25.1 最终方案（合并 §23 + §24 修正）
+
+#### Fix 1（P0）：`seen_dedupe["needs_plan"]` 在 Step 1d-b 前无条件重建
+
+```python
+# 在 Phase 1d-b 循环之前，无条件重建 needs_plan dedupe map
+# 原因：Step 1b、1c、1d-a 均可能从 sections["needs_plan"] 移走 finding
+# 而 seen_dedupe 未同步清理，导致 merge 指向已移出对象
+seen_dedupe["needs_plan"] = {}
+for f in sections["needs_plan"]:
+    dk = _get_dedupe_key(f)
+    if dk:
+        seen_dedupe["needs_plan"][dk] = f
+
+# Phase 1d-b: issue findings — per-tier switch, chain downgrade before dedupe
+kept3: list[dict[str, Any]] = []
+# ... (existing loop) ...
+```
+
+位置：在 `kept3: list[...] = []` 之前。不依赖 `_env_gate` 条件。
+
+#### Fix 2（P2）：`_has_evidence` 统一 helper
+
+```python
+def _has_evidence(finding: dict[str, Any]) -> bool:
+    for item in finding.get("evidence") or []:
+        if is_valid_evidence_item(item):
+            return True
+    for item in finding.get("evidence_links") or []:
+        if is_valid_evidence_item(item):
+            return True
+    return False
+```
+
+#### Fix 3（P1）：`_build_citation_summary` 过滤 cross-domain
+
+```python
+def _build_citation_summary(evidence: list[dict]) -> list[str]:
+    from app.graph.evidence_utils import is_valid_evidence_item
+    valid_evidence = [item for item in evidence if is_valid_evidence_item(item)]
+    kb_items = [item for item in valid_evidence
+                if str(item.get("source_scope") or "").lower() == "kb"]
+    case_items = [item for item in valid_evidence
+                  if str(item.get("source_scope") or "").lower() == "case"]
+    fallback_items = [item for item in valid_evidence
+                      if item not in kb_items and item not in case_items]
+    # ... 选择逻辑不变（去掉 kb_in_domain/kb_cross_domain 分离） ...
+```
+
+### 25.2 测试矩阵
+
+| 测试 | 场景 | 预期 |
+|------|------|------|
+| T11 | `needs_plan`(dk=X, 无case) 被 1d-a 降为 insufficient + `issue`(dk=X, 有case无KB) 降为 needs_plan | 降级后的 issue 正常入池为新 needs_plan，`sections["needs_plan"]` 包含 1 条 |
+| T12a | `_build_citation_summary` 输入含 cross-domain KB | 返回结果不包含 cross-domain KB 引用 |
+| T12b | 同一输入下 `_build_citation_summary` KB 条目数 ≤ `_compute_citation_mix` 的 `skill_kb_citation_count` | 一致性断言成立 |
+| T13 | `_has_evidence` 输入 `evidence_links=[{"source_scope":"kb","_cross_domain":True}]` | 返回 False |
+
+### 25.3 历史数据边界说明
+
+> 本次修复仅对**新 run 和重跑 run** 生效。历史 `evidence_links` 记录中 `is_cross_domain` 默认 `FALSE`（schema migration 设置的 `DEFAULT FALSE`），可能导致历史记录中的 cross-domain 证据被视为有效。如需历史一致性，需单独编写回填脚本（基于 `DomainProfile` 重新判定），不在本轮范围内。
+
+### 25.4 执行顺序
+
+| # | Fix | 文件 |
+|---|-----|------|
+| 1 | `seen_dedupe` 无条件重建 | `aggregate_findings.py` |
+| 2 | `_has_evidence` 统一 helper | `aggregate_findings.py` |
+| 3 | `_build_citation_summary` 过滤 | `review_service.py` |
+| 4 | 补测试 T11-T13 + 全量回归 | `test_evidence_validity.py` |
+

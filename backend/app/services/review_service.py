@@ -137,15 +137,12 @@ def _doc_title_key(value: str) -> str:
 
 
 def _build_citation_summary(evidence: list[dict]) -> list[str]:
-    # Sort KB items: in-domain first, cross-domain last
-    kb_items_raw = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
-    kb_in_domain = [item for item in kb_items_raw
-                    if not item.get("_cross_domain") and not item.get("is_cross_domain")]
-    kb_cross_domain = [item for item in kb_items_raw
-                       if item.get("_cross_domain") or item.get("is_cross_domain")]
-    kb_items = kb_in_domain + kb_cross_domain
-    case_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "case"]
-    fallback_items = [item for item in evidence if item not in kb_items_raw and item not in case_items]
+    # Filter to valid evidence only (excludes cross-domain, empty scope)
+    # Keeps display consistent with _compute_citation_mix counting.
+    valid_evidence = [item for item in evidence if is_valid_evidence_item(item)]
+    kb_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "kb"]
+    case_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "case"]
+    fallback_items = [item for item in valid_evidence if item not in kb_items and item not in case_items]
 
     selected: list[dict] = []
     if case_items:

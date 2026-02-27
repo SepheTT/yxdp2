@@ -799,5 +799,126 @@ class TestChainDowngradeAndDedupe(unittest.TestCase):
         self.assertEqual(len(sections.get("issue", [])), 1)
 
 
+class TestDedupeMapRebuild(unittest.TestCase):
+    """T11: needs_plan removed by 1d-a must not cause merge-into-void in 1d-b."""
+
+    def _run_aggregate(self, findings, **kwargs):
+        import unittest.mock as mock
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+        state: dict[str, Any] = {
+            "findings": findings,
+            "gating_missing_info": [],
+            "runtime_options": {
+                "strict_high_risk_gate": kwargs.get("strict_high_risk_gate", True),
+                "cross_bucket_dedup": True,
+            },
+            "warnings": [],
+        }
+        settings_mock = mock.MagicMock()
+        settings_mock.strict_evidence_gate = kwargs.get("strict_evidence_gate", True)
+        with mock.patch("app.core.config.get_settings", return_value=settings_mock):
+            return aggregate_findings(state)
+
+    def test_t11_stale_dedupe_ref_does_not_lose_finding(self) -> None:
+        """needs_plan(dk=X, no case) removed by 1d-a + issue(dk=X, has case) downgraded.
+
+        Before fix: issue merges into stale ref → lost.
+        After fix: dedupe map rebuilt → issue creates new needs_plan entry.
+        """
+        # needs_plan with only KB (no case) — will be removed by 1d-a
+        np = {
+            "finding_id": "np-stale",
+            "finding_type": "needs_plan",
+            "risk_level": "medium",
+            "reasoning_path": "需核实",
+            "recommendation": "建议",
+            "evidence": [{"source_scope": "kb", "quote_text": "指南"}],
+            "trigger_conditions": {
+                "rule_id": "r1", "rule_type": "medication_review",
+                "title": "测试", "dedupe_key": "dk_stale",
+                "target_medications": ["阿司匹林"],
+                "evidence_spans": [{"quote": "ev"}],
+            },
+        }
+        # issue/medium with only case (no KB) — will be downgraded to needs_plan
+        issue = {
+            "finding_id": "iss-downgrade",
+            "finding_type": "issue",
+            "risk_level": "medium",
+            "reasoning_path": "存在问题",
+            "recommendation": "调整",
+            "evidence": [{"source_scope": "case", "quote_text": "病历"}],
+            "trigger_conditions": {
+                "rule_id": "r1", "rule_type": "medication_review",
+                "title": "测试", "dedupe_key": "dk_stale",
+                "target_medications": ["阿司匹林"],
+                "evidence_spans": [{"quote": "ev"}],
+            },
+        }
+        result = self._run_aggregate([np, issue])
+        sections = result.get("report_sections", {})
+        # np was removed to insufficient (no case); issue downgraded to needs_plan
+        # With dedupe rebuild, the downgraded issue should create a new entry
+        self.assertEqual(len(sections.get("needs_plan", [])), 1,
+                         "Downgraded issue must appear in needs_plan, not be lost")
+        self.assertEqual(sections["needs_plan"][0]["finding_id"], "iss-downgrade")
+
+
+class TestCitationConsistency(unittest.TestCase):
+    """T12a/T12b: citation summary and mix must agree on cross-domain exclusion."""
+
+    def test_t12a_summary_excludes_cross_domain(self) -> None:
+        from app.services.review_service import _build_citation_summary
+        evidence = [
+            {"source_scope": "case", "quote_text": "病历证据", "doc_title": "病历"},
+            {"source_scope": "kb", "quote_text": "跨域指南", "doc_title": "跨域文献",
+             "_cross_domain": True},
+            {"source_scope": "kb", "quote_text": "本域指南", "doc_title": "正确文献"},
+        ]
+        summaries = _build_citation_summary(evidence)
+        combined = " ".join(summaries)
+        self.assertNotIn("跨域", combined)
+        self.assertIn("正确文献", combined)
+
+    def test_t12b_summary_kb_count_leq_mix_kb_count(self) -> None:
+        """Summary KB refs must not exceed mix KB count (consistency)."""
+        from app.services.review_service import _build_citation_summary, _compute_citation_mix
+        evidence = [
+            {"source_scope": "case", "quote_text": "...", "doc_title": "病历"},
+            {"source_scope": "kb", "quote_text": "valid", "doc_title": "指南A"},
+            {"source_scope": "kb", "quote_text": "cross", "doc_title": "跨域B",
+             "is_cross_domain": True},
+        ]
+        summaries = _build_citation_summary(evidence)
+        mix = _compute_citation_mix([{"evidence": evidence}])
+        # Count KB refs in summary (lines containing 指南/文献 or kb-sourced)
+        summary_kb_count = sum(1 for s in summaries if "指南" in s)
+        self.assertLessEqual(summary_kb_count, mix["skill_kb_citation_count"])
+
+
+class TestHasEvidenceLinksUnified(unittest.TestCase):
+    """T13: _has_evidence must reject cross-domain evidence_links via unified helper."""
+
+    def test_t13_evidence_links_runtime_cross_domain_rejected(self) -> None:
+        from app.graph.nodes.aggregate_findings import _has_evidence
+        finding = {
+            "evidence": [],
+            "evidence_links": [
+                {"source_scope": "kb", "quote_text": "...", "_cross_domain": True},
+            ],
+        }
+        self.assertFalse(_has_evidence(finding))
+
+    def test_t13b_evidence_links_db_cross_domain_rejected(self) -> None:
+        from app.graph.nodes.aggregate_findings import _has_evidence
+        finding = {
+            "evidence": [],
+            "evidence_links": [
+                {"source_scope": "kb", "quote_text": "...", "is_cross_domain": True},
+            ],
+        }
+        self.assertFalse(_has_evidence(finding))
+
+
 if __name__ == "__main__":
     unittest.main()
