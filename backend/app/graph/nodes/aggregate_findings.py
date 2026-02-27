@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording
 from app.graph.state import GraphState
 from app.schemas.reviews import AggregatedFindingItem
 
@@ -148,6 +149,8 @@ def _degrade_issue_high_without_dual_evidence(finding: dict[str, Any]) -> str | 
     finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
     if not str(finding.get("recommendation") or "").strip():
         finding["recommendation"] = "请补充直接病历证据与指南证据后再做高风险定性。"
+    # Sanitize strong issue wording after downgrade (P0-2)
+    _sanitize_strong_issue_wording(finding)
     return reason
 
 

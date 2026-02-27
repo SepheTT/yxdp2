@@ -423,6 +423,49 @@ def _safe_get(item: dict, key: str, default="") -> str:
     return str(val)
 
 
+_CLINICAL_OUTCOME_LABEL = {
+    "blocked": "阻断",
+    "issue_present": "存在用药问题",
+    "needs_plan": "部分待核验",
+    "ok": "用药合理",
+    "insufficient": "信息不足",
+}
+
+
+def _clinical_outcome_label(outcome: str) -> str:
+    return _CLINICAL_OUTCOME_LABEL.get(outcome, outcome or "-")
+
+
+def _derive_clinical_outcome(detail: dict) -> str:
+    """Derive clinical conclusion from findings (P0-3).
+
+    Priority: blocked > issue_present > needs_plan > ok > insufficient.
+    This is a display-only field — not stored in DB.
+    """
+    status = str(detail.get("status") or "").lower()
+    if status == "blocked":
+        return "blocked"
+
+    final_outcome = str(detail.get("final_outcome") or "").lower()
+    if final_outcome == "blocked":
+        return "blocked"
+
+    findings = detail.get("findings") or []
+    counts: dict[str, int] = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
+    for f in findings:
+        ft = str(f.get("finding_type") or "").lower()
+        if ft in counts:
+            counts[ft] += 1
+
+    if counts["issue"] > 0:
+        return "issue_present"
+    if counts["needs_plan"] > 0:
+        return "needs_plan"
+    if counts["ok"] > 0:
+        return "ok"
+    return "insufficient"
+
+
 def _build_doctor_report(detail: dict) -> dict:
     AGGREGATOR_VERSION = "v1"
 
@@ -637,7 +680,8 @@ def _build_doctor_report(detail: dict) -> dict:
         f"- 患者标识：{patient_id}",
         f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
         f"- 任务状态：{detail.get('status')}",
-        f"- 输出结论：{detail.get('final_outcome')}",
+        f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+        f"- 流程结论：{detail.get('final_outcome')}",
         f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
         f"- 引用结构：{_citation_mix_line(detail)}",
         "",
@@ -1457,6 +1501,7 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
         "findings": findings,
     }
+    detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
     return detail
 
@@ -1486,7 +1531,8 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
         "",
         "## 一、总体结论",
         f"- 任务状态：{detail['status']}",
-        f"- 输出结论：{detail['final_outcome']}",
+        f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+        f"- 流程结论：{detail['final_outcome']}",
         f"- 风险等级：{detail.get('overall_risk_level')}",
         f"- 总体摘要：{detail.get('overall_summary')}",
         f"- 模型：{detail.get('model_info')}",

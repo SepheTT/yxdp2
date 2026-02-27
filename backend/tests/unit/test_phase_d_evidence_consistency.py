@@ -613,5 +613,115 @@ class TestWorkflowEvidenceIdPersistence(unittest.TestCase):
         self.assertEqual(len(set(evidence_ids)), 2)
 
 
+class TestDualSourceEvidenceGate(unittest.TestCase):
+    """P1-2: Verify issue/high without dual-source evidence triggers downgrade."""
+
+    def test_missing_kb_triggers_downgrade(self) -> None:
+        from app.graph.nodes.aggregate_findings import _degrade_issue_high_without_dual_evidence
+
+        finding = {
+            "finding_id": "f-dual-1",
+            "finding_type": "issue",
+            "risk_level": "high",
+            "reasoning_path": "判定为不合理。",
+            "recommendation": "停药。",
+            "evidence": [
+                {"source_scope": "case", "quote_text": "病历摘录"},
+            ],
+            "trigger_conditions": {"target_medications": ["药品A"]},
+        }
+
+        reason = _degrade_issue_high_without_dual_evidence(finding)
+        self.assertIsNotNone(reason)
+        self.assertIn("双源证据", reason)
+        self.assertEqual(finding["finding_type"], "needs_plan")
+        self.assertEqual(finding["risk_level"], "medium")
+
+    def test_missing_case_triggers_downgrade(self) -> None:
+        from app.graph.nodes.aggregate_findings import _degrade_issue_high_without_dual_evidence
+
+        finding = {
+            "finding_id": "f-dual-2",
+            "finding_type": "issue",
+            "risk_level": "high",
+            "reasoning_path": "问题。",
+            "recommendation": "调整。",
+            "evidence": [
+                {"source_scope": "kb", "quote_text": "指南条文"},
+            ],
+            "trigger_conditions": {"target_medications": ["药品B"]},
+        }
+
+        reason = _degrade_issue_high_without_dual_evidence(finding)
+        self.assertIsNotNone(reason)
+        self.assertIn("双源证据", reason)
+
+    def test_missing_medication_triggers_downgrade(self) -> None:
+        from app.graph.nodes.aggregate_findings import _degrade_issue_high_without_dual_evidence
+
+        finding = {
+            "finding_id": "f-dual-3",
+            "finding_type": "issue",
+            "risk_level": "high",
+            "reasoning_path": "问题。",
+            "recommendation": "调整。",
+            "evidence": [
+                {"source_scope": "case", "quote_text": "..."},
+                {"source_scope": "kb", "quote_text": "..."},
+            ],
+        }
+
+        reason = _degrade_issue_high_without_dual_evidence(finding)
+        self.assertIsNotNone(reason)
+        self.assertIn("目标用药", reason)
+
+    def test_full_evidence_no_downgrade(self) -> None:
+        from app.graph.nodes.aggregate_findings import _degrade_issue_high_without_dual_evidence
+
+        finding = {
+            "finding_id": "f-dual-4",
+            "finding_type": "issue",
+            "risk_level": "high",
+            "reasoning_path": "问题。",
+            "recommendation": "调整。",
+            "evidence": [
+                {"source_scope": "case", "quote_text": "病历"},
+                {"source_scope": "kb", "quote_text": "指南"},
+            ],
+            "trigger_conditions": {"target_medications": ["药品C"]},
+        }
+
+        reason = _degrade_issue_high_without_dual_evidence(finding)
+        self.assertIsNone(reason)
+        self.assertEqual(finding["finding_type"], "issue")
+        self.assertEqual(finding["risk_level"], "high")
+
+    def test_aggregate_produces_warning_on_downgrade(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f-agg-1",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "reasoning_path": "发现问题。",
+                    "recommendation": "建议调整。",
+                    "evidence": [{"source_scope": "case", "quote_text": "..."}],
+                    "trigger_conditions": {"target_medications": ["药品D"]},
+                },
+            ],
+            "gating_missing_info": [],
+            "runtime_options": {"strict_high_risk_gate": True},
+            "warnings": [],
+        }
+
+        result = aggregate_findings(state)
+        warnings = result.get("warnings") or []
+        gate_warnings = [w for w in warnings if w.get("type") == "issue_high_gate_downgraded"]
+        self.assertTrue(len(gate_warnings) > 0, "Should produce issue_high_gate_downgraded warning")
+        self.assertIn("reason", gate_warnings[0])
+
+
 if __name__ == "__main__":
     unittest.main()

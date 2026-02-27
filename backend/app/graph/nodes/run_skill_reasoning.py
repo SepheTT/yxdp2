@@ -291,6 +291,17 @@ def _apply_coverage_recovery(
         risk_rank = {"high": 0, "medium": 1, "low": 2}.get(risk, 3)
         return type_rank, risk_rank
 
+    # Build rule_meta lookup for pre-filtering (Codex round-4 P0-1)
+    rules = (skill_dsl_bundle.get(review_type) or {}).get("rules") or []
+    rules_by_id: dict[str, dict[str, Any]] = {
+        str(r.get("rule_id", "")): r for r in rules if isinstance(r, dict)
+    }
+
+    # Non-emitting collection buckets (shared with main path)
+    recovery_missing_facts: list[str] = state.get("missing_facts") or []
+    recovery_missing_facts_raw: dict[str, list[str]] = state.get("missing_facts_raw") or {}
+    recovery_checked_facts: dict[str, str] = state.get("checked_facts") or {}
+
     added = 0
     for raw in sorted(candidates, key=_priority):
         item = dict(raw or {})
@@ -298,6 +309,32 @@ def _apply_coverage_recovery(
         key = _finding_merge_key(item)
         if key in existing_keys:
             continue
+
+        # Pre-filter via rule_meta lookup (not candidate's own fields)
+        rule_id = str(item.get("rule_id") or "").strip()
+        rm = rules_by_id.get(rule_id) or {}
+        if rm.get("emits_finding") is False:
+            _collect_non_emitting(
+                item, recovery_missing_facts, recovery_missing_facts_raw, recovery_checked_facts,
+            )
+            existing_keys.add(key)
+            continue
+        if str(rm.get("rule_type") or "").lower() == "info_check":
+            _collect_non_emitting(
+                item, recovery_missing_facts, recovery_missing_facts_raw, recovery_checked_facts,
+            )
+            existing_keys.add(key)
+            continue
+
+        # Run through postprocess pipeline (same as main LLM path)
+        emits = _postprocess_finding(item, review_type, patient_facts, rule_meta=rm)
+        if not emits:
+            _collect_non_emitting(
+                item, recovery_missing_facts, recovery_missing_facts_raw, recovery_checked_facts,
+            )
+            existing_keys.add(key)
+            continue
+
         all_findings.append(item)
         existing_keys.add(key)
         added += 1
@@ -305,6 +342,14 @@ def _apply_coverage_recovery(
             break
         if added >= MAX_RECOVERY_FINDINGS_PER_REVIEW:
             break
+
+    # Persist non-emitting data back to state
+    if recovery_missing_facts:
+        state["missing_facts"] = recovery_missing_facts
+    if recovery_missing_facts_raw:
+        state["missing_facts_raw"] = recovery_missing_facts_raw
+    if recovery_checked_facts:
+        state["checked_facts"] = recovery_checked_facts
 
     if added > 0:
         state.setdefault("warnings", []).append(

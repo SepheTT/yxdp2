@@ -30,6 +30,22 @@ const FINAL_OUTCOME_LABEL: Record<string, string> = {
   blocked: "阻断"
 };
 
+const CLINICAL_OUTCOME_LABEL: Record<string, string> = {
+  blocked: "阻断",
+  issue_present: "存在用药问题",
+  needs_plan: "部分待核验",
+  ok: "用药合理",
+  insufficient: "信息不足",
+};
+
+const CLINICAL_OUTCOME_COLOR: Record<string, string> = {
+  blocked: "warning",
+  issue_present: "error",
+  needs_plan: "gold",
+  ok: "success",
+  insufficient: "default",
+};
+
 const FINDING_TYPE_LABEL: Record<string, string> = {
   issue: "问题",
   needs_plan: "待完善",
@@ -379,8 +395,13 @@ export default function ReviewDetailPage(): JSX.Element {
               <Tag color={STATUS_COLOR[detail.status] ?? "default"}>
                 状态: {STATUS_LABEL[detail.status] ?? detail.status}
               </Tag>
+              {detail.clinical_outcome ? (
+                <Tag color={CLINICAL_OUTCOME_COLOR[detail.clinical_outcome] ?? "default"}>
+                  临床结论: {CLINICAL_OUTCOME_LABEL[detail.clinical_outcome] ?? detail.clinical_outcome}
+                </Tag>
+              ) : null}
               <Tag color={detail.final_outcome === "insufficient_info" ? "gold" : detail.final_outcome === "blocked" ? "warning" : "blue"}>
-                结论: {FINAL_OUTCOME_LABEL[detail.final_outcome] ?? detail.final_outcome}
+                流程结论: {FINAL_OUTCOME_LABEL[detail.final_outcome] ?? detail.final_outcome}
               </Tag>
               <Tag color="purple">风险: {detail.overall_risk_level ?? "未知"}</Tag>
             </Space>
