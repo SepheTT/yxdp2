@@ -6,6 +6,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.graph.state import GraphState
+from app.graph.id_utils import ensure_finding_id
 from app.llm.integration import llm_rerank_evidence
 from app.retrieval.pg_qdrant_stack import (
     choose_retrieval_path,
@@ -445,16 +446,10 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
 
     def _retrieve_for_finding(
         finding: dict[str, Any],
+        index: int,
     ) -> tuple[dict[str, Any], list[dict], dict]:
         """Retrieve evidence for a single finding. Returns (finding, selected_hits, trace_entry)."""
-        finding_id = str(finding.get("finding_id") or "").strip()
-        if not finding_id:
-            review_type = str(finding.get("review_type") or "review")
-            rule_id = str(finding.get("rule_id") or "rule")
-            finding_type = str(finding.get("finding_type") or "finding")
-            fallback = re.sub(r"[^a-zA-Z0-9_\u4e00-\u9fff]+", "_", f"{review_type}_{rule_id}_{finding_type}").strip("_")
-            finding_id = f"auto_{fallback[:72] or 'finding'}"
-            finding["finding_id"] = finding_id
+        finding_id = ensure_finding_id(finding, index=index + 1)
 
         if finding.get("finding_type") in ("insufficient_info", "insufficient"):
             finding["_evidence_candidates"] = []
@@ -660,7 +655,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         max_workers = min(6, len(findings))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {
-                executor.submit(_retrieve_for_finding, finding): idx
+                executor.submit(_retrieve_for_finding, finding, idx): idx
                 for idx, finding in enumerate(findings)
             }
             results_by_index: dict[int, tuple[dict, list, dict]] = {}
@@ -676,6 +671,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     )
                     # Keep original finding with empty evidence
                     original = findings[idx]
+                    ensure_finding_id(original, index=idx + 1)
                     original["_evidence_candidates"] = []
                     results_by_index[idx] = (
                         original,

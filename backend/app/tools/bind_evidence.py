@@ -97,7 +97,17 @@ def _chunk_priority(chunk: dict, medication: str, fallback_rank: int) -> float:
     return score
 
 
-def _select_chunks(finding: dict, evidence_chunks: list[dict], max_total: int = 4) -> list[dict]:
+def _chunk_source(item: dict) -> str:
+    return str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+
+
+def _select_chunks(
+    finding: dict,
+    evidence_chunks: list[dict],
+    *,
+    max_total: int = 4,
+    require_case_anchor: bool = False,
+) -> list[dict]:
     medication = _extract_target_medication(finding)
     medication_aliases = _medication_aliases(medication)
     ranked = sorted(
@@ -106,8 +116,8 @@ def _select_chunks(finding: dict, evidence_chunks: list[dict], max_total: int = 
         reverse=True,
     )
 
-    case_pool = [item for item in ranked if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "case"]
-    kb_pool = [item for item in ranked if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"]
+    case_pool = [item for item in ranked if _chunk_source(item) == "case"]
+    kb_pool = [item for item in ranked if _chunk_source(item) == "kb"]
     rest_pool = [item for item in ranked if item not in case_pool and item not in kb_pool]
 
     selected: list[dict] = []
@@ -147,7 +157,7 @@ def _select_chunks(finding: dict, evidence_chunks: list[dict], max_total: int = 
         for item in pool:
             if len(selected) >= max_total:
                 break
-            source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+            source = _chunk_source(item)
             if source == "kb":
                 _append_kb_if_new_doc(item)
             else:
@@ -167,10 +177,28 @@ def _select_chunks(finding: dict, evidence_chunks: list[dict], max_total: int = 
         )
         if key in seen:
             continue
-        seen.add(key)
         if _is_low_quality_quote(quote):
             continue
+        seen.add(key)
         deduped.append(dict(item, _quote_text=quote))
+    if require_case_anchor and case_pool:
+        has_case_after_dedup = any(_chunk_source(item) == "case" for item in deduped)
+        if not has_case_after_dedup:
+            for item in case_pool:
+                quote = _normalize_text(item.get("text", ""))[:320]
+                if not quote:
+                    continue
+                key = (
+                    str(item.get("doc_title") or ""),
+                    str(item.get("paragraph_id") or ""),
+                    item.get("page_no"),
+                    quote,
+                )
+                if key in seen:
+                    continue
+                deduped.insert(0, dict(item, _quote_text=quote))
+                seen.add(key)
+                break
     return deduped[:max_total]
 
 
@@ -178,14 +206,21 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
     if not evidence_chunks:
         return []
 
-    selected = _select_chunks(finding, evidence_chunks, max_total=5)
+    finding_type = str(finding.get("finding_type") or "").lower()
+    require_case_anchor = finding_type not in {"insufficient", "insufficient_info"}
+    selected = _select_chunks(
+        finding,
+        evidence_chunks,
+        max_total=5,
+        require_case_anchor=require_case_anchor,
+    )
     bound: list[dict] = []
     for idx, chunk in enumerate(selected):
         raw_score = chunk.get("_priority")
         score = float(raw_score) if isinstance(raw_score, (int, float)) else max(0.0, 0.9 - idx * 0.08)
         bound.append(
             {
-                "evidence_id": f"ev_{finding['finding_id']}_{idx}",
+                "evidence_id": f"_tmp_{idx}",
                 "doc_title": chunk.get("doc_title") or "uploaded_case",
                 "doc_version": chunk.get("doc_version") or "uploaded",
                 "page_no": chunk.get("page_no"),

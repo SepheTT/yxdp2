@@ -382,9 +382,13 @@ class TestFindingIdResilience(unittest.TestCase):
 
         out = retrieve_evidence(state, object())
         finding = (out.get("findings") or [{}])[0]
-        self.assertTrue(str(finding.get("finding_id") or "").startswith("auto_"))
+        self.assertTrue(
+            str(finding.get("finding_id") or "").startswith("stroke_medication_review::rule_antiplatelet::")
+        )
         trace = (out.get("retrieval_trace") or [{}])[0]
-        self.assertTrue(str(trace.get("finding_id") or "").startswith("auto_"))
+        self.assertTrue(
+            str(trace.get("finding_id") or "").startswith("stroke_medication_review::rule_antiplatelet::")
+        )
 
 
 class TestCoverageRecovery(unittest.TestCase):
@@ -473,6 +477,80 @@ class TestCoverageRecovery(unittest.TestCase):
         self.assertEqual(warning.get("review_type"), "stroke_medication_review")
         self.assertGreaterEqual(int(warning.get("expected_min_findings") or 0), 2)
         self.assertGreaterEqual(int(warning.get("recovered_count") or 0), 1)
+
+
+class TestFallbackDiagnostics(unittest.TestCase):
+    @patch("app.skills_runtime.rule_engine.run_rules")
+    @patch("app.graph.nodes.run_skill_reasoning.llm_skill_reasoning")
+    def test_legacy_fallback_warning_contains_diagnostics(
+        self,
+        mock_llm_skill_reasoning,
+        mock_run_rules,
+    ) -> None:
+        from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+
+        mock_llm_skill_reasoning.return_value = (
+            {"findings": []},
+            {
+                "task": "skill_reasoning",
+                "validation_error": "schema mismatch",
+                "remote_error": "timeout",
+            },
+        )
+        mock_run_rules.return_value = [
+            {
+                "finding_id": "fb1",
+                "rule_id": "rule_1",
+                "finding_type": "needs_plan",
+                "risk_level": "medium",
+                "review_type": "stroke_medication_review",
+                "trigger_conditions": {"target_medications": ["阿司匹林"]},
+                "reasoning_path": "fallback finding",
+                "recommendation": "fallback recommendation",
+            }
+        ]
+
+        state = {
+            "review_types": ["stroke_medication_review"],
+            "skill_dsl_bundle": {
+                "stroke_medication_review": {
+                    "rules": [{"rule_id": "rule_1", "checkpoint": "核查1", "rule_type": "decision"}]
+                }
+            },
+            "patient_facts": {"document_profile": {"medication_names": ["阿司匹林"]}},
+            "runtime_options": {"strict_mode": True},
+            "findings": [],
+            "llm_events": [],
+            "warnings": [],
+            "missing_facts": [],
+            "missing_facts_raw": {},
+            "checked_facts": {},
+        }
+
+        out = run_skill_reasoning(state)
+        warning = next((w for w in (out.get("warnings") or []) if w.get("type") == "legacy_fallback_used"), None)
+        self.assertIsNotNone(warning)
+        self.assertEqual(int(warning.get("llm_group_count") or 0), 1)
+        self.assertEqual(int(warning.get("llm_event_count") or 0), 1)
+        self.assertEqual(int(warning.get("llm_empty_result_groups") or 0), 1)
+        self.assertEqual(int(warning.get("llm_validation_error_count") or 0), 1)
+        self.assertEqual(int(warning.get("llm_remote_error_count") or 0), 1)
+
+
+class TestMergeKeyFallback(unittest.TestCase):
+    def test_merge_key_no_empty_degenerate_key(self) -> None:
+        from app.graph.nodes.run_skill_reasoning import _finding_merge_key
+
+        finding = {
+            "review_type": "stroke_medication_review",
+            "rule_id": "",
+            "finding_id": "",
+            "reasoning_path": "需要核验",
+            "recommendation": "补充病历证据",
+        }
+        key = _finding_merge_key(finding)
+        self.assertTrue(key.startswith("stroke_medication_review::__auto_"))
+        self.assertNotEqual(key, "stroke_medication_review::")
 
 
 class TestWorkflowEvidenceIdPersistence(unittest.TestCase):

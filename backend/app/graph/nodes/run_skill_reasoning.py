@@ -5,10 +5,10 @@ Falls back to the legacy rule_engine when LLM is unavailable.
 """
 from __future__ import annotations
 
-import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from app.graph.id_utils import backfill_finding_ids, stable_merge_fallback_key
 from app.graph.state import GraphState
 from app.llm.integration import llm_skill_reasoning
 
@@ -126,16 +126,30 @@ def _record_legacy_fallback_warning(
     review_type: str,
     reason: str,
     fallback_finding_count: int,
+    diagnostics: dict[str, Any] | None = None,
 ) -> None:
-    state.setdefault("warnings", []).append(
-        {
-            "node": "run_skill_reasoning",
-            "type": "legacy_fallback_used",
-            "review_type": review_type,
-            "reason": reason[:240],
-            "fallback_finding_count": int(max(fallback_finding_count, 0)),
-        }
-    )
+    warning: dict[str, Any] = {
+        "node": "run_skill_reasoning",
+        "type": "legacy_fallback_used",
+        "review_type": review_type,
+        "reason": reason[:240],
+        "fallback_finding_count": int(max(fallback_finding_count, 0)),
+    }
+    if diagnostics:
+        warning.update(
+            {
+                "llm_group_count": int(max(0, diagnostics.get("llm_group_count", 0))),
+                "llm_event_count": int(max(0, diagnostics.get("llm_event_count", 0))),
+                "llm_empty_result_groups": int(max(0, diagnostics.get("llm_empty_result_groups", 0))),
+                "llm_validation_error_count": int(max(0, diagnostics.get("llm_validation_error_count", 0))),
+                "llm_remote_error_count": int(max(0, diagnostics.get("llm_remote_error_count", 0))),
+            }
+        )
+        reason_detail = str(diagnostics.get("reason_detail") or "").strip()
+        warning["reason_detail"] = (reason_detail or reason)[:360]
+    else:
+        warning["reason_detail"] = reason[:360]
+    state.setdefault("warnings", []).append(warning)
 
 
 def _postprocess_finding(
@@ -193,7 +207,31 @@ def _finding_merge_key(finding: dict[str, Any]) -> str:
     medication = _finding_primary_medication(finding).lower()
     if rule_id or medication:
         return f"{review_type}::{rule_id}::{medication}"
-    return f"{review_type}::{str(finding.get('finding_id') or '').strip()}"
+    finding_id = str(finding.get("finding_id") or "").strip()
+    if finding_id:
+        return f"{review_type}::{finding_id}"
+    return stable_merge_fallback_key(finding, review_type=review_type)
+
+
+def _init_llm_diag(group_count: int) -> dict[str, Any]:
+    return {
+        "llm_group_count": int(max(group_count, 0)),
+        "llm_event_count": 0,
+        "llm_empty_result_groups": 0,
+        "llm_validation_error_count": 0,
+        "llm_remote_error_count": 0,
+        "reason_detail": "",
+    }
+
+
+def _accumulate_llm_diag(diag: dict[str, Any], findings: list[dict[str, Any]], meta: dict[str, Any]) -> None:
+    diag["llm_event_count"] = int(diag.get("llm_event_count") or 0) + 1
+    if not findings:
+        diag["llm_empty_result_groups"] = int(diag.get("llm_empty_result_groups") or 0) + 1
+    if meta.get("validation_error"):
+        diag["llm_validation_error_count"] = int(diag.get("llm_validation_error_count") or 0) + 1
+    if meta.get("remote_error"):
+        diag["llm_remote_error_count"] = int(diag.get("llm_remote_error_count") or 0) + 1
 
 
 def _apply_coverage_recovery(
@@ -303,6 +341,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     all_findings: list[dict[str, Any]] = []
     produced_by_review: dict[str, int] = {}
     decision_rules_by_review: dict[str, int] = {}
+    llm_diag_by_review: dict[str, dict[str, Any]] = {}
     missing_facts: list[str] = list(state.get("missing_facts") or [])
     missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
@@ -326,6 +365,8 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         # 按 target_med_group 分组，再拆分大组
         groups = _group_rules_by_med_group(rules)
         split_groups = _split_large_groups(groups)
+        diag = _init_llm_diag(len(split_groups))
+        llm_diag_by_review[review_type] = diag
 
         if len(split_groups) <= 1:
             # 只有一组，不需要并行，直接调用（避免线程开销）
@@ -334,6 +375,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                     review_type, split_groups[0][1], patient_summary, review_label
                 )
                 state.setdefault("llm_events", []).append(meta)
+                _accumulate_llm_diag(diag, findings, meta)
                 for finding in findings:
                     rm = rules_by_id.get(str(finding.get("rule_id", "")))
                     if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
@@ -348,11 +390,13 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         "message": f"skill_reasoning fallback for {review_type}: {type(exc).__name__}: {str(exc)[:200]}",
                     }
                 )
+                diag["reason_detail"] = f"single_group_exception:{type(exc).__name__}"
                 _run_legacy_fallback(
                     state,
                     review_type,
                     patient_facts,
                     reason=f"llm_exception:{type(exc).__name__}",
+                    diagnostics=diag,
                 )
         else:
             # 多组并行调用 LLM
@@ -371,6 +415,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                     try:
                         findings, meta = future.result()
                         state.setdefault("llm_events", []).append(meta)
+                        _accumulate_llm_diag(diag, findings, meta)
                         for finding in findings:
                             rm = rules_by_id.get(str(finding.get("rule_id", "")))
                             if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
@@ -384,6 +429,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         )
 
             if group_errors:
+                diag["reason_detail"] = " | ".join(group_errors)[:360]
                 state.setdefault("warnings", []).extend(
                     {
                         "node": "run_skill_reasoning",
@@ -406,15 +452,19 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
             )
             if added:
                 produced_by_review[review_type] = produced_count + added
-        _ensure_finding_ids(all_findings)
+        backfill_finding_ids(all_findings)
         state["findings"] = all_findings
     elif not state.get("findings"):
         # Neither LLM nor fallback produced findings
+        for diag in llm_diag_by_review.values():
+            if not str(diag.get("reason_detail") or "").strip():
+                diag["reason_detail"] = "llm_no_findings"
         _run_legacy_fallback_all(
             state,
             review_types,
             patient_facts,
             reason="llm_no_findings",
+            diagnostics_by_review=llm_diag_by_review,
         )
 
     # Persist non-emitting finding data
@@ -453,16 +503,7 @@ def _collect_non_emitting(
 
 
 def _ensure_finding_ids(findings: list[dict[str, Any]]) -> None:
-    seen: set[str] = set()
-    for idx, finding in enumerate(findings, start=1):
-        finding_id = str(finding.get("finding_id") or "").strip()
-        if not finding_id or finding_id in seen:
-            review_type = str(finding.get("review_type") or "review")
-            rule_id = str(finding.get("rule_id") or "rule")
-            slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", rule_id).strip("_") or "auto"
-            finding_id = f"{review_type}::{slug[:48]}::{idx}"
-        finding["finding_id"] = finding_id
-        seen.add(finding_id)
+    backfill_finding_ids(findings)
 
 
 def _run_legacy_fallback(
@@ -471,6 +512,7 @@ def _run_legacy_fallback(
     patient_facts: dict[str, Any],
     *,
     reason: str = "fallback",
+    diagnostics: dict[str, Any] | None = None,
 ) -> int:
     """Fall back to the hardcoded rule engine for a single review_type."""
     fallback_count = 0
@@ -499,6 +541,7 @@ def _run_legacy_fallback(
             review_type=review_type,
             reason=reason,
             fallback_finding_count=fallback_count,
+            diagnostics=diagnostics,
         )
     except Exception:
         state.setdefault("warnings", []).append(
@@ -518,6 +561,7 @@ def _run_legacy_fallback_all(
     patient_facts: dict[str, Any],
     *,
     reason: str = "fallback_all",
+    diagnostics_by_review: dict[str, dict[str, Any]] | None = None,
 ) -> int:
     """Fall back to the hardcoded rule engine for all review_types."""
     fallback_count = 0
@@ -559,6 +603,7 @@ def _run_legacy_fallback_all(
                 review_type=rt,
                 reason=reason,
                 fallback_finding_count=cnt,
+                diagnostics=(diagnostics_by_review or {}).get(rt),
             )
     except Exception:
         state.setdefault("warnings", []).append(
@@ -621,6 +666,10 @@ def _build_trigger_conditions(
     target_meds = finding.get("target_medications") or []
     if not target_meds and target_med:
         target_meds = [target_med]
+    if not target_meds:
+        related = finding.get("related_medications") or []
+        if isinstance(related, list):
+            target_meds = [str(item).strip() for item in related if str(item).strip()]
     if not target_meds and finding.get("target_med_group") and patient_facts:
         # Try to match from patient medication list
         profile = patient_facts.get("document_profile") or {}
@@ -631,6 +680,21 @@ def _build_trigger_conditions(
             if med and checkpoint and med in checkpoint:
                 target_meds.append(med)
         target_meds = target_meds[:5]
+
+    # normalize and cap
+    seen_target: set[str] = set()
+    normalized_target_meds: list[str] = []
+    for med in target_meds:
+        value = str(med or "").strip()
+        if not value or value in seen_target:
+            continue
+        seen_target.add(value)
+        normalized_target_meds.append(value)
+        if len(normalized_target_meds) >= 5:
+            break
+    target_meds = normalized_target_meds
+    if not target_med and target_meds:
+        target_med = target_meds[0]
 
     # evidence_spans: machine evidence first, LLM claim fallback
     evidence_spans = finding.get("evidence_spans") or []

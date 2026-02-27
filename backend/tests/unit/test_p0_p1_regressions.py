@@ -371,6 +371,30 @@ class P0P1RegressionTests(unittest.TestCase):
         item = (out.get("report_sections") or {}).get("needs_plan", [])[0]
         self.assertEqual(item.get("risk_level"), "medium")
 
+    def test_issue_without_dual_source_warning_for_issue_bucket(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_issue_kb_only",
+                    "finding_type": "issue",
+                    "risk_level": "medium",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"dedupe_key": "k_dual", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "kb"}],
+                }
+            ],
+            "runtime_options": {"strict_high_risk_gate": False, "cross_bucket_dedup": False},
+            "warnings": [],
+        }
+        out = aggregate_findings(state)
+        warning = next((w for w in (out.get("warnings") or []) if w.get("type") == "issue_without_dual_source"), None)
+        self.assertIsNotNone(warning)
+        self.assertEqual(warning.get("finding_id"), "f_issue_kb_only")
+        self.assertIn("case", str(warning.get("missing_source") or ""))
+
     def test_issue_high_gate_bypass_when_disabled(self) -> None:
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
@@ -393,6 +417,39 @@ class P0P1RegressionTests(unittest.TestCase):
         sections = out.get("report_sections") or {}
         self.assertEqual(len(sections.get("issue", [])), 1)
         self.assertEqual(sections["issue"][0].get("risk_level"), "high")
+
+    def test_bind_evidence_keeps_case_anchor_when_candidates_exist(self) -> None:
+        from app.tools.bind_evidence import bind_evidence
+
+        finding = {
+            "finding_id": "f_bind_case",
+            "finding_type": "issue",
+            "target_medication": "阿司匹林",
+            "trigger_conditions": {"target_medications": ["阿司匹林"]},
+        }
+        evidence_chunks = [
+            {
+                "chunk_id": "kb-1",
+                "_evidence_source": "kb",
+                "doc_title": "卒中指南",
+                "paragraph_id": "g1",
+                "page_no": 3,
+                "text": "指南推荐抗血小板用于缺血性卒中二级预防，需评估出血风险。",
+                "retrieval_score": 0.95,
+            },
+            {
+                "chunk_id": "case-1",
+                "_evidence_source": "case",
+                "doc_title": "病历记录",
+                "paragraph_id": "c1",
+                "page_no": 1,
+                "text": "w:tab w:spacing 病历显示阿司匹林100mg qd，后续出现胃管咖啡渣样物。",
+                "retrieval_score": 0.7,
+            },
+        ]
+        bound = bind_evidence(finding, evidence_chunks)
+        scopes = [str(item.get("source_scope") or "").lower() for item in bound]
+        self.assertIn("case", scopes)
 
     @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_overall_risk_clamped_by_findings_max(self, mock_llm_generate_report) -> None:

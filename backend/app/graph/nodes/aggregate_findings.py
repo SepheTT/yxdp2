@@ -388,6 +388,27 @@ def aggregate_findings(state: GraphState) -> GraphState:
             warnings=state.setdefault("warnings", []),
         )
 
+    # Step 1f: Source-balance observability for issue findings
+    if sections["issue"]:
+        for finding in sections["issue"]:
+            has_case, has_kb = _has_case_and_kb_evidence(finding)
+            if has_case and has_kb:
+                continue
+            missing_parts: list[str] = []
+            if not has_case:
+                missing_parts.append("case")
+            if not has_kb:
+                missing_parts.append("kb")
+            state.setdefault("warnings", []).append(
+                {
+                    "node": "aggregate_findings",
+                    "type": "issue_without_dual_source",
+                    "finding_id": finding.get("finding_id"),
+                    "missing_source": ",".join(missing_parts),
+                    "reason": "issue finding missing dual-source evidence anchor",
+                }
+            )
+
     # Step 2: Add gating missing info
     for info in gating_missing_info:
         info_text = info.strip()
