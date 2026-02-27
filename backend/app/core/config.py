@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -51,6 +52,8 @@ class Settings:
     evidence_rerank_top_k: int
     evidence_rerank_llm_fallback_enabled: bool
     guardrails_enabled: bool
+    strict_evidence_gate: bool
+    coverage_recovery_mode: str  # "off" | "insufficient_only" | "full"
     redis_url: str
     langfuse_enabled: bool
     langfuse_public_key: str
@@ -83,6 +86,19 @@ def _load_env_file(path: Path) -> None:
             continue
         parsed = value.strip().strip('"').strip("'")
         os.environ[name] = parsed
+
+
+_VALID_RECOVERY_MODES = {"off", "insufficient_only", "full"}
+
+
+def _validated_recovery_mode() -> str:
+    mode = os.getenv("COVERAGE_RECOVERY_MODE", "insufficient_only").strip().lower()
+    if mode not in _VALID_RECOVERY_MODES:
+        logging.getLogger("app.core.config").warning(
+            "COVERAGE_RECOVERY_MODE='%s' invalid, falling back to 'insufficient_only'", mode
+        )
+        return "insufficient_only"
+    return mode
 
 
 @lru_cache(maxsize=1)
@@ -161,6 +177,8 @@ def get_settings() -> Settings:
             "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED", "true"
         ).lower() in {"1", "true", "yes", "on"},
         guardrails_enabled=os.getenv("GUARDRAILS_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        strict_evidence_gate=os.getenv("STRICT_EVIDENCE_GATE", "true").lower() in {"1", "true", "yes", "on"},
+        coverage_recovery_mode=_validated_recovery_mode(),
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
         pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
         pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),

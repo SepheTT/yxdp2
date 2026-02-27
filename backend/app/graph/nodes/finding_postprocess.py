@@ -38,6 +38,24 @@ _INSUFFICIENT_IN_ISSUE = re.compile(
     r"现有信息不足|无法确定是否合理|尚无法判定)"
 )
 
+# Negation semantics in issue findings — issue text that contradicts the issue label
+_NEGATION_IN_ISSUE = re.compile(
+    r"(未构成.*(?:冲突|风险|禁忌)|"
+    r"未见.*(?:冲突|风险|禁忌|不合理)|"
+    r"不支持.*(?:命中|判定|结论)|"
+    r"不足以.*(?:定性|判定|认定)|"
+    r"尚不能.*(?:认定|判定|确认)|"
+    r"暂未发现.*(?:冲突|禁忌|问题))"
+)
+
+# Strong risk keywords — if present alongside negation, do NOT downgrade
+# (e.g., "虽然未见A冲突，但存在出血高风险")
+# NOTE: "禁忌" excluded because it overlaps with negation targets
+# (e.g., "暂未发现禁忌问题" is a negation, not a standalone risk indicator)
+_STRONG_RISK_KEYWORDS = re.compile(
+    r"(出血|严重冲突|必须停药|立即停药|高风险|致命)"
+)
+
 # Replacement map: strong issue wording → neutral wording for needs_plan
 _ISSUE_TO_NEUTRAL_MAP = [
     ("判定为不合理", "存在潜在问题需进一步核实"),
@@ -309,11 +327,11 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     # ── Label-text strong consistency gate (PR1-A) ──
     ft = finding.get("finding_type", "")
 
-    # needs_plan with strong issue semantics → upgrade if has evidence, else sanitize wording
+    # needs_plan with strong issue semantics → upgrade if has valid dual-source evidence, else sanitize
     if ft == "needs_plan" and _STRONG_ISSUE_IN_NEEDS_PLAN.search(combined_text):
-        # R1: only evidence/evidence_links can trigger upgrade, NOT evidence_spans alone
-        has_evidence = bool(finding.get("evidence") or finding.get("evidence_links"))
-        if has_evidence:
+        from app.graph.evidence_utils import has_valid_case_and_kb
+        has_case, has_kb = has_valid_case_and_kb(finding)
+        if has_case and has_kb:
             finding["finding_type"] = "issue"
             finding["_reclassified_from"] = "needs_plan"
         else:
@@ -325,6 +343,14 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
         finding["_reclassified_from"] = "issue"
         if finding.get("risk_level") == "high":
             finding["risk_level"] = "medium"
+
+    # issue with negation semantics (but no strong risk keywords) → downgrade to needs_plan
+    if finding.get("finding_type") == "issue" and _NEGATION_IN_ISSUE.search(combined_text):
+        if not _STRONG_RISK_KEYWORDS.search(combined_text):
+            finding["finding_type"] = "needs_plan"
+            finding["_reclassified_from"] = "issue"
+            if finding.get("risk_level") == "high":
+                finding["risk_level"] = "medium"
 
 
 def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:

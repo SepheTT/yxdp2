@@ -197,6 +197,7 @@ evidence_links = Table(
     Column("quote_text", Text),
     Column("source_scope", String),
     Column("retrieval_score", Float),
+    Column("is_cross_domain", Boolean, server_default="false"),
     Column("created_at", String, nullable=False),
     Index("idx_evidence_links_finding_id", "finding_id"),
 )
@@ -264,6 +265,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS warning_text TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS is_cross_domain BOOLEAN DEFAULT FALSE",
     ]
     with engine.connect() as conn:
         for sql in _migrations:

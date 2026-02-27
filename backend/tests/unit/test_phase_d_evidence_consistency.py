@@ -718,8 +718,8 @@ class TestDualSourceEvidenceGate(unittest.TestCase):
 
         result = aggregate_findings(state)
         warnings = result.get("warnings") or []
-        gate_warnings = [w for w in warnings if w.get("type") == "issue_high_gate_downgraded"]
-        self.assertTrue(len(gate_warnings) > 0, "Should produce issue_high_gate_downgraded warning")
+        gate_warnings = [w for w in warnings if w.get("type") == "evidence_gate_downgraded"]
+        self.assertTrue(len(gate_warnings) > 0, "Should produce evidence_gate_downgraded warning")
         self.assertIn("reason", gate_warnings[0])
 
 

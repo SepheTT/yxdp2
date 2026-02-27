@@ -51,11 +51,14 @@ class TestLabelTextConsistencyGate(unittest.TestCase):
         self.assertNotIn("禁忌冲突", result.get("reasoning_path", ""))
 
     def test_needs_plan_with_strong_issue_and_evidence_upgrades(self):
-        """needs_plan + '判定不合理' + has evidence → upgrades to issue."""
+        """needs_plan + '判定不合理' + valid dual-source evidence → upgrades to issue."""
         f = self._make_finding(
             "needs_plan",
             "该方案判定不合理，存在严重冲突",
-            evidence=[{"source": "kb", "text": "guideline says no"}],
+            evidence=[
+                {"source_scope": "case", "quote_text": "病历记录"},
+                {"source_scope": "kb", "quote_text": "guideline says no"},
+            ],
             trigger_conditions={
                 "rule_id": "test_rule", "rule_type": "medication_review",
                 "title": "测试", "dedupe_key": "test_rule",

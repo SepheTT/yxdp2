@@ -293,6 +293,7 @@ class P0P1RegressionTests(unittest.TestCase):
         self.assertEqual(len(sections.get("needs_plan", [])), 0)
 
     def test_issue_high_gate_downgrades_without_case_and_kb(self) -> None:
+        """issue/high + only KB → chain downgrade: issue→needs_plan→insufficient (no case)."""
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
         state = {
@@ -319,12 +320,10 @@ class P0P1RegressionTests(unittest.TestCase):
         out = aggregate_findings(state)
         sections = out.get("report_sections") or {}
         self.assertEqual(len(sections.get("issue", [])), 0)
-        self.assertEqual(len(sections.get("needs_plan", [])), 1)
-        downgraded = sections["needs_plan"][0]
-        self.assertEqual(downgraded.get("finding_type"), "needs_plan")
-        self.assertEqual(downgraded.get("risk_level"), "medium")
+        # Chain downgrade: issue→needs_plan→insufficient (no case evidence)
+        self.assertEqual(len(sections.get("needs_plan", [])), 0)
         self.assertTrue(
-            any(item.get("type") == "issue_high_gate_downgraded" for item in out.get("warnings", []))
+            any(item.get("type") == "evidence_gate_downgraded" for item in out.get("warnings", []))
         )
 
     def test_issue_high_gate_missing_medication(self) -> None:
@@ -350,6 +349,7 @@ class P0P1RegressionTests(unittest.TestCase):
         self.assertEqual(item.get("risk_level"), "medium")
 
     def test_issue_high_gate_missing_case_only(self) -> None:
+        """issue/high + only KB → chain downgrade to insufficient (no case)."""
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
         state = {
@@ -368,10 +368,16 @@ class P0P1RegressionTests(unittest.TestCase):
             "warnings": [],
         }
         out = aggregate_findings(state)
-        item = (out.get("report_sections") or {}).get("needs_plan", [])[0]
-        self.assertEqual(item.get("risk_level"), "medium")
+        sections = out.get("report_sections") or {}
+        # Chain downgrade: issue→needs_plan→insufficient
+        self.assertEqual(len(sections.get("issue", [])), 0)
+        self.assertEqual(len(sections.get("needs_plan", [])), 0)
+        gate_warnings = [w for w in out.get("warnings", []) if w.get("type") == "evidence_gate_downgraded"]
+        self.assertEqual(len(gate_warnings), 2)  # two downgrades
 
     def test_issue_without_dual_source_warning_for_issue_bucket(self) -> None:
+        """With both gates off, issue/medium stays in issue bucket → observability warning."""
+        import unittest.mock as mock
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
         state = {
@@ -389,7 +395,10 @@ class P0P1RegressionTests(unittest.TestCase):
             "runtime_options": {"strict_high_risk_gate": False, "cross_bucket_dedup": False},
             "warnings": [],
         }
-        out = aggregate_findings(state)
+        settings_mock = mock.MagicMock()
+        settings_mock.strict_evidence_gate = False
+        with mock.patch("app.core.config.get_settings", return_value=settings_mock):
+            out = aggregate_findings(state)
         warning = next((w for w in (out.get("warnings") or []) if w.get("type") == "issue_without_dual_source"), None)
         self.assertIsNotNone(warning)
         self.assertEqual(warning.get("finding_id"), "f_issue_kb_only")

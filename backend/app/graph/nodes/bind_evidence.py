@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from app.graph.domain_profile import DomainProfile
+from app.graph.evidence_utils import is_valid_evidence_item
 from app.graph.nodes.finding_postprocess import _apply_insufficient_template
 from app.graph.state import GraphState
 from app.tools.bind_evidence import bind_evidence
@@ -74,14 +75,19 @@ def bind_evidence_node(state: GraphState) -> GraphState:
                 )
             continue
 
-        has_kb_evidence = any(str(item.get("source_scope") or "").lower() == "kb" for item in evidence)
+        has_kb_evidence = any(
+            is_valid_evidence_item(item) and str(item.get("source_scope") or "").lower() == "kb"
+            for item in evidence
+        )
         trace_item = trace_by_finding.get(str(finding.get("finding_id"))) or {}
         kb_available_doc_count = int(trace_item.get("kb_available_doc_count") or 0)
         kb_selected_doc_count = len(
             {
                 _doc_title_key(str(item.get("doc_title") or ""))
                 for item in evidence
-                if str(item.get("source_scope") or "").lower() == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
+                if is_valid_evidence_item(item)
+                and str(item.get("source_scope") or "").lower() == "kb"
+                and _doc_title_key(str(item.get("doc_title") or ""))
             }
         )
 

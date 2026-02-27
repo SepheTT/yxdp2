@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.graph.evidence_utils import has_valid_case_and_kb, is_valid_evidence_item
 from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording
 from app.graph.state import GraphState
 from app.schemas.reviews import AggregatedFindingItem
@@ -54,11 +55,19 @@ def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _has_evidence(finding: dict[str, Any]) -> bool:
-    """Only verified evidence (post-bind). NOT LLM claims (evidence_spans)."""
-    if finding.get("evidence"):
-        return True
-    if finding.get("evidence_links"):
-        return True
+    """Only verified evidence (post-bind). NOT LLM claims (evidence_spans).
+
+    Checks both runtime ``evidence`` and DB-read ``evidence_links``,
+    excluding cross-domain and empty-scope items via ``is_valid_evidence_item``.
+    """
+    for item in finding.get("evidence") or []:
+        if is_valid_evidence_item(item):
+            return True
+    for item in finding.get("evidence_links") or []:
+        if isinstance(item, dict):
+            scope = str(item.get("source_scope") or "").strip()
+            if scope and not item.get("is_cross_domain"):
+                return True
     return False
 
 
@@ -113,45 +122,88 @@ def _conflict_key(finding: dict[str, Any]) -> str:
 
 
 def _has_case_and_kb_evidence(finding: dict[str, Any]) -> tuple[bool, bool]:
-    case = False
-    kb = False
-    for item in finding.get("evidence") or []:
-        scope = str(item.get("source_scope") or "").lower()
-        if scope == "case":
-            case = True
-        elif scope == "kb":
-            kb = True
-    return case, kb
+    """Delegate to shared helper (excludes cross-domain KB)."""
+    return has_valid_case_and_kb(finding)
 
 
 def _degrade_issue_high_without_dual_evidence(finding: dict[str, Any]) -> str | None:
-    """High-risk issue must have explicit medication + case/kb evidence."""
-    if str(finding.get("finding_type") or "").lower() != "issue":
-        return None
-    if str(finding.get("risk_level") or "").lower() != "high":
-        return None
+    """Backward-compat wrapper — delegates to layered _apply_evidence_gate."""
+    return _apply_evidence_gate(finding)
 
-    medication = _canonicalize_medication(_extract_primary_target_medication(finding))
+
+def _apply_evidence_gate(finding: dict[str, Any]) -> str | None:
+    """Layered evidence gate for all finding types.
+
+    Returns a reason string if the finding was downgraded, None otherwise.
+
+    Gate tiers:
+    - issue/high: requires medication + case + kb → needs_plan/medium
+    - issue/medium: requires case + kb → needs_plan/medium
+    - issue/low: requires case or kb → needs_plan/low
+    - needs_plan/*: requires case → insufficient
+    """
+    ft = str(finding.get("finding_type") or "").lower()
+    rl = str(finding.get("risk_level") or "").lower()
     has_case, has_kb = _has_case_and_kb_evidence(finding)
-    if medication and has_case and has_kb:
-        return None
 
-    reason_parts: list[str] = []
-    if not medication:
-        reason_parts.append("缺少明确目标用药")
-    if not has_case or not has_kb:
-        reason_parts.append("缺少病历/指南双源证据")
-    reason = "；".join(reason_parts) or "证据链不足"
+    if ft == "issue":
+        if rl == "high":
+            medication = _canonicalize_medication(_extract_primary_target_medication(finding))
+            if medication and has_case and has_kb:
+                return None
+            reason_parts: list[str] = []
+            if not medication:
+                reason_parts.append("缺少明确目标用药")
+            if not has_case or not has_kb:
+                reason_parts.append("缺少病历/指南双源证据")
+            reason = "；".join(reason_parts) or "证据链不足"
+            finding["finding_type"] = "needs_plan"
+            finding["risk_level"] = "medium"
+            note = f" 高风险门槛降级：{reason}。"
+            finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
+            if not str(finding.get("recommendation") or "").strip():
+                finding["recommendation"] = "请补充直接病历证据与指南证据后再做高风险定性。"
+            _sanitize_strong_issue_wording(finding)
+            return reason
 
-    finding["finding_type"] = "needs_plan"
-    finding["risk_level"] = "medium"
-    note = f" 高风险门槛降级：{reason}。"
-    finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
-    if not str(finding.get("recommendation") or "").strip():
-        finding["recommendation"] = "请补充直接病历证据与指南证据后再做高风险定性。"
-    # Sanitize strong issue wording after downgrade (P0-2)
-    _sanitize_strong_issue_wording(finding)
-    return reason
+        elif rl == "medium":
+            if has_case and has_kb:
+                return None
+            reason_parts_m: list[str] = []
+            if not has_case:
+                reason_parts_m.append("缺少病历证据")
+            if not has_kb:
+                reason_parts_m.append("缺少指南证据")
+            reason = "；".join(reason_parts_m) or "缺少双源证据"
+            finding["finding_type"] = "needs_plan"
+            finding["risk_level"] = "medium"
+            note = f" 中风险门槛降级：{reason}。"
+            finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
+            _sanitize_strong_issue_wording(finding)
+            return reason
+
+        else:  # low or unspecified
+            if has_case or has_kb:
+                return None
+            reason = "缺少任何有效证据"
+            finding["finding_type"] = "needs_plan"
+            finding["risk_level"] = rl or "low"
+            note = f" 低风险门槛降级：{reason}。"
+            finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
+            _sanitize_strong_issue_wording(finding)
+            return reason
+
+    elif ft == "needs_plan":
+        if has_case:
+            return None
+        reason = "needs_plan缺少病历证据"
+        finding["finding_type"] = "insufficient"
+        finding["risk_level"] = "low"
+        note = f" 证据门槛降级：{reason}。"
+        finding["reasoning_path"] = f"{finding.get('reasoning_path') or ''}{note}".strip()
+        return reason
+
+    return None
 
 
 def _resolve_cross_bucket_conflicts(
@@ -364,24 +416,93 @@ def aggregate_findings(state: GraphState) -> GraphState:
             kept2.append(finding)
         sections[bucket_name] = kept2
 
-    # Step 1d: High-risk gate — downgrade issue/high without explicit med + case/kb evidence
-    if strict_high_risk_gate and sections["issue"]:
-        kept3: list[dict[str, Any]] = []
-        for finding in sections["issue"]:
-            reason = _degrade_issue_high_without_dual_evidence(finding)
+    # Step 1d: Layered evidence gate — two independent switches (truth table §22.1):
+    #   strict_high_risk_gate (runtime) → controls issue/high
+    #   STRICT_EVIDENCE_GATE  (env)     → controls issue/medium-low + needs_plan
+    from app.core.config import get_settings
+    _env_gate = get_settings().strict_evidence_gate
+
+    # Phase 1d-a: needs_plan gate (controlled by STRICT_EVIDENCE_GATE only)
+    if _env_gate:
+        kept3b: list[dict[str, Any]] = []
+        for finding in sections["needs_plan"]:
+            reason = _apply_evidence_gate(finding)
             if reason:
-                sections["needs_plan"].append(finding)
+                sections["insufficient"].append(finding)
                 state.setdefault("warnings", []).append(
                     {
                         "node": "aggregate_findings",
-                        "type": "issue_high_gate_downgraded",
+                        "type": "evidence_gate_downgraded",
                         "finding_id": finding.get("finding_id"),
+                        "original_type": "needs_plan",
+                        "new_type": "insufficient",
                         "reason": reason,
                     }
                 )
                 continue
+            kept3b.append(finding)
+        sections["needs_plan"] = kept3b
+
+    # Phase 1d-b: issue findings — per-tier switch, chain downgrade before dedupe
+    kept3: list[dict[str, Any]] = []
+    for finding in sections["issue"]:
+        rl = str(finding.get("risk_level") or "").lower()
+        tier_enabled = strict_high_risk_gate if rl == "high" else _env_gate
+
+        if not tier_enabled:
             kept3.append(finding)
-        sections["issue"] = kept3
+            continue
+
+        reason = _apply_evidence_gate(finding)
+        if not reason:
+            kept3.append(finding)
+            continue
+
+        target_bucket = str(finding.get("finding_type") or "needs_plan")
+
+        # Record first downgrade warning
+        state.setdefault("warnings", []).append(
+            {
+                "node": "aggregate_findings",
+                "type": "evidence_gate_downgraded",
+                "finding_id": finding.get("finding_id"),
+                "original_type": "issue",
+                "new_type": target_bucket,
+                "reason": reason,
+            }
+        )
+
+        if target_bucket == "insufficient":
+            sections["insufficient"].append(finding)
+            continue
+
+        # Chain downgrade: run needs_plan gate (controlled by _env_gate)
+        if _env_gate:
+            np_reason = _apply_evidence_gate(finding)
+            if np_reason:
+                sections["insufficient"].append(finding)
+                state.setdefault("warnings", []).append(
+                    {
+                        "node": "aggregate_findings",
+                        "type": "evidence_gate_downgraded",
+                        "finding_id": finding.get("finding_id"),
+                        "original_type": "needs_plan",
+                        "new_type": "insufficient",
+                        "reason": np_reason,
+                    }
+                )
+                continue
+
+        # Passed all gates — dedupe-aware insertion into needs_plan
+        dk = _get_dedupe_key(finding)
+        if dk and dk in seen_dedupe["needs_plan"]:
+            _merge_into(seen_dedupe["needs_plan"][dk], finding)
+        else:
+            sections["needs_plan"].append(finding)
+            if dk:
+                seen_dedupe["needs_plan"][dk] = finding
+
+    sections["issue"] = kept3
 
     # Step 1e: Cross-bucket conflict resolution
     if cross_bucket_dedup:

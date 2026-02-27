@@ -259,8 +259,9 @@ class ReviewWorkflow:
                     """
                     INSERT INTO evidence_links(
                       evidence_id, finding_id, doc_title, doc_version,
-                      page_no, paragraph_id, quote_text, source_scope, retrieval_score, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                      page_no, paragraph_id, quote_text, source_scope, retrieval_score,
+                      is_cross_domain, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         evidence_id,
@@ -272,6 +273,7 @@ class ReviewWorkflow:
                         evidence.get("quote_text"),
                         evidence.get("source_scope"),
                         evidence.get("retrieval_score"),
+                        bool(evidence.get("_cross_domain")),
                         utc_now_iso(),
                     ),
                 )

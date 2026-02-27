@@ -12,6 +12,7 @@ import threading
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.graph.evidence_utils import is_valid_evidence_item
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.graph.workflow import ReviewWorkflow
@@ -138,8 +139,10 @@ def _doc_title_key(value: str) -> str:
 def _build_citation_summary(evidence: list[dict]) -> list[str]:
     # Sort KB items: in-domain first, cross-domain last
     kb_items_raw = [item for item in evidence if str(item.get("source_scope") or "").lower() == "kb"]
-    kb_in_domain = [item for item in kb_items_raw if not item.get("_cross_domain")]
-    kb_cross_domain = [item for item in kb_items_raw if item.get("_cross_domain")]
+    kb_in_domain = [item for item in kb_items_raw
+                    if not item.get("_cross_domain") and not item.get("is_cross_domain")]
+    kb_cross_domain = [item for item in kb_items_raw
+                       if item.get("_cross_domain") or item.get("is_cross_domain")]
     kb_items = kb_in_domain + kb_cross_domain
     case_items = [item for item in evidence if str(item.get("source_scope") or "").lower() == "case"]
     fallback_items = [item for item in evidence if item not in kb_items_raw and item not in case_items]
@@ -179,6 +182,8 @@ def _compute_citation_mix(findings: list[dict]) -> dict[str, float | int]:
     case_record_citation_count = 0
     for finding in findings or []:
         for item in finding.get("evidence") or []:
+            if not is_valid_evidence_item(item):
+                continue
             scope = str(item.get("source_scope") or "").lower()
             if scope == "kb":
                 skill_kb_citation_count += 1

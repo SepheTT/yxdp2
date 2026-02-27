@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.graph.id_utils import backfill_finding_ids, stable_merge_fallback_key
+from app.graph.nodes.finding_postprocess import normalize_finding_type
 from app.graph.state import GraphState
 from app.llm.integration import llm_skill_reasoning
 
@@ -16,6 +17,40 @@ from app.llm.integration import llm_skill_reasoning
 # --- Runtime rule overrides (do NOT modify compiled_dsl_json) ---
 # Cleared: framework filtering now handled by normalize_rules in load_skill_version.py
 RULE_RUNTIME_OVERRIDES: dict[str, dict[str, Any]] = {}
+
+
+def _clamp_actionable_finding(
+    finding: dict[str, Any],
+    state: GraphState,
+    *,
+    source: str,
+) -> None:
+    """Unified clamp for recovery and fallback findings.
+
+    In ``insufficient_only`` mode (default), findings with actionable types
+    (issue/needs_plan) are clamped to ``insufficient`` since they haven't been
+    through the full LLM assess + evidence bind pipeline.
+
+    In ``full`` mode, findings pass through unchanged (legacy behavior).
+    In ``off`` mode, the finding is not added at all (caller should skip).
+    """
+    from app.core.config import get_settings
+    mode = get_settings().coverage_recovery_mode
+
+    # Normalize legacy types first
+    ft = normalize_finding_type(str(finding.get("finding_type") or "insufficient"))
+    finding["finding_type"] = ft
+
+    if mode == "insufficient_only" and ft in ("issue", "needs_plan"):
+        state.setdefault("warnings", []).append({
+            "node": "run_skill_reasoning",
+            "type": "recovery_clamp_applied",
+            "source": source,
+            "original_type": ft,
+            "rule_id": finding.get("rule_id"),
+        })
+        finding["finding_type"] = "insufficient"
+        finding["risk_level"] = "low"
 
 # --- Missing fact key mapping (enum keys for missing_facts) ---
 _MISSING_FACT_KEYS: dict[str, str] = {
@@ -356,6 +391,13 @@ def _apply_coverage_recovery(
             existing_keys.add(key)
             continue
 
+        # Apply unified clamp (recovery + fallback share this logic)
+        from app.core.config import get_settings
+        if get_settings().coverage_recovery_mode == "off":
+            existing_keys.add(key)
+            continue
+        _clamp_actionable_finding(item, state, source="coverage_recovery")
+
         all_findings.append(item)
         existing_keys.add(key)
         added += 1
@@ -593,10 +635,20 @@ def _run_legacy_fallback(
             strict_mode,
             skill_dsl_bundle=skill_dsl_bundle,
         )
-        # Defensive: ensure every finding has review_type
+        # Defensive: ensure every finding has review_type + normalize + clamp
+        from app.core.config import get_settings
+        _mode = get_settings().coverage_recovery_mode
         for f in findings:
             if not f.get("review_type"):
                 f["review_type"] = review_type
+            # Normalize legacy types (reasonable/unreasonable/to_verify → new enum)
+            f["finding_type"] = normalize_finding_type(
+                str(f.get("finding_type") or "insufficient")
+            )
+            if _mode != "off":
+                _clamp_actionable_finding(f, state, source="legacy_fallback")
+        if _mode == "off":
+            findings = []
         existing = state.get("findings") or []
         merged_findings = existing + findings
         _ensure_finding_ids(merged_findings)
@@ -644,6 +696,8 @@ def _run_legacy_fallback_all(
         )
         # Defensive: warn and skip findings that lack review_type
         # (should not happen after M2 — run_rules now sets review_type)
+        from app.core.config import get_settings
+        _mode = get_settings().coverage_recovery_mode
         valid_findings = []
         for f in findings:
             if not f.get("review_type"):
@@ -651,8 +705,15 @@ def _run_legacy_fallback_all(
                     "node": "run_skill_reasoning",
                     "message": f"finding {f.get('finding_id', '?')} missing review_type in fallback_all, skipped",
                 })
-            else:
-                valid_findings.append(f)
+                continue
+            # Normalize legacy types + clamp
+            f["finding_type"] = normalize_finding_type(
+                str(f.get("finding_type") or "insufficient")
+            )
+            if _mode == "off":
+                continue
+            _clamp_actionable_finding(f, state, source="legacy_fallback_all")
+            valid_findings.append(f)
         _ensure_finding_ids(valid_findings)
         state["findings"] = valid_findings
         fallback_count = len(valid_findings)

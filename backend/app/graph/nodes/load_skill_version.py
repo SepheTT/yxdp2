@@ -95,7 +95,24 @@ _FRAMEWORK_CHECKPOINT = re.compile(
     r"出血线索|黑便|潜血|Hb下降|"
     r"基本信息|患者信息|一般情况|入院记录|"
     r"用药清单|用药列表|当前用药|"
-    r"文档覆盖|病历完整|信息完备|资料齐全)",
+    r"文档覆盖|病历完整|信息完备|资料齐全|"
+    # Strategy / meta-rules — informational context, not actionable
+    r"权衡.*(?:风险|获益|利弊)|个体化.*(?:方案|治疗|策略)|"
+    r"多学科.*(?:讨论|会诊|协作)|综合.*(?:评估|判断|考虑)|"
+    r"临床决策.*(?:依据|参考)|总体.*(?:原则|策略|思路))",
+    re.IGNORECASE,
+)
+
+# Local drug name cues — used for compound condition in rule filter.
+# Intentionally independent from finding_postprocess._CLINICAL_FACT_KEYWORDS
+# to avoid cross-layer coupling.
+_DRUG_NAME_CUES = re.compile(
+    r"(阿司匹林|氯吡格雷|华法林|利伐沙班|达比加群|替格瑞洛|替罗非班|肝素|"
+    r"他汀|瑞舒伐|阿托伐|辛伐|洛伐|"
+    r"奥美拉唑|泮托拉唑|埃索美拉唑|雷贝拉唑|兰索拉唑|PPI|"
+    r"头孢|青霉素|万古霉素|美罗培南|亚胺培南|左氧|莫西|"
+    r"丹参|银杏|三七|血塞通|疏血通|"
+    r"mg|ml|mmol|μmol)",
     re.IGNORECASE,
 )
 
@@ -248,6 +265,22 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if _FRAMEWORK_CHECKPOINT.search(framework_text) and not _ACTION_KEYWORDS.search(action_text):
             rule["emits_finding"] = False
             stats["framework_regex"] = stats.get("framework_regex", 0) + 1
+            continue
+
+        # Priority 3: Compound condition — requires_medication but no concrete drug target
+        # Only suppress if ALL four conditions are met (avoid false kills):
+        #   1) requires_medication=true
+        #   2) target_med_group is empty
+        #   3) target_medications is empty/missing
+        #   4) checkpoint/condition/action contain no drug name cues
+        if rule.get("requires_medication"):
+            has_group = bool(rule.get("target_med_group"))
+            has_meds = bool(rule.get("target_medications"))
+            full_text = " ".join(item for item in (checkpoint, condition, action) if item)
+            has_drug_cue = bool(_DRUG_NAME_CUES.search(full_text))
+            if not has_group and not has_meds and not has_drug_cue:
+                rule["emits_finding"] = False
+                stats["no_drug_target"] = stats.get("no_drug_target", 0) + 1
 
     logger.info("normalize_rules: %d rules, groups=%s", len(rules), stats)
     return rules
