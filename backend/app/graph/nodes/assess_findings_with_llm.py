@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core.config import get_settings
 from app.graph.state import GraphState
+from app.llm.guardrails import apply_output_guardrails, summarize_guardrail_results
 from app.llm.integration import llm_assess_medication_finding
 
 
@@ -855,8 +857,10 @@ def _merge_assessment(
 
 
 def assess_findings_with_llm(state: GraphState) -> GraphState:
+    settings = get_settings()
     patient_facts = state.get("patient_facts", {})
-    strict_mode = bool((state.get("runtime_options", {}) or {}).get("strict_mode", True))
+    runtime_opts = state.get("runtime_options", {}) or {}
+    strict_mode = bool(runtime_opts.get("strict_mode", True))
     document_profile = patient_facts.get("document_profile") or {}
     remote_calls = 0
 
@@ -946,5 +950,38 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
             else:
                 recommendation = f"请补充“{subject}”相关关键病历信息与指南证据后重跑点评。"
         finding["recommendation"] = recommendation
+
+    guardrails_override = runtime_opts.get("enable_guardrails")
+    if guardrails_override is None:
+        guardrails_enabled = bool(getattr(settings, "guardrails_enabled", False))
+    else:
+        guardrails_enabled = bool(guardrails_override)
+
+    if guardrails_enabled and state.get("findings"):
+        try:
+            state["findings"] = apply_output_guardrails(state.get("findings") or [], state)
+            summary = summarize_guardrail_results(state["findings"])
+            if int(summary.get("total_warnings") or 0) > 0:
+                state.setdefault("warnings", []).append(
+                    {
+                        "node": "assess_findings",
+                        "type": "guardrails_applied",
+                        "severity": "medium",
+                        "message": (
+                            f"guardrails flagged {summary.get('findings_with_warnings', 0)} findings "
+                            f"({summary.get('total_warnings', 0)} warnings)"
+                        ),
+                        "summary": summary,
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            state.setdefault("warnings", []).append(
+                {
+                    "node": "assess_findings",
+                    "type": "guardrails_failed",
+                    "severity": "low",
+                    "message": f"guardrails execution failed: {type(exc).__name__}",
+                }
+            )
 
     return state
