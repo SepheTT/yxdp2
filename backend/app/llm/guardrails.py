@@ -119,7 +119,8 @@ def _check_finding(finding: dict[str, Any]) -> list[str]:
             warnings.append(f"危险表述: {pattern.pattern}")
             finding["risk_level"] = "high"
 
-    # 3. Confidence threshold for high-risk
+    # 3. Confidence threshold for high-risk (re-read in case step 2 upgraded it)
+    risk_level = str(finding.get("risk_level") or "").lower()
     if risk_level == "high" and confidence < 0.6:
         warnings.append(f"高风险但置信度低 ({confidence:.0%})")
         finding["finding_type"] = "insufficient"

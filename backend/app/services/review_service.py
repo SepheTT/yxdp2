@@ -80,10 +80,9 @@ def _finding_type_text(finding_type: str, medication_name: str | None) -> str:
         return f"{target}：判定为合理"
     if finding_type in ("issue", "unreasonable"):
         return f"{target}：判定为不合理"
-    if finding_type in ("needs_plan", "to_verify"):
+    if finding_type == "needs_plan":
         return f"{target}：当前证据不足以完全定性，暂列待核验"
-    if finding_type in ("insufficient", "insufficient_info"):
-        return f"{target}：当前信息不足，无法完成有效判断"
+    # to_verify / insufficient / insufficient_info / unknown → unified insufficient
     return f"{target}：当前信息不足，无法完成有效判断"
 
 
@@ -206,7 +205,7 @@ def _citation_mix_line(detail: dict) -> str:
 
 
 def _build_conclusion_text(finding: dict) -> str:
-    finding_type = str(finding.get("finding_type") or "to_verify")
+    finding_type = str(finding.get("finding_type") or "insufficient")
     medication_name = finding.get("medication_name")
     verdict = _finding_type_text(finding_type, medication_name)
     reasoning = " ".join(str(finding.get("reasoning_path") or "").split())
@@ -431,7 +430,7 @@ def _build_doctor_report(detail: dict) -> dict:
         "issue": "issue",
         "unreasonable": "issue",
         "needs_plan": "needs_plan",
-        "to_verify": "needs_plan",
+        "to_verify": "insufficient",
         "ok": "ok",
         "reasonable": "ok",
         "insufficient": "insufficient",
@@ -584,7 +583,7 @@ def _build_doctor_report(detail: dict) -> dict:
     for finding in sorted(findings, key=_finding_sort_key):
         sections = _parse_reasoning_sections(finding.get("reasoning_path"))
         problem = _finding_problem_title(finding)
-        finding_type = str(finding.get("finding_type") or "to_verify")
+        finding_type = str(finding.get("finding_type") or "insufficient")
         case_evidence = _pick_scope_evidence(finding.get("evidence") or [], "case", limit=2)
         kb_evidence = _pick_scope_evidence(finding.get("evidence") or [], "kb", limit=3)
         if not case_evidence:
@@ -714,7 +713,7 @@ def _build_doctor_report(detail: dict) -> dict:
 
 def _finding_sort_key(finding: dict) -> tuple[int, int]:
     risk_order = {"high": 0, "medium": 1, "low": 2}
-    type_order = {"issue": 0, "unreasonable": 0, "needs_plan": 1, "to_verify": 1, "ok": 2, "reasonable": 2, "insufficient": 3, "insufficient_info": 3}
+    type_order = {"issue": 0, "unreasonable": 0, "needs_plan": 1, "to_verify": 3, "ok": 2, "reasonable": 2, "insufficient": 3, "insufficient_info": 3}
     risk = str(finding.get("risk_level") or "").lower()
     f_type = str(finding.get("finding_type") or "").lower()
     return (risk_order.get(risk, 9), type_order.get(f_type, 9))

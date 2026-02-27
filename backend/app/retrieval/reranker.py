@@ -20,13 +20,16 @@ logger = logging.getLogger(__name__)
 
 # Lazy-loaded model to avoid import-time GPU allocation
 _reranker = None
+_reranker_load_failed = False
 
 
 def _get_reranker():
     """Lazy-load the BGE reranker model."""
-    global _reranker
+    global _reranker, _reranker_load_failed
     if _reranker is not None:
         return _reranker
+    if _reranker_load_failed:
+        return None
 
     settings = get_settings()
     model_name = settings.reranker_model_name
@@ -40,8 +43,12 @@ def _get_reranker():
         )
         logger.info("BGE-Reranker loaded: %s", model_name)
     except Exception as exc:
-        logger.warning("Failed to load BGE-Reranker (%s), falling back to score passthrough: %s", model_name, exc)
-        _reranker = None
+        logger.warning(
+            "Failed to load BGE-Reranker (%s), falling back to score passthrough: %s. "
+            "Subsequent calls will skip loading (sentinel active for this process).",
+            model_name, exc,
+        )
+        _reranker_load_failed = True
 
     return _reranker
 
