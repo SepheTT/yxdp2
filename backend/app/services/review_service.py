@@ -80,10 +80,9 @@ def _finding_type_text(finding_type: str, medication_name: str | None) -> str:
         return f"{target}：判定为合理"
     if finding_type in ("issue", "unreasonable"):
         return f"{target}：判定为不合理"
-    if finding_type in ("needs_plan", "to_verify"):
+    if finding_type == "needs_plan":
         return f"{target}：当前证据不足以完全定性，暂列待核验"
-    if finding_type in ("insufficient", "insufficient_info"):
-        return f"{target}：当前信息不足，无法完成有效判断"
+    # to_verify / insufficient / insufficient_info / unknown → unified insufficient
     return f"{target}：当前信息不足，无法完成有效判断"
 
 
@@ -206,7 +205,7 @@ def _citation_mix_line(detail: dict) -> str:
 
 
 def _build_conclusion_text(finding: dict) -> str:
-    finding_type = str(finding.get("finding_type") or "to_verify")
+    finding_type = str(finding.get("finding_type") or "insufficient")
     medication_name = finding.get("medication_name")
     verdict = _finding_type_text(finding_type, medication_name)
     reasoning = " ".join(str(finding.get("reasoning_path") or "").split())
@@ -424,19 +423,93 @@ def _safe_get(item: dict, key: str, default="") -> str:
     return str(val)
 
 
+_CLINICAL_OUTCOME_LABEL = {
+    "blocked": "阻断",
+    "issue_present": "存在用药问题",
+    "needs_plan": "部分待核验",
+    "ok": "用药合理",
+    "insufficient": "信息不足",
+}
+
+
+def _clinical_outcome_label(outcome: str) -> str:
+    return _CLINICAL_OUTCOME_LABEL.get(outcome, outcome or "-")
+
+
+_REPORTING_CANONICAL_TYPE: dict[str, str] = {
+    "issue": "issue",
+    "unreasonable": "issue",
+    "needs_plan": "needs_plan",
+    "to_verify": "insufficient",
+    "ok": "ok",
+    "reasonable": "ok",
+    "insufficient": "insufficient",
+    "insufficient_info": "insufficient",
+}
+
+
+def _get_reporting_counts(detail: dict) -> dict[str, int]:
+    """Compute finding-type counts using the same source as doctor report.
+
+    Priority: aggregated_findings_json (post-dedup snapshot) > detail["findings"].
+    This is the single truth source for both clinical_outcome and doctor report.
+    """
+    import json as _json
+
+    counts: dict[str, int] = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
+
+    if str(detail.get("status") or "").lower() == "blocked":
+        return counts
+
+    agg_json = detail.get("aggregated_findings_json")
+    raw_findings: list[dict] = []
+    if agg_json:
+        try:
+            raw_findings = list(_json.loads(agg_json))
+        except (ValueError, TypeError):
+            raw_findings = list(detail.get("findings") or [])
+    else:
+        raw_findings = list(detail.get("findings") or [])
+
+    for f in raw_findings:
+        raw_ft = str(f.get("finding_type") or "").lower()
+        ft = _REPORTING_CANONICAL_TYPE.get(raw_ft, raw_ft)
+        if ft in counts:
+            counts[ft] += 1
+
+    return counts
+
+
+def _derive_clinical_outcome(detail: dict) -> str:
+    """Derive clinical conclusion from findings (P0-3, round-7).
+
+    Uses _get_reporting_counts to ensure same truth source as doctor report.
+    Priority: blocked > issue_present > needs_plan > ok > insufficient.
+    This is a display-only field — not stored in DB.
+    """
+    status = str(detail.get("status") or "").lower()
+    if status == "blocked":
+        return "blocked"
+
+    final_outcome = str(detail.get("final_outcome") or "").lower()
+    if final_outcome == "blocked":
+        return "blocked"
+
+    counts = _get_reporting_counts(detail)
+
+    if counts["issue"] > 0:
+        return "issue_present"
+    if counts["needs_plan"] > 0:
+        return "needs_plan"
+    if counts["ok"] > 0:
+        return "ok"
+    return "insufficient"
+
+
 def _build_doctor_report(detail: dict) -> dict:
     AGGREGATOR_VERSION = "v1"
 
-    _CANONICAL_TYPE = {
-        "issue": "issue",
-        "unreasonable": "issue",
-        "needs_plan": "needs_plan",
-        "to_verify": "needs_plan",
-        "ok": "ok",
-        "reasonable": "ok",
-        "insufficient": "insufficient",
-        "insufficient_info": "insufficient",
-    }
+    _CANONICAL_TYPE = _REPORTING_CANONICAL_TYPE
 
     _RISK_RANK = {"high": 0, "medium": 1, "low": 2}
 
@@ -469,7 +542,8 @@ def _build_doctor_report(detail: dict) -> dict:
             f"- 患者标识：{patient_id}",
             f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
             f"- 任务状态：{detail.get('status')}",
-            f"- 输出结论：{detail.get('final_outcome')}",
+            f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+            f"- 流程结论：{detail.get('final_outcome')}",
             f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
             f"- 引用结构：{_citation_mix_line(detail)}",
             "",
@@ -584,7 +658,7 @@ def _build_doctor_report(detail: dict) -> dict:
     for finding in sorted(findings, key=_finding_sort_key):
         sections = _parse_reasoning_sections(finding.get("reasoning_path"))
         problem = _finding_problem_title(finding)
-        finding_type = str(finding.get("finding_type") or "to_verify")
+        finding_type = str(finding.get("finding_type") or "insufficient")
         case_evidence = _pick_scope_evidence(finding.get("evidence") or [], "case", limit=2)
         kb_evidence = _pick_scope_evidence(finding.get("evidence") or [], "kb", limit=3)
         if not case_evidence:
@@ -638,7 +712,8 @@ def _build_doctor_report(detail: dict) -> dict:
         f"- 患者标识：{patient_id}",
         f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
         f"- 任务状态：{detail.get('status')}",
-        f"- 输出结论：{detail.get('final_outcome')}",
+        f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+        f"- 流程结论：{detail.get('final_outcome')}",
         f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
         f"- 引用结构：{_citation_mix_line(detail)}",
         "",
@@ -714,7 +789,7 @@ def _build_doctor_report(detail: dict) -> dict:
 
 def _finding_sort_key(finding: dict) -> tuple[int, int]:
     risk_order = {"high": 0, "medium": 1, "low": 2}
-    type_order = {"issue": 0, "unreasonable": 0, "needs_plan": 1, "to_verify": 1, "ok": 2, "reasonable": 2, "insufficient": 3, "insufficient_info": 3}
+    type_order = {"issue": 0, "unreasonable": 0, "needs_plan": 1, "to_verify": 3, "ok": 2, "reasonable": 2, "insufficient": 3, "insufficient_info": 3}
     risk = str(finding.get("risk_level") or "").lower()
     f_type = str(finding.get("finding_type") or "").lower()
     return (risk_order.get(risk, 9), type_order.get(f_type, 9))
@@ -1458,6 +1533,7 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
         "findings": findings,
     }
+    detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
     return detail
 
@@ -1487,7 +1563,8 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
         "",
         "## 一、总体结论",
         f"- 任务状态：{detail['status']}",
-        f"- 输出结论：{detail['final_outcome']}",
+        f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+        f"- 流程结论：{detail['final_outcome']}",
         f"- 风险等级：{detail.get('overall_risk_level')}",
         f"- 总体摘要：{detail.get('overall_summary')}",
         f"- 模型：{detail.get('model_info')}",

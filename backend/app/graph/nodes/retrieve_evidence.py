@@ -14,6 +14,7 @@ from app.retrieval.pg_qdrant_stack import (
     search_case_hybrid,
     search_kb_hybrid,
 )
+from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
 
@@ -393,6 +394,99 @@ def _case_doc_title(state: GraphState) -> str:
     return "uploaded_case"
 
 
+def _safe_int(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _resolve_rerank_params(settings: Any, runtime_options: dict[str, Any]) -> tuple[str, int, bool]:
+    strategy = str(
+        runtime_options.get("rerank_strategy")
+        or getattr(settings, "evidence_rerank_strategy", "llm")
+        or "llm"
+    ).strip().lower()
+    if strategy not in {"llm", "bge", "hybrid"}:
+        strategy = "llm"
+
+    top_k = _safe_int(
+        runtime_options.get("rerank_top_k"),
+        _safe_int(getattr(settings, "evidence_rerank_top_k", 8), 8),
+    )
+    top_k = max(1, min(top_k, 12))
+
+    fallback_raw = runtime_options.get("rerank_llm_fallback_enabled")
+    if fallback_raw is None:
+        llm_fallback_enabled = bool(getattr(settings, "evidence_rerank_llm_fallback_enabled", True))
+    else:
+        llm_fallback_enabled = bool(fallback_raw)
+
+    return strategy, top_k, llm_fallback_enabled
+
+
+def _select_hits_with_rerank(
+    *,
+    settings: Any,
+    runtime_options: dict[str, Any],
+    query: str,
+    hits: list[dict[str, Any]],
+    rerank_input: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    strategy, top_k, llm_fallback_enabled = _resolve_rerank_params(settings, runtime_options)
+    meta: dict[str, Any] = {
+        "strategy": strategy,
+        "backend": "none",
+        "rationale": "",
+        "llm_fallback_used": False,
+        "error": "",
+    }
+
+    if not hits:
+        meta["backend"] = "heuristic"
+        meta["rationale"] = "no candidates"
+        return [], meta
+
+    # Prefer dedicated reranker first when strategy includes bge.
+    if strategy in {"bge", "hybrid"}:
+        bge_ranked = cross_encoder_rerank(
+            query=query,
+            documents=hits,
+            top_k=top_k,
+            text_key="text",
+            score_key="_rerank_score",
+        )
+        has_bge_scores = any(isinstance(item.get("_rerank_score"), (int, float)) for item in bge_ranked)
+
+        if bge_ranked and (strategy == "bge" or has_bge_scores or not llm_fallback_enabled):
+            meta["backend"] = "bge" if has_bge_scores else "bge_passthrough"
+            meta["rationale"] = "dedicated reranker selected candidates"
+            return bge_ranked[:top_k], meta
+
+    # Use LLM reranker as fallback (or primary if strategy=llm).
+    allow_llm = strategy == "llm" or llm_fallback_enabled
+    if allow_llm:
+        try:
+            rerank_output, _ = llm_rerank_evidence(rerank_input)
+            selected_ids = set(rerank_output.get("selected_chunk_ids", []))
+            selected_hits = [item for item in hits if item.get("chunk_id") in selected_ids]
+            if selected_hits:
+                meta["backend"] = "llm" if strategy == "llm" else "llm_fallback"
+                meta["rationale"] = str(rerank_output.get("rationale") or "llm selected candidates")
+                meta["llm_fallback_used"] = strategy != "llm"
+                return selected_hits[:top_k], meta
+        except Exception as exc:  # noqa: BLE001
+            meta["error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
+
+    # Final fallback: keep high-score candidates from retrieval stage.
+    meta["backend"] = "heuristic"
+    if meta["error"]:
+        meta["rationale"] = f"llm rerank failed: {meta['error']}"
+    else:
+        meta["rationale"] = "fallback to retrieval score order"
+    return hits[:top_k], meta
+
+
 def retrieve_evidence(state: GraphState, conn) -> GraphState:
     settings = get_settings()
     case_chunks = state.get("chunks", [])
@@ -573,10 +667,13 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 for item in hits
             ],
         }
-        rerank_output, llm_meta = llm_rerank_evidence(rerank_input)
-
-        selected_ids = set(rerank_output.get("selected_chunk_ids", []))
-        selected_hits = [item for item in hits if item.get("chunk_id") in selected_ids]
+        selected_hits, rerank_meta = _select_hits_with_rerank(
+            settings=settings,
+            runtime_options=state.get("runtime_options") or {},
+            query=query,
+            hits=hits,
+            rerank_input=rerank_input,
+        )
         if not selected_hits:
             selected_hits = hits[:6]
         selected_hits = _ensure_source_coverage(
@@ -641,7 +738,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     )
                 ]
             ),
-            "rerank_rationale": rerank_output.get("rationale", ""),
+            "rerank_rationale": rerank_meta.get("rationale", ""),
+            "rerank_backend": rerank_meta.get("backend", "unknown"),
+            "rerank_strategy": rerank_meta.get("strategy", "unknown"),
+            "rerank_llm_fallback_used": bool(rerank_meta.get("llm_fallback_used")),
+            "rerank_error": rerank_meta.get("error", ""),
             "cross_domain_count": cross_domain_count,
             "domain_profile_confidence": dp.confidence if dp else None,
             "case_fallback_used": case_fallback_used,

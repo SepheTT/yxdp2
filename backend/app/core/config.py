@@ -46,6 +46,10 @@ class Settings:
     embedding_timeout_seconds: int
     reranker_enabled: bool
     reranker_model_name: str
+    evidence_rerank_strategy: str
+    evidence_rerank_top_k: int
+    evidence_rerank_llm_fallback_enabled: bool
+    guardrails_enabled: bool
     redis_url: str
     langfuse_enabled: bool
     langfuse_public_key: str
@@ -99,6 +103,9 @@ def get_settings() -> Settings:
     vector_backend = os.getenv("VECTOR_BACKEND", "qdrant").strip().lower()
     if vector_backend not in {"local", "qdrant"}:
         vector_backend = "qdrant"
+    evidence_rerank_strategy = os.getenv("EVIDENCE_RERANK_STRATEGY", "hybrid").strip().lower()
+    if evidence_rerank_strategy not in {"llm", "bge", "hybrid"}:
+        evidence_rerank_strategy = "hybrid"
 
     default_storage_root = repo_root / "storage"
     storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
@@ -143,8 +150,14 @@ def get_settings() -> Settings:
         embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
         embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),
         embedding_timeout_seconds=int(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "30")),
-        reranker_enabled=os.getenv("RERANKER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
+        evidence_rerank_strategy=evidence_rerank_strategy,
+        evidence_rerank_top_k=int(os.getenv("EVIDENCE_RERANK_TOP_K", "8")),
+        evidence_rerank_llm_fallback_enabled=os.getenv(
+            "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED", "true"
+        ).lower() in {"1", "true", "yes", "on"},
+        guardrails_enabled=os.getenv("GUARDRAILS_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
         pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
         pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),

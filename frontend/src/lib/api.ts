@@ -124,6 +124,7 @@ export type ReviewDetail = {
   skill_kb_citation_count?: number;
   case_record_citation_count?: number;
   citation_mix_ratio?: number;
+  clinical_outcome?: string | null;
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
 };

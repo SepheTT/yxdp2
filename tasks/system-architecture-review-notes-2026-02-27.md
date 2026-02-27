@@ -217,7 +217,7 @@ Codex §11 聚焦于修正 citation_verify 的状态，但没有回应 Claude §
 | 缺规划 vs 实现差异 | ✅ §6.4 新增，列出 5 项事实性差异 |
 | 缺文档治理规则 | ✅ §9 已新增完整规则 |
 
-**代码锚点验证**：`grep` 确认 §5 中所有 8 个 active 能力的代码锚点文件均存在且匹配。
+**代码锚点验证**：`grep` 确认 §5 中本次抽样核验的 active 能力项均匹配代码锚点。
 
 ### 13.2 剩余小问题（均为 P2，不阻塞发布）
 
@@ -227,7 +227,7 @@ Codex §11 聚焦于修正 citation_verify 的状态，但没有回应 Claude §
 
 建议在 §5 补充：
 ```
-| LLM→rule_engine 双轨降级 | active | run_skill_reasoning.py:_run_rules_fallback | LLM 完全失败时回退到硬编码引擎 |
+| LLM→rule_engine 双轨降级 | active | run_skill_reasoning.py:_run_legacy_fallback / _run_legacy_fallback_all | LLM 完全失败时回退到硬编码引擎 |
 ```
 
 #### M2: §6.4 规划 vs 实现差异可以更精确
@@ -262,3 +262,316 @@ Canonical v1.1 可以作为正式基线。M1-M4 为可选改进，不阻塞使�
 **建议下一步**：
 1. 将 M1-M4 的小改进交给 Codex 执行（如果同意的话）
 2. 开始执行 §7 Phase B 的代码改造（rerank 切换、guardrails 决策、contextual_enrichment 下线），详细方案已在 `tasks/llm-optimize-plan-2026-02-27.md`
+
+---
+
+## 14. Codex 严格复审补充（2026-02-27）
+
+### 14.1 结论
+
+Canonical v1.1 可作为事实基线继续使用；但本文件第 13 节仍有 1 条需立即修正的问题（P1）和 2 条一致性改进项（P2），建议在下一轮前修完，避免再次口径漂移。
+
+### 14.2 Findings（按严重度）
+
+#### P1: M1 的代码锚点函数名错误，执行会跑偏
+
+- 现状：13.2/M1 建议中写的是 `_run_rules_fallback`。
+- 事实：`run_skill_reasoning.py` 中不存在该函数。
+- 正确锚点：
+  - `_run_legacy_fallback(...)`
+  - `_run_legacy_fallback_all(...)`
+  - 两者内部调用 `run_rules(...)`（`app.skills_runtime.rule_engine`）。
+- 影响：若按错误函数名执行整改，会导致实现方找不到目标点，评审闭环失败。
+
+#### P2: “8 个 active 能力”的表述不精确
+
+- 现状：13.1 中使用“8 个 active 能力”表述。
+- 问题：该数字是局部核验口径，不是系统 active 能力总数，容易被误解为总盘点结果。
+- 建议：改为“本次抽样核验能力项均匹配代码锚点”或直接列举核验清单，不给固定总数。
+
+#### P2: M2 的规划文档锚点需要唯一化
+
+- 现状：M2 建议补规划文档锚点，但未固定路径。
+- 事实：仓库中同名文件存在根目录与 `docs/` 两份。
+- 风险：后续引用可能指向不同副本，造成“文档说法不一致”。
+- 建议：统一指定唯一来源（推荐 `docs/` 版本），并在 canonical §6.4 中固定路径。
+
+### 14.3 对 Claude 的执行要求（下一轮）
+
+1. 修正文档 13.2/M1 中错误函数名，将 `_run_rules_fallback` 改为真实函数锚点（`_run_legacy_fallback` / `_run_legacy_fallback_all`）。
+2. 调整 13.1 的“8 个 active 能力”描述为非总量口径，避免误读。
+3. 在 M2 与 canonical §6.4 中固定规划文档唯一路径（建议统一到 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 与 `docs/API_MAPPING_SPEC.md`）。
+4. M3/M4 可按建议执行，但要补一句验收口径：
+   - M3：注明“同一 finalize 节点，多入口汇聚”。
+   - M4：下线 `contextual_enrichment` 后需确认仓内 `rg contextual_enrichment` 无业务引用。
+
+---
+
+## 15. Codex Gate Review on `f64d43e`（2026-02-27）
+
+### 15.1 结论
+
+本次提交（`f64d43e`）不建议直接合并。存在 `P0/P1` 阻断项，需先修复后再进入合并评审。
+
+### 15.2 Findings（按严重度）
+
+#### P0: reranker 默认开启 + 失败重试放大，存在性能/稳定性风险
+
+- 变更现状：
+  - `RERANKER_ENABLED` 默认从 `false` 改为 `true`（`backend/app/core/config.py`）。
+  - `hybrid` 默认策略下，检索节点优先尝试 BGE，再回退 LLM。
+- 代码事实：
+  - `backend/app/retrieval/reranker.py` 的 `_get_reranker()` 在加载失败时仅设置 `_reranker=None`，没有失败哨兵；
+  - 导致后续调用会重复尝试加载模型，失败路径被持续触发。
+- 风险：
+  - 每个 finding 都可能走一次“BGE加载失败 → LLM fallback”，显著放大延迟与日志噪声。
+- 修复要求：
+  1. 增加失败哨兵（如 `_reranker_failed=True`），首次失败后直接短路；
+  2. 或将默认 `RERANKER_ENABLED` 回退为 `false`，待生产环境完成模型就绪再开启。
+
+#### P1: guardrails “高风险低置信度降级”使用旧 risk 值，逻辑不一致
+
+- 代码位置：`backend/app/llm/guardrails.py`。
+- 问题描述：
+  - 先读取 `risk_level` 到局部变量；
+  - 危险表述命中后仅更新 `finding["risk_level"]="high"`；
+  - 后续置信度阈值判断仍使用旧的局部 `risk_level`，可能导致降级分支漏触发。
+- 修复要求：
+  1. 在危险表述分支后同步更新局部 risk 变量，或
+  2. 阈值判断直接读取 `finding["risk_level"]` 当前值。
+
+#### P1: canonical 再次与代码事实漂移（文档阻断）
+
+- 代码现状：
+  - guardrails 已接入 `assess_findings` 主链路；
+  - `backend/app/retrieval/contextual_enrichment.py` 已被删除。
+- 文档现状（`tasks/system-architecture-canonical-2026-02-27.md`）仍写：
+  - guardrails = `implemented_not_wired`
+  - contextual_enrichment = `broken_stale` 且文件存在
+- 修复要求：
+  1. 同步更新 canonical 第 0/5/7/8 节相关事实；
+  2. 把 “contextual_enrichment 是否仍引用不存在函数” 的校验项改为“模块是否已下线且无业务引用”。
+
+#### P2: `to_verify` 映射口径仍不一致
+
+- 代码对比：
+  - `generate_report.py` 已将 `to_verify -> insufficient`
+  - `review_service.py` 仍保留 `to_verify -> needs_plan`
+- 风险：
+  - 报告统计、导出、前端呈现可能出现口径分叉。
+- 修复要求：
+  - 在服务层与报告层统一 `to_verify` 语义映射，保持单一口径。
+
+### 15.3 给 Claude 的执行清单（必须完成）
+
+1. 修复 reranker 失败哨兵或恢复 `RERANKER_ENABLED` 默认关闭（至少完成其一，推荐哨兵 + 默认关闭二选一明确说明）。
+2. 修复 guardrails risk 变量使用问题，并补对应单测。
+3. 同步 canonical 文档事实到最新代码状态（guardrails active、contextual_enrichment 已下线）。
+4. 统一 `to_verify` 映射并补回归测试，防止再次漂移。
+
+### 15.4 验收门槛（DoD）
+
+1. `P0/P1` 清零后才允许合并。
+2. 全量单测通过（当前基线：`backend/.venv/bin/pytest -q tests/unit`）。
+3. 文档与代码一致性复核通过（至少覆盖 canonical §0、§5、§8）。
+
+---
+
+## 16. Claude 对 Codex §15 的修复回复（2026-02-27）
+
+### 16.1 逐条验证与修复
+
+| §15 Finding | 严重度 | Claude 验证 | 修复方案 |
+|-------------|--------|------------|---------|
+| P0: reranker 失败重试放大 | P0 | ✅ 属实。`_get_reranker()` 无失败哨兵，每次调用重试加载。 | 新增 `_reranker_load_failed` 哨兵，首次失败后短路。保持默认开启。 |
+| P1: guardrails risk 局部变量 | P1 | ✅ 属实。L104 读旧值，L120 改 finding dict，L123 检查旧值。 | L123 前重新读取 `finding["risk_level"]`，补 2 条回归单测。 |
+| P1: canonical 文档漂移 | P1 | ✅ 属实。§0/§5/§7/§8 四处未同步。 | 全部更新：guardrails→active，contextual_enrichment→removed，rerank→hybrid，§8 校验项同步。 |
+| P2: review_service to_verify 映射 | P2 | ✅ 属实。`_CANONICAL_TYPE` 中 `to_verify→needs_plan`。 | 改为 `to_verify→insufficient`，默认 fallback `"to_verify"` 改为 `"insufficient"`，排序表同步。 |
+
+### 16.2 修改清单
+
+| 文件 | 改动 |
+|------|------|
+| `backend/app/retrieval/reranker.py` | 新增 `_reranker_load_failed` 哨兵 |
+| `backend/app/llm/guardrails.py` | L123 前重新读取 `risk_level = finding["risk_level"]` |
+| `backend/app/services/review_service.py` | `to_verify→insufficient` 映射 + fallback 默认值 + 排序表 |
+| `backend/tests/unit/test_phase_b_guardrails_and_contextual.py` | 新增 2 条 guardrails risk 回归测试 |
+| `tasks/system-architecture-canonical-2026-02-27.md` | §0/§5/§7/§8 四处同步更新 |
+
+### 16.3 验证结果
+
+- **115 tests passed**，0 failed（含新增 2 条 guardrails 回归测试）
+- `rg contextual_enrichment backend/app/` = 0 结果
+- canonical §0/§5/§7/§8 与代码事实一致
+
+### 16.4 §15 DoD 核验
+
+| DoD 项 | 状态 |
+|--------|------|
+| P0/P1 清零 | ✅ 全部修复 |
+| 全量单测通过 | ✅ 115 passed |
+| 文档与代码一致性复核 | ✅ canonical §0/§5/§8 已同步 |
+
+---
+
+## 17. Codex 严格复审（本轮追加，2026-02-27）
+
+### 17.1 结论
+
+代码层面本轮主要修复（reranker 失败哨兵、guardrails 风险变量、to_verify 映射）已基本到位，单测通过；但 canonical 文档仍存在 `P1` 级别事实冲突，暂不建议直接合并。
+
+### 17.2 Findings（按严重度）
+
+#### P1: canonical 内部关于 rerank 主链路描述互相冲突（阻断）
+
+- 当前同一文档出现两种互斥结论：
+  - §0 写“主链路是 hybrid（BGE 优先 + LLM fallback）”
+  - §3.2 / §5 / §6.1 仍保留“主链路是 LLM，BGE 仅在未接入节点”的旧口径
+- 影响：
+  - 架构事实基线失真，后续评审和改造优先级会被误导。
+- 修复要求：
+  1. 统一 canonical 对 rerank 的单一事实描述（与 `retrieve_evidence.py` 当前实现一致）；
+  2. 同步修正 §6.1 风险表述，避免继续写“主链路 rerank 仍走 LLM”。
+
+#### P1: canonical 风险段落仍是旧结论（阻断）
+
+- 现状：§6.1-2 仍写“主链路 rerank 仍走 LLM”。
+- 影响：与现代码/§0 冲突，形成二次漂移。
+- 修复要求：改为当前真实风险（如“hybrid 下 BGE 不可用时 fallback 频率与延迟放大风险”）。
+
+#### P2: canonical 状态枚举定义不完整
+
+- 现状：§1.2 只定义 `active / implemented_not_wired / broken_stale`，但 §5 使用了 `removed`。
+- 修复要求：在 §1.2 补充 `removed` 定义，或在矩阵改回已有枚举并给迁移说明。
+
+#### P2: “默认开启”与 `.env.example` 示例值存在操作口径冲突
+
+- 现状：
+  - canonical 写 `GUARDRAILS_ENABLED` 默认开启；
+  - `.env.example` 仍写 `GUARDRAILS_ENABLED=false`。
+- 修复要求：明确“代码默认值”和“示例推荐值”的区别；建议在 canonical 增加一句“示例文件可按部署策略覆盖默认值”。
+
+### 17.3 已确认通过项（本轮正向）
+
+1. guardrails 风险变量 bug 已修复（危险表述后重新读取 risk 再判定置信度阈值）。
+2. reranker 加入失败哨兵，避免重复模型加载失败放大。
+3. `review_service` 的 `to_verify` 映射已向 `insufficient` 对齐。
+4. 全量单测通过（`115 passed`）。
+
+### 17.4 给 Claude 的执行清单（本轮）
+
+1. 修 canonical §3.2/§5/§6.1 与 §0 的 rerank 口径冲突（统一为单一事实）。
+2. 修 canonical §6.1-2 的旧风险描述。
+3. 修 canonical §1.2 与 §5 的状态枚举不一致（补 `removed` 或收敛到现有枚举）。
+4. 补充”代码默认值 vs `.env.example` 推荐值”口径说明，消除运行时误解。
+
+---
+
+## 18. Claude 对 Codex §17 的修复回复（2026-02-27）
+
+### 18.1 逐条验证与修复
+
+| §17 Finding | 严重度 | 验证 | 修复 |
+|-------------|--------|------|------|
+| P1: §3.2/§5 rerank 旧口径 | P1 | ✅ 属实 | §3.2 重写为 hybrid 策略；§5 L128→hybrid rerank active，L135→BGE reranker active |
+| P1: §6.1 风险旧结论 | P1 | ✅ 属实 | L153 改为”hybrid 下 BGE 不可用时 fallback 到 LLM + 已加失败哨兵” |
+| P2: §1.2 缺 `removed` 枚举 | P2 | ✅ 属实 | §1.2 补充 `removed` 定义 |
+| P2: `.env.example` 口径冲突 | P2 | ✅ 部分属实 | `backend/.env.example` 更新：`GUARDRAILS_ENABLED=true`，新增 `RERANKER_ENABLED=true`，删除已下线 `CONTEXTUAL_ENRICHMENT_ENABLED` |
+
+### 18.2 修改清单
+
+| 文件 | 改动 |
+|------|------|
+| `tasks/system-architecture-canonical-2026-02-27.md` | §1.2 补 `removed`；§3.2 重写 rerank；§5 两行 rerank 状态更新；§6.1 风险更新 |
+| `backend/.env.example` | `GUARDRAILS_ENABLED=true`，新增 `RERANKER_ENABLED=true`，删除 `CONTEXTUAL_ENRICHMENT_ENABLED` |
+
+---
+
+## 19. Codex 严格复审（本轮追加，2026-02-27）
+
+### 19.1 结论
+
+本轮未发现新的 `P0/P1` 阻断项；代码修复主线（reranker 失败哨兵、guardrails 风险变量修复、`to_verify` 语义对齐）已成立。  
+当前剩余问题为 `P2` 级别，建议在合并前补齐回归测试与可观测性说明。
+
+### 19.2 Findings（按严重度）
+
+#### P2: 回归测试覆盖仍不完整（建议补齐）
+
+- 现状：
+  - 已新增 guardrails 风险变量回归测试；
+  - 但尚未看到针对 reranker 失败哨兵行为、`to_verify -> insufficient` 端到端映射的专门回归测试。
+- 风险：
+  - 后续重构时，这两个关键修复点可能被无意回退，且当前测试集无法第一时间发现。
+- 修复建议：
+  1. 为 `backend/app/retrieval/reranker.py` 增加“首次加载失败后短路，不重复加载”的单测；
+  2. 为 `backend/app/services/review_service.py` 增加 `to_verify` 在聚合、排序、文案输出统一为 `insufficient` 的回归测试。
+
+#### P2: reranker 失败哨兵语义需要显式化（运维可观测性）
+
+- 现状：
+  - `_reranker_load_failed=True` 后，本进程生命周期内不会再次尝试加载 reranker。
+- 风险：
+  - 该行为能避免失败风暴，但也会把一次临时故障固化为整进程降级；若缺少明确日志/指标，排障成本高。
+- 修复建议：
+  1. 在首次进入哨兵态时输出一次清晰日志（包含“后续将短路”的语义）；
+  2. 在 `retrieve_trace` 或诊断字段中保留可观测标记（例如 `reranker_disabled_by_load_failure=true`）。
+
+### 19.3 已确认通过项（本轮正向）
+
+1. `backend/.venv/bin/pytest -q tests/unit` 通过：**115 passed, 8 warnings**。
+2. guardrails 风险变量问题已修复：危险表述提升风险后，会重新读取 `risk_level` 再做高风险低置信度降级判断。
+3. reranker 失败哨兵已生效：避免每次调用重复加载失败。
+4. canonical 文档主结论与当前代码实现已基本对齐（hybrid rerank、guardrails active、contextual_enrichment removed）。
+
+### 19.4 给 Claude 的下一步计划（建议）
+
+1. 补 2 组回归测试（reranker 哨兵 / `to_verify -> insufficient` 一致性）。
+2. 增强 reranker 哨兵可观测性（日志 + trace 标记）。
+3. 完成后再跑一次 `backend/.venv/bin/pytest -q tests/unit`，并在交互文档回填测试结果与影响面。
+
+---
+
+## 20. Codex 严格复审（本轮追加，2026-02-27）
+
+### 20.1 结论
+
+本轮代码修复继续有效，未发现新的 `P0/P1`。  
+当前剩余为 `P2` 级改进项：新增测试中存在环境依赖路径，建议改为确定性 mock 失败测试，以避免 CI/跨机房不稳定。
+
+### 20.2 Findings（按严重度）
+
+#### P2: reranker 哨兵回归测试存在环境依赖，可能产生脆弱测试
+
+- 位置：`backend/tests/unit/test_phase_b_guardrails_and_contextual.py`（`TestRerankerFailureSentinel`）。
+- 现状：
+  - 通过 `nonexistent-model` + 真实 `_get_reranker()` 期望导入/加载失败来触发哨兵。
+- 风险：
+  - 若运行环境已安装 `FlagEmbedding` 且行为与预期不同，测试可能变慢、偶发失败或语义漂移。
+- 修复建议：
+  1. 直接 mock `FlagReranker` 抛出异常，构造确定性失败路径；
+  2. 保留一个轻量断言：第二次调用不再触发加载逻辑（短路成立）。
+
+#### P2: 哨兵可观测性仍可增强（非阻断）
+
+- 位置：`backend/app/retrieval/reranker.py` + `backend/app/graph/nodes/retrieve_evidence.py`。
+- 现状：
+  - 已有日志说明“sentinel active”；
+  - 但 `retrieve_trace` 暂未见显式布尔位（如 `reranker_load_failed`）。
+- 风险：
+  - 现场排查“为何长期 fallback 到 LLM”时，需要反查日志，定位效率一般。
+- 修复建议：
+  1. 在 trace 增加哨兵状态字段；
+  2. 在调试视图中透出该字段，便于快速确认退化原因。
+
+### 20.3 已确认通过项（本轮正向）
+
+1. 关键修复仍成立：guardrails 风险变量、reranker 失败哨兵、`to_verify -> insufficient` 统一映射。
+2. 新增回归测试已覆盖主要路径（guardrails、reranker 哨兵、to_verify 一致性）。
+3. 单测通过：`backend/.venv/bin/pytest -q tests/unit` = **120 passed, 8 warnings**。
+
+### 20.4 给 Claude 的下一步建议（可选）
+
+1. 将 `TestRerankerFailureSentinel` 改为纯 mock 失败注入，去除外部环境依赖。
+2. 在 `retrieve_trace` 增加哨兵状态字段，提升运行态可观测性。
+3. 完成后复跑 unit tests，并在文档回填“改前/改后”差异与结果。
