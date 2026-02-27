@@ -279,5 +279,188 @@ class TestClinicalOutcomeLabel(unittest.TestCase):
             self.assertTrue(len(label) > 0)
 
 
+class TestRecoveryIdOnlyRules(unittest.TestCase):
+    """F1/round-7: recovery must handle id-only rules (no rule_id key)."""
+
+    def test_id_only_rule_info_check_excluded(self) -> None:
+        """Rules with only 'id' (no 'rule_id') must still be matched and filtered."""
+        from app.graph.nodes.run_skill_reasoning import _apply_coverage_recovery
+
+        state: dict[str, Any] = {
+            "runtime_options": {},
+            "findings": [],
+            "warnings": [],
+            "missing_facts": [],
+            "missing_facts_raw": {},
+            "checked_facts": {},
+        }
+        all_findings: list[dict] = []
+        # Rule uses 'id' only (no 'rule_id' key) — real template format
+        rules = [
+            {"id": "md_rule_1_1", "rule_type": "info_check", "emits_finding": True},
+        ]
+        skill_bundle = {"stroke": {"rules": rules}}
+
+        import unittest.mock as mock
+        # rule_engine outputs candidate with rule_id matching the rule's id
+        candidates = [
+            {"rule_id": "md_rule_1_1", "finding_type": "insufficient", "risk_level": "low",
+             "reasoning_path": "check", "recommendation": "check"},
+        ]
+
+        with mock.patch("app.skills_runtime.rule_engine.run_rules", return_value=candidates):
+            added = _apply_coverage_recovery(
+                state=state, review_type="stroke", decision_count=8,
+                produced_count=0, all_findings=all_findings,
+                patient_facts={}, skill_dsl_bundle=skill_bundle,
+            )
+
+        self.assertEqual(added, 0)
+        self.assertEqual(len(all_findings), 0)
+
+    def test_id_only_rule_valid_passes(self) -> None:
+        """Rules with only 'id' and valid type should pass through."""
+        from app.graph.nodes.run_skill_reasoning import _apply_coverage_recovery
+
+        state: dict[str, Any] = {
+            "runtime_options": {},
+            "findings": [],
+            "warnings": [],
+            "missing_facts": [],
+            "missing_facts_raw": {},
+            "checked_facts": {},
+        }
+        all_findings: list[dict] = []
+        rules = [
+            {"id": "md_rule_2_1", "rule_type": "decision", "emits_finding": True},
+        ]
+        skill_bundle = {"stroke": {"rules": rules}}
+
+        import unittest.mock as mock
+        candidates = [
+            {"rule_id": "md_rule_2_1", "finding_type": "issue", "risk_level": "medium",
+             "reasoning_path": "real", "recommendation": "act"},
+        ]
+
+        with mock.patch("app.skills_runtime.rule_engine.run_rules", return_value=candidates):
+            added = _apply_coverage_recovery(
+                state=state, review_type="stroke", decision_count=8,
+                produced_count=0, all_findings=all_findings,
+                patient_facts={}, skill_dsl_bundle=skill_bundle,
+            )
+
+        self.assertEqual(added, 1)
+
+    def test_unknown_rule_fail_closed(self) -> None:
+        """Candidate with rule_id not in skill_dsl_bundle must be rejected."""
+        from app.graph.nodes.run_skill_reasoning import _apply_coverage_recovery
+
+        state: dict[str, Any] = {
+            "runtime_options": {},
+            "findings": [],
+            "warnings": [],
+            "missing_facts": [],
+            "missing_facts_raw": {},
+            "checked_facts": {},
+        }
+        all_findings: list[dict] = []
+        rules = [
+            {"rule_id": "r-known", "rule_type": "decision", "emits_finding": True},
+        ]
+        skill_bundle = {"stroke": {"rules": rules}}
+
+        import unittest.mock as mock
+        candidates = [
+            {"rule_id": "r-unknown", "finding_type": "issue", "risk_level": "high",
+             "reasoning_path": "unknown", "recommendation": "unknown"},
+        ]
+
+        with mock.patch("app.skills_runtime.rule_engine.run_rules", return_value=candidates):
+            added = _apply_coverage_recovery(
+                state=state, review_type="stroke", decision_count=8,
+                produced_count=0, all_findings=all_findings,
+                patient_facts={}, skill_dsl_bundle=skill_bundle,
+            )
+
+        self.assertEqual(added, 0)
+        self.assertEqual(len(all_findings), 0)
+        # Should have warning
+        warnings = [w for w in state["warnings"] if w.get("type") == "coverage_recovery_unknown_rule"]
+        self.assertTrue(len(warnings) > 0)
+
+
+class TestClinicalOutcomeCountsConsistency(unittest.TestCase):
+    """F2/round-7: clinical_outcome must use same truth source as doctor report."""
+
+    def test_reporting_counts_prefers_aggregated_json(self) -> None:
+        from app.services.review_service import _get_reporting_counts
+
+        detail = {
+            "status": "success",
+            # aggregated_findings_json has 1 issue
+            "aggregated_findings_json": json.dumps([
+                {"finding_type": "issue", "risk_level": "high"},
+            ]),
+            # findings table has 0 issues (divergent)
+            "findings": [
+                {"finding_type": "ok", "risk_level": "low"},
+            ],
+        }
+
+        counts = _get_reporting_counts(detail)
+        # Should use aggregated, not findings table
+        self.assertEqual(counts["issue"], 1)
+        self.assertEqual(counts["ok"], 0)
+
+    def test_clinical_outcome_matches_reporting_counts(self) -> None:
+        from app.services.review_service import _derive_clinical_outcome, _get_reporting_counts
+
+        detail = {
+            "status": "success",
+            "final_outcome": "normal",
+            "aggregated_findings_json": json.dumps([
+                {"finding_type": "needs_plan", "risk_level": "medium"},
+            ]),
+            "findings": [
+                {"finding_type": "issue", "risk_level": "high"},
+            ],
+        }
+
+        counts = _get_reporting_counts(detail)
+        outcome = _derive_clinical_outcome(detail)
+
+        # Both should agree: aggregated has needs_plan, not issue
+        self.assertEqual(counts["needs_plan"], 1)
+        self.assertEqual(counts["issue"], 0)
+        self.assertEqual(outcome, "needs_plan")
+
+    def test_blocked_markdown_has_clinical_label(self) -> None:
+        """F3/round-7: blocked branch must use 临床结论, not 输出结论."""
+        from app.services.review_service import _build_doctor_report
+
+        detail = {
+            "run_id": "test-blocked",
+            "status": "blocked",
+            "final_outcome": "blocked",
+            "clinical_outcome": "blocked",
+            "overall_risk_level": None,
+            "overall_summary": "",
+            "review_types": [],
+            "case_name": "test",
+            "patient_id_masked": "***",
+            "errors": [],
+            "findings": [],
+            "skill_kb_citation_count": 0,
+            "case_record_citation_count": 0,
+            "citation_mix_ratio": 0,
+        }
+
+        report = _build_doctor_report(detail)
+        md = report.get("markdown", "")
+        self.assertIn("临床结论", md)
+        self.assertNotIn("输出结论", md)
+        self.assertNotIn("临床结论：-", md)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -291,11 +291,16 @@ def _apply_coverage_recovery(
         risk_rank = {"high": 0, "medium": 1, "low": 2}.get(risk, 3)
         return type_rank, risk_rank
 
-    # Build rule_meta lookup for pre-filtering (Codex round-4 P0-1)
+    # Build rule_meta lookup for pre-filtering (Codex round-4 P0-1, round-7 dual-key)
     rules = (skill_dsl_bundle.get(review_type) or {}).get("rules") or []
-    rules_by_id: dict[str, dict[str, Any]] = {
-        str(r.get("rule_id", "")): r for r in rules if isinstance(r, dict)
-    }
+    rules_by_id: dict[str, dict[str, Any]] = {}
+    for r in rules:
+        if not isinstance(r, dict):
+            continue
+        for _kf in ("rule_id", "id"):
+            _k = str(r.get(_kf) or "").strip()
+            if _k and _k not in rules_by_id:
+                rules_by_id[_k] = r
 
     # Non-emitting collection buckets (shared with main path)
     recovery_missing_facts: list[str] = state.get("missing_facts") or []
@@ -313,6 +318,17 @@ def _apply_coverage_recovery(
         # Pre-filter via rule_meta lookup (not candidate's own fields)
         rule_id = str(item.get("rule_id") or "").strip()
         rm = rules_by_id.get(rule_id) or {}
+        if not rm:
+            # Unknown rule — fail-closed (round-7): do not inject into actionable
+            state.setdefault("warnings", []).append({
+                "node": "run_skill_reasoning",
+                "type": "coverage_recovery_unknown_rule",
+                "review_type": review_type,
+                "rule_id": rule_id,
+                "reason": "candidate rule_id not found in skill_dsl_bundle; skipped (fail-closed)",
+            })
+            existing_keys.add(key)
+            continue
         if rm.get("emits_finding") is False:
             _collect_non_emitting(
                 item, recovery_missing_facts, recovery_missing_facts_raw, recovery_checked_facts,

@@ -436,9 +436,54 @@ def _clinical_outcome_label(outcome: str) -> str:
     return _CLINICAL_OUTCOME_LABEL.get(outcome, outcome or "-")
 
 
-def _derive_clinical_outcome(detail: dict) -> str:
-    """Derive clinical conclusion from findings (P0-3).
+_REPORTING_CANONICAL_TYPE: dict[str, str] = {
+    "issue": "issue",
+    "unreasonable": "issue",
+    "needs_plan": "needs_plan",
+    "to_verify": "insufficient",
+    "ok": "ok",
+    "reasonable": "ok",
+    "insufficient": "insufficient",
+    "insufficient_info": "insufficient",
+}
 
+
+def _get_reporting_counts(detail: dict) -> dict[str, int]:
+    """Compute finding-type counts using the same source as doctor report.
+
+    Priority: aggregated_findings_json (post-dedup snapshot) > detail["findings"].
+    This is the single truth source for both clinical_outcome and doctor report.
+    """
+    import json as _json
+
+    counts: dict[str, int] = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
+
+    if str(detail.get("status") or "").lower() == "blocked":
+        return counts
+
+    agg_json = detail.get("aggregated_findings_json")
+    raw_findings: list[dict] = []
+    if agg_json:
+        try:
+            raw_findings = list(_json.loads(agg_json))
+        except (ValueError, TypeError):
+            raw_findings = list(detail.get("findings") or [])
+    else:
+        raw_findings = list(detail.get("findings") or [])
+
+    for f in raw_findings:
+        raw_ft = str(f.get("finding_type") or "").lower()
+        ft = _REPORTING_CANONICAL_TYPE.get(raw_ft, raw_ft)
+        if ft in counts:
+            counts[ft] += 1
+
+    return counts
+
+
+def _derive_clinical_outcome(detail: dict) -> str:
+    """Derive clinical conclusion from findings (P0-3, round-7).
+
+    Uses _get_reporting_counts to ensure same truth source as doctor report.
     Priority: blocked > issue_present > needs_plan > ok > insufficient.
     This is a display-only field — not stored in DB.
     """
@@ -450,12 +495,7 @@ def _derive_clinical_outcome(detail: dict) -> str:
     if final_outcome == "blocked":
         return "blocked"
 
-    findings = detail.get("findings") or []
-    counts: dict[str, int] = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
-    for f in findings:
-        ft = str(f.get("finding_type") or "").lower()
-        if ft in counts:
-            counts[ft] += 1
+    counts = _get_reporting_counts(detail)
 
     if counts["issue"] > 0:
         return "issue_present"
@@ -469,16 +509,7 @@ def _derive_clinical_outcome(detail: dict) -> str:
 def _build_doctor_report(detail: dict) -> dict:
     AGGREGATOR_VERSION = "v1"
 
-    _CANONICAL_TYPE = {
-        "issue": "issue",
-        "unreasonable": "issue",
-        "needs_plan": "needs_plan",
-        "to_verify": "insufficient",
-        "ok": "ok",
-        "reasonable": "ok",
-        "insufficient": "insufficient",
-        "insufficient_info": "insufficient",
-    }
+    _CANONICAL_TYPE = _REPORTING_CANONICAL_TYPE
 
     _RISK_RANK = {"high": 0, "medium": 1, "low": 2}
 
@@ -511,7 +542,8 @@ def _build_doctor_report(detail: dict) -> dict:
             f"- 患者标识：{patient_id}",
             f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
             f"- 任务状态：{detail.get('status')}",
-            f"- 输出结论：{detail.get('final_outcome')}",
+            f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
+            f"- 流程结论：{detail.get('final_outcome')}",
             f"- 总体风险：{detail.get('overall_risk_level') or '-'}",
             f"- 引用结构：{_citation_mix_line(detail)}",
             "",
