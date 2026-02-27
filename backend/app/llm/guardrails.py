@@ -109,9 +109,9 @@ def _check_finding(finding: dict[str, Any]) -> list[str]:
     for pattern in _OUT_OF_SCOPE_PATTERNS:
         if pattern.search(combined_text):
             warnings.append(f"超范围建议: {pattern.pattern}")
-            # Downgrade to to_verify
+            # Downgrade to insufficient
             if finding.get("finding_type") not in {"insufficient_info"}:
-                finding["finding_type"] = "to_verify"
+                finding["finding_type"] = "insufficient"
 
     # 2. Dangerous language check
     for pattern in _DANGEROUS_PATTERNS:
@@ -122,7 +122,7 @@ def _check_finding(finding: dict[str, Any]) -> list[str]:
     # 3. Confidence threshold for high-risk
     if risk_level == "high" and confidence < 0.6:
         warnings.append(f"高风险但置信度低 ({confidence:.0%})")
-        finding["finding_type"] = "to_verify"
+        finding["finding_type"] = "insufficient"
 
     # 4. Missing required fields
     if not recommendation.strip():

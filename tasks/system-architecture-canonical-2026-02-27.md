@@ -40,18 +40,20 @@
 ### 2.1 主流程拓扑（16 节点，条件分支）
 
 ```text
-ingest_case ─┬─ [blocked]  → blocked_ingest → finalize
-             └─ [continue] → parse_pdf → chunk_and_index → extract_patient_facts
-                              → load_skill_version ─┬─ [blocked]  → blocked_skills → finalize
+ingest_case ─┬─ [blocked]  → blocked_ingest ──────────────────────────────────────┐
+             └─ [continue] → parse_pdf → chunk_and_index → extract_patient_facts  │
+                              → load_skill_version ─┬─ [blocked]  → blocked_skills ┤
                                                     └─ [continue] → run_skill_reasoning
-                                                                     → retrieve_evidence ─┬─ [blocked]  → blocked_kb → finalize
+                                                                     → retrieve_evidence ─┬─ [blocked]  → blocked_kb ┤
                                                                                           └─ [continue] → bind_evidence
                                                                                                            → assess_findings
                                                                                                            → postprocess_findings
                                                                                                            → aggregate_findings
                                                                                                            → generate_report
-                                                                                                           → finalize
+                                                                                                           → finalize ◄─────────┘
 ```
+
+> 注：`finalize` 是同一节点，多入口汇聚（blocked_ingest / blocked_skills / blocked_kb / generate_report 四条路径均终止于此）。
 
 代码锚点：`backend/app/graph/workflow.py` 中 `add_node(...)` + 3 处 `add_conditional_edges(...)`。
 
@@ -161,9 +163,9 @@ ingest_case ─┬─ [blocked]  → blocked_ingest → finalize
 
 ### 6.4 规划 vs 实现差异（事实）
 
-1. 代码中未检索到 `thinking_engine` 节点实现。
-2. 代码中未检索到独立 `evidence_validator` 节点实现。
-3. 代码中未检索到 Method API（`/methods/*`）路由实现。
+1. `thinking_engine` — 规划于 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`，代码中未实现。
+2. `evidence_validator` — 规划于 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`，代码中未实现。
+3. Method API（`/methods/*`）— 规划于 `docs/API_MAPPING_SPEC.md` §7，代码中无对应路由。
 4. 已编码但未接主图的节点至少有 3 个：`strategy_review`、`gate_rules`、`pre_retrieve_kb`。
 5. `finding_type` 发生过历史枚举迁移：`reasonable/unreasonable/to_verify/insufficient_info` 与 `ok/issue/needs_plan/insufficient` 共存，需统一口径。
 

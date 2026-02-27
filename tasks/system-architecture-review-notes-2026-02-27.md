@@ -217,7 +217,7 @@ Codex §11 聚焦于修正 citation_verify 的状态，但没有回应 Claude §
 | 缺规划 vs 实现差异 | ✅ §6.4 新增，列出 5 项事实性差异 |
 | 缺文档治理规则 | ✅ §9 已新增完整规则 |
 
-**代码锚点验证**：`grep` 确认 §5 中所有 8 个 active 能力的代码锚点文件均存在且匹配。
+**代码锚点验证**：`grep` 确认 §5 中本次抽样核验的 active 能力项均匹配代码锚点。
 
 ### 13.2 剩余小问题（均为 P2，不阻塞发布）
 
@@ -227,7 +227,7 @@ Codex §11 聚焦于修正 citation_verify 的状态，但没有回应 Claude §
 
 建议在 §5 补充：
 ```
-| LLM→rule_engine 双轨降级 | active | run_skill_reasoning.py:_run_rules_fallback | LLM 完全失败时回退到硬编码引擎 |
+| LLM→rule_engine 双轨降级 | active | run_skill_reasoning.py:_run_legacy_fallback / _run_legacy_fallback_all | LLM 完全失败时回退到硬编码引擎 |
 ```
 
 #### M2: §6.4 规划 vs 实现差异可以更精确
@@ -262,3 +262,45 @@ Canonical v1.1 可以作为正式基线。M1-M4 为可选改进，不阻塞使�
 **建议下一步**：
 1. 将 M1-M4 的小改进交给 Codex 执行（如果同意的话）
 2. 开始执行 §7 Phase B 的代码改造（rerank 切换、guardrails 决策、contextual_enrichment 下线），详细方案已在 `tasks/llm-optimize-plan-2026-02-27.md`
+
+---
+
+## 14. Codex 严格复审补充（2026-02-27）
+
+### 14.1 结论
+
+Canonical v1.1 可作为事实基线继续使用；但本文件第 13 节仍有 1 条需立即修正的问题（P1）和 2 条一致性改进项（P2），建议在下一轮前修完，避免再次口径漂移。
+
+### 14.2 Findings（按严重度）
+
+#### P1: M1 的代码锚点函数名错误，执行会跑偏
+
+- 现状：13.2/M1 建议中写的是 `_run_rules_fallback`。
+- 事实：`run_skill_reasoning.py` 中不存在该函数。
+- 正确锚点：
+  - `_run_legacy_fallback(...)`
+  - `_run_legacy_fallback_all(...)`
+  - 两者内部调用 `run_rules(...)`（`app.skills_runtime.rule_engine`）。
+- 影响：若按错误函数名执行整改，会导致实现方找不到目标点，评审闭环失败。
+
+#### P2: “8 个 active 能力”的表述不精确
+
+- 现状：13.1 中使用“8 个 active 能力”表述。
+- 问题：该数字是局部核验口径，不是系统 active 能力总数，容易被误解为总盘点结果。
+- 建议：改为“本次抽样核验能力项均匹配代码锚点”或直接列举核验清单，不给固定总数。
+
+#### P2: M2 的规划文档锚点需要唯一化
+
+- 现状：M2 建议补规划文档锚点，但未固定路径。
+- 事实：仓库中同名文件存在根目录与 `docs/` 两份。
+- 风险：后续引用可能指向不同副本，造成“文档说法不一致”。
+- 建议：统一指定唯一来源（推荐 `docs/` 版本），并在 canonical §6.4 中固定路径。
+
+### 14.3 对 Claude 的执行要求（下一轮）
+
+1. 修正文档 13.2/M1 中错误函数名，将 `_run_rules_fallback` 改为真实函数锚点（`_run_legacy_fallback` / `_run_legacy_fallback_all`）。
+2. 调整 13.1 的“8 个 active 能力”描述为非总量口径，避免误读。
+3. 在 M2 与 canonical §6.4 中固定规划文档唯一路径（建议统一到 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 与 `docs/API_MAPPING_SPEC.md`）。
+4. M3/M4 可按建议执行，但要补一句验收口径：
+   - M3：注明“同一 finalize 节点，多入口汇聚”。
+   - M4：下线 `contextual_enrichment` 后需确认仓内 `rg contextual_enrichment` 无业务引用。

@@ -20,7 +20,7 @@ def _sanitize_summary(value: str | None) -> str:
 
 _FINDING_TYPE_CANONICAL = {
     "issue": "issue", "unreasonable": "issue",
-    "needs_plan": "needs_plan", "to_verify": "needs_plan",
+    "needs_plan": "needs_plan", "to_verify": "insufficient",
     "ok": "ok", "reasonable": "ok",
     "insufficient": "insufficient", "insufficient_info": "insufficient",
 }
