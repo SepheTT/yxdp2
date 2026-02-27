@@ -187,6 +187,8 @@ class LLMClient:
             "temperature": self.settings.llm_temperature,
             "top_p": self.settings.llm_top_p,
             "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
+            # DMX/OpenAI-compatible gateways for qwen3.5-27b honor top-level enable_thinking.
+            "enable_thinking": bool(getattr(self.settings, "llm_enable_thinking", False)),
             "response_format": {"type": "json_object"},
         }
         if self.settings.llm_reasoning_split:

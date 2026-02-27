@@ -28,6 +28,7 @@ class Settings:
     llm_timeout_seconds: int
     llm_retry_attempts: int
     llm_retry_backoff_seconds: float
+    llm_enable_thinking: bool
     llm_reasoning_split: bool
     retrieval_stack: str
     retrieval_strict: bool
@@ -92,8 +93,9 @@ def get_settings() -> Settings:
 
     llm_enabled = os.getenv("LLM_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
     llm_mock_mode = os.getenv("LLM_MOCK_MODE", "false").lower() in {"1", "true", "yes", "on"}
-    llm_api_base = os.getenv("LLM_API_BASE") or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com"
+    llm_api_base = os.getenv("LLM_API_BASE") or os.getenv("OPENAI_BASE_URL") or "https://aiapi.chocwell.com/v1"
     llm_api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+    llm_enable_thinking = os.getenv("LLM_ENABLE_THINKING", "false").lower() in {"1", "true", "yes", "on"}
     llm_reasoning_split = os.getenv("LLM_REASONING_SPLIT", "true").lower() in {"1", "true", "yes", "on"}
     retrieval_stack = os.getenv("RETRIEVAL_STACK", "pg_qdrant").strip().lower() or "pg_qdrant"
     if retrieval_stack not in {"pg_qdrant"}:
@@ -127,13 +129,14 @@ def get_settings() -> Settings:
         llm_mock_mode=llm_mock_mode,
         llm_api_base=llm_api_base,
         llm_api_key=llm_api_key,
-        llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3-32b"),
+        llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3.5-27b"),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
         llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),
         llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "90")),
         llm_retry_attempts=int(os.getenv("LLM_RETRY_ATTEMPTS", "2")),
         llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "1.2")),
+        llm_enable_thinking=llm_enable_thinking,
         llm_reasoning_split=llm_reasoning_split,
         retrieval_stack=retrieval_stack,
         retrieval_strict=retrieval_strict,
