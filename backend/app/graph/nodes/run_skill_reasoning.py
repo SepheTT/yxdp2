@@ -319,6 +319,11 @@ def _apply_coverage_recovery(
         rule_id = str(item.get("rule_id") or "").strip()
         rm = rules_by_id.get(rule_id) or {}
         if not rm:
+            # Fallback: try candidate's 'id' field
+            alt_id = str(item.get("id") or "").strip()
+            if alt_id:
+                rm = rules_by_id.get(alt_id) or {}
+        if not rm:
             # Unknown rule — fail-closed (round-7): do not inject into actionable
             state.setdefault("warnings", []).append({
                 "node": "run_skill_reasoning",
