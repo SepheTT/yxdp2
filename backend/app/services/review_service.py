@@ -13,9 +13,9 @@ import threading
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.graph.evidence_utils import is_valid_evidence_item
+from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
-from app.graph.workflow import ReviewWorkflow
 from app.schemas.reviews import CreateReviewRequest, ReviewType
 
 _logger = logging.getLogger(__name__)
@@ -866,6 +866,7 @@ def _find_selected_published_skill_for_review_type(conn: Any, review_type: str, 
         conn,
         f"""
         SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               s.execution_profile,
                sv.skill_version_id, sv.version_label,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
@@ -889,6 +890,7 @@ def _find_auto_published_skill_for_review_type(conn: Any, review_type: str) -> d
         conn,
         """
         SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               s.execution_profile,
                sv.skill_version_id, sv.version_label,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
@@ -911,6 +913,7 @@ def _find_bound_doc_fallback_skill_for_review_type(conn: Any, review_type: str) 
         conn,
         """
         SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
+               s.execution_profile,
                sv.skill_version_id, sv.version_label,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
@@ -1051,10 +1054,54 @@ def _sanitize_debug_override_runtime(runtime_options: dict[str, Any]) -> dict[st
     return runtime_options
 
 
+def _resolve_engine_profile(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> str:
+    """Return the single execution_profile for the *effective* skills.
+
+    Always resolves per review_type using the same 3-tier fallback as
+    ``load_skill_version`` (selected → auto → bound_fallback) so the
+    profile matches whatever skills will actually execute — even when
+    ``selected_skill_ids`` only covers a subset of ``review_types``.
+
+    Returns ``"medical_strict"`` as fallback when no skills are resolved.
+    Raises ``ValueError`` when the resolved skills have mixed profiles.
+    """
+    profiles: set[str] = set()
+    for rt in review_types:
+        row, _ = _resolve_effective_skill_for_review_type(conn, rt, selected_skill_ids)
+        if row:
+            profiles.add(row.get("execution_profile") or "medical_strict")
+
+    if not profiles:
+        return "medical_strict"
+    if len(profiles) > 1:
+        raise ValueError("所有生效 skill 的 execution_profile 必须一致")
+    return profiles.pop()
+
+
+def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> str:
+    """Resolve engine profile, validate engine availability, and return the profile string.
+
+    When feature_skill_profile_router is OFF, always returns "medical_strict".
+    """
+    settings = get_settings()
+    if not settings.feature_skill_profile_router:
+        return "medical_strict"
+
+    engine_profile = _resolve_engine_profile(conn, selected_skill_ids, review_types)
+    engine = route_by_profile(engine_profile)
+    if engine == "general":
+        if not settings.feature_general_engine:
+            raise ValueError("General Engine 未启用 (feature_general_engine=false)")
+        # PR5 will remove this guard when GeneralWorkflow is implemented
+        raise ValueError("General Engine 尚未实现，请等待 PR5")
+    return engine_profile
+
+
 def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
     selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1098,8 +1145,8 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1108,12 +1155,13 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
             "queued",
             "normal",
             dumps_json(runtime_options),
+            engine_profile,
             now,
         ),
     )
 
     state = _build_workflow_state(conn, run_id)
-    final_state = ReviewWorkflow(conn).run(state)
+    final_state = run_engine_workflow(engine_profile, conn, state)
 
     conn.commit()
     return run_id, final_state["status"]
@@ -1127,6 +1175,7 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
     selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1170,8 +1219,8 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1180,6 +1229,7 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
             "queued",
             "normal",
             dumps_json(runtime_options),
+            engine_profile,
             now,
         ),
     )
@@ -1197,11 +1247,21 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
                     push_event(run_id, event)
 
                 state = _build_workflow_state(bg_conn, run_id)
-                final_state = ReviewWorkflow(bg_conn, progress_callback=_callback).run(state)
+                final_state = run_engine_workflow(engine_profile, bg_conn, state, progress_callback=_callback)
                 bg_conn.commit()
                 push_complete(run_id, final_state.get("status", "success"))
         except Exception as exc:
             _logger.exception("Background workflow failed for run_id=%s", run_id)
+            try:
+                with get_conn() as err_conn:
+                    execute(
+                        err_conn,
+                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
+                        ("failed", str(exc)[:500], run_id),
+                    )
+                    err_conn.commit()
+            except Exception:
+                _logger.exception("Failed to mark run_id=%s as failed in DB", run_id)
             push_error(run_id, str(exc)[:500])
         finally:
             threading.Timer(300, cleanup, args=[run_id]).start()
@@ -1221,6 +1281,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
     selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1264,8 +1325,8 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1274,6 +1335,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
             "queued",
             "normal",
             dumps_json(runtime_options),
+            engine_profile,
             now,
         ),
     )
@@ -1302,7 +1364,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     except Exception:
         # If ARQ enqueue fails, fall back to sync processing
         state = _build_workflow_state(conn, run_id)
-        final_state = ReviewWorkflow(conn).run(state)
+        final_state = run_engine_workflow(engine_profile, conn, state)
         conn.commit()
         return run_id, final_state["status"]
 

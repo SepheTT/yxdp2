@@ -13,9 +13,9 @@ from urllib.parse import urlparse
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
-from app.core.database import get_conn
+from app.core.database import execute, fetch_one, get_conn
+from app.graph.profile_router import run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, push_complete, push_error, push_event
-from app.graph.workflow import ReviewWorkflow
 from app.services.review_service import _build_workflow_state
 
 logger = logging.getLogger(__name__)
@@ -33,9 +33,11 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
             push_event(rid, event)
 
         with get_conn() as conn:
+            run_row = fetch_one(conn, "SELECT engine_profile FROM review_runs WHERE run_id = %s", (rid,))
+            engine_profile = (run_row or {}).get("engine_profile") or "medical_strict"
             state = _build_workflow_state(conn, rid)
             try:
-                final_state = ReviewWorkflow(conn, progress_callback=_callback).run(state)
+                final_state = run_engine_workflow(engine_profile, conn, state, progress_callback=_callback)
                 conn.commit()
                 result = {
                     "run_id": rid,
@@ -45,6 +47,15 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
                 push_complete(rid, result["status"])
                 return result
             except Exception as exc:
+                try:
+                    execute(
+                        conn,
+                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
+                        ("failed", str(exc)[:500], rid),
+                    )
+                    conn.commit()
+                except Exception:
+                    logger.exception("Failed to mark run_id=%s as failed in DB", rid)
                 push_error(rid, str(exc)[:500])
                 raise
 

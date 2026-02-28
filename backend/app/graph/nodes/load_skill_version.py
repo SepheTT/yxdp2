@@ -312,7 +312,8 @@ def _find_selected_published_skill(
     return fetch_one(
         conn,
         f"""
-        SELECT s.skill_id, s.skill_code, sv.skill_version_id, sv.version_label,
+        SELECT s.skill_id, s.skill_code, s.execution_profile,
+               sv.skill_version_id, sv.version_label,
                sv.compiled_dsl_json, sv.validation_result,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
@@ -335,7 +336,8 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
     return fetch_one(
         conn,
         """
-        SELECT s.skill_id, s.skill_code, sv.skill_version_id, sv.version_label,
+        SELECT s.skill_id, s.skill_code, s.execution_profile,
+               sv.skill_version_id, sv.version_label,
                sv.compiled_dsl_json, sv.validation_result,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
@@ -357,7 +359,8 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
     return fetch_one(
         conn,
         """
-        SELECT s.skill_id, s.skill_code, sv.skill_version_id, sv.version_label,
+        SELECT s.skill_id, s.skill_code, s.execution_profile,
+               sv.skill_version_id, sv.version_label,
                sv.compiled_dsl_json, sv.validation_result,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
