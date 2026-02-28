@@ -210,6 +210,50 @@ class TestFeatureFlagOff(_MarketTestBase):
         self.assertIn("disabled", resp.json()["detail"])
 
 
+class TestCreateListingSourceFields(unittest.TestCase):
+    """PR6: Verify create_listing persists source_repo/source_path/source_ref."""
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_source_fields_in_insert(self, mock_fetch, mock_execute):
+        from app.services.market_service import create_listing
+        mock_fetch.return_value = {"skill_id": "sk-1", "skill_name": "Test"}
+        conn = MagicMock()
+        create_listing(conn, {
+            "skill_id": "sk-1",
+            "source_type": "github",
+            "source_repo": "org/repo",
+            "source_path": "skills/foo",
+            "source_ref": "sha123",
+            "trust_level": "untrusted",
+        })
+        # Verify the INSERT SQL includes source fields
+        insert_sql = mock_execute.call_args[0][1]
+        self.assertIn("source_repo", insert_sql)
+        self.assertIn("source_path", insert_sql)
+        self.assertIn("source_ref", insert_sql)
+        # Verify the values tuple contains the source values
+        values = mock_execute.call_args[0][2]
+        self.assertIn("org/repo", values)
+        self.assertIn("skills/foo", values)
+        self.assertIn("sha123", values)
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_source_fields_default_none_for_local(self, mock_fetch, mock_execute):
+        """Local listings have None source fields."""
+        from app.services.market_service import create_listing
+        mock_fetch.return_value = {"skill_id": "sk-1", "skill_name": "Test"}
+        conn = MagicMock()
+        create_listing(conn, {"skill_id": "sk-1"})
+        values = mock_execute.call_args[0][2]
+        # source_repo, source_path, source_ref should be None for local
+        # They are at indices 5, 6, 7 in the values tuple
+        self.assertIsNone(values[5])  # source_repo
+        self.assertIsNone(values[6])  # source_path
+        self.assertIsNone(values[7])  # source_ref
+
+
 class TestInstallServiceLogic(unittest.TestCase):
     """Service-level tests for install/uninstall core logic (no mock service)."""
 

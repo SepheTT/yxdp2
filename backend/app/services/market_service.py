@@ -25,28 +25,45 @@ def create_listing(conn, payload: dict) -> dict:
     listing_id = str(uuid.uuid4())
     tags_json = dumps_json(payload.get("tags", []))
 
-    execute(
-        conn,
-        """INSERT INTO skill_market_listings
-           (listing_id, skill_id, version_id, publisher_id, source_type,
-            status, trust_level, display_name, display_description, tags,
-            install_count, created_at, updated_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s)""",
-        (
-            listing_id,
-            payload["skill_id"],
-            payload.get("version_id"),
-            "system",
-            payload.get("source_type", "local"),
-            "draft",
-            payload.get("trust_level", "untrusted"),
-            payload.get("display_name") or skill["skill_name"],
-            payload.get("display_description"),
-            tags_json,
-            now,
-            now,
-        ),
-    )
+    try:
+        execute(
+            conn,
+            """INSERT INTO skill_market_listings
+               (listing_id, skill_id, version_id, publisher_id, source_type,
+                source_repo, source_path, source_ref,
+                status, trust_level, display_name, display_description, tags,
+                install_count, created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s)""",
+            (
+                listing_id,
+                payload["skill_id"],
+                payload.get("version_id"),
+                "system",
+                payload.get("source_type", "local"),
+                payload.get("source_repo"),
+                payload.get("source_path"),
+                payload.get("source_ref"),
+                "draft",
+                payload.get("trust_level", "untrusted"),
+                payload.get("display_name") or skill["skill_name"],
+                payload.get("display_description"),
+                tags_json,
+                now,
+                now,
+            ),
+        )
+    except Exception as exc:
+        is_unique = False
+        try:
+            import psycopg.errors
+            is_unique = isinstance(exc, psycopg.errors.UniqueViolation)
+        except Exception:
+            pass
+        if not is_unique:
+            is_unique = "unique" in str(exc).lower()
+        if is_unique:
+            raise ValueError("github source already imported") from exc
+        raise
     return {"listing_id": listing_id}
 
 

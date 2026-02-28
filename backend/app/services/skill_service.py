@@ -662,25 +662,41 @@ def create_skill_from_markdown(
     rule_templates, extract_stats = _extract_rules_from_markdown(content)
     risk_mapping_rules = _default_risk_mapping_rules()
 
+    execution_profile_raw = overrides.get("execution_profile")
+    execution_profile = str(execution_profile_raw or "medical_strict").strip()
+    if execution_profile not in ALLOWED_EXECUTION_PROFILES:
+        raise ValueError(
+            f"invalid execution_profile: {execution_profile}. "
+            "allowed: medical_strict, general_flexible"
+        )
+
     skill_name = str(overrides.get("skill_name") or title).strip()[:120]
     applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
     skill_category = str(overrides.get("skill_category") or detected_category).strip() or "drug"
     requested_code = str(overrides.get("skill_code") or "").strip()
     skill_code = requested_code or _safe_skill_code(applicable_review_type, file_name)
 
-    if applicable_review_type not in {
-        "stroke_medication_review",
-        "pneumonia_medication_review",
-        "ppi_medication_review",
-        "antibiotic_medication_review",
-    }:
-        applicable_review_type = detected_review_type
+    # Only enforce medical review_type whitelist for medical_strict profile.
+    # general_flexible allows custom review_type; defaults to "general_task" if not given.
+    if execution_profile == "medical_strict":
+        if applicable_review_type not in {
+            "stroke_medication_review",
+            "pneumonia_medication_review",
+            "ppi_medication_review",
+            "antibiotic_medication_review",
+        }:
+            applicable_review_type = detected_review_type
+    else:
+        # general_flexible: keep caller's review_type, default to general_task
+        if not overrides.get("applicable_review_type"):
+            applicable_review_type = "general_task"
 
     payload = {
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
         "applicable_review_type": applicable_review_type,
+        "execution_profile": execution_profile,
     }
 
     # Auto-generated codes retry on unique conflicts. User-provided code keeps strict behavior.

@@ -71,6 +71,7 @@ class Settings:
     feature_skill_market: bool
     admin_token: str
     skill_market_github_sources: str
+    github_token: str
 
 
 def _load_env_file(path: Path) -> None:
@@ -210,4 +211,5 @@ def get_settings() -> Settings:
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
+        github_token=os.getenv("GITHUB_TOKEN", "").strip(),
     )

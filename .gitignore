@@ -16,10 +16,19 @@ node_modules/
 .next-build/
 
 # Local DB and runtime data
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+backend/*.sqlite
 storage/*.db
 storage/*.db-wal
 storage/*.db-shm
 storage/*.sqlite
+storage/**/*.db
+storage/**/*.db-wal
+storage/**/*.db-shm
+storage/**/*.sqlite
+storage/storage/
 storage/uploads/*
 storage/parsed/*
 storage/reports/*
