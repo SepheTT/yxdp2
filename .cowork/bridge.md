@@ -1,80 +1,80 @@
 ---
 agent: Claude Code
-timestamp: 2026-02-25T23:50:00+08:00
+timestamp: 2026-02-28T15:40:00+08:00
 ---
 
 # Cowork Bridge
 
 ## Session Summary
 
-本次会话对药学点评系统 (yxdp2) 执行了一次全面的 code review 并修复了所有已确认的问题。工作分为三个阶段：
+本次会话完成两项工作：
 
-**阶段一：实施修复计划。** 根据 Codex + Claude 交叉 code review 报告确认的 13 个问题（F-04、F-14 不成立），按 PR-1 到 PR-5 的优先级依次实施修复。涵盖枚举统一 (P0)、状态机 warnings vs errors (P0)、retry 异步化 + Docker URL + SSE 线程安全 (P1)、N+1 查询消除 (P2)、KB 异步上传 + API 错误码分类 (P2)。
+1. **统一集成方案评审**：对 Codex 的严格评审（`unified-integration-plan-2026-02-28.md` §A-§F）逐条验证源码，确认 3 个 P0 阻断项全部成立，给出解法并写入 `unified-integration-plan-claude-review-2026-02-28.md`。修订为 7 PR + 1 独立里程碑的执行序列。
 
-**阶段二：Code Review 二轮。** 对阶段一的修改启动了 3 个并行 reviewer agent（简洁性/DRY、功能正确性、项目规范），发现 3 个 Critical + 7 个 Important + 2 个 Low 问题。去重验证后（排除 2 个误报），修复了全部 C1-C3 和 I1-I6、L1-L2。
-
-**阶段三：文档归档。** 将所有经验教训写入 `tasks/lessons.md`，将完成状态和 P3 待办项写入 `tasks/todo.md`，最终 squash 为单个 commit `5ad694b` 推送到 main。
+2. **Phase B 分支合并**：将 `codex/phase-b-rerank-guardrails-contextual`（6 commits）合并到 main，解决 4 个文件冲突，204 单测全通过，前端 build 通过，已推送。
 
 ## Key Changes
 
-### 后端 — Graph 层
-- `backend/app/graph/state.py` — 新增 `warnings: list[dict]` 字段
-- `backend/app/graph/routers.py` — `is_insufficient_only` 同时识别 `"insufficient"` 和 `"insufficient_info"`
-- `backend/app/graph/nodes/finalize_run.py` — errors 非空即 failed；errors/warnings 分别持久化到 error_text/warning_text
-- `backend/app/graph/nodes/bind_evidence.py` — 可恢复降级写 warnings；删除 dead code errors 变量
-- `backend/app/graph/nodes/run_skill_reasoning.py` — LLM fallback 失败写 warnings 而非 errors
-- `backend/app/graph/progress.py` — MemoryProgressBackend 线程安全：(queue, loop) 元组 + call_soon_threadsafe；finally remove 加 ValueError 保护
+最近提交历史（main）：
 
-### 后端 — Service 层
-- `backend/app/services/review_service.py` — retry 改用 create_review_with_progress；evidence 批量查询用 ANY(%s)；counts 去除 legacy 双写；初始化 warnings=[]
-- `backend/app/services/skill_service.py` — 单个 CTE + 双 ROW_NUMBER 窗口函数替代两次 DB 往返
-- `backend/app/services/kb_service.py` — create_kb_document_async 延迟 parse 到 worker；create_task 加 done_callback；binding 失败加 logger.warning
+- `af41ba1` — merge: Phase B rerank/guardrails/contextual into main（含 4 文件冲突解决）
+- `19e21b1` — fix: dedupe map rebuild, citation consistency, unified evidence validity
+- `d56e0d1` — fix: evidence gate chain downgrade, cross-domain persistence, switch separation
+- `e938972` — feat(llm): set qwen3.5-27b defaults and disable thinking by top-level flag
 
-### 后端 — API 层 + Schema
-- `backend/app/api/v1/skills.py` — 提取 _raise_for_value_error helper 统一 ValueError → 404/422 映射
-- `backend/app/core/database_pg.py` — 新增 warning_text 列 + 幂等 ALTER TABLE 迁移；导入 text
+### Phase B 合并带入的改动（来自 6 commits: d24da3a → 785a83e）
+- `backend/app/core/config.py` — RERANKER_ENABLED/GUARDRAILS_ENABLED 默认值切换为 true
+- `backend/app/graph/nodes/aggregate_findings.py` — finding_type 映射简化（feature 分支版本，合并时保留 main 的完整分级逻辑）
+- `backend/app/graph/nodes/bind_evidence.py` — to_verify → insufficient 统一
+- `backend/app/graph/nodes/finding_postprocess.py` — finding_type 归一化
+- `backend/app/graph/nodes/load_skill_version.py` — 加载逻辑优化
+- `backend/app/graph/nodes/run_skill_reasoning.py` — recovery 逻辑调整
+- `backend/app/graph/workflow.py` — 工作流微调
+- `backend/app/services/review_service.py` — 服务层适配
+- `backend/.env.example` — 环境变量示例更新
 
-### 前端
-- `frontend/src/lib/api.ts` — DoctorReport.counts 类型收紧为 canonical keys；DoctorReportItem.finding_type 扩展
-- `frontend/src/app/(reviewer)/reviews/[runId]/page.tsx` — 提取 isIssueFinding helper；counts 直接读 canonical；findingVerdictText 匹配新旧枚举
+### 冲突解决策略（4 个文件，全部保留 main）
+| 文件 | 原因 | 解决 |
+|------|------|------|
+| config.py | feature 删除 strict_evidence_gate + coverage_recovery_mode，main 保留 | 保留 main |
+| aggregate_findings.py | feature 简化证据门控，main 有完整 medium/low 分级 | 保留 main |
+| run_skill_reasoning.py | feature 删除 coverage_recovery_mode 检查 | 保留 main |
+| test_phase_d_evidence_consistency.py | warning type 命名不一致 | 保留 main（与源码一致） |
 
-### 基础设施
-- `docker-compose.yml` — NEXT_PUBLIC_API_BASE_URL 改为 http://localhost:8000/api/v1
-
-### 测试
-- `backend/tests/unit/test_phase1_workflow.py` — 更新 final_outcome 断言匹配修复后的正确行为
-
-### 文档
-- `tasks/lessons.md` — [NEW] 经验教训 + P3 备忘
-- `tasks/todo.md` — 追加 code review 修复完成记录 + P3 待办
+### 新增文档
+- `tasks/unified-integration-plan-claude-review-2026-02-28.md` — Claude 对 Codex 评审的回应与修订执行计划
 
 ## Decisions Made
 
-1. **不引入 fatal flag**：原计划用 `fatal: True` 区分致命/非致命错误，review 发现没有节点设置该 flag 导致死代码。最终回归简单方案：errors 非空 → failed，可恢复降级写 warnings。
-2. **不做 legacy 双写**：后端 `_CANONICAL_TYPE` 已完成归一化，legacy counts 双写值永远等于 canonical 值，删除双写，前端直接读 canonical。
-3. **Docker URL 用 localhost**：`NEXT_PUBLIC_*` 在 build 时 bake 进客户端 JS，必须用浏览器可达地址。生产环境应替换为实际域名。
-4. **统一错误码策略**：service 层 `raise ValueError("xxx not found")` → API 层 helper 按消息内容映射 404/422，避免每个端点散落不同状态码。
-5. **单个 CTE 替代两次查询**：skill 版本查询用双 `ROW_NUMBER` 窗口函数在一次 SQL 中获取 latest + published。
+1. **P0-1 解法**：general 用独立端点 `POST /api/v1/general-tasks`，不复用 `POST /reviews`
+2. **P0-2 解法**：general 端点不调用 `_assert_kb_bindings_ready`
+3. **P0-3 解法**：最小管理员鉴权 `X-Admin-Token` + `Depends(require_admin)`
+4. **skill_category 双字段策略**：保留原有 `drug/disease` 值，用 `execution_profile` 做路由
+5. **LinearRAG 拆期**：独立为 Wave 2 里程碑，先闭环双引擎 + 市场
+6. **合并冲突全部保留 main**：main 的 strict_evidence_gate、coverage_recovery_mode、完整证据门控分级逻辑是更新更完整的版本
 
 ## Pending Tasks
 
-- [ ] F-11 (P3): 时间字段从 `String` 迁移到 `TIMESTAMPTZ` — 分阶段双写迁移
-- [ ] F-13 (P3): `review_service.py` 拆分为 `review_service` + `report_service` + `review_helpers`（当前 1100+ 行）
-- [ ] F-15 (P3): 新接口遵循 REST 风格，旧接口保持兼容
-- [ ] KB worker 端实现 parse → chunk → index 全流程（配合 create_kb_document_async 的 deferred parse）
-- [ ] 生产部署时 docker-compose.yml 的 NEXT_PUBLIC_API_BASE_URL 需替换为实际域名
+- [ ] 统一集成方案待 Codex 第二轮评审（`unified-integration-plan-claude-review-2026-02-28.md` 已提交）
+- [ ] 评审通过后启动 PR1: DB 最小基座（`feat/dual-skill-model`）
+- [ ] 修订后 7 PR 序列：PR1(DB) → PR2(Router) + PR3(Auth) + PR-K(KB) → PR4(市场) → PR5(General Engine) → PR6(GitHub 导入) → PR7(LinearRAG, Wave 2)
+- [ ] F-11 (P3): 时间字段迁移到 TIMESTAMPTZ
+- [ ] F-13 (P3): review_service.py 拆分
 
 ## Blockers & Notes
 
-- **KB async 依赖 ARQ worker**: `create_kb_document_async` 现在插入 `parse_status=pending`，依赖 worker 的 `index_kb_document` job 完成 parse+index。如果 worker 未运行，会 fallback 到同步处理。
-- **12 个测试全部通过**，前端 TypeScript 编译通过。
-- **retry_review 的 conn 参数语义变化**: conn 只用于读取原始 run 数据，实际写入在 create_review_with_progress 内部的新连接中完成。
+- **Phase B 分支已合并**：`codex/phase-b-rerank-guardrails-contextual` 已并入 main，可删除远端分支
+- **204 单测全通过**，前端 build 通过
+- **统一集成方案解锁条件 4/4 已回复**：general 契约、KB 校验分支、管理员鉴权、LinearRAG 拆期
+- **工作区有未跟踪文件**：tasks 文档、.agent/、.claude/ 等
 
 ## Context
 
-- **分支**: main（最新 commit: `5ad694b`）
+- **分支**: main（最新 commit: `af41ba1`）
 - **远程**: https://github.com/SepheTT/yxdp2.git（已推送）
 - **环境**: Python 3.9 + psycopg (PostgreSQL) + FastAPI + Next.js 14.2
 - **LLM 模式**: 测试使用 `LLM_MOCK_MODE=true`
-- **经验教训**: `tasks/lessons.md`
-- **完整 TODO**: `tasks/todo.md`
+- **关键文档**:
+  - `tasks/unified-integration-plan-2026-02-28.md` — 统一集成方案 v2（含 Codex 评审）
+  - `tasks/unified-integration-plan-claude-review-2026-02-28.md` — Claude 回应与修订执行计划
+  - `tasks/lessons.md` — 经验教训
