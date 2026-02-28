@@ -84,6 +84,7 @@ def update_listing_endpoint(
 def browse_listings(
     keyword: Optional[str] = Query(None),
     tag: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
     include_all: bool = Query(False),
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
     conn=Depends(get_db),
@@ -92,7 +93,7 @@ def browse_listings(
     if include_all:
         if not _is_valid_admin_token(x_admin_token):
             raise HTTPException(status_code=403, detail="include_all requires valid admin token")
-    rows = list_listings(conn, keyword=keyword, tag=tag, include_all=include_all)
+    rows = list_listings(conn, keyword=keyword, tag=tag, status=status, include_all=include_all)
     return ok(rows)
 
 

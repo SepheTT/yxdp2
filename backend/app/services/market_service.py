@@ -112,12 +112,14 @@ def list_listings(
 
     if keyword:
         query += " AND (l.display_name ILIKE %s OR l.display_description ILIKE %s OR s.skill_name ILIKE %s)"
-        like = f"%{keyword}%"
+        escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
         params.extend([like, like, like])
 
     if tag:
-        query += " AND l.tags ILIKE %s"
-        params.append(f"%{tag}%")
+        # Exact tag match via jsonb containment (not substring ILIKE)
+        query += " AND l.tags::jsonb @> %s::jsonb"
+        params.append(dumps_json([tag]))
 
     query += " ORDER BY l.install_count DESC, l.created_at DESC"
     rows = fetch_all(conn, query, tuple(params))
