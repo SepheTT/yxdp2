@@ -348,6 +348,60 @@ def init_pg_tables() -> None:
     with engine.connect() as conn:
         for sql in _migrations:
             conn.execute(text(sql))
+
+        # PR1: normalize skills.execution_profile and enforce allowed values
+        conn.execute(
+            text(
+                """
+                UPDATE skills
+                SET execution_profile = 'medical_strict'
+                WHERE execution_profile IS NULL
+                   OR execution_profile NOT IN ('medical_strict', 'general_flexible')
+                """
+            )
+        )
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET DEFAULT 'medical_strict'"))
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET NOT NULL"))
+        conn.execute(
+            text(
+                """
+                DO $$ BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_skills_execution_profile'
+                          AND conrelid = 'skills'::regclass
+                    ) THEN
+                        ALTER TABLE skills
+                            ADD CONSTRAINT ck_skills_execution_profile
+                            CHECK (execution_profile IN ('medical_strict', 'general_flexible'));
+                    END IF;
+                END $$;
+                """
+            )
+        )
+
+        # PR1: dedupe legacy installs before adding unique(user_id, listing_id)
+        conn.execute(
+            text(
+                """
+                DELETE FROM skill_installs si
+                USING (
+                    SELECT ctid
+                    FROM (
+                        SELECT ctid,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY user_id, listing_id
+                                   ORDER BY COALESCE(updated_at, installed_at, '') DESC, install_id DESC
+                               ) AS rn
+                        FROM skill_installs
+                    ) ranked
+                    WHERE rn > 1
+                ) dup
+                WHERE si.ctid = dup.ctid
+                """
+            )
+        )
+
         # PR1: idempotent UNIQUE constraint for skill_installs
         conn.execute(text("""
             DO $$ BEGIN

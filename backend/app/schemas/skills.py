@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
+
+
+ExecutionProfile = Literal["medical_strict", "general_flexible"]
 
 
 class CreateSkillRequest(BaseModel):
@@ -10,7 +13,7 @@ class CreateSkillRequest(BaseModel):
     skill_code: str
     skill_category: str
     applicable_review_type: str
-    execution_profile: str = "medical_strict"
+    execution_profile: ExecutionProfile = "medical_strict"
 
 
 class CreateSkillVersionRequest(BaseModel):

@@ -21,6 +21,8 @@ REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
     ("antibiotic_medication_review", ["抗菌", "抗生素", "抗感染", "药敏", "培养", "头孢", "青霉素", "碳青霉烯"]),
 ]
 
+ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
+
 
 def _normalize_text(value: str) -> str:
     return "\n".join(line.rstrip() for line in str(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
@@ -572,6 +574,12 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
 def create_skill(conn, payload: dict) -> str:
     now = utc_now_iso()
     skill_id = str(uuid.uuid4())
+    execution_profile = str(payload.get("execution_profile", "medical_strict")).strip() or "medical_strict"
+    if execution_profile not in ALLOWED_EXECUTION_PROFILES:
+        raise ValueError(
+            f"invalid execution_profile: {execution_profile}. "
+            "allowed: medical_strict, general_flexible"
+        )
 
     execute(
         conn,
@@ -586,7 +594,7 @@ def create_skill(conn, payload: dict) -> str:
             payload["skill_category"],
             payload["applicable_review_type"],
             "draft",
-            payload.get("execution_profile", "medical_strict"),
+            execution_profile,
             now,
             now,
         ),

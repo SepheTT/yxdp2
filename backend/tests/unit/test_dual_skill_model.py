@@ -7,10 +7,13 @@ import unittest
 import uuid
 from pathlib import Path
 
+from pydantic import ValidationError
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
+from app.core.database import execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.schemas.skills import CreateSkillRequest
 
 
 class TestFeatureFlags(unittest.TestCase):
@@ -42,15 +45,42 @@ class TestFeatureFlags(unittest.TestCase):
         self.assertEqual(s.admin_token, "")
         self.assertEqual(s.skill_market_github_sources, "")
 
+    def test_execution_profile_schema_validation(self):
+        with self.assertRaises(ValidationError):
+            CreateSkillRequest(
+                skill_name="s",
+                skill_code="code_1",
+                skill_category="drug",
+                applicable_review_type="stroke_medication_review",
+                execution_profile="invalid_profile",
+            )
+        payload = CreateSkillRequest(
+            skill_name="s",
+            skill_code="code_2",
+            skill_category="drug",
+            applicable_review_type="stroke_medication_review",
+            execution_profile="general_flexible",
+        )
+        self.assertEqual(payload.execution_profile, "general_flexible")
+
 
 class TestDualSkillSchema(unittest.TestCase):
     """Test new columns and tables added in PR1."""
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._orig_llm_mock_mode = os.environ.get("LLM_MOCK_MODE")
         os.environ["LLM_MOCK_MODE"] = "true"
         get_settings.cache_clear()
         init_db()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._orig_llm_mock_mode is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
+        get_settings.cache_clear()
 
     # ── skills.execution_profile ──
 
@@ -84,6 +114,31 @@ class TestDualSkillSchema(unittest.TestCase):
             )
             row = fetch_one(conn, "SELECT execution_profile FROM skills WHERE skill_id = %s", (skill_id,))
             self.assertEqual(row["execution_profile"], "general_flexible")
+            conn.rollback()
+
+    def test_skill_invalid_execution_profile_rejected_by_db(self):
+        """DB CHECK constraint should reject unsupported execution_profile."""
+        with get_conn() as conn:
+            skill_id = str(uuid.uuid4())
+            now = utc_now_iso()
+            with self.assertRaises(Exception):
+                execute(
+                    conn,
+                    """INSERT INTO skills(skill_id, skill_name, skill_code, skill_category,
+                       applicable_review_type, status, execution_profile, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (
+                        skill_id,
+                        "test",
+                        f"tc_{uuid.uuid4().hex[:8]}",
+                        "test",
+                        "stroke_medication_review",
+                        "draft",
+                        "invalid_profile",
+                        now,
+                        now,
+                    ),
+                )
             conn.rollback()
 
     # ── skill_versions new columns ──
