@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.audits import router as audits_router
+from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
 from app.api.v1.reviews import router as reviews_router
@@ -71,3 +72,4 @@ app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
+app.include_router(market_router, prefix=settings.api_prefix)

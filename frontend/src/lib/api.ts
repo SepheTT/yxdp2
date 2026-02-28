@@ -732,6 +732,136 @@ export function subscribeReviewProgress(
   };
 }
 
+// ─── Skill Market ────────────────────────────────────────────────────
+
+export type MarketListing = {
+  listing_id: string;
+  skill_id: string;
+  version_id?: string | null;
+  publisher_id: string;
+  source_type: string;
+  status: "draft" | "published" | "archived";
+  trust_level: "untrusted" | "community" | "official";
+  display_name: string;
+  display_description?: string | null;
+  tags: string[];
+  install_count: number;
+  published_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  skill_name?: string;
+  skill_code?: string;
+  skill_category?: string;
+};
+
+export type SkillInstall = {
+  install_id: string;
+  user_id: string;
+  listing_id: string;
+  installed_skill_id: string;
+  installed_version_id?: string | null;
+  pin_version: boolean;
+  status: "active" | "archived";
+  installed_at: string;
+  updated_at: string;
+  display_name?: string;
+  display_description?: string | null;
+  trust_level?: string;
+  tags?: string[];
+  skill_name?: string;
+  skill_code?: string;
+  skill_category?: string;
+};
+
+export type CreateListingPayload = {
+  skill_id: string;
+  version_id?: string;
+  source_type?: string;
+  trust_level?: "untrusted" | "community" | "official";
+  display_name?: string;
+  display_description?: string;
+  tags?: string[];
+};
+
+export type UpdateListingPayload = {
+  status?: "draft" | "published" | "archived";
+  display_name?: string;
+  display_description?: string;
+  tags?: string[];
+  trust_level?: "untrusted" | "community" | "official";
+  version_id?: string;
+};
+
+export type InstallSkillPayload = {
+  pin_version?: boolean;
+};
+
+export async function listMarketListings(filters?: {
+  keyword?: string;
+  tag?: string;
+  include_all?: boolean;
+}, adminToken?: string): Promise<MarketListing[]> {
+  const headers: Record<string, string> = {};
+  if (adminToken) {
+    headers["X-Admin-Token"] = adminToken;
+  }
+  return requestJson<MarketListing[]>(
+    withQuery("/market/listings", {
+      keyword: filters?.keyword,
+      tag: filters?.tag,
+      include_all: filters?.include_all ? "true" : undefined,
+    }),
+    { headers }
+  );
+}
+
+export async function getMarketListing(listingId: string): Promise<MarketListing> {
+  return requestJson<MarketListing>(`/market/listings/${listingId}`);
+}
+
+export async function createMarketListing(
+  payload: CreateListingPayload,
+  adminToken: string
+): Promise<{ listing_id: string }> {
+  return requestJson<{ listing_id: string }>("/market/listings", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function updateMarketListing(
+  listingId: string,
+  payload: UpdateListingPayload,
+  adminToken: string
+): Promise<MarketListing> {
+  return requestJson<MarketListing>(`/market/listings/${listingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function installMarketSkill(
+  listingId: string,
+  payload?: InstallSkillPayload
+): Promise<SkillInstall> {
+  return requestJson<SkillInstall>(`/market/listings/${listingId}/install`, {
+    method: "POST",
+    body: JSON.stringify(payload ?? {}),
+  });
+}
+
+export async function uninstallMarketSkill(installId: string): Promise<{ install_id: string; status: string }> {
+  return requestJson<{ install_id: string; status: string }>(`/market/installs/${installId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listMyInstalls(): Promise<SkillInstall[]> {
+  return requestJson<SkillInstall[]>("/market/installs");
+}
+
 export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {
   return requestJson<AuditItem[]>(
     withQuery("/audits", {
