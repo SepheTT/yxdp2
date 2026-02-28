@@ -398,6 +398,7 @@ def _apply_coverage_recovery(
             continue
         _clamp_actionable_finding(item, state, source="coverage_recovery")
 
+
         all_findings.append(item)
         existing_keys.add(key)
         added += 1
