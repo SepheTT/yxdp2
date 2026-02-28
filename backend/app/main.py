@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.audits import router as audits_router
+from app.api.v1.general_tasks import router as general_tasks_router
 from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
@@ -58,6 +59,8 @@ def startup() -> None:
 
 @app.on_event("shutdown")
 def shutdown() -> None:
+    from app.services.general_task_service import _EXECUTOR
+    _EXECUTOR.shutdown(wait=False)
     close_pool()
 
 
@@ -73,3 +76,4 @@ app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
+app.include_router(general_tasks_router, prefix=settings.api_prefix)

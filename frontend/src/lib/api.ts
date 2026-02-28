@@ -771,6 +771,7 @@ export type SkillInstall = {
   skill_name?: string;
   skill_code?: string;
   skill_category?: string;
+  execution_profile?: string;
 };
 
 export type CreateListingPayload = {
@@ -860,6 +861,43 @@ export async function uninstallMarketSkill(installId: string): Promise<{ install
 
 export async function listMyInstalls(): Promise<SkillInstall[]> {
   return requestJson<SkillInstall[]>("/market/installs");
+}
+
+// ─── General Tasks ──────────────────────────────────────────────────
+
+export type GeneralTaskCreate = {
+  run_id: string;
+  status: "queued";
+  engine_profile: "general_flexible";
+};
+
+export type GeneralTaskDetail = {
+  run_id: string;
+  skill_id: string;
+  status: "queued" | "running" | "success" | "failed";
+  engine_profile: "general_flexible";
+  output?: string | null;
+  error?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_ms?: number | null;
+  created_at: string;
+};
+
+export async function createGeneralTask(payload: {
+  skill_id: string;
+  input_text: string;
+  input_files?: string[];
+  options?: Record<string, unknown>;
+}): Promise<GeneralTaskCreate> {
+  return requestJson<GeneralTaskCreate>("/general-tasks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getGeneralTask(runId: string): Promise<GeneralTaskDetail> {
+  return requestJson<GeneralTaskDetail>(`/general-tasks/${runId}`);
 }
 
 export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {

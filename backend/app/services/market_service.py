@@ -161,6 +161,11 @@ def install_skill(conn, listing_id: str, pin_version: bool = False) -> dict:
         raise ValueError(f"listing not found: {listing_id}")
     if listing["status"] != "published":
         raise ValueError("can only install published listings")
+    skill = fetch_one(conn, "SELECT status FROM skills WHERE skill_id = %s", (listing["skill_id"],))
+    if not skill:
+        raise ValueError(f"skill not found: {listing['skill_id']}")
+    if skill.get("status") != "published":
+        raise ValueError("can only install published skills")
 
     now = utc_now_iso()
     install_id = str(uuid.uuid4())
@@ -245,11 +250,12 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
     """List installs for a user, joined with listing and skill info."""
     query = """
         SELECT i.*, l.display_name, l.display_description, l.trust_level, l.tags,
-               s.skill_name, s.skill_code, s.skill_category
+               s.skill_name, s.skill_code, s.skill_category, s.execution_profile
         FROM skill_installs i
         JOIN skill_market_listings l ON l.listing_id = i.listing_id
         JOIN skills s ON s.skill_id = i.installed_skill_id
         WHERE i.user_id = %s
+          AND s.status = 'published'
     """
     params: list = [user_id]
 

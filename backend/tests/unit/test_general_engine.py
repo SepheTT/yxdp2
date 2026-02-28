@@ -1,0 +1,387 @@
+"""Tests for General Engine API + Service (PR5).
+
+18 tests: T-G1..T-G18
+"""
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+class _GeneralTestBase(unittest.TestCase):
+    """Shared setup: TestClient + mock DB + feature flag on."""
+
+    def setUp(self):
+        self.client = TestClient(app, raise_server_exceptions=False)
+        self.mock_conn = MagicMock()
+        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    @staticmethod
+    def _get_db_dep():
+        from app.api.deps import get_db
+        return get_db
+
+
+# ─── API Tests ───────────────────────────────────────────────────────
+
+
+class TestFeatureFlagOff(_GeneralTestBase):
+    """T-G1: All general-tasks endpoints return 404 when feature flag is off."""
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    def test_feature_flag_off_returns_404(self, mock_settings):
+        mock_settings.return_value.feature_general_engine = False
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "test"})
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn("disabled", resp.json()["detail"])
+
+        resp = self.client.get("/api/v1/general-tasks/run-1")
+        self.assertEqual(resp.status_code, 404)
+
+
+class TestCreateTaskValidation(_GeneralTestBase):
+    """T-G2..T-G5: Validation chain gates."""
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_skill_not_found(self, mock_create, mock_settings):
+        """T-G2: skill_id not found -> 404."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("skill not found: sk-bad")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-bad", "input_text": "test"})
+        self.assertEqual(resp.status_code, 404)
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_wrong_profile(self, mock_create, mock_settings):
+        """T-G3: skill exists but not general_flexible -> 422."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("skill is not a general_flexible skill")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-med", "input_text": "test"})
+        self.assertEqual(resp.status_code, 422)
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_not_installed(self, mock_create, mock_settings):
+        """T-G4: skill correct but not installed -> 422."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("skill not installed")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "test"})
+        self.assertEqual(resp.status_code, 422)
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_no_published_version(self, mock_create, mock_settings):
+        """T-G5: installed but no published version -> 422."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("skill has no published version")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "test"})
+        self.assertEqual(resp.status_code, 422)
+
+
+class TestCreateTaskSuccess(_GeneralTestBase):
+    """T-G6: Successful task creation returns 3-field response."""
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_success(self, mock_create, mock_settings):
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.return_value = {
+            "run_id": "run-1",
+            "status": "queued",
+            "engine_profile": "general_flexible",
+        }
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "hello"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["data"]["run_id"], "run-1")
+        self.assertEqual(data["data"]["status"], "queued")
+        self.assertEqual(data["data"]["engine_profile"], "general_flexible")
+
+
+class TestGetTask(_GeneralTestBase):
+    """T-G7, T-G8: GET endpoint tests."""
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.get_general_task")
+    def test_get_task_not_found(self, mock_get, mock_settings):
+        """T-G7: nonexistent run_id -> 404."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_get.return_value = None
+
+        resp = self.client.get("/api/v1/general-tasks/run-nope")
+        self.assertEqual(resp.status_code, 404)
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.get_general_task")
+    def test_get_task_success(self, mock_get, mock_settings):
+        """T-G8: existing run_id -> full detail response."""
+        mock_settings.return_value.feature_general_engine = True
+        mock_get.return_value = {
+            "run_id": "run-1",
+            "skill_id": "sk-1",
+            "status": "success",
+            "engine_profile": "general_flexible",
+            "output": "result text",
+            "error": None,
+            "started_at": "2026-03-01T00:00:00Z",
+            "ended_at": "2026-03-01T00:00:01Z",
+            "duration_ms": 1000,
+            "created_at": "2026-03-01T00:00:00Z",
+        }
+
+        resp = self.client.get("/api/v1/general-tasks/run-1")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["output"], "result text")
+        self.assertEqual(data["engine_profile"], "general_flexible")
+
+
+# ─── Service Tests ───────────────────────────────────────────────────
+
+
+class TestBuildSystemPrompt(unittest.TestCase):
+    """T-G9, T-G10: _build_system_prompt logic."""
+
+    def test_build_system_prompt_from_clinical_intent(self):
+        """T-G9: version has clinical_intent -> uses it."""
+        from app.services.general_task_service import _build_system_prompt
+
+        version = {"clinical_intent": "You are a pharmacy assistant.", "skill_md_path": None}
+        result = _build_system_prompt(version)
+        self.assertEqual(result, "You are a pharmacy assistant.")
+
+    def test_build_system_prompt_fallback(self):
+        """T-G10: no clinical_intent, no skill_md_path -> fallback."""
+        from app.services.general_task_service import _build_system_prompt
+
+        version = {"clinical_intent": None, "skill_md_path": None}
+        result = _build_system_prompt(version)
+        self.assertEqual(result, "You are a helpful assistant.")
+
+
+class TestCallLlmRaw(unittest.TestCase):
+    """T-G11: _call_llm_raw mock mode."""
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_call_llm_raw_mock_mode(self, mock_settings):
+        """T-G11: mock mode returns deterministic response."""
+        from app.services.general_task_service import _call_llm_raw
+
+        mock_settings.return_value.llm_enabled = True
+        mock_settings.return_value.llm_mock_mode = True
+        mock_settings.return_value.llm_api_key = "key"
+
+        result = _call_llm_raw("system prompt", "user question")
+        self.assertIn("[mock]", result)
+        self.assertIn("user question", result)
+
+
+# ─── Regression Tests ────────────────────────────────────────────────
+
+
+class TestMedicalReviewUnchanged(_GeneralTestBase):
+    """T-G12: POST /reviews behavior is unchanged."""
+
+    @patch("app.api.v1.reviews.get_settings")
+    def test_medical_review_unchanged(self, mock_settings):
+        """T-G12: POST /reviews still works (returns validation error, not 404)."""
+        mock_settings.return_value.feature_general_engine = True
+        # POST /reviews without required fields -> 422 (validation), NOT 404/500
+        resp = self.client.post("/api/v1/reviews", json={})
+        self.assertEqual(resp.status_code, 422)
+
+
+class TestGeneralBlockedViaReviews(unittest.TestCase):
+    """T-G13: _apply_engine_routing permanently rejects general skills."""
+
+    @patch("app.services.review_service.route_by_profile", return_value="general")
+    @patch("app.services.review_service._resolve_engine_profile", return_value="general_flexible")
+    @patch("app.services.review_service.get_settings")
+    def test_general_blocked_via_reviews(self, mock_settings, mock_resolve, mock_route):
+        """T-G13: general skills via /reviews -> ValueError mentioning /general-tasks."""
+        mock_settings.return_value.feature_skill_profile_router = True
+        mock_settings.return_value.feature_general_engine = True
+
+        from app.services.review_service import _apply_engine_routing
+
+        conn = MagicMock()
+        with self.assertRaises(ValueError) as ctx:
+            _apply_engine_routing(conn, ["sk-1"], ["ppi_medication_review"])
+        self.assertIn("/general-tasks", str(ctx.exception))
+
+
+class TestCommitBeforeThread(unittest.TestCase):
+    """T-G14: Verify INSERT commit happens before thread submission."""
+
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-test")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_commit_before_thread(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
+        """T-G14: conn.commit() is called before _EXECUTOR.submit()."""
+        from app.services.general_task_service import create_general_task
+
+        skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
+        install = {"install_id": "inst-1"}
+        version = {"skill_version_id": "v-1", "clinical_intent": "test", "skill_md_path": None, "created_at": "2026-03-01"}
+        mock_fetch_one.side_effect = [skill, install, version]
+
+        conn = MagicMock()
+        call_order = []
+        conn.commit.side_effect = lambda: call_order.append("commit")
+        mock_executor.submit.side_effect = lambda *a, **k: call_order.append("submit")
+
+        create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
+
+        self.assertEqual(call_order, ["commit", "submit"])
+
+
+class TestCallLlmRawUrlConstruction(unittest.TestCase):
+    """T-G15: Local URL construction logic."""
+
+    @patch("app.services.general_task_service.time.sleep")
+    @patch("app.services.general_task_service.httpx.Client")
+    @patch("app.services.general_task_service.get_settings")
+    def test_call_llm_raw_url_construction(self, mock_settings, mock_client_cls, mock_sleep):
+        """T-G15: URL normalization + raw call payload/retry behavior."""
+        from app.services.general_task_service import _call_llm_raw, _normalize_chat_url
+
+        self.assertEqual(_normalize_chat_url("http://localhost:8000"), "http://localhost:8000/v1/chat/completions")
+        self.assertEqual(_normalize_chat_url("http://localhost:8000/v1"), "http://localhost:8000/v1/chat/completions")
+        self.assertEqual(_normalize_chat_url("http://localhost:8000/v1/chat/completions"), "http://localhost:8000/v1/chat/completions")
+        self.assertEqual(_normalize_chat_url("http://localhost:8000/"), "http://localhost:8000/v1/chat/completions")
+
+        # Also verify remote raw-call payload aligns with global LLM settings and retries on timeout.
+        mock_settings.return_value.llm_enabled = True
+        mock_settings.return_value.llm_mock_mode = False
+        mock_settings.return_value.llm_api_key = "test-key"
+        mock_settings.return_value.llm_api_base = "http://localhost:8000"
+        mock_settings.return_value.llm_model_name = "test-model"
+        mock_settings.return_value.llm_temperature = 0.1
+        mock_settings.return_value.llm_top_p = 0.8
+        mock_settings.return_value.llm_max_tokens = 321
+        mock_settings.return_value.llm_timeout_seconds = 5
+        mock_settings.return_value.llm_retry_attempts = 1
+        mock_settings.return_value.llm_retry_backoff_seconds = 0.2
+        mock_settings.return_value.llm_enable_thinking = False
+        mock_settings.return_value.llm_reasoning_split = True
+
+        mock_client = MagicMock()
+        mock_client_cls.return_value.__enter__.return_value = mock_client
+
+        timeout_exc = httpx.TimeoutException("timeout")
+        ok_resp = MagicMock()
+        ok_resp.raise_for_status.return_value = None
+        ok_resp.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+        mock_client.post.side_effect = [timeout_exc, ok_resp]
+
+        result = _call_llm_raw("system", "user")
+        self.assertEqual(result, "ok")
+        self.assertEqual(mock_client.post.call_count, 2)
+        self.assertTrue(mock_sleep.called)
+
+        post_kwargs = mock_client.post.call_args.kwargs
+        self.assertEqual(post_kwargs["json"]["top_p"], 0.8)
+        self.assertEqual(post_kwargs["json"]["enable_thinking"], False)
+        self.assertEqual(post_kwargs["json"]["extra_body"], {"reasoning_split": True})
+
+
+class TestSkillMdPathTraversal(unittest.TestCase):
+    """T-G16: Path traversal protection."""
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_skill_md_path_traversal_blocked(self, mock_settings):
+        """T-G16: ../../etc/passwd -> blocked, returns None."""
+        from app.services.general_task_service import _read_skill_md_safe
+
+        mock_settings.return_value.storage_root = Path("/tmp/test-storage")
+
+        result = _read_skill_md_safe("../../etc/passwd")
+        self.assertIsNone(result)
+
+        result = _read_skill_md_safe("/etc/passwd")
+        self.assertIsNone(result)
+
+
+class TestMultiplePublishedVersions(unittest.TestCase):
+    """T-G17: Version selection with tie-breaker."""
+
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-test")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_multiple_published_versions_takes_latest(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
+        """T-G17: Version query includes ORDER BY created_at DESC, skill_version_id DESC."""
+        from app.services.general_task_service import create_general_task
+
+        skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
+        install = {"install_id": "inst-1"}
+        version = {"skill_version_id": "v-2", "clinical_intent": "latest", "skill_md_path": None, "created_at": "2026-03-01"}
+        mock_fetch_one.side_effect = [skill, install, version]
+
+        conn = MagicMock()
+        create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
+
+        # Verify the version query includes proper ordering with tie-breaker
+        version_query_call = mock_fetch_one.call_args_list[2]
+        query = version_query_call[0][1]
+        self.assertIn("ORDER BY created_at DESC, skill_version_id DESC LIMIT 1", query)
+
+
+class TestSubmitFailureReturnsQueued(unittest.TestCase):
+    """T-G18: Submit failure contract — POST still returns queued, DB shows failed."""
+
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-fail")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_submit_failure_returns_queued_then_failed(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
+        """T-G18: _EXECUTOR.submit() raises -> POST returns queued, DB updated to failed."""
+        from app.services.general_task_service import create_general_task
+
+        skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
+        install = {"install_id": "inst-1"}
+        version = {"skill_version_id": "v-1", "clinical_intent": "test", "skill_md_path": None, "created_at": "2026-03-01"}
+        mock_fetch_one.side_effect = [skill, install, version]
+
+        mock_executor.submit.side_effect = RuntimeError("executor shut down")
+
+        conn = MagicMock()
+        result = create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
+
+        # POST always returns queued (Plan B)
+        self.assertEqual(result["status"], "queued")
+        self.assertEqual(result["run_id"], "run-fail")
+        self.assertEqual(result["engine_profile"], "general_flexible")
+
+        # Verify DB was updated to failed
+        failed_call = [c for c in mock_execute.call_args_list if "failed" in str(c)]
+        self.assertTrue(len(failed_call) > 0, "Expected UPDATE to failed status")
+
+        # Verify second commit (after failure update)
+        self.assertEqual(conn.commit.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

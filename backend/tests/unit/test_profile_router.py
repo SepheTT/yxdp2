@@ -151,10 +151,9 @@ class TestProfileRouterIntegration(unittest.TestCase):
         self.assertEqual(result, "medical_strict")
 
     # -- T-R6 --
-    def test_flag_on_general_without_engine_raises(self) -> None:
-        """T-R6: Flag ON + general_flexible + general engine OFF -> ValueError."""
+    def test_flag_on_general_rejected_via_reviews(self) -> None:
+        """T-R6: Flag ON + general_flexible -> always rejected via /reviews (use /general-tasks instead)."""
         os.environ["FEATURE_SKILL_PROFILE_ROUTER"] = "true"
-        os.environ["FEATURE_GENERAL_ENGINE"] = "false"
         get_settings.cache_clear()
 
         from app.services.review_service import _apply_engine_routing
@@ -163,7 +162,7 @@ class TestProfileRouterIntegration(unittest.TestCase):
         with get_conn() as conn:
             with self.assertRaises(ValueError) as ctx:
                 _apply_engine_routing(conn, [general_skill_id], ["ppi_medication_review"])
-        self.assertIn("General Engine", str(ctx.exception))
+        self.assertIn("General skills", str(ctx.exception))
 
     # -- T-R7 --
     def test_mixed_effective_profiles_raises(self) -> None:
@@ -220,8 +219,8 @@ class TestProfileRouterIntegration(unittest.TestCase):
         self.assertIn("一致", str(ctx.exception))
 
     # -- T-R12 --
-    def test_general_with_engine_on_still_rejects_pr2(self) -> None:
-        """T-R12: general_flexible + feature_general_engine=true -> still rejected (PR2 placeholder)."""
+    def test_general_with_engine_on_still_rejects(self) -> None:
+        """T-R12: general_flexible + feature_general_engine=true -> still rejected (use /general-tasks)."""
         os.environ["FEATURE_SKILL_PROFILE_ROUTER"] = "true"
         os.environ["FEATURE_GENERAL_ENGINE"] = "true"
         get_settings.cache_clear()
@@ -233,7 +232,7 @@ class TestProfileRouterIntegration(unittest.TestCase):
         with get_conn() as conn:
             with self.assertRaises(ValueError) as ctx:
                 _apply_engine_routing(conn, [], [rt])
-        self.assertIn("PR5", str(ctx.exception))
+        self.assertIn("/general-tasks", str(ctx.exception))
 
 
 if __name__ == "__main__":
