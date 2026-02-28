@@ -1,0 +1,346 @@
+"""Tests for Skill Market API endpoints (PR4)."""
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+class _MarketTestBase(unittest.TestCase):
+    """Shared setup: TestClient + mock DB + feature flag on."""
+
+    def setUp(self):
+        self.client = TestClient(app, raise_server_exceptions=False)
+        self.mock_conn = MagicMock()
+        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    @staticmethod
+    def _get_db_dep():
+        from app.api.deps import get_db
+        return get_db
+
+
+class TestCreateListing(_MarketTestBase):
+    """T-M3: POST /market/listings (admin)"""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    @patch("app.api.v1.market.create_listing")
+    def test_create_listing_success(self, mock_create, mock_deps_settings, mock_market_settings):
+        mock_market_settings.return_value.feature_skill_market = True
+        mock_deps_settings.return_value.admin_token = "secret"
+        mock_create.return_value = {"listing_id": "lst-1"}
+
+        resp = self.client.post(
+            "/api/v1/market/listings",
+            json={"skill_id": "sk-1", "display_name": "Test Skill"},
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["data"]["listing_id"], "lst-1")
+        mock_create.assert_called_once()
+
+
+class TestUpdateListing(_MarketTestBase):
+    """T-M4: PATCH /market/listings/{id} status=published (admin)"""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    @patch("app.api.v1.market.update_listing")
+    def test_publish_listing(self, mock_update, mock_deps_settings, mock_market_settings):
+        mock_market_settings.return_value.feature_skill_market = True
+        mock_deps_settings.return_value.admin_token = "secret"
+        mock_update.return_value = {
+            "listing_id": "lst-1",
+            "status": "published",
+            "published_at": "2026-02-28T00:00:00Z",
+        }
+
+        resp = self.client.patch(
+            "/api/v1/market/listings/lst-1",
+            json={"status": "published"},
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["data"]["status"], "published")
+
+
+class TestBrowseListings(_MarketTestBase):
+    """T-M5: GET /market/listings"""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.list_listings")
+    def test_browse_published_only(self, mock_list, mock_settings):
+        mock_settings.return_value.feature_skill_market = True
+        mock_list.return_value = [
+            {"listing_id": "lst-1", "display_name": "Skill A", "status": "published"},
+        ]
+
+        resp = self.client.get("/api/v1/market/listings")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(len(data["data"]), 1)
+        # Verify include_all=False is passed
+        mock_list.assert_called_once()
+        _, kwargs = mock_list.call_args
+        self.assertFalse(kwargs.get("include_all"))
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.list_listings")
+    def test_include_all_with_admin_token(self, mock_list, mock_settings):
+        """include_all=true with valid admin token returns all listings."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_settings.return_value.admin_token = "secret"
+        mock_list.return_value = [
+            {"listing_id": "lst-1", "status": "draft"},
+            {"listing_id": "lst-2", "status": "published"},
+        ]
+
+        resp = self.client.get(
+            "/api/v1/market/listings?include_all=true",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        _, kwargs = mock_list.call_args
+        self.assertTrue(kwargs.get("include_all"))
+
+    @patch("app.api.v1.market.get_settings")
+    def test_include_all_without_admin_returns_403(self, mock_settings):
+        """include_all=true without admin token returns 403."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_settings.return_value.admin_token = "secret"
+
+        resp = self.client.get("/api/v1/market/listings?include_all=true")
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("admin", resp.json()["detail"].lower())
+
+
+class TestInstallSkill(_MarketTestBase):
+    """T-M6: POST /market/listings/{listing_id}/install (idempotent + reactivation)"""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.install_skill")
+    def test_install_returns_record(self, mock_install, mock_settings):
+        mock_settings.return_value.feature_skill_market = True
+        install_record = {
+            "install_id": "inst-1",
+            "user_id": "system",
+            "listing_id": "lst-1",
+            "status": "active",
+        }
+        mock_install.return_value = install_record
+
+        resp = self.client.post(
+            "/api/v1/market/listings/lst-1/install",
+            json={},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data"]["install_id"], "inst-1")
+        # Verify listing_id from path is passed to service
+        mock_install.assert_called_once_with(self.mock_conn, "lst-1", pin_version=False)
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.install_skill")
+    def test_install_idempotent(self, mock_install, mock_settings):
+        """Two installs return the same record."""
+        mock_settings.return_value.feature_skill_market = True
+        record = {"install_id": "inst-1", "user_id": "system", "listing_id": "lst-1", "status": "active"}
+        mock_install.return_value = record
+
+        resp1 = self.client.post("/api/v1/market/listings/lst-1/install", json={})
+        resp2 = self.client.post("/api/v1/market/listings/lst-1/install", json={})
+        self.assertEqual(resp1.json()["data"]["install_id"], resp2.json()["data"]["install_id"])
+
+
+class TestUninstall(_MarketTestBase):
+    """T-M11: DELETE /market/installs/{id}"""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.uninstall_skill")
+    def test_uninstall_archives(self, mock_uninstall, mock_settings):
+        mock_settings.return_value.feature_skill_market = True
+        mock_uninstall.return_value = {"install_id": "inst-1", "status": "archived"}
+
+        resp = self.client.delete("/api/v1/market/installs/inst-1")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["data"]["status"], "archived")
+
+
+class TestFeatureFlagOff(_MarketTestBase):
+    """T-FF: All market endpoints return 404 when feature flag is off."""
+
+    @patch("app.api.v1.market.get_settings")
+    def test_listings_returns_404_when_disabled(self, mock_settings):
+        mock_settings.return_value.feature_skill_market = False
+
+        resp = self.client.get("/api/v1/market/listings")
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn("disabled", resp.json()["detail"])
+
+    @patch("app.api.v1.market.get_settings")
+    def test_install_returns_404_when_disabled(self, mock_settings):
+        mock_settings.return_value.feature_skill_market = False
+
+        resp = self.client.post("/api/v1/market/listings/lst-1/install", json={})
+        self.assertEqual(resp.status_code, 404)
+
+    @patch("app.api.v1.market.get_settings")
+    def test_admin_create_returns_404_not_403_when_disabled(self, mock_settings):
+        """Flag off + no admin token → should be 404 (not 403)."""
+        mock_settings.return_value.feature_skill_market = False
+
+        resp = self.client.post(
+            "/api/v1/market/listings",
+            json={"skill_id": "sk-1"},
+        )
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn("disabled", resp.json()["detail"])
+
+
+class TestInstallServiceLogic(unittest.TestCase):
+    """Service-level tests for install/uninstall core logic (no mock service)."""
+
+    def _make_conn(self):
+        return MagicMock()
+
+    @patch("app.services.market_service.uuid.uuid4")
+    @patch("app.services.market_service.utc_now_iso")
+    @patch("app.services.market_service.fetch_one")
+    @patch("app.services.market_service.execute")
+    def test_new_install_increments_count(self, mock_execute, mock_fetch_one, mock_now, mock_uuid4):
+        """Brand new install: upsert returns row, then install_count increments once."""
+        from app.services.market_service import install_skill
+
+        mock_now.return_value = "2026-02-28T00:00:00Z"
+        mock_uuid4.return_value = "new-inst"
+        listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
+        upserted = {
+            "install_id": "new-inst",
+            "user_id": "system",
+            "listing_id": "lst-1",
+            "status": "active",
+            "updated_at": "2026-02-28T00:00:00Z",
+        }
+        # fetch listing -> fetch upsert RETURNING row
+        mock_fetch_one.side_effect = [listing, upserted]
+
+        conn = self._make_conn()
+        result = install_skill(conn, "lst-1")
+
+        self.assertEqual(result["install_id"], "new-inst")
+        self.assertEqual(mock_execute.call_count, 1)
+        self.assertIn("install_count + 1", mock_execute.call_args_list[0][0][1])
+        # Assert upsert query includes active-row guard.
+        upsert_query = mock_fetch_one.call_args_list[1][0][1]
+        self.assertIn("ON CONFLICT ON CONSTRAINT uq_installs_user_listing", upsert_query)
+        self.assertIn("WHERE skill_installs.status <> 'active'", upsert_query)
+
+    @patch("app.services.market_service.utc_now_iso")
+    @patch("app.services.market_service.fetch_one")
+    @patch("app.services.market_service.execute")
+    def test_reinstall_reactivates_and_increments(self, mock_execute, mock_fetch_one, mock_now):
+        """Archived install: upsert updates, updated_at matches now → increment count."""
+        from app.services.market_service import install_skill
+
+        now = "2026-02-28T12:00:00Z"
+        mock_now.return_value = now
+        listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
+        # After upsert, the record has a different install_id (existing) but updated_at == now
+        reactivated = {"install_id": "old-inst", "user_id": "system", "listing_id": "lst-1",
+                       "status": "active", "updated_at": now}
+
+        mock_fetch_one.side_effect = [listing, reactivated]
+
+        conn = self._make_conn()
+        result = install_skill(conn, "lst-1")
+
+        self.assertEqual(result["status"], "active")
+        # Only install_count increment is executed; upsert is via fetch_one.
+        self.assertEqual(mock_execute.call_count, 1)
+        count_call = mock_execute.call_args_list[0]
+        self.assertIn("install_count + 1", count_call[0][1])
+
+    @patch("app.services.market_service.utc_now_iso")
+    @patch("app.services.market_service.fetch_one")
+    @patch("app.services.market_service.execute")
+    def test_install_already_active_no_increment(self, mock_execute, mock_fetch_one, mock_now):
+        """Already-active install: upsert returns no row, no count increment."""
+        from app.services.market_service import install_skill
+
+        now = "2026-02-28T12:00:00Z"
+        mock_now.return_value = now
+        listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
+        # Record exists with different install_id and updated_at from a previous time
+        existing_active = {"install_id": "old-inst", "user_id": "system", "listing_id": "lst-1",
+                           "status": "active", "updated_at": "2026-02-27T00:00:00Z"}
+
+        # fetch listing -> upsert RETURNING nothing (active no-op) -> fetch existing
+        mock_fetch_one.side_effect = [listing, None, existing_active]
+
+        conn = self._make_conn()
+        result = install_skill(conn, "lst-1")
+
+        self.assertEqual(result["install_id"], "old-inst")
+        self.assertEqual(mock_execute.call_count, 0)
+
+    @patch("app.services.market_service.fetch_one")
+    @patch("app.services.market_service.execute")
+    def test_uninstall_decrements_count(self, mock_execute, mock_fetch_one):
+        """Uninstalling decrements install_count."""
+        from app.services.market_service import uninstall_skill
+
+        existing = {"install_id": "inst-1", "listing_id": "lst-1", "status": "active"}
+        mock_fetch_one.return_value = existing
+
+        conn = self._make_conn()
+        result = uninstall_skill(conn, "inst-1")
+
+        self.assertEqual(result["status"], "archived")
+        self.assertEqual(mock_execute.call_count, 2)
+        count_call = mock_execute.call_args_list[1]
+        self.assertIn("GREATEST(install_count - 1, 0)", count_call[0][1])
+
+    @patch("app.services.market_service.fetch_one")
+    @patch("app.services.market_service.execute")
+    def test_uninstall_already_archived_is_noop(self, mock_execute, mock_fetch_one):
+        """Uninstalling an already-archived install is a no-op."""
+        from app.services.market_service import uninstall_skill
+
+        existing = {"install_id": "inst-1", "listing_id": "lst-1", "status": "archived"}
+        mock_fetch_one.return_value = existing
+
+        conn = self._make_conn()
+        result = uninstall_skill(conn, "inst-1")
+
+        self.assertEqual(result["status"], "archived")
+        mock_execute.assert_not_called()
+
+
+class TestListInstallsUserId(_MarketTestBase):
+    """Verify installs endpoint uses 'system' user_id (not default_user)."""
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.list_installs")
+    def test_installs_uses_system_user(self, mock_list, mock_settings):
+        mock_settings.return_value.feature_skill_market = True
+        mock_list.return_value = []
+
+        self.client.get("/api/v1/market/installs")
+        mock_list.assert_called_once_with(self.mock_conn, "system", status=None)
+
+
+if __name__ == "__main__":
+    unittest.main()
