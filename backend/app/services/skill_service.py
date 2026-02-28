@@ -576,8 +576,8 @@ def create_skill(conn, payload: dict) -> str:
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -586,6 +586,7 @@ def create_skill(conn, payload: dict) -> str:
             payload["skill_category"],
             payload["applicable_review_type"],
             "draft",
+            payload.get("execution_profile", "medical_strict"),
             now,
             now,
         ),

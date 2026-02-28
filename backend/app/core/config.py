@@ -63,6 +63,14 @@ class Settings:
     pg_pool_max_size: int
     cors_allow_origins: tuple[str, ...]
     debug_override_token: str
+    # PR1: Feature flags (all default OFF)
+    feature_skill_profile_router: bool
+    feature_general_engine: bool
+    feature_linearrag: bool
+    feature_kb_flex_binding: bool
+    feature_skill_market: bool
+    admin_token: str
+    skill_market_github_sources: str
 
 
 def _load_env_file(path: Path) -> None:
@@ -195,4 +203,11 @@ def get_settings() -> Settings:
             if origin.strip()
         ),
         debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
+        feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
+        feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},
+        feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
+        feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "false").lower() in {"1", "true", "yes", "on"},
+        feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
+        admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
+        skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
     )

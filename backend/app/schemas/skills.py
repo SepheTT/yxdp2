@@ -10,6 +10,7 @@ class CreateSkillRequest(BaseModel):
     skill_code: str
     skill_category: str
     applicable_review_type: str
+    execution_profile: str = "medical_strict"
 
 
 class CreateSkillVersionRequest(BaseModel):

@@ -69,6 +69,7 @@ class ReviewListItem(BaseModel):
     created_at: str
     duration_ms: Optional[int] = None
     operator: str = "system"
+    engine_profile: str = "medical_strict"
 
 
 class EvidenceItem(BaseModel):
@@ -140,6 +141,7 @@ class ReviewDetailResponse(BaseModel):
     kb_snapshot_id: Optional[str] = None
     findings: list[FindingItem]
     doctor_report: Optional[DoctorReport] = None
+    engine_profile: str = "medical_strict"
 
 
 class AggregatedFindingItem(BaseModel):

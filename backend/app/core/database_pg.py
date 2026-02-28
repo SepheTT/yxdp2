@@ -59,6 +59,7 @@ skills = Table(
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    Column("execution_profile", String, server_default="medical_strict"),
 )
 
 skill_versions = Table(
@@ -79,6 +80,8 @@ skill_versions = Table(
     Column("validation_messages_json", Text),
     Column("is_published", Integer, nullable=False, server_default="0"),
     Column("release_note", Text),
+    Column("pack_format", String, server_default="native_json"),
+    Column("skill_md_path", Text),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
 )
@@ -123,6 +126,8 @@ skill_kb_bindings = Table(
     Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
     Column("doc_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
     Column("binding_scope", String, nullable=False),
+    Column("enabled", Boolean, server_default="true"),
+    Column("priority", Integer, server_default="0"),
     Column("created_at", String, nullable=False),
 )
 
@@ -165,6 +170,8 @@ review_runs = Table(
     Column("duration_ms", Integer),
     Column("aggregated_findings_json", Text),
     Column("missing_facts_raw_json", Text),
+    Column("engine_profile", String, server_default="medical_strict"),
+    Column("skill_snapshot_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
 )
@@ -236,6 +243,69 @@ sandbox_runs = Table(
 )
 
 
+# ─── PR1: New Tables ─────────────────────────────────────────────────
+
+general_runs = Table(
+    "general_runs",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("user_id", String, nullable=False, server_default="system"),
+    Column("engine_profile", String, nullable=False, server_default="general_flexible"),
+    Column("input_text", Text, nullable=False),
+    Column("input_files_json", Text),
+    Column("options_json", Text),
+    Column("output", Text),
+    Column("status", String, nullable=False, server_default="queued"),
+    Column("error_text", Text),
+    Column("skill_snapshot_json", Text),
+    Column("started_at", String),
+    Column("ended_at", String),
+    Column("duration_ms", Integer),
+    Column("created_at", String, nullable=False),
+    Index("idx_general_runs_status", "status"),
+    Index("idx_general_runs_skill", "skill_id"),
+)
+
+skill_market_listings = Table(
+    "skill_market_listings",
+    metadata,
+    Column("listing_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("publisher_id", String, nullable=False, server_default="system"),
+    Column("source_type", String, nullable=False, server_default="github"),
+    Column("source_repo", Text),
+    Column("source_path", Text),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("trust_level", String, nullable=False, server_default="untrusted"),
+    Column("display_name", Text),
+    Column("display_description", Text),
+    Column("tags", Text),
+    Column("install_count", Integer, server_default="0"),
+    Column("published_at", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_listings_status", "status"),
+)
+
+skill_installs = Table(
+    "skill_installs",
+    metadata,
+    Column("install_id", String, primary_key=True),
+    Column("user_id", String, nullable=False, server_default="system"),
+    Column("listing_id", String, ForeignKey("skill_market_listings.listing_id"), nullable=False),
+    Column("installed_skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("installed_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("pin_version", Boolean, server_default="false"),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("installed_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_installs_user", "user_id"),
+    Index("idx_installs_listing", "listing_id"),
+)
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
@@ -266,10 +336,31 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS is_cross_domain BOOLEAN DEFAULT FALSE",
+        # PR1 migrations
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
+        "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
     ]
     with engine.connect() as conn:
         for sql in _migrations:
             conn.execute(text(sql))
+        # PR1: idempotent UNIQUE constraint for skill_installs
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'uq_installs_user_listing'
+                      AND conrelid = 'skill_installs'::regclass
+                ) THEN
+                    ALTER TABLE skill_installs
+                        ADD CONSTRAINT uq_installs_user_listing UNIQUE(user_id, listing_id);
+                END IF;
+            END $$;
+        """))
         conn.commit()
 
 

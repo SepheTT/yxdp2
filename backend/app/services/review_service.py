@@ -1438,7 +1438,7 @@ def list_reviews(
         conn,
         f"""
         SELECT rr.run_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
-               rr.duration_ms, rc.case_name, rc.patient_id_masked
+               rr.duration_ms, rr.engine_profile, rc.case_name, rc.patient_id_masked
         {base_sql}
         {where_sql}
         ORDER BY rr.created_at DESC
@@ -1513,6 +1513,7 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
         "review_types": loads_json(run["review_types_json"], []),
         "status": run["status"],
         "final_outcome": run["final_outcome"],
+        "engine_profile": run.get("engine_profile", "medical_strict"),
         "overall_risk_level": run["overall_risk_level"],
         "overall_summary": run["overall_summary"],
         "errors": loads_json(run["error_text"], []) if run.get("error_text") else [],
