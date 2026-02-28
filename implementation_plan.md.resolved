@@ -55,18 +55,17 @@ graph TD
 
 ---
 
-### 🔄 REPLACE — SQLite → PostgreSQL
+### ✅ DONE — PostgreSQL 已统一
 
-**为什么必须换**：
-1. 百篇文献的 KB chunks 可能数万行，SQLite 单写者锁是瓶颈
-2. PostgreSQL 的 `pg_trgm` + `tsvector` 全文搜索直接支持中文 BM25
-3. 并发多用户提交点评任务时 SQLite 会 `SQLITE_BUSY`
-4. 不再需要维护两套 SQL 方言
+**当前状态**：
+1. 系统主数据库已统一为 PostgreSQL（`PG_DSN`）。
+2. 后端数据访问已采用 `psycopg` 连接池 + PostgreSQL 方言。
+3. `database_pg.py` 已承载表结构定义与增量迁移逻辑。
+4. 当前重点是清理本地历史 `.db` 文件，避免与现网架构认知冲突。
 
-**行动**：
-- 用 Docker Compose 加 PostgreSQL 容器
-- 用 SQLAlchemy Core（不需要 ORM）统一数据访问层
-- 用 Alembic 管理 schema 迁移
+**后续行动**：
+- 持续以 PostgreSQL 为唯一数据库基线，不引入新的 SQLite 运行依赖。
+- 通过 `.gitignore` 和运维文档约束，避免历史本地数据库文件再次污染工作区。
 
 ---
 
@@ -223,7 +222,7 @@ graph TB
 | LangGraph | 🔄 重建为真正图 | 需重写 workflow.py |
 | Qwen3 32B | ✅ 保留+升级参数 | 已有 |
 | Qwen3-Embedding | ➕ 新增 | 需集成 |
-| PostgreSQL | 🔄 替换 SQLite | 需迁移 |
+| PostgreSQL | ✅ 主库已统一 | 已落地 |
 | Qdrant | ✅ 保留，真正接入 | 需集成 |
 | Docling/PaddleOCR | ✅ 保留 | 已有 |
 | ARQ | ➕ 新增 | 需集成 |

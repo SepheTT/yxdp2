@@ -545,7 +545,7 @@ def _build_binding_scope_filter(*, skill_ids: list[str], include_all_bound: bool
 
 
 def _table_exists(conn, table_name: str) -> bool:
-    """Cross-environment schema probe. Works on both PostgreSQL and SQLite."""
+    """Best-effort schema probe with a portable SQL fallback."""
     try:
         row = fetch_one(
             conn,
