@@ -282,6 +282,7 @@ skill_market_listings = Table(
     Column("trust_level", String, nullable=False, server_default="untrusted"),
     Column("display_name", Text),
     Column("display_description", Text),
+    Column("source_ref", Text),
     Column("tags", Text),
     Column("install_count", Integer, server_default="0"),
     Column("published_at", String),
@@ -348,6 +349,37 @@ def init_pg_tables() -> None:
     with engine.connect() as conn:
         for sql in _migrations:
             conn.execute(text(sql))
+
+        # PR6: source_ref column + GitHub source dedup index
+        conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS source_ref TEXT"))
+        # Normalize historical duplicates before adding unique index to avoid startup failures.
+        conn.execute(
+            text(
+                """
+                WITH ranked AS (
+                    SELECT listing_id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY source_repo, source_path
+                               ORDER BY created_at DESC, listing_id DESC
+                           ) AS rn
+                    FROM skill_market_listings
+                    WHERE source_type = 'github'
+                      AND source_repo IS NOT NULL
+                      AND source_path IS NOT NULL
+                )
+                UPDATE skill_market_listings AS l
+                SET source_path = CONCAT(l.source_path, '#dup-', LEFT(l.listing_id, 8))
+                FROM ranked AS r
+                WHERE l.listing_id = r.listing_id
+                  AND r.rn > 1
+                """
+            )
+        )
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_listings_github_source
+            ON skill_market_listings(source_repo, source_path)
+            WHERE source_type = 'github' AND source_repo IS NOT NULL AND source_path IS NOT NULL
+        """))
 
         # PR1: normalize skills.execution_profile and enforce allowed values
         conn.execute(

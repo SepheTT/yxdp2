@@ -1,0 +1,540 @@
+"""Tests for GitHub Skill Import (PR6) — 21 tests."""
+from __future__ import annotations
+
+import base64
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+# ─── Helpers ────────────────────────────────────────────────────────
+
+_VALID_SKILL_MD = """\
+---
+name: Test Skill
+description: A test skill for unit tests
+category: drug
+review_type: stroke_medication_review
+execution_profile: medical_strict
+tags:
+  - test
+  - demo
+---
+
+# Test Skill
+
+This is the body of the skill.
+"""
+
+_GENERAL_SKILL_MD = """\
+---
+name: General Task Skill
+description: A general purpose skill
+execution_profile: general_flexible
+review_type: custom_review
+tags: []
+---
+
+# General Task
+
+Body content here.
+"""
+
+_SOURCES_JSON = json.dumps([{
+    "source_id": "official",
+    "owner": "test-org",
+    "repo": "skills-repo",
+    "branch": "main",
+    "path": "skills",
+    "label": "Official Skills",
+}])
+
+_TREE_RESPONSE = {
+    "sha": "abc123",
+    "tree": [
+        {"path": "skills/stroke/SKILL.md", "type": "blob"},
+        {"path": "skills/context/foo/SKILL.md", "type": "blob"},
+        {"path": "skills/context/bar/SKILL.md", "type": "blob"},
+        {"path": "README.md", "type": "blob"},
+    ],
+}
+
+_REF_RESPONSE = {"object": {"sha": "abc123def456"}}
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def _contents_response(text: str) -> dict:
+    return {"content": _b64(text), "size": len(text)}
+
+
+class _GitHubTestBase(unittest.TestCase):
+    """Shared setup: TestClient + mock DB + feature flag on."""
+
+    def setUp(self):
+        self.client = TestClient(app, raise_server_exceptions=False)
+        self.mock_conn = MagicMock()
+        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    @staticmethod
+    def _get_db_dep():
+        from app.api.deps import get_db
+        return get_db
+
+
+# ─── T-FM: Frontmatter Tests ───────────────────────────────────────
+
+
+class TestFrontmatter(unittest.TestCase):
+    """T-FM1 through T-FM5: frontmatter parsing and validation."""
+
+    def test_fm1_valid_frontmatter(self):
+        """T-FM1: Normal frontmatter parses correctly."""
+        from app.services.github_import_service import _parse_frontmatter
+        meta, body = _parse_frontmatter(_VALID_SKILL_MD)
+        self.assertEqual(meta["name"], "Test Skill")
+        self.assertEqual(meta["description"], "A test skill for unit tests")
+        self.assertEqual(meta["execution_profile"], "medical_strict")
+        self.assertIn("Test Skill", body)
+
+    def test_fm2_missing_required_field(self):
+        """T-FM2: Missing name raises ValueError."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\ndescription: only desc\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("name", str(ctx.exception))
+
+    def test_fm2_missing_description(self):
+        """T-FM2b: Missing description raises ValueError."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Only Name\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("description", str(ctx.exception))
+
+    def test_fm3_invalid_yaml(self):
+        """T-FM3: Malformed YAML raises ValueError."""
+        from app.services.github_import_service import _parse_frontmatter
+        raw = "---\n: [invalid yaml\n---\nbody"
+        with self.assertRaises(ValueError) as ctx:
+            _parse_frontmatter(raw)
+        self.assertIn("YAML", str(ctx.exception))
+
+    def test_fm4_general_flexible_allows_custom_review_type(self):
+        """T-FM4: execution_profile=general_flexible allows non-medical review_type."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        meta, _ = _parse_frontmatter(_GENERAL_SKILL_MD)
+        # Should NOT raise
+        _validate_frontmatter(meta)
+        self.assertEqual(meta["execution_profile"], "general_flexible")
+
+    def test_fm5_medical_strict_requires_review_type(self):
+        """T-FM5: medical_strict without review_type raises."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Med Skill\ndescription: desc\nexecution_profile: medical_strict\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("review_type", str(ctx.exception))
+
+    def test_fm6_invalid_execution_profile(self):
+        """T-FM6: invalid execution_profile raises."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Bad Skill\ndescription: desc\nexecution_profile: invalid_profile\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("execution_profile", str(ctx.exception))
+
+
+# ─── T-GH: GitHub API / Path Tests ─────────────────────────────────
+
+
+class TestGitHubAPI(unittest.TestCase):
+    """T-GH1 through T-GH4, T-SEC1."""
+
+    @patch("app.services.github_import_service.get_settings")
+    @patch("app.services.github_import_service._github_get")
+    def test_gh1_list_skills_nested_paths(self, mock_get, mock_settings):
+        """T-GH1: list_skills_in_source returns nested skill_path."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_get.side_effect = [_REF_RESPONSE, _TREE_RESPONSE]
+
+        from app.services.github_import_service import list_skills_in_source
+        entries = list_skills_in_source("official")
+
+        paths = [e["skill_path"] for e in entries]
+        self.assertIn("stroke", paths)
+        self.assertIn("context/foo", paths)
+        self.assertIn("context/bar", paths)
+
+    @patch("app.services.github_import_service.get_settings")
+    @patch("app.services.github_import_service._github_get")
+    def test_gh2_preview_returns_resolved_ref(self, mock_get, mock_settings):
+        """T-GH2: preview returns resolved_ref (commit SHA)."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_get.side_effect = [
+            _REF_RESPONSE,  # resolve branch SHA
+            _contents_response(_VALID_SKILL_MD),  # download SKILL.md
+        ]
+
+        from app.services.github_import_service import preview_skill
+        result = preview_skill("official", "stroke")
+
+        self.assertEqual(result["resolved_ref"], "abc123def456")
+        self.assertEqual(result["frontmatter"]["name"], "Test Skill")
+
+    @patch("app.services.github_import_service.httpx.get")
+    @patch("app.services.github_import_service.get_settings")
+    def test_gh3_404_error(self, mock_settings, mock_httpx):
+        """T-GH3: 404 from GitHub maps to ValueError."""
+        mock_settings.return_value.github_token = ""
+        mock_resp = MagicMock()
+        mock_resp.status_code = 404
+        mock_httpx.return_value = mock_resp
+
+        from app.services.github_import_service import _github_get
+        with self.assertRaises(ValueError) as ctx:
+            _github_get("https://api.github.com/repos/x/y/contents/z")
+        self.assertIn("404", str(ctx.exception))
+
+    @patch("app.services.github_import_service.httpx.get")
+    @patch("app.services.github_import_service.get_settings")
+    def test_gh4_auth_header_with_token(self, mock_settings, mock_httpx):
+        """T-GH4: When token configured, Authorization header is set."""
+        mock_settings.return_value.github_token = "ghp_test123"
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"object": {"sha": "abc"}}
+        mock_httpx.return_value = mock_resp
+
+        from app.services.github_import_service import _github_get
+        _github_get("https://api.github.com/repos/x/y")
+
+        call_kwargs = mock_httpx.call_args
+        headers = call_kwargs.kwargs.get("headers") or call_kwargs[1].get("headers", {})
+        self.assertIn("Authorization", headers)
+        self.assertEqual(headers["Authorization"], "Bearer ghp_test123")
+
+    def test_gh5_reject_non_github_host(self):
+        """T-GH5: _github_get only allows api.github.com host."""
+        from app.services.github_import_service import _github_get
+        with self.assertRaises(ValueError) as ctx:
+            _github_get("https://example.com/repos/x/y")
+        self.assertIn("unsupported github api host", str(ctx.exception))
+
+    def test_sec1_path_traversal_rejected(self):
+        """T-SEC1: skill_path with '..' is rejected."""
+        from app.services.github_import_service import _validate_skill_path
+        with self.assertRaises(ValueError):
+            _validate_skill_path("../etc/passwd")
+        with self.assertRaises(ValueError):
+            _validate_skill_path("skills/../secret")
+
+    def test_sec1_empty_path_rejected(self):
+        """T-SEC1b: empty skill_path is rejected."""
+        from app.services.github_import_service import _validate_skill_path
+        with self.assertRaises(ValueError):
+            _validate_skill_path("")
+        with self.assertRaises(ValueError):
+            _validate_skill_path("   ")
+
+    def test_sec1_absolute_path_rejected(self):
+        """T-SEC1c: absolute skill_path is rejected."""
+        from app.services.github_import_service import _validate_skill_path
+        with self.assertRaises(ValueError):
+            _validate_skill_path("/skills/foo")
+
+    @patch("app.services.github_import_service.get_settings")
+    def test_src_legacy_id_alias_supported(self, mock_settings):
+        """T-SRC: source config with legacy `id` field is still accepted."""
+        legacy = json.dumps([{
+            "id": "official",
+            "owner": "test-org",
+            "repo": "skills-repo",
+            "branch": "main",
+            "path": "skills",
+        }])
+        mock_settings.return_value.skill_market_github_sources = legacy
+        mock_settings.return_value.github_token = ""
+
+        from app.services.github_import_service import get_sources
+        sources = get_sources()
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["source_id"], "official")
+
+
+# ─── T-IMP / T-DUP / T-TRC: Import & Dedup Tests ──────────────────
+
+
+class TestImportService(unittest.TestCase):
+    """T-IMP1, T-IMP2, T-DUP1, T-DUP2, T-TRC1."""
+
+    @patch("app.services.github_import_service.create_listing")
+    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service.get_settings")
+    def test_imp1_full_import(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
+        """T-IMP1: Full pipeline mock import succeeds."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_resolve.return_value = "sha_abc123"
+        mock_download.return_value = _VALID_SKILL_MD
+        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
+        mock_create_listing.return_value = {"listing_id": "lst-1"}
+
+        from app.services.github_import_service import import_skill_from_github
+        conn = MagicMock()
+        result = import_skill_from_github(conn, source_id="official", skill_path="stroke")
+
+        self.assertEqual(result["skill_id"], "sk-1")
+        self.assertEqual(result["listing_id"], "lst-1")
+        self.assertEqual(result["source_ref"], "sha_abc123")
+        self.assertEqual(result["source_repo"], "test-org/skills-repo")
+        self.assertEqual(result["source_path"], "stroke")
+
+        # Verify create_listing was called with source fields
+        call_args = mock_create_listing.call_args
+        payload = call_args[0][1]
+        self.assertEqual(payload["source_type"], "github")
+        self.assertEqual(payload["trust_level"], "untrusted")
+        self.assertEqual(payload["source_ref"], "sha_abc123")
+
+    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service.get_settings")
+    def test_imp2_create_skill_failure_propagates(self, mock_settings, mock_resolve, mock_download, mock_create_skill):
+        """T-IMP2: create_skill_from_markdown failure propagates as ValueError."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_resolve.return_value = "sha_abc"
+        mock_download.return_value = _VALID_SKILL_MD
+        mock_create_skill.side_effect = ValueError("markdown content is empty")
+
+        from app.services.github_import_service import import_skill_from_github
+        conn = MagicMock()
+        with self.assertRaises(ValueError) as ctx:
+            import_skill_from_github(conn, source_id="official", skill_path="stroke")
+        self.assertIn("markdown", str(ctx.exception).lower())
+
+    @patch("app.services.github_import_service.create_listing")
+    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service.get_settings")
+    def test_dup1_duplicate_import_raises(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
+        """T-DUP1: Same source_repo+source_path returns ValueError."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_resolve.return_value = "sha_abc"
+        mock_download.return_value = _VALID_SKILL_MD
+        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
+        mock_create_listing.side_effect = ValueError("github source already imported")
+
+        from app.services.github_import_service import import_skill_from_github
+        conn = MagicMock()
+        with self.assertRaises(ValueError) as ctx:
+            import_skill_from_github(conn, source_id="official", skill_path="stroke")
+        self.assertIn("already imported", str(ctx.exception))
+
+    def test_dup2_unique_constraint_caught(self):
+        """T-DUP2: Simulated DB unique violation → ValueError (not raw exception)."""
+        from app.services.market_service import create_listing
+
+        conn = MagicMock()
+        with patch("app.services.market_service.fetch_one") as mock_fetch, \
+             patch("app.services.market_service.execute") as mock_execute:
+            mock_fetch.return_value = {"skill_id": "sk-1", "skill_name": "Test"}
+            # The code checks "unique" in str(exc).lower() as fallback
+            mock_execute.side_effect = Exception(
+                "duplicate key value violates unique constraint \"uq_listings_github_source\""
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                create_listing(conn, {
+                    "skill_id": "sk-1",
+                    "source_type": "github",
+                    "source_repo": "org/repo",
+                    "source_path": "skills/test",
+                    "source_ref": "abc123",
+                })
+            self.assertIn("already imported", str(ctx.exception))
+
+    @patch("app.services.github_import_service.create_listing")
+    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service.get_settings")
+    def test_trc1_listing_has_source_ref(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
+        """T-TRC1: Listing payload contains source_ref."""
+        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
+        mock_settings.return_value.github_token = ""
+        mock_resolve.return_value = "commit_sha_xyz"
+        mock_download.return_value = _VALID_SKILL_MD
+        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
+        mock_create_listing.return_value = {"listing_id": "lst-1"}
+
+        from app.services.github_import_service import import_skill_from_github
+        conn = MagicMock()
+        import_skill_from_github(conn, source_id="official", skill_path="stroke")
+
+        listing_payload = mock_create_listing.call_args[0][1]
+        self.assertEqual(listing_payload["source_ref"], "commit_sha_xyz")
+        self.assertEqual(listing_payload["source_repo"], "test-org/skills-repo")
+
+
+# ─── T-API: Endpoint Tests ─────────────────────────────────────────
+
+
+class TestGitHubAPIEndpoints(_GitHubTestBase):
+    """T-API1 through T-API6."""
+
+    @patch("app.api.v1.market.get_settings")
+    def test_api1_flag_off_returns_404(self, mock_settings):
+        """T-API1: Feature flag off → 404."""
+        mock_settings.return_value.feature_skill_market = False
+
+        resp = self.client.get(
+            "/api/v1/market/github-sources",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 404)
+
+    @patch("app.api.v1.market.get_settings")
+    def test_api2_no_admin_token_returns_403(self, mock_settings):
+        """T-API2: No admin token → 403."""
+        mock_settings.return_value.feature_skill_market = True
+
+        # Need deps.get_settings for require_admin
+        with patch("app.api.deps.get_settings") as mock_deps:
+            mock_deps.return_value.admin_token = "secret"
+            resp = self.client.get("/api/v1/market/github-sources")
+        self.assertEqual(resp.status_code, 403)
+
+    @patch("app.api.v1.market.get_sources")
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_api3_github_sources_success(self, mock_deps, mock_settings, mock_get_sources):
+        """T-API3: /github-sources returns list."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_deps.return_value.admin_token = "secret"
+        mock_get_sources.return_value = [
+            {"source_id": "official", "owner": "org", "repo": "repo", "branch": "main", "path": "skills", "label": "org/repo"},
+        ]
+
+        resp = self.client.get(
+            "/api/v1/market/github-sources",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(len(data["data"]), 1)
+        self.assertEqual(data["data"][0]["source_id"], "official")
+
+    @patch("app.api.v1.market.list_skills_in_source")
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_api4_list_skills_nested_paths(self, mock_deps, mock_settings, mock_list):
+        """T-API4: /github-sources/{id}/skills lists nested paths."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_deps.return_value.admin_token = "secret"
+        mock_list.return_value = [
+            {"skill_path": "stroke", "name": "stroke"},
+            {"skill_path": "context/foo", "name": "foo"},
+        ]
+
+        resp = self.client.get(
+            "/api/v1/market/github-sources/official/skills",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        paths = [e["skill_path"] for e in data["data"]]
+        self.assertIn("context/foo", paths)
+
+    @patch("app.api.v1.market.preview_skill")
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_api5_preview_success(self, mock_deps, mock_settings, mock_preview):
+        """T-API5: /preview with query skill_path returns preview."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_deps.return_value.admin_token = "secret"
+        mock_preview.return_value = {
+            "skill_path": "context/foo",
+            "resolved_ref": "abc123",
+            "frontmatter": {"name": "Foo"},
+            "body_preview": "body...",
+            "raw_size": 200,
+        }
+
+        resp = self.client.get(
+            "/api/v1/market/github-sources/official/preview?skill_path=context/foo",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["data"]["resolved_ref"], "abc123")
+        self.assertEqual(data["data"]["skill_path"], "context/foo")
+
+    @patch("app.api.v1.market.import_skill_from_github")
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_api6_import_success(self, mock_deps, mock_settings, mock_import):
+        """T-API6: /import-from-github succeeds."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_deps.return_value.admin_token = "secret"
+        mock_import.return_value = {
+            "skill_id": "sk-1",
+            "version_id": "v-1",
+            "listing_id": "lst-1",
+            "source_repo": "org/repo",
+            "source_path": "stroke",
+            "source_ref": "abc123",
+        }
+
+        resp = self.client.post(
+            "/api/v1/market/import-from-github",
+            json={"source_id": "official", "skill_path": "stroke"},
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["data"]["skill_id"], "sk-1")
+        self.assertEqual(data["data"]["source_ref"], "abc123")
+
+    @patch("app.api.v1.market.preview_skill")
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_api7_preview_github_404_maps_404(self, mock_deps, mock_settings, mock_preview):
+        """T-API7: GitHub not found message should map to HTTP 404."""
+        mock_settings.return_value.feature_skill_market = True
+        mock_deps.return_value.admin_token = "secret"
+        mock_preview.side_effect = ValueError("github resource not found (404): https://api.github.com/repos/x/y")
+
+        resp = self.client.get(
+            "/api/v1/market/github-sources/official/preview?skill_path=missing/skill",
+            headers={"X-Admin-Token": "secret"},
+        )
+        self.assertEqual(resp.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

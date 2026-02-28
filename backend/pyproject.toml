@@ -29,7 +29,8 @@ dependencies = [
   "alembic>=1.13.0",
   "asyncpg>=0.29.0",
   "langgraph>=0.2.0",
-  "redis>=5.0.0"
+  "redis>=5.0.0",
+  "PyYAML>=6.0"
 ]
 
 [tool.uvicorn]

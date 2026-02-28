@@ -9,7 +9,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from app.api.deps import get_db, require_admin
 from app.core.config import get_settings
 from app.schemas.common import ok
+from app.schemas.github_import import GitHubImportRequest
 from app.schemas.market import CreateListingRequest, InstallSkillRequest, UpdateListingRequest
+from app.services.github_import_service import (
+    get_sources,
+    import_skill_from_github,
+    list_skills_in_source,
+    preview_skill,
+)
 from app.services.market_service import (
     create_listing,
     get_listing,
@@ -72,6 +79,63 @@ def update_listing_endpoint(
 ):
     try:
         result = update_listing(conn, listing_id, payload.model_dump(exclude_none=True))
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+# ─── GitHub Import endpoints (admin-only) ────────────────────────────
+
+
+@router.get("/github-sources", dependencies=[Depends(_require_feature_flag)])
+def list_github_sources(
+    _role: str = Depends(require_admin),
+):
+    """List configured GitHub source repositories."""
+    return ok(get_sources())
+
+
+@router.get("/github-sources/{source_id}/skills", dependencies=[Depends(_require_feature_flag)])
+def list_github_skills(
+    source_id: str,
+    _role: str = Depends(require_admin),
+):
+    """List importable SKILL.md files in a GitHub source (supports nested paths)."""
+    try:
+        entries = list_skills_in_source(source_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(entries)
+
+
+@router.get("/github-sources/{source_id}/preview", dependencies=[Depends(_require_feature_flag)])
+def preview_github_skill(
+    source_id: str,
+    skill_path: str = Query(..., description="Skill path (may contain slashes)"),
+    _role: str = Depends(require_admin),
+):
+    """Preview a SKILL.md: frontmatter, body excerpt, resolved commit SHA."""
+    try:
+        result = preview_skill(source_id, skill_path)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/import-from-github", dependencies=[Depends(_require_feature_flag)])
+def import_from_github(
+    payload: GitHubImportRequest,
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Import a SKILL.md from GitHub into the skill market."""
+    try:
+        result = import_skill_from_github(
+            conn,
+            source_id=payload.source_id,
+            skill_path=payload.skill_path,
+            pin_ref=payload.pin_ref,
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
