@@ -17,7 +17,7 @@ from app.schemas.skills import CreateSkillRequest
 
 
 class TestFeatureFlags(unittest.TestCase):
-    """Test that all PR1 feature flags default to OFF."""
+    """Test that feature flags have expected defaults (most OFF, kb_flex_binding ON)."""
 
     def setUp(self) -> None:
         for key in [
@@ -35,12 +35,12 @@ class TestFeatureFlags(unittest.TestCase):
     def tearDown(self) -> None:
         get_settings.cache_clear()
 
-    def test_all_feature_flags_default_false(self):
+    def test_feature_flags_expected_defaults(self):
         s = get_settings()
         self.assertFalse(s.feature_skill_profile_router)
         self.assertFalse(s.feature_general_engine)
         self.assertFalse(s.feature_linearrag)
-        self.assertTrue(s.feature_kb_flex_binding)  # PR-K: default changed to true
+        self.assertTrue(s.feature_kb_flex_binding)   # default ON: legacy endpoint is flag-gated
         self.assertFalse(s.feature_skill_market)
         self.assertEqual(s.admin_token, "")
         self.assertEqual(s.skill_market_github_sources, "")
