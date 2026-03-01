@@ -37,9 +37,8 @@ class P0P1RegressionTests(unittest.TestCase):
         from app.services.kb_service import list_bound_doc_ids_for_skills
 
         mock_fetch_all.return_value = [
-            {"doc_id": "d1", "created_at": "2026-02-25T00:00:00Z"},
-            {"doc_id": "d2", "created_at": "2026-02-24T00:00:00Z"},
-            {"doc_id": "d1", "created_at": "2026-02-23T00:00:00Z"},
+            {"doc_id": "d1"},
+            {"doc_id": "d2"},
         ]
 
         out = list_bound_doc_ids_for_skills(object(), ["skill-1"], include_all_bound=False)
@@ -48,19 +47,20 @@ class P0P1RegressionTests(unittest.TestCase):
         sql = mock_fetch_all.call_args[0][1]
         params = mock_fetch_all.call_args[0][2]
         self.assertIn("binding_scope = 'global' OR skb.skill_id IN", sql)
+        self.assertIn("enabled IS TRUE", sql)
         self.assertEqual(params, ("skill-1",))
 
     @patch("app.services.kb_service.fetch_all")
     def test_bound_doc_ids_all_bound_fallback_uses_unscoped_query(self, mock_fetch_all) -> None:
         from app.services.kb_service import list_bound_doc_ids_for_skills
 
-        mock_fetch_all.return_value = [{"doc_id": "d9", "created_at": "2026-02-25T00:00:00Z"}]
+        mock_fetch_all.return_value = [{"doc_id": "d9"}]
         out = list_bound_doc_ids_for_skills(object(), ["skill-1"], include_all_bound=True)
         self.assertEqual(out, ["d9"])
 
         sql = mock_fetch_all.call_args[0][1]
         params = mock_fetch_all.call_args[0][2]
-        self.assertIn("WHERE (1=1)", sql)
+        self.assertIn("enabled IS TRUE", sql)
         self.assertEqual(params, tuple())
 
     def test_normalize_rules_supports_imported_check_condition_action_fields(self) -> None:

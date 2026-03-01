@@ -447,6 +447,43 @@ def init_pg_tables() -> None:
                 END IF;
             END $$;
         """))
+
+        # PR-K: ensure enabled column is BOOLEAN (may be INTEGER in older DBs)
+        conn.execute(text("""
+            ALTER TABLE skill_kb_bindings
+            ALTER COLUMN enabled DROP DEFAULT
+        """))
+        conn.execute(text("""
+            ALTER TABLE skill_kb_bindings
+            ALTER COLUMN enabled TYPE BOOLEAN USING enabled::boolean
+        """))
+        conn.execute(text("""
+            ALTER TABLE skill_kb_bindings
+            ALTER COLUMN enabled SET DEFAULT TRUE
+        """))
+
+        # PR-K: deduplicate skill_kb_bindings before adding unique index
+        conn.execute(
+            text(
+                """
+                WITH ranked AS (
+                    SELECT binding_id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY skill_id, doc_id
+                               ORDER BY enabled DESC, priority DESC, created_at DESC, binding_id DESC
+                           ) AS rn
+                    FROM skill_kb_bindings
+                )
+                DELETE FROM skill_kb_bindings
+                WHERE binding_id IN (SELECT binding_id FROM ranked WHERE rn > 1)
+                """
+            )
+        )
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_bindings_skill_doc
+            ON skill_kb_bindings(skill_id, doc_id)
+        """))
+
         conn.commit()
 
 

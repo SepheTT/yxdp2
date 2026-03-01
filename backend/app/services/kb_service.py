@@ -507,41 +507,39 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
     rows = fetch_all(
         conn,
         f"""
-        SELECT DISTINCT skb.doc_id, d.created_at
-        FROM skill_kb_bindings skb
-        JOIN kb_documents d ON d.doc_id = skb.doc_id
-        WHERE ({where_sql})
-        ORDER BY d.created_at DESC
+        SELECT doc_id FROM (
+            SELECT skb.doc_id,
+                   MAX(skb.priority) AS max_priority,
+                   MAX(d.created_at) AS latest_created
+            FROM skill_kb_bindings skb
+            JOIN kb_documents d ON d.doc_id = skb.doc_id
+            WHERE ({where_sql})
+            GROUP BY skb.doc_id
+        ) t
+        ORDER BY max_priority DESC, latest_created DESC
         """,
         tuple(params),
     )
-    output: list[str] = []
-    seen: set[str] = set()
-    for row in rows:
-        doc_id = str(row.get("doc_id") or "").strip()
-        if not doc_id or doc_id in seen:
-            continue
-        seen.add(doc_id)
-        output.append(doc_id)
-    return output
+    return [str(row["doc_id"]) for row in rows if row.get("doc_id")]
 
 
 def _build_binding_scope_filter(*, skill_ids: list[str], include_all_bound: bool) -> tuple[str, list]:
     """Build a SQL filter for selecting bound KB docs.
 
     Rules:
-    - include_all_bound=True: return all bound docs (cross-skill fallback).
+    - Only enabled bindings are considered (skb.enabled IS TRUE injected everywhere).
+    - include_all_bound=True: return all enabled bound docs (cross-skill fallback).
     - include_all_bound=False and skill_ids provided:
       include selected skills (specific/global) plus globally scoped docs.
     - include_all_bound=False and no skill_ids:
       include globally scoped docs only.
     """
     if include_all_bound:
-        return ("1=1", [])
+        return ("skb.enabled IS TRUE", [])
     if skill_ids:
         placeholders = ",".join("%s" for _ in skill_ids)
-        return (f"(skb.binding_scope = 'global' OR skb.skill_id IN ({placeholders}))", list(skill_ids))
-    return ("skb.binding_scope = 'global'", [])
+        return (f"(skb.binding_scope = 'global' OR skb.skill_id IN ({placeholders})) AND skb.enabled IS TRUE", list(skill_ids))
+    return ("skb.binding_scope = 'global' AND skb.enabled IS TRUE", [])
 
 
 def _table_exists(conn, table_name: str) -> bool:
@@ -573,10 +571,10 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
     try:
         placeholders = ",".join("%s" for _ in skill_ids)
 
-        # Check 1: bindings exist?
+        # Check 1: enabled bindings exist?
         row = fetch_one(
             conn,
-            f"SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id IN ({placeholders})",
+            f"SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id IN ({placeholders}) AND enabled IS TRUE",
             tuple(skill_ids),
         )
         binding_count = int((row or {}).get("cnt", 0))
@@ -587,7 +585,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
                 "detail": f"skill_kb_bindings=0 for skills {skill_ids}",
             }
 
-        # Check 2: bound docs indexed?
+        # Check 2: enabled bound docs indexed?
         row2 = fetch_one(
             conn,
             f"""
@@ -596,6 +594,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
             JOIN kb_documents d ON d.doc_id = skb.doc_id
             WHERE skb.skill_id IN ({placeholders})
               AND d.index_status = 'success'
+              AND skb.enabled IS TRUE
             """,
             tuple(skill_ids),
         )
@@ -615,6 +614,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
                 SELECT COUNT(1) AS chunk_count
                 FROM retrieval_chunks rc
                 JOIN skill_kb_bindings skb ON rc.doc_id = skb.doc_id
+                  AND skb.enabled IS TRUE
                 WHERE skb.skill_id IN ({placeholders})
                   AND rc.source_scope = 'kb'
                 LIMIT 1
@@ -843,3 +843,135 @@ def reindex_all_kb_documents(conn) -> dict:
         "total_chunks": total_chunks,
         "errors": errors[:20],  # cap error list
     }
+
+
+# ─── PR-K: KB Flex Binding Management ────────────────────────────────
+
+
+def get_selectable_kb(conn, skill_id: str) -> list[dict]:
+    """Return all indexed KB documents, annotating whether each is already bound to this skill."""
+    rows = fetch_all(
+        conn,
+        """
+        SELECT d.doc_id, d.doc_title, d.doc_type, d.version_label,
+               d.index_status, d.created_at,
+               skb.binding_id
+        FROM kb_documents d
+        LEFT JOIN skill_kb_bindings skb
+          ON skb.doc_id = d.doc_id AND skb.skill_id = %s
+        WHERE d.index_status = 'success'
+        ORDER BY d.created_at DESC
+        """,
+        (skill_id,),
+    )
+    for row in rows:
+        row["already_bound"] = row.get("binding_id") is not None
+    return rows
+
+
+def list_skill_bindings(conn, skill_id: str) -> list[dict]:
+    """Return all bindings for a skill with doc metadata."""
+    return fetch_all(
+        conn,
+        """
+        SELECT skb.binding_id, skb.skill_id, skb.doc_id,
+               skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
+               d.doc_title, d.doc_type, d.version_label, d.index_status
+        FROM skill_kb_bindings skb
+        JOIN kb_documents d ON d.doc_id = skb.doc_id
+        WHERE skb.skill_id = %s
+        ORDER BY skb.priority DESC, skb.created_at DESC
+        """,
+        (skill_id,),
+    )
+
+
+def bind_existing_doc(
+    conn,
+    skill_id: str,
+    doc_id: str,
+    *,
+    binding_scope: str = "specific_skill",
+    enabled: bool = True,
+    priority: int = 0,
+) -> dict:
+    """Bind an existing KB document to a skill. DB unique constraint prevents duplicates."""
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
+        raise ValueError("skill not found")
+    if not fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (doc_id,)):
+        raise ValueError("doc not found")
+
+    binding_id = str(uuid.uuid4())
+    now = utc_now_iso()
+    try:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, enabled, priority, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (binding_id, skill_id, doc_id, binding_scope, enabled, priority, now),
+        )
+    except Exception as exc:
+        exc_str = str(exc).lower()
+        if "unique" in exc_str or "duplicate" in exc_str or "uq_bindings_skill_doc" in exc_str:
+            raise ValueError(f"already_bound: doc {doc_id} already bound to skill {skill_id}") from exc
+        raise
+
+    return {
+        "binding_id": binding_id,
+        "skill_id": skill_id,
+        "doc_id": doc_id,
+        "binding_scope": binding_scope,
+        "enabled": enabled,
+        "priority": priority,
+        "created_at": now,
+    }
+
+
+def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priority=None) -> dict:
+    """Update a binding's enabled/priority. Validates (binding_id, skill_id) ownership."""
+    row = fetch_one(
+        conn,
+        "SELECT * FROM skill_kb_bindings WHERE binding_id = %s AND skill_id = %s",
+        (binding_id, skill_id),
+    )
+    if not row:
+        raise ValueError(f"binding {binding_id} not found or does not belong to skill {skill_id}")
+
+    updates, params = [], []
+    if enabled is not None:
+        updates.append("enabled = %s")
+        params.append(enabled)
+    if priority is not None:
+        updates.append("priority = %s")
+        params.append(priority)
+    if not updates:
+        return dict(row)
+
+    params.append(binding_id)
+    execute(
+        conn,
+        f"UPDATE skill_kb_bindings SET {', '.join(updates)} WHERE binding_id = %s",
+        tuple(params),
+    )
+    result = dict(row)
+    if enabled is not None:
+        result["enabled"] = enabled
+    if priority is not None:
+        result["priority"] = priority
+    return result
+
+
+def delete_binding(conn, skill_id: str, binding_id: str) -> dict:
+    """Delete a binding. Validates (binding_id, skill_id) ownership."""
+    row = fetch_one(
+        conn,
+        "SELECT * FROM skill_kb_bindings WHERE binding_id = %s AND skill_id = %s",
+        (binding_id, skill_id),
+    )
+    if not row:
+        raise ValueError(f"binding {binding_id} not found or does not belong to skill {skill_id}")
+
+    execute(conn, "DELETE FROM skill_kb_bindings WHERE binding_id = %s", (binding_id,))
+    return dict(row)

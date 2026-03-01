@@ -946,7 +946,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     warnings: list[str] = []
     binding_count = fetch_one(
         conn,
-        "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s",
+        "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE",
         (skill_id,),
     )
     if not binding_count or int(binding_count.get("cnt", 0)) == 0:

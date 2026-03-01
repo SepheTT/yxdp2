@@ -5,20 +5,38 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.api.deps import get_db
+from app.api.deps import get_db, require_admin
+from app.core.config import get_settings
 from app.schemas.common import ok
+from app.schemas.kb import BindExistingDocRequest, UpdateBindingRequest
 from app.services.kb_service import (
-    bind_docs_to_skill,
+    bind_existing_doc,
     create_kb_document,
     create_kb_document_async,
+    delete_binding,
+    get_selectable_kb,
     list_kb_documents,
+    list_skill_bindings,
     reindex_all_kb_documents,
     reindex_kb_document,
     reparse_kb_document,
+    update_binding,
 )
 from app.services.review_service import _load_files
 
 router = APIRouter(tags=["kb"])
+
+
+# ─── Feature gate ────────────────────────────────────────────────────
+
+
+def _require_kb_flex_feature() -> None:
+    """Dependency that gates KB flex binding routes on the feature flag."""
+    if not get_settings().feature_kb_flex_binding:
+        raise HTTPException(status_code=404, detail="kb flex binding feature is disabled")
+
+
+# ─── Existing KB document endpoints (unchanged) ─────────────────────
 
 
 @router.post("/kb/documents")
@@ -85,14 +103,108 @@ def reindex_all_kb(conn=Depends(get_db)):
     return ok(result)
 
 
-@router.post("/skills/{skill_id}/kb-bindings")
-def bind_kb(skill_id: str, payload: dict, conn=Depends(get_db)):
+# ─── Legacy binding endpoint (retrofitted with admin + flag + new service) ───
+
+
+@router.post("/skills/{skill_id}/kb-bindings", dependencies=[Depends(_require_kb_flex_feature)])
+def bind_kb(
+    skill_id: str,
+    payload: dict,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    """Legacy batch binding endpoint. Delegates to bind_existing_doc for unified semantics."""
     document_ids = payload.get("document_ids", [])
     binding_scope = payload.get("binding_scope", "specific_skill")
 
+    bound_count = 0
+    skipped_duplicates = 0
+    for doc_id in document_ids:
+        try:
+            bind_existing_doc(conn, skill_id, doc_id, binding_scope=binding_scope)
+            bound_count += 1
+        except ValueError as exc:
+            if str(exc).startswith("already_bound:"):
+                skipped_duplicates += 1
+                continue
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return ok({"skill_id": skill_id, "bound_count": bound_count, "skipped_duplicates": skipped_duplicates})
+
+
+# ─── PR-K: KB Flex Binding Management Endpoints ─────────────────────
+# Feature flag dependency runs BEFORE require_admin, so flag-off → 404 (not 403).
+
+
+@router.get("/skills/{skill_id}/kb-selectable", dependencies=[Depends(_require_kb_flex_feature)])
+def get_selectable_kb_api(
+    skill_id: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    return ok(get_selectable_kb(conn, skill_id))
+
+
+@router.get("/skills/{skill_id}/kb-bindings", dependencies=[Depends(_require_kb_flex_feature)])
+def list_skill_bindings_api(
+    skill_id: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    return ok(list_skill_bindings(conn, skill_id))
+
+
+@router.post("/skills/{skill_id}/kb-bindings/bind", dependencies=[Depends(_require_kb_flex_feature)])
+def bind_existing_doc_api(
+    skill_id: str,
+    payload: BindExistingDocRequest,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
     try:
-        count = bind_docs_to_skill(conn, skill_id, document_ids, binding_scope)
+        result = bind_existing_doc(
+            conn,
+            skill_id,
+            payload.doc_id,
+            binding_scope=payload.binding_scope,
+            enabled=payload.enabled,
+            priority=payload.priority,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)
 
-    return ok({"skill_id": skill_id, "bound_count": count})
+
+@router.put("/skills/{skill_id}/kb-bindings/{binding_id}", dependencies=[Depends(_require_kb_flex_feature)])
+def update_binding_api(
+    skill_id: str,
+    binding_id: str,
+    payload: UpdateBindingRequest,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    try:
+        result = update_binding(
+            conn,
+            skill_id,
+            binding_id,
+            enabled=payload.enabled,
+            priority=payload.priority,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)
+
+
+@router.delete("/skills/{skill_id}/kb-bindings/{binding_id}", dependencies=[Depends(_require_kb_flex_feature)])
+def delete_binding_api(
+    skill_id: str,
+    binding_id: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    try:
+        result = delete_binding(conn, skill_id, binding_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(result)

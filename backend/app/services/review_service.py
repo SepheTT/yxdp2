@@ -874,6 +874,7 @@ def _find_selected_published_skill_for_review_type(conn: Any, review_type: str, 
         LEFT JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
+          WHERE enabled IS TRUE
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
@@ -898,6 +899,7 @@ def _find_auto_published_skill_for_review_type(conn: Any, review_type: str) -> d
         LEFT JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
+          WHERE enabled IS TRUE
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
@@ -921,6 +923,7 @@ def _find_bound_doc_fallback_skill_for_review_type(conn: Any, review_type: str) 
         JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
+          WHERE enabled IS TRUE
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE sv.is_published = 1 AND s.applicable_review_type = %s
@@ -971,7 +974,8 @@ def _assert_kb_bindings_ready(
         rows = fetch_all(
             conn,
             f"""
-            SELECT s.skill_id, s.skill_name, COUNT(skb.binding_id) AS binding_count
+            SELECT s.skill_id, s.skill_name,
+                   COUNT(CASE WHEN skb.enabled IS TRUE THEN skb.binding_id END) AS binding_count
             FROM skills s
             LEFT JOIN skill_kb_bindings skb ON skb.skill_id = s.skill_id
             WHERE s.skill_id IN ({placeholders})

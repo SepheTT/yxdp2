@@ -15,3 +15,28 @@ class UploadKbMetadata(BaseModel):
     doc_type: Literal["guideline", "paper", "consensus", "other"] = "guideline"
     version_label: Optional[str] = None
     effective_date: Optional[date] = None
+
+
+# ─── PR-K: KB Flex Binding Schemas ───────────────────────────────────
+
+
+class BindExistingDocRequest(BaseModel):
+    doc_id: str
+    binding_scope: Literal["specific_skill", "global"] = "specific_skill"
+    enabled: bool = True
+    priority: int = 0
+
+
+class UpdateBindingRequest(BaseModel):
+    enabled: Optional[bool] = None
+    priority: Optional[int] = None
+
+
+class KbBindingMutationResult(BaseModel):
+    binding_id: str
+    skill_id: str
+    doc_id: str
+    binding_scope: str
+    enabled: bool
+    priority: int
+    created_at: str

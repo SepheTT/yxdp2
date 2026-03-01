@@ -635,6 +635,81 @@ export async function bindKbDocuments(
   });
 }
 
+// ─── KB Flex Binding Management ─────────────────────────────────────
+
+export type KbSelectableDoc = {
+  doc_id: string;
+  doc_title: string;
+  doc_type: string;
+  version_label: string | null;
+  index_status: string;
+  created_at: string;
+  already_bound: boolean;
+  binding_id: string | null;
+};
+
+export type KbBinding = {
+  binding_id: string;
+  skill_id: string;
+  doc_id: string;
+  binding_scope: string;
+  enabled: boolean;
+  priority: number;
+  created_at: string;
+  doc_title: string;
+  doc_type: string;
+  version_label: string | null;
+  index_status: string;
+};
+
+export type KbBindingMutationResult = {
+  binding_id: string;
+  skill_id: string;
+  doc_id: string;
+  binding_scope: string;
+  enabled: boolean;
+  priority: number;
+  created_at: string;
+};
+
+export async function getSelectableKb(skillId: string): Promise<KbSelectableDoc[]> {
+  return requestJson<KbSelectableDoc[]>(`/skills/${skillId}/kb-selectable`);
+}
+
+export async function listSkillBindings(skillId: string): Promise<KbBinding[]> {
+  return requestJson<KbBinding[]>(`/skills/${skillId}/kb-bindings`);
+}
+
+export async function bindExistingDoc(
+  skillId: string,
+  payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number }
+): Promise<KbBindingMutationResult> {
+  return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/bind`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateKbBinding(
+  skillId: string,
+  bindingId: string,
+  payload: { enabled?: boolean; priority?: number }
+): Promise<KbBindingMutationResult> {
+  return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteKbBinding(
+  skillId: string,
+  bindingId: string
+): Promise<KbBindingMutationResult> {
+  return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function createSandboxRun(payload: SandboxRunPayload): Promise<SandboxRunResult> {
   return requestJson<SandboxRunResult>("/sandbox/runs", {
     method: "POST",

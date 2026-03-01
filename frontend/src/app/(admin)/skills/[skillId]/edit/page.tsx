@@ -10,8 +10,12 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -19,14 +23,21 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
+  KbBinding,
+  KbSelectableDoc,
   SkillItem,
   SkillVersion,
+  bindExistingDoc,
   compileSkillVersion,
   createSkillVersion,
+  deleteKbBinding,
+  getSelectableKb,
   getSkillDetail,
+  listSkillBindings,
   listSkillVersions,
   publishSkillVersion,
   rollbackSkillVersion,
+  updateKbBinding,
   validateSkillVersion
 } from "@/lib/api";
 
@@ -68,6 +79,13 @@ export default function SkillEditPage(): JSX.Element {
   const [publishing, setPublishing] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
+
+  // KB Binding state
+  const [bindings, setBindings] = useState<KbBinding[]>([]);
+  const [bindModalOpen, setBindModalOpen] = useState(false);
+  const [selectableDocs, setSelectableDocs] = useState<KbSelectableDoc[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState<string>("");
+  const [bindingLoading, setBindingLoading] = useState(false);
 
   useEffect(() => {
     if (!skillId) {
@@ -116,6 +134,8 @@ export default function SkillEditPage(): JSX.Element {
       const [skillData, versionList] = await Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]);
       setSkill(skillData);
       setVersions(versionList);
+      // Load KB bindings (best-effort, feature may be disabled)
+      listSkillBindings(skillId).then(setBindings).catch(() => {});
 
       const defaultVersion = nextVersionId
         ? versionList.find((item) => item.skill_version_id === nextVersionId)
@@ -226,6 +246,117 @@ export default function SkillEditPage(): JSX.Element {
       setRollingBack(false);
     }
   }
+
+  // ─── KB Binding Handlers ──────────────────────────────────────────
+
+  async function openBindModal(): Promise<void> {
+    setBindModalOpen(true);
+    try {
+      const docs = await getSelectableKb(skillId);
+      setSelectableDocs(docs);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载可选文档失败");
+    }
+  }
+
+  async function onBindDoc(): Promise<void> {
+    if (!selectedDocId) {
+      messageApi.warning("请选择一个文档");
+      return;
+    }
+    setBindingLoading(true);
+    try {
+      await bindExistingDoc(skillId, { doc_id: selectedDocId });
+      messageApi.success("绑定成功");
+      setBindModalOpen(false);
+      setSelectedDocId("");
+      const updated = await listSkillBindings(skillId);
+      setBindings(updated);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "绑定失败");
+    } finally {
+      setBindingLoading(false);
+    }
+  }
+
+  async function onToggleEnabled(bindingId: string, enabled: boolean): Promise<void> {
+    try {
+      await updateKbBinding(skillId, bindingId, { enabled });
+      const updated = await listSkillBindings(skillId);
+      setBindings(updated);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新失败");
+    }
+  }
+
+  async function onPriorityChange(bindingId: string, priority: number): Promise<void> {
+    try {
+      await updateKbBinding(skillId, bindingId, { priority });
+      const updated = await listSkillBindings(skillId);
+      setBindings(updated);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新优先级失败");
+    }
+  }
+
+  async function onDeleteBinding(bindingId: string): Promise<void> {
+    try {
+      await deleteKbBinding(skillId, bindingId);
+      messageApi.success("已解绑");
+      const updated = await listSkillBindings(skillId);
+      setBindings(updated);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "解绑失败");
+    }
+  }
+
+  const bindingColumns: ColumnsType<KbBinding> = [
+    { title: "文档标题", dataIndex: "doc_title", key: "doc_title", ellipsis: true },
+    { title: "类型", dataIndex: "doc_type", key: "doc_type", width: 100 },
+    { title: "范围", dataIndex: "binding_scope", key: "binding_scope", width: 120 },
+    {
+      title: "启用",
+      dataIndex: "enabled",
+      key: "enabled",
+      width: 80,
+      render: (value: boolean, record: KbBinding) => (
+        <Switch checked={value} size="small" onChange={(checked) => void onToggleEnabled(record.binding_id, checked)} />
+      ),
+    },
+    {
+      title: "优先级",
+      dataIndex: "priority",
+      key: "priority",
+      width: 100,
+      render: (value: number, record: KbBinding) => (
+        <InputNumber
+          size="small"
+          value={value}
+          min={0}
+          max={999}
+          style={{ width: 70 }}
+          onBlur={(e) => {
+            const newVal = parseInt(e.target.value, 10);
+            if (!isNaN(newVal) && newVal !== value) {
+              void onPriorityChange(record.binding_id, newVal);
+            }
+          }}
+        />
+      ),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 80,
+      render: (_: unknown, record: KbBinding) => (
+        <Popconfirm title="确认解绑？" onConfirm={() => void onDeleteBinding(record.binding_id)}>
+          <Button type="link" danger size="small">
+            解绑
+          </Button>
+        </Popconfirm>
+      ),
+    },
+  ];
 
   const versionColumns: ColumnsType<SkillVersion> = [
     { title: "Version ID", dataIndex: "skill_version_id", key: "skill_version_id", width: 300 },
@@ -441,6 +572,53 @@ export default function SkillEditPage(): JSX.Element {
             </Form>
           </Space>
         </Card>
+
+        {/* KB 绑定管理 */}
+        <Card
+          title="KB 绑定管理"
+          extra={
+            <Button type="primary" size="small" onClick={() => void openBindModal()}>
+              绑定已有文档
+            </Button>
+          }
+        >
+          {bindings.length > 0 ? (
+            <Table<KbBinding>
+              rowKey="binding_id"
+              dataSource={bindings}
+              columns={bindingColumns}
+              pagination={false}
+              size="small"
+            />
+          ) : (
+            <Empty description="暂无绑定文档" />
+          )}
+        </Card>
+
+        <Modal
+          title="绑定已有 KB 文档"
+          open={bindModalOpen}
+          onOk={() => void onBindDoc()}
+          onCancel={() => { setBindModalOpen(false); setSelectedDocId(""); }}
+          confirmLoading={bindingLoading}
+          okText="绑定"
+          cancelText="取消"
+        >
+          <Select
+            placeholder="选择文档"
+            value={selectedDocId || undefined}
+            style={{ width: "100%" }}
+            showSearch
+            optionFilterProp="label"
+            options={selectableDocs
+              .filter((doc) => !doc.already_bound)
+              .map((doc) => ({
+                value: doc.doc_id,
+                label: `${doc.doc_title} (${doc.doc_type})`,
+              }))}
+            onChange={setSelectedDocId}
+          />
+        </Modal>
       </Space>
     </div>
   );
