@@ -72,6 +72,10 @@ class Settings:
     admin_token: str
     skill_market_github_sources: str
     github_token: str
+    # MCP integration
+    feature_mcp: bool
+    mcp_hmac_secret: str
+    mcp_timestamp_tolerance_sec: int
 
 
 def _load_env_file(path: Path) -> None:
@@ -213,4 +217,7 @@ def get_settings() -> Settings:
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
+        feature_mcp=os.getenv("FEATURE_MCP", "false").lower() in {"1", "true", "yes", "on"},
+        mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
+        mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),
     )
