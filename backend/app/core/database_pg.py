@@ -334,6 +334,42 @@ trigraph_edges = Table(
     Index("idx_tg_edges_doc", "doc_id"),
 )
 
+# ─── MCP Tables ─────────────────────────────────────────────────────
+
+im_user_bindings = Table(
+    "im_user_bindings",
+    metadata,
+    Column("binding_id", String, primary_key=True),
+    Column("im_platform", String, nullable=False),
+    Column("im_user_id", String, nullable=False),
+    Column("platform_user_id", String, nullable=False),
+    Column("role", String, nullable=False, server_default="viewer"),
+    Column("display_name", String),
+    Column("is_active", Boolean, server_default="true"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+mcp_audit_log = Table(
+    "mcp_audit_log",
+    metadata,
+    Column("audit_id", String, primary_key=True),
+    Column("im_platform", String, nullable=False),
+    Column("im_user_id", String, nullable=False),
+    Column("mcp_tool_name", String, nullable=False),
+    Column("source_skill", String),
+    Column("params_hash", String),
+    Column("result_status", String, nullable=False),
+    Column("error_code", String),
+    Column("run_id", String),
+    Column("matched_skill_id", String),
+    Column("skill_match_method", String),
+    Column("duration_ms", Integer),
+    Column("created_at", String, nullable=False),
+    Index("idx_mcp_audit_created_at", "created_at"),
+)
+
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
@@ -372,6 +408,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
+        # MCP: owner tracking for object ACL
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
     ]
     with engine.connect() as conn:
         for sql in _migrations:
@@ -540,6 +578,36 @@ def init_pg_tables() -> None:
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_type_source
             ON trigraph_edges(doc_id, edge_type, source_id)
+        """))
+
+        # MCP: im_user_bindings UNIQUE constraint
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'uq_im_bindings_platform_user'
+                      AND conrelid = 'im_user_bindings'::regclass
+                ) THEN
+                    ALTER TABLE im_user_bindings
+                        ADD CONSTRAINT uq_im_bindings_platform_user
+                        UNIQUE(im_platform, im_user_id);
+                END IF;
+            END $$;
+        """))
+
+        # MCP: mcp_audit_log result_status CHECK constraint
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_audit_result_status'
+                      AND conrelid = 'mcp_audit_log'::regclass
+                ) THEN
+                    ALTER TABLE mcp_audit_log
+                        ADD CONSTRAINT ck_audit_result_status
+                        CHECK (result_status IN ('ok', 'forbidden', 'auth_failed', 'error'));
+                END IF;
+            END $$;
         """))
 
         conn.commit()
