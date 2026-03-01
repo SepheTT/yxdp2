@@ -13,6 +13,7 @@ from app.retrieval.pg_qdrant_stack import (
     index_case_chunks,
     search_case_hybrid,
     search_kb_hybrid,
+    search_kb_linearrag_with_meta,
 )
 from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.graph.domain_profile import DomainProfile
@@ -635,7 +636,16 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             else:
                 f_kb_scope = "none"
         f_kb_binding_count = len(f_kb_doc_ids)
-        f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40) if f_kb_doc_ids else []
+        _linearrag_used = False
+        _linearrag_fallback_reason = None
+        if get_settings().feature_linearrag and f_kb_doc_ids:
+            f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(query=query, doc_ids=f_kb_doc_ids, top_k=40)
+            _linearrag_used = True
+            _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
+        elif f_kb_doc_ids:
+            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40)
+        else:
+            f_kb_hits = []
         ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]
         hits, kb_noisy_filtered_count = _filter_noisy_kb_hits(ranked_hits)
         hits, cross_domain_count = _apply_domain_filter(hits, dp)
@@ -747,6 +757,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "domain_profile_confidence": dp.confidence if dp else None,
             "case_fallback_used": case_fallback_used,
             "case_fallback_query": case_fallback_query if case_fallback_used else "",
+            "linearrag_used": _linearrag_used,
+            "linearrag_fallback_reason": _linearrag_fallback_reason,
         }
         return finding, selected_hits, trace_entry
 

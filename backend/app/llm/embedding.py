@@ -17,11 +17,17 @@ def _embedding_url(base: str) -> str:
     return f"{normalized}/v1/embeddings"
 
 
-def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[float]]:
+def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | None = None) -> list[list[float]]:
     """Call Qwen3-Embedding (or compatible) API to generate embeddings.
 
     Falls back to a deterministic hash-based placeholder when no API key is set
     or the remote call fails, ensuring the workflow never hard-fails on embedding.
+
+    Args:
+        timeout: Per-call HTTP timeout in seconds. Overrides the global
+                 ``embedding_timeout_seconds`` setting when provided, allowing
+                 callers (e.g. LinearRAG entity activation) to enforce a tighter
+                 budget without leaving background requests running.
     """
     settings = get_settings()
     model_name = model or settings.embedding_model_name
@@ -39,6 +45,7 @@ def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[floa
     if settings.embedding_dim and settings.embedding_dim != 1024:
         payload["dimensions"] = settings.embedding_dim
 
+    effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     try:
         resp = httpx.post(
             url,
@@ -47,7 +54,7 @@ def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[floa
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-            timeout=settings.embedding_timeout_seconds,
+            timeout=effective_timeout,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -58,7 +65,13 @@ def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[floa
             return result
         # Fallback: API returned unexpected result count
         return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
-    except Exception:
+    except Exception as exc:
+        # When the caller passed an explicit timeout, re-raise httpx timeout
+        # exceptions so they can distinguish "timed out" from "other error".
+        # This preserves the "never fails" contract for default-timeout callers
+        # while giving LinearRAG the ability to detect and handle timeouts.
+        if timeout is not None and isinstance(exc, httpx.TimeoutException):
+            raise
         return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
 
 

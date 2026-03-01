@@ -142,6 +142,49 @@ def search_kb_hybrid(*, query: str, doc_ids: list[str], top_k: int = 40) -> list
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k)
 
 
+def search_kb_linearrag_with_meta(
+    *, query: str, doc_ids: list[str], top_k: int = 40
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """LinearRAG KB retrieval with metadata. Self-managed connection.
+
+    Returns: (hits, meta) where meta = {"fallback_reason": str | None}
+    """
+    from app.retrieval.linearrag.entity_activation import activate_entities
+    from app.retrieval.linearrag.passage_retrieval import retrieve_passages
+
+    if not doc_ids:
+        return [], {"fallback_reason": "no_doc_ids"}
+
+    from app.core.database import get_conn
+
+    with get_conn() as conn:
+        try:
+            activated, embed_status = activate_entities(conn, query=query, doc_ids=doc_ids)
+
+            if not activated:
+                if embed_status == "timeout":
+                    reason = "activation_timeout"
+                elif embed_status == "error":
+                    reason = "activation_error"
+                else:
+                    reason = "no_activated_entities"
+                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": reason}
+
+            hits = retrieve_passages(conn, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
+            if not hits:
+                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "empty_passages"}
+            return hits, {"fallback_reason": None}
+
+        except Exception:
+            return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "activation_error"}
+
+
+def search_kb_linearrag(*, query: str, doc_ids: list[str], top_k: int = 40) -> list[dict[str, Any]]:
+    """LinearRAG KB retrieval (simple interface). Output compatible with search_kb_hybrid()."""
+    hits, _ = search_kb_linearrag_with_meta(query=query, doc_ids=doc_ids, top_k=top_k)
+    return hits
+
+
 def require_stack_or_raise() -> None:
     """Verify PG connection at startup. Must succeed."""
     if ensure_stack_ready():

@@ -307,6 +307,33 @@ skill_installs = Table(
     Index("idx_installs_listing", "listing_id"),
 )
 
+
+# ─── PR7: LinearRAG Tri-Graph Tables ────────────────────────────────
+
+trigraph_entities = Table(
+    "trigraph_entities",
+    metadata,
+    Column("entity_id", Text, primary_key=True),
+    Column("entity_text", Text, nullable=False),
+    Column("entity_type", Text, nullable=False),
+    Column("doc_id", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True)),
+    Index("idx_tg_entities_doc", "doc_id"),
+)
+
+trigraph_edges = Table(
+    "trigraph_edges",
+    metadata,
+    Column("edge_id", Text, primary_key=True),
+    Column("source_id", Text, nullable=False),
+    Column("entity_id", Text, nullable=False),
+    Column("edge_type", Text, nullable=False),
+    Column("doc_id", Text, nullable=False),
+    Column("weight", Float, server_default="1.0"),
+    Column("created_at", DateTime(timezone=True)),
+    Index("idx_tg_edges_doc", "doc_id"),
+)
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
@@ -482,6 +509,37 @@ def init_pg_tables() -> None:
         conn.execute(text("""
             CREATE UNIQUE INDEX IF NOT EXISTS uq_bindings_skill_doc
             ON skill_kb_bindings(skill_id, doc_id)
+        """))
+
+        # PR7: migrate trigraph created_at from TEXT to TIMESTAMPTZ
+        # (idempotent — USING clause handles both TEXT ISO-8601 and existing TIMESTAMPTZ)
+        for tbl in ("trigraph_entities", "trigraph_edges"):
+            conn.execute(text(f"""
+                DO $$ BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = '{tbl}' AND column_name = 'created_at'
+                          AND data_type NOT IN ('timestamp with time zone')
+                    ) THEN
+                        ALTER TABLE {tbl}
+                            ALTER COLUMN created_at TYPE TIMESTAMPTZ
+                            USING created_at::timestamptz;
+                    END IF;
+                END $$;
+            """))
+
+        # PR7: LinearRAG composite indexes (functional index needs raw DDL)
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_tg_entities_doc_text
+            ON trigraph_entities(doc_id, entity_type, lower(entity_text))
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_type_entity
+            ON trigraph_edges(doc_id, edge_type, entity_id)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_type_source
+            ON trigraph_edges(doc_id, edge_type, source_id)
         """))
 
         conn.commit()

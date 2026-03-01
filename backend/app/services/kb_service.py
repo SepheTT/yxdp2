@@ -131,6 +131,18 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         chunks=chunks,
     )
 
+    # PR7: Build Tri-Graph if LinearRAG is enabled (SAVEPOINT-isolated)
+    from app.core.config import get_settings
+    if get_settings().feature_linearrag:
+        try:
+            execute(conn, "SAVEPOINT trigraph_build", ())
+            from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
+            build_trigraph_for_document(conn, doc_id=doc_id)
+            execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
+        except Exception as exc:
+            execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
+            logger.warning("Trigraph build failed for %s: %s", doc_id, exc)
+
     index_status = "success"
     execute(
         conn,

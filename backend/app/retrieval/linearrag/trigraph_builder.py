@@ -1,0 +1,128 @@
+"""Tri-Graph offline builder for LinearRAG.
+
+Builds entity nodes and contain/mention edges for a single KB document.
+Idempotent: deletes existing data before inserting.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+from app.core.database import execute, fetch_all
+from app.retrieval.linearrag.medical_ner import extract_entities
+
+
+def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
+    """Build Tri-Graph for a single KB document.
+
+    Idempotent: deletes old trigraph data for doc_id before inserting.
+    Returns: {"entities": N, "contain_edges": M, "mention_edges": K}
+    """
+    # 1. Clear existing data
+    execute(conn, "DELETE FROM trigraph_edges WHERE doc_id = %s", (doc_id,))
+    execute(conn, "DELETE FROM trigraph_entities WHERE doc_id = %s", (doc_id,))
+
+    # 2. Fetch chunks
+    chunks = fetch_all(
+        conn,
+        "SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order",
+        (doc_id,),
+    )
+    if not chunks:
+        return {"entities": 0, "contain_edges": 0, "mention_edges": 0}
+
+    # 3. Extract entities from all chunks, deduplicate within document
+    # Key: (lower(text), type) -> entity_id
+    entity_map: dict[tuple[str, str], str] = {}
+    # chunk_id -> list of entity keys
+    chunk_entity_keys: dict[str, list[tuple[str, str]]] = {}
+
+    for chunk in chunks:
+        chunk_id = str(chunk.get("kb_chunk_id") or "")
+        chunk_text = str(chunk.get("chunk_text") or "")
+        if not chunk_text.strip():
+            continue
+
+        ents = extract_entities(chunk_text)
+        keys: list[tuple[str, str]] = []
+        for ent in ents:
+            key = (ent.text.lower(), ent.type)
+            if key not in entity_map:
+                entity_map[key] = str(uuid.uuid4())
+            keys.append(key)
+        chunk_entity_keys[chunk_id] = keys
+
+    if not entity_map:
+        return {"entities": 0, "contain_edges": 0, "mention_edges": 0}
+
+    # 4. Insert entities
+    now_iso = _utc_now()
+    for (ent_text, ent_type), entity_id in entity_map.items():
+        execute(
+            conn,
+            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, created_at)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (entity_id, ent_text, ent_type, doc_id, now_iso),
+        )
+
+    # 5. Build contain edges: chunk <-> entity
+    contain_count = 0
+    for chunk_id, keys in chunk_entity_keys.items():
+        seen_edges: set[str] = set()
+        for key in keys:
+            entity_id = entity_map[key]
+            if entity_id in seen_edges:
+                continue
+            seen_edges.add(entity_id)
+            edge_id = str(uuid.uuid4())
+            execute(
+                conn,
+                """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (edge_id, chunk_id, entity_id, "contain", doc_id, 1.0, now_iso),
+            )
+            contain_count += 1
+
+    # 6. Build mention edges: sentence <-> entity
+    mention_count = 0
+    for chunk in chunks:
+        chunk_id = str(chunk.get("kb_chunk_id") or "")
+        chunk_text = str(chunk.get("chunk_text") or "")
+        if not chunk_text.strip():
+            continue
+
+        sentences = _split_sentences(chunk_text)
+        for s_idx, sentence in enumerate(sentences):
+            if not sentence.strip():
+                continue
+            sentence_id = f"{chunk_id}::s{s_idx}"
+            ents = extract_entities(sentence)
+            seen_edges: set[str] = set()
+            for ent in ents:
+                key = (ent.text.lower(), ent.type)
+                entity_id = entity_map.get(key)
+                if not entity_id or entity_id in seen_edges:
+                    continue
+                seen_edges.add(entity_id)
+                edge_id = str(uuid.uuid4())
+                execute(
+                    conn,
+                    """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight, created_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                    (edge_id, sentence_id, entity_id, "mention", doc_id, 1.0, now_iso),
+                )
+                mention_count += 1
+
+    return {"entities": len(entity_map), "contain_edges": contain_count, "mention_edges": mention_count}
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Split text by Chinese/English sentence boundaries."""
+    parts = re.split(r"[。！？；\n]+", text)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _utc_now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()

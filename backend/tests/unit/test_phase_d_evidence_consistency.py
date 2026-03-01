@@ -31,7 +31,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
-        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant")
+        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
@@ -100,7 +100,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
-        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant")
+        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
@@ -178,7 +178,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
-        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant")
+        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
@@ -332,7 +332,7 @@ class TestFindingIdResilience(unittest.TestCase):
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
-        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant")
+        mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]

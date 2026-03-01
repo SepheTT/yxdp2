@@ -38,6 +38,7 @@ class TestRerankRouter(unittest.TestCase):
             evidence_rerank_strategy="hybrid",
             evidence_rerank_top_k=8,
             evidence_rerank_llm_fallback_enabled=True,
+            feature_linearrag=False,
         )
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
@@ -145,6 +146,7 @@ class TestRerankRouter(unittest.TestCase):
             evidence_rerank_strategy="hybrid",
             evidence_rerank_top_k=8,
             evidence_rerank_llm_fallback_enabled=True,
+            feature_linearrag=False,
         )
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
