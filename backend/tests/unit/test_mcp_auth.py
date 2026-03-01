@@ -1,0 +1,288 @@
+"""MCP Auth tests — AC 13-18, AC 24."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.mcp.auth import compute_signature, HmacAuthMiddleware
+
+SECRET = "test-secret-key"
+
+
+class TestComputeSignature(unittest.TestCase):
+    """AC 13: canonicalization (key order)."""
+
+    def test_ac13_canonical_key_order(self):
+        """Same args in different order → same signature."""
+        args_a = {"b": 2, "a": 1}
+        args_b = {"a": 1, "b": 2}
+        sig_a = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp="1000", nonce="n1",
+            arguments=args_a,
+        )
+        sig_b = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp="1000", nonce="n1",
+            arguments=args_b,
+        )
+        self.assertEqual(sig_a, sig_b)
+
+    def test_different_args_different_sig(self):
+        sig_a = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp="1000", nonce="n1",
+            arguments={"query": "hello"},
+        )
+        sig_b = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp="1000", nonce="n1",
+            arguments={"query": "world"},
+        )
+        self.assertNotEqual(sig_a, sig_b)
+
+
+def _build_jsonrpc_body(tool_name, arguments, meta_overrides=None):
+    """Build a JSON-RPC request body for tools/call."""
+    meta = {
+        "gateway_signature": "",
+        "gateway_timestamp": str(int(time.time())),
+        "gateway_nonce": "test-nonce-123",
+        "im_platform": "feishu",
+        "im_user_id": "u1",
+        "source_skill": "kb-search",
+    }
+    if meta_overrides:
+        meta.update(meta_overrides)
+    # Compute valid signature
+    sig = compute_signature(
+        secret=SECRET,
+        tool_name=tool_name,
+        im_platform=meta["im_platform"],
+        im_user_id=meta["im_user_id"],
+        source_skill=meta["source_skill"],
+        timestamp=meta["gateway_timestamp"],
+        nonce=meta["gateway_nonce"],
+        arguments=arguments,
+    )
+    meta["gateway_signature"] = sig
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": tool_name,
+            "arguments": arguments,
+            "_meta": meta,
+        },
+    }
+    return json.dumps(body).encode()
+
+
+class TestHmacMiddleware(unittest.TestCase):
+    """AC 14-18: middleware tests."""
+
+    def setUp(self):
+        self.app_called = False
+        self.passed_state = None
+
+        async def dummy_app(scope, receive, send):
+            self.app_called = True
+            self.passed_state = scope.get("state", {})
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [[b"content-type", b"application/json"]],
+            })
+            await send({
+                "type": "http.response.body",
+                "body": b'{"ok": true}',
+            })
+
+        self.middleware = HmacAuthMiddleware(dummy_app, secret=SECRET)
+
+    async def _call(self, body, path="/mcp"):
+        """Simulate an ASGI HTTP request through the middleware."""
+        response_started = False
+        response_status = None
+        response_body = b""
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": path,
+            "headers": [
+                [b"content-type", b"application/json"],
+            ],
+            "state": {},
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        events = []
+        async def send(event):
+            events.append(event)
+
+        await self.middleware(scope, receive, send)
+
+        status = None
+        body_out = b""
+        for e in events:
+            if e["type"] == "http.response.start":
+                status = e["status"]
+            elif e["type"] == "http.response.body":
+                body_out += e.get("body", b"")
+        return status, body_out
+
+    # AC 14: timestamp expired → 401 + auth_failed audit
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_ac14_timestamp_expired(self, mock_audit):
+        import asyncio
+        expired_ts = str(int(time.time()) - 600)  # 10 min ago
+        body = _build_jsonrpc_body("search_kb", {"query": "test"},
+                                   meta_overrides={"gateway_timestamp": expired_ts})
+        # Need to re-sign with expired timestamp
+        meta = json.loads(body)["params"]["_meta"]
+        sig = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp=expired_ts, nonce=meta["gateway_nonce"],
+            arguments={"query": "test"},
+        )
+        rpc = json.loads(body)
+        rpc["params"]["_meta"]["gateway_signature"] = sig
+        body = json.dumps(rpc).encode()
+
+        status, resp = asyncio.run(self._call(body))
+        self.assertEqual(status, 401)
+        resp_json = json.loads(resp)
+        self.assertEqual(resp_json["error_code"], "TIMESTAMP_EXPIRED")
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "auth_failed")
+
+    # AC 15: nonce replay → 401 + auth_failed audit
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_ac15_nonce_replay(self, mock_audit):
+        import asyncio
+        nonce = "replay-nonce-001"
+        body = _build_jsonrpc_body("search_kb", {"query": "test"},
+                                   meta_overrides={"gateway_nonce": nonce})
+        # First call should pass
+        status1, _ = asyncio.run(self._call(body))
+        self.assertEqual(status1, 200)
+
+        # Reset for second call
+        self.app_called = False
+        mock_audit.reset_mock()
+        # Rebuild with same nonce but new body (same nonce → replay)
+        body2 = _build_jsonrpc_body("search_kb", {"query": "test2"},
+                                    meta_overrides={"gateway_nonce": nonce})
+        status2, resp2 = asyncio.run(self._call(body2))
+        self.assertEqual(status2, 401)
+        resp_json = json.loads(resp2)
+        self.assertEqual(resp_json["error_code"], "NONCE_REPLAYED")
+
+    # AC 16: signature mismatch → 401 + auth_failed audit
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_ac16_signature_mismatch(self, mock_audit):
+        import asyncio
+        body = _build_jsonrpc_body("search_kb", {"query": "test"})
+        rpc = json.loads(body)
+        rpc["params"]["_meta"]["gateway_signature"] = "invalid-signature"
+        body = json.dumps(rpc).encode()
+
+        status, resp = asyncio.run(self._call(body))
+        self.assertEqual(status, 401)
+        resp_json = json.loads(resp)
+        self.assertEqual(resp_json["error_code"], "SIGNATURE_MISMATCH")
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "auth_failed")
+
+    # AC 17: malformed body → 401 + unknown audit fields
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_ac17_malformed_body(self, mock_audit):
+        import asyncio
+        body = b"not json at all"
+        status, resp = asyncio.run(self._call(body))
+        self.assertEqual(status, 401)
+        mock_audit.assert_called_once()
+        kwargs = mock_audit.call_args.kwargs
+        self.assertEqual(kwargs["im_platform"], "unknown")
+        self.assertEqual(kwargs["im_user_id"], "unknown")
+        self.assertEqual(kwargs["mcp_tool_name"], "unknown")
+        self.assertEqual(kwargs["result_status"], "auth_failed")
+
+    # AC 18: audit write failure tolerance → still 401
+    @patch("app.mcp.auth.write_audit_log_safe", side_effect=Exception("DB down"))
+    def test_ac18_audit_failure_tolerance(self, mock_audit):
+        import asyncio
+        body = _build_jsonrpc_body("search_kb", {"query": "test"})
+        rpc = json.loads(body)
+        rpc["params"]["_meta"]["gateway_signature"] = "bad"
+        body = json.dumps(rpc).encode()
+
+        status, resp = asyncio.run(self._call(body))
+        self.assertEqual(status, 401)
+
+    # AC 24: fail-closed — empty/whitespace HMAC secret → RuntimeError on startup
+    def test_ac24_fail_closed_empty_secret(self):
+        from app.core.config import get_settings
+        with patch.dict(os.environ, {"FEATURE_MCP": "true", "MCP_HMAC_SECRET": ""}):
+            get_settings.cache_clear()
+            s = get_settings()
+            self.assertTrue(s.feature_mcp)
+            self.assertEqual(s.mcp_hmac_secret.strip(), "")
+            # The startup guard is in main.py; here we just verify the config
+            # allows detection. The actual RuntimeError test is integration-level.
+            get_settings.cache_clear()
+
+    def test_ac24_fail_closed_whitespace_secret(self):
+        from app.core.config import get_settings
+        with patch.dict(os.environ, {"FEATURE_MCP": "true", "MCP_HMAC_SECRET": "   "}):
+            get_settings.cache_clear()
+            s = get_settings()
+            self.assertTrue(s.feature_mcp)
+            self.assertEqual(s.mcp_hmac_secret.strip(), "")
+            get_settings.cache_clear()
+
+    # Valid request should pass through to downstream app
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_valid_request_passes(self, mock_audit):
+        import asyncio
+        body = _build_jsonrpc_body("search_kb", {"query": "test"})
+        status, _ = asyncio.run(self._call(body))
+        self.assertEqual(status, 200)
+        self.assertTrue(self.app_called)
+        # mcp_meta should be injected into scope state
+        self.assertIn("mcp_meta", self.passed_state)
+
+    # Non-tools/call methods should pass through without auth
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_non_tools_call_passes_through(self, mock_audit):
+        import asyncio
+        body = json.dumps({
+            "jsonrpc": "2.0", "id": 1,
+            "method": "initialize", "params": {},
+        }).encode()
+        status, _ = asyncio.run(self._call(body))
+        self.assertEqual(status, 200)
+        self.assertTrue(self.app_called)
+        mock_audit.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
