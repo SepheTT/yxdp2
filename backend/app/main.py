@@ -56,6 +56,20 @@ def startup() -> None:
         conn.commit()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
 
+    # MCP integration (feature-gated, fail-closed, idempotent)
+    if get_settings().feature_mcp:
+        if not get_settings().mcp_hmac_secret.strip():
+            raise RuntimeError(
+                "FEATURE_MCP=true but MCP_HMAC_SECRET is empty. "
+                "Refusing to start without HMAC secret (fail-closed). "
+                "Set MCP_HMAC_SECRET or disable FEATURE_MCP."
+            )
+        if not getattr(app.state, "mcp_mounted", False):
+            from app.mcp.server import create_mcp_app
+            app.mount("/mcp", create_mcp_app())
+            app.state.mcp_mounted = True
+            logger.info("MCP endpoint mounted at /mcp")
+
 
 @app.on_event("shutdown")
 def shutdown() -> None:

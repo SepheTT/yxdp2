@@ -36,7 +36,13 @@ def create_general_task(conn: Any, payload: dict) -> dict:
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
     """
-    skill_id = payload["skill_id"]
+    skill_id = payload.get("skill_id")
+    skill_match_method = "explicit"
+
+    if not skill_id:
+        skill_id, skill_match_method = _resolve_general_skill(conn)
+        if not skill_id:
+            raise ValueError("NO_MATCHING_SKILL")
 
     # Gate 1: skill exists
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
@@ -142,6 +148,28 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "duration_ms": row.get("duration_ms"),
         "created_at": row["created_at"],
     }
+
+
+def _resolve_general_skill(conn: Any) -> tuple[Optional[str], str]:
+    """Auto-match: find a general_flexible + published + installed skill.
+
+    Single match: return directly. Multiple: pick most recently updated.
+    Returns (skill_id, "auto") or (None, "auto").
+    """
+    rows = fetch_one(
+        conn,
+        """SELECT s.skill_id FROM skills s
+           JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+           WHERE s.execution_profile = 'general_flexible'
+             AND s.status = 'published'
+             AND si.user_id = 'system' AND si.status = 'active'
+           ORDER BY s.updated_at DESC, s.skill_id DESC
+           LIMIT 1""",
+        (),
+    )
+    if rows:
+        return rows["skill_id"], "auto"
+    return None, "auto"
 
 
 # ─── Background execution ───────────────────────────────────────────

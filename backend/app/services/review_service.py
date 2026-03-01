@@ -1466,10 +1466,14 @@ def list_reviews(
     keyword: Optional[str] = None,
     page: int = 1,
     page_size: int = 20,
+    owner_im_subject: Optional[str] = None,
 ) -> dict:
     where_clauses: list[str] = []
     params: list[str] = []
 
+    if owner_im_subject:
+        where_clauses.append("rr.owner_im_subject = %s")
+        params.append(owner_im_subject)
     if status:
         where_clauses.append("rr.status = %s")
         params.append(status)

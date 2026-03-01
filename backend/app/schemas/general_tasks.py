@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class GeneralTaskRequest(BaseModel):
-    skill_id: str
+    skill_id: Optional[str] = None  # None triggers auto-match in service layer
     input_text: str
     input_files: list[str] = Field(default_factory=list)
     options: dict = Field(default_factory=dict)
