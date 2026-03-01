@@ -1,9 +1,11 @@
-"""MCP Tool Gate tests — AC 1,3,4,6,7,8,9 + AC25 (ok/forbidden/error audit)."""
+"""MCP Tool Gate tests — AC 1,2,3,4,5,6,7,8,9 + AC25 (ok/forbidden/error audit)."""
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -67,6 +69,131 @@ class TestToolGate(unittest.TestCase):
     def test_empty_source_skill(self):
         result = check_tool_gate(tool_name="search_kb", role="reviewer", source_skill="")
         self.assertEqual(result, "UNKNOWN_SOURCE_SKILL")
+
+
+class TestWrapperIntegration(unittest.TestCase):
+    """AC 2, 5, 25: wrapper-level tests for identity + audit."""
+
+    # AC 2: unbound user → IDENTITY_NOT_BOUND
+    @patch("app.mcp.tools.write_audit_log_safe")
+    @patch("app.mcp.tools._get_conn")
+    @patch("app.mcp.tools.resolve_identity", return_value=None)
+    def test_ac2_unbound_user(self, mock_resolve, mock_conn, mock_audit):
+        from app.mcp.tools import mcp_tool_wrapper, mcp_meta_var
+
+        @mcp_tool_wrapper("search_kb")
+        def dummy_tool(conn, identity, **kwargs):
+            return {"result": "ok"}
+
+        # Set contextvar
+        mcp_meta_var.set({
+            "im_platform": "feishu", "im_user_id": "unbound_user",
+            "source_skill": "kb-search", "tool_name": "search_kb",
+        })
+        mock_conn.return_value = MagicMock()
+
+        with self.assertRaises(ValueError) as ctx:
+            asyncio.run(dummy_tool())
+        self.assertIn("IDENTITY_NOT_BOUND", str(ctx.exception))
+
+        # Verify audit was written with forbidden status
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "forbidden")
+        self.assertEqual(mock_audit.call_args.kwargs["error_code"], "IDENTITY_NOT_BOUND")
+
+    # AC 5: audit log completeness — successful call writes ok
+    @patch("app.mcp.tools.write_audit_log_safe")
+    @patch("app.mcp.tools._get_conn")
+    @patch("app.mcp.tools.check_tool_gate", return_value=None)
+    @patch("app.mcp.tools.resolve_identity")
+    def test_ac5_audit_ok(self, mock_resolve, mock_gate, mock_conn, mock_audit):
+        from app.mcp.tools import mcp_tool_wrapper, mcp_meta_var
+        from app.mcp.identity import McpIdentity
+
+        mock_resolve.return_value = McpIdentity(
+            binding_id="b1", im_platform="feishu", im_user_id="u1",
+            platform_user_id="p1", role="reviewer", display_name="Test",
+            im_subject="feishu:u1",
+        )
+
+        @mcp_tool_wrapper("search_kb")
+        def dummy_tool(conn, identity, **kwargs):
+            return {"result": "ok"}
+
+        mcp_meta_var.set({
+            "im_platform": "feishu", "im_user_id": "u1",
+            "source_skill": "kb-search", "tool_name": "search_kb",
+        })
+        mock_conn.return_value = MagicMock()
+
+        asyncio.run(dummy_tool())
+
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "ok")
+        self.assertIsNone(mock_audit.call_args.kwargs["error_code"])
+
+    # AC 25 (partial): forbidden audit path
+    @patch("app.mcp.tools.write_audit_log_safe")
+    @patch("app.mcp.tools._get_conn")
+    @patch("app.mcp.tools.check_tool_gate", return_value="FORBIDDEN")
+    @patch("app.mcp.tools.resolve_identity")
+    def test_ac25_forbidden_audit(self, mock_resolve, mock_gate, mock_conn, mock_audit):
+        from app.mcp.tools import mcp_tool_wrapper, mcp_meta_var
+        from app.mcp.identity import McpIdentity
+
+        mock_resolve.return_value = McpIdentity(
+            binding_id="b1", im_platform="feishu", im_user_id="u1",
+            platform_user_id="p1", role="viewer", display_name="Test",
+            im_subject="feishu:u1",
+        )
+
+        @mcp_tool_wrapper("create_review")
+        def dummy_tool(conn, identity, **kwargs):
+            return {"result": "ok"}
+
+        mcp_meta_var.set({
+            "im_platform": "feishu", "im_user_id": "u1",
+            "source_skill": "review-assistant", "tool_name": "create_review",
+        })
+        mock_conn.return_value = MagicMock()
+
+        with self.assertRaises(ValueError):
+            asyncio.run(dummy_tool())
+
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "forbidden")
+
+    # AC 25 (partial): error audit path
+    @patch("app.mcp.tools.write_audit_log_safe")
+    @patch("app.mcp.tools._get_conn")
+    @patch("app.mcp.tools.check_tool_gate", return_value=None)
+    @patch("app.mcp.tools.resolve_identity")
+    def test_ac25_error_audit(self, mock_resolve, mock_gate, mock_conn, mock_audit):
+        from app.mcp.tools import mcp_tool_wrapper, mcp_meta_var
+        from app.mcp.identity import McpIdentity
+
+        mock_resolve.return_value = McpIdentity(
+            binding_id="b1", im_platform="feishu", im_user_id="u1",
+            platform_user_id="p1", role="reviewer", display_name="Test",
+            im_subject="feishu:u1",
+        )
+
+        @mcp_tool_wrapper("search_kb")
+        def dummy_tool(conn, identity, **kwargs):
+            raise RuntimeError("something broke")
+
+        mcp_meta_var.set({
+            "im_platform": "feishu", "im_user_id": "u1",
+            "source_skill": "kb-search", "tool_name": "search_kb",
+        })
+        mock_conn.return_value = MagicMock()
+
+        with self.assertRaises(RuntimeError):
+            asyncio.run(dummy_tool())
+
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "error")
+        self.assertEqual(mock_audit.call_args.kwargs["error_code"], "RuntimeError")
 
 
 if __name__ == "__main__":
