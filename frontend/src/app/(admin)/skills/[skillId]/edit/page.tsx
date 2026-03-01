@@ -60,6 +60,11 @@ function parseJsonValue<T>(raw: string, fallback: T): T {
   return JSON.parse(value) as T;
 }
 
+const ADMIN_TOKEN_KEY = "admin_token";
+function getAdminToken(): string {
+  return (typeof window !== "undefined" && localStorage.getItem(ADMIN_TOKEN_KEY)) || "";
+}
+
 export default function SkillEditPage(): JSX.Element {
   const { skillId } = useParams<{ skillId: string }>();
   const [draftForm] = Form.useForm<DraftVersionValues>();
@@ -135,7 +140,18 @@ export default function SkillEditPage(): JSX.Element {
       setSkill(skillData);
       setVersions(versionList);
       // Load KB bindings (best-effort, feature may be disabled)
-      listSkillBindings(skillId).then(setBindings).catch(() => {});
+      listSkillBindings(skillId, getAdminToken())
+        .then(setBindings)
+        .catch((err) => {
+          console.error("KB bindings load failed:", err);
+          if (err instanceof Error && /403|401/.test(err.message)) {
+            messageApi.warning("KB 绑定加载失败：鉴权未通过，请检查 Admin Token");
+          } else if (err instanceof Error && /404/.test(err.message)) {
+            // feature disabled, silently skip
+          } else {
+            messageApi.warning("KB 绑定加载失败");
+          }
+        });
 
       const defaultVersion = nextVersionId
         ? versionList.find((item) => item.skill_version_id === nextVersionId)
@@ -252,7 +268,7 @@ export default function SkillEditPage(): JSX.Element {
   async function openBindModal(): Promise<void> {
     setBindModalOpen(true);
     try {
-      const docs = await getSelectableKb(skillId);
+      const docs = await getSelectableKb(skillId, getAdminToken());
       setSelectableDocs(docs);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载可选文档失败");
@@ -266,11 +282,11 @@ export default function SkillEditPage(): JSX.Element {
     }
     setBindingLoading(true);
     try {
-      await bindExistingDoc(skillId, { doc_id: selectedDocId });
+      await bindExistingDoc(skillId, { doc_id: selectedDocId }, getAdminToken());
       messageApi.success("绑定成功");
       setBindModalOpen(false);
       setSelectedDocId("");
-      const updated = await listSkillBindings(skillId);
+      const updated = await listSkillBindings(skillId, getAdminToken());
       setBindings(updated);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "绑定失败");
@@ -281,8 +297,8 @@ export default function SkillEditPage(): JSX.Element {
 
   async function onToggleEnabled(bindingId: string, enabled: boolean): Promise<void> {
     try {
-      await updateKbBinding(skillId, bindingId, { enabled });
-      const updated = await listSkillBindings(skillId);
+      await updateKbBinding(skillId, bindingId, { enabled }, getAdminToken());
+      const updated = await listSkillBindings(skillId, getAdminToken());
       setBindings(updated);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "更新失败");
@@ -291,8 +307,8 @@ export default function SkillEditPage(): JSX.Element {
 
   async function onPriorityChange(bindingId: string, priority: number): Promise<void> {
     try {
-      await updateKbBinding(skillId, bindingId, { priority });
-      const updated = await listSkillBindings(skillId);
+      await updateKbBinding(skillId, bindingId, { priority }, getAdminToken());
+      const updated = await listSkillBindings(skillId, getAdminToken());
       setBindings(updated);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "更新优先级失败");
@@ -301,9 +317,9 @@ export default function SkillEditPage(): JSX.Element {
 
   async function onDeleteBinding(bindingId: string): Promise<void> {
     try {
-      await deleteKbBinding(skillId, bindingId);
+      await deleteKbBinding(skillId, bindingId, getAdminToken());
       messageApi.success("已解绑");
-      const updated = await listSkillBindings(skillId);
+      const updated = await listSkillBindings(skillId, getAdminToken());
       setBindings(updated);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "解绑失败");

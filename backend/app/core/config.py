@@ -207,7 +207,7 @@ def get_settings() -> Settings:
         feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
         feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
-        feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "false").lower() in {"1", "true", "yes", "on"},
+        feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),

@@ -672,41 +672,51 @@ export type KbBindingMutationResult = {
   created_at: string;
 };
 
-export async function getSelectableKb(skillId: string): Promise<KbSelectableDoc[]> {
-  return requestJson<KbSelectableDoc[]>(`/skills/${skillId}/kb-selectable`);
+export async function getSelectableKb(skillId: string, adminToken: string): Promise<KbSelectableDoc[]> {
+  return requestJson<KbSelectableDoc[]>(`/skills/${skillId}/kb-selectable`, {
+    headers: { "X-Admin-Token": adminToken },
+  });
 }
 
-export async function listSkillBindings(skillId: string): Promise<KbBinding[]> {
-  return requestJson<KbBinding[]>(`/skills/${skillId}/kb-bindings`);
+export async function listSkillBindings(skillId: string, adminToken: string): Promise<KbBinding[]> {
+  return requestJson<KbBinding[]>(`/skills/${skillId}/kb-bindings`, {
+    headers: { "X-Admin-Token": adminToken },
+  });
 }
 
 export async function bindExistingDoc(
   skillId: string,
-  payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number }
+  payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number },
+  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/bind`, {
     method: "POST",
     body: JSON.stringify(payload),
+    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function updateKbBinding(
   skillId: string,
   bindingId: string,
-  payload: { enabled?: boolean; priority?: number }
+  payload: { enabled?: boolean; priority?: number },
+  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
     method: "PUT",
     body: JSON.stringify(payload),
+    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function deleteKbBinding(
   skillId: string,
-  bindingId: string
+  bindingId: string,
+  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
     method: "DELETE",
+    headers: { "X-Admin-Token": adminToken },
   });
 }
 

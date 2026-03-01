@@ -913,6 +913,11 @@ def bind_existing_doc(
             (binding_id, skill_id, doc_id, binding_scope, enabled, priority, now),
         )
     except Exception as exc:
+        # Prefer structured exception check (IntegrityError / UniqueViolation)
+        from sqlalchemy.exc import IntegrityError
+        if isinstance(exc, IntegrityError):
+            raise ValueError(f"already_bound: doc {doc_id} already bound to skill {skill_id}") from exc
+        # Fallback: string match for cases where raw psycopg exception leaks through
         exc_str = str(exc).lower()
         if "unique" in exc_str or "duplicate" in exc_str or "uq_bindings_skill_doc" in exc_str:
             raise ValueError(f"already_bound: doc {doc_id} already bound to skill {skill_id}") from exc

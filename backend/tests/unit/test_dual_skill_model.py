@@ -40,7 +40,7 @@ class TestFeatureFlags(unittest.TestCase):
         self.assertFalse(s.feature_skill_profile_router)
         self.assertFalse(s.feature_general_engine)
         self.assertFalse(s.feature_linearrag)
-        self.assertFalse(s.feature_kb_flex_binding)
+        self.assertTrue(s.feature_kb_flex_binding)  # PR-K: default changed to true
         self.assertFalse(s.feature_skill_market)
         self.assertEqual(s.admin_token, "")
         self.assertEqual(s.skill_market_github_sources, "")
