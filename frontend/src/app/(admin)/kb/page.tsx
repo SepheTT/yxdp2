@@ -26,6 +26,11 @@ type BindValues = {
   binding_scope: "global" | "specific_skill";
 };
 
+const ADMIN_TOKEN_KEY = "admin_token";
+function getAdminToken(): string {
+  return (typeof window !== "undefined" && localStorage.getItem(ADMIN_TOKEN_KEY)) || "";
+}
+
 export default function KbPage(): JSX.Element {
   const [uploadForm] = Form.useForm<UploadValues>();
   const [bindForm] = Form.useForm<BindValues>();
@@ -124,7 +129,7 @@ export default function KbPage(): JSX.Element {
       const result = await bindKbDocuments(values.skill_id, {
         document_ids: values.document_ids,
         binding_scope: values.binding_scope
-      });
+      }, getAdminToken());
       messageApi.success(`绑定完成，共 ${result.bound_count} 条`);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "绑定失败");

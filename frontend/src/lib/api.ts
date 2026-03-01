@@ -627,11 +627,17 @@ export async function reindexKbDocument(docId: string): Promise<{
 
 export async function bindKbDocuments(
   skillId: string,
-  payload: { document_ids: string[]; binding_scope: "global" | "specific_skill" }
+  payload: { document_ids: string[]; binding_scope: "global" | "specific_skill" },
+  adminToken?: string
 ): Promise<{ skill_id: string; bound_count: number }> {
+  const headers: Record<string, string> = {};
+  if (adminToken) {
+    headers["X-Admin-Token"] = adminToken;
+  }
   return requestJson<{ skill_id: string; bound_count: number }>(`/skills/${skillId}/kb-bindings`, {
     method: "POST",
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    headers,
   });
 }
 

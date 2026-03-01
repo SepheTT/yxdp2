@@ -144,9 +144,10 @@ export default function SkillEditPage(): JSX.Element {
         .then(setBindings)
         .catch((err) => {
           console.error("KB bindings load failed:", err);
-          if (err instanceof Error && /403|401/.test(err.message)) {
+          const msg = err instanceof Error ? err.message.toLowerCase() : "";
+          if (/admin.token|missing|invalid|forbidden|403|401/.test(msg)) {
             messageApi.warning("KB 绑定加载失败：鉴权未通过，请检查 Admin Token");
-          } else if (err instanceof Error && /404/.test(err.message)) {
+          } else if (/not.found|404|disabled/.test(msg)) {
             // feature disabled, silently skip
           } else {
             messageApi.warning("KB 绑定加载失败");
