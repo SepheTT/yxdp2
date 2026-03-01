@@ -1,0 +1,246 @@
+"""MCP tool definitions — 7 tools with unified precheck + audit wrapper."""
+from __future__ import annotations
+
+import contextvars
+import functools
+import logging
+from typing import Any, Optional
+
+from mcp.server.fastmcp import Context, FastMCP
+
+from app.mcp.acl import check_review_access
+from app.mcp.audit import write_audit_log_safe
+from app.mcp.identity import McpIdentity, resolve_identity
+from app.mcp.tool_gate import check_tool_gate
+
+logger = logging.getLogger(__name__)
+
+# Contextvar set by auth middleware, read by tools
+mcp_meta_var: contextvars.ContextVar[dict] = contextvars.ContextVar("mcp_meta")
+
+
+class McpToolError(Exception):
+    """Raised by precheck to signal a controlled rejection."""
+
+    def __init__(self, result_status: str, error_code: str, message: str = ""):
+        self.result_status = result_status
+        self.error_code = error_code
+        super().__init__(message or error_code)
+
+
+def _get_mcp_context() -> dict:
+    """Get mcp_meta from contextvar (set by auth middleware)."""
+    try:
+        return mcp_meta_var.get()
+    except LookupError:
+        raise McpToolError("error", "MCP_META_MISSING", "No MCP meta in context")
+
+
+def _get_conn():
+    """Get an independent DB connection for tool use."""
+    from app.core.database_pg import get_engine
+    return get_engine().connect()
+
+
+def _mcp_tool_precheck(meta: dict, conn) -> McpIdentity:
+    """Resolve identity + check tool gate. Raises McpToolError on failure."""
+    im_platform = meta.get("im_platform", "unknown")
+    im_user_id = meta.get("im_user_id", "unknown")
+    tool_name = meta.get("tool_name", "unknown")
+    source_skill = meta.get("source_skill")
+
+    # 1. Resolve identity
+    identity = resolve_identity(conn, im_platform=im_platform, im_user_id=im_user_id)
+    if identity is None:
+        raise McpToolError("forbidden", "IDENTITY_NOT_BOUND")
+
+    # 2. Tool gate
+    gate_error = check_tool_gate(
+        tool_name=tool_name, role=identity.role, source_skill=source_skill
+    )
+    if gate_error:
+        raise McpToolError("forbidden", gate_error)
+
+    return identity
+
+
+def mcp_tool_wrapper(tool_name: str):
+    """Decorator factory: binds tool_name via closure, wraps with precheck + audit."""
+    def decorator(tool_func):
+        @functools.wraps(tool_func)
+        async def wrapped(**kwargs) -> Any:
+            audit_params = {
+                "im_platform": "unknown",
+                "im_user_id": "unknown",
+                "mcp_tool_name": tool_name,
+                "source_skill": None,
+                "result_status": "error",
+                "error_code": "WRAPPER_INIT_FAILED",
+            }
+            conn = None
+            try:
+                meta = _get_mcp_context()
+                audit_params.update(
+                    im_platform=meta.get("im_platform", "unknown"),
+                    im_user_id=meta.get("im_user_id", "unknown"),
+                    source_skill=meta.get("source_skill"),
+                )
+                conn = _get_conn()
+                identity = _mcp_tool_precheck(meta, conn)
+                result = tool_func(conn=conn, identity=identity, **kwargs)
+                audit_params.update(result_status="ok", error_code=None)
+                return result
+            except McpToolError as e:
+                audit_params.update(result_status=e.result_status, error_code=e.error_code)
+                raise ValueError(f"[{e.error_code}] {e}")
+            except Exception as e:
+                audit_params.update(result_status="error", error_code=type(e).__name__)
+                raise
+            finally:
+                write_audit_log_safe(**audit_params)
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        return wrapped
+    return decorator
+
+
+def register_tools(mcp: FastMCP) -> None:
+    """Register all 7 MCP tools on the FastMCP instance."""
+
+    @mcp.tool(name="create_review", description="Create a medical review from uploaded case files")
+    @mcp_tool_wrapper("create_review")
+    def create_review(
+        conn, identity: McpIdentity,
+        case_name: str, file_ids: list[str],
+        review_types: list[str],
+        runtime_options: dict | None = None,
+    ) -> dict:
+        from app.schemas.reviews import CreateReviewRequest
+        from app.services.review_service import create_review_with_progress
+        from sqlalchemy import text as sa_text
+
+        payload = CreateReviewRequest(
+            case_name=case_name,
+            file_ids=file_ids,
+            review_types=review_types,
+            runtime_options=runtime_options or {},
+        )
+        run_id, status = create_review_with_progress(conn, payload)
+
+        # Set owner_im_subject for object ACL
+        conn.execute(
+            sa_text("UPDATE review_runs SET owner_im_subject = :owner WHERE run_id = :rid"),
+            {"owner": identity.im_subject, "rid": run_id},
+        )
+        conn.commit()
+
+        return {"run_id": run_id, "status": status}
+
+    @mcp.tool(name="get_review_status", description="Get the status of a review run")
+    @mcp_tool_wrapper("get_review_status")
+    def get_review_status(conn, identity: McpIdentity, run_id: str) -> dict:
+        from sqlalchemy import text as sa_text
+
+        # ACL check
+        acl_error = check_review_access(conn, run_id=run_id, identity=identity)
+        if acl_error:
+            raise McpToolError("forbidden", acl_error)
+
+        row = conn.execute(
+            sa_text("SELECT run_id, status, final_outcome, overall_risk_level, "
+                     "created_at, started_at, ended_at, duration_ms "
+                     "FROM review_runs WHERE run_id = :rid"),
+            {"rid": run_id},
+        ).fetchone()
+        if row is None:
+            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
+        return dict(row._mapping)
+
+    @mcp.tool(name="get_review_report", description="Get the full report of a completed review")
+    @mcp_tool_wrapper("get_review_report")
+    def get_review_report(conn, identity: McpIdentity, run_id: str) -> dict:
+        from app.services.review_service import get_review_detail
+
+        acl_error = check_review_access(conn, run_id=run_id, identity=identity)
+        if acl_error:
+            raise McpToolError("forbidden", acl_error)
+
+        detail = get_review_detail(conn, run_id)
+        if detail is None:
+            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
+        return detail
+
+    @mcp.tool(name="list_reviews", description="List review runs (filtered by owner)")
+    @mcp_tool_wrapper("list_reviews")
+    def list_reviews(
+        conn, identity: McpIdentity,
+        status: str | None = None,
+        review_type: str | None = None,
+        page: int = 1,
+        page_size: int = 10,
+    ) -> dict:
+        from app.services.review_service import list_reviews as svc_list_reviews
+
+        # Non-admin: filter by owner
+        owner_filter = None if identity.role == "admin" else identity.im_subject
+
+        return svc_list_reviews(
+            conn,
+            status=status,
+            review_type=review_type,
+            page=page,
+            page_size=page_size,
+            owner_im_subject=owner_filter,
+        )
+
+    @mcp.tool(name="search_kb", description="Search the knowledge base")
+    @mcp_tool_wrapper("search_kb")
+    def search_kb(
+        conn, identity: McpIdentity,
+        query: str,
+        doc_ids: list[str] | None = None,
+        top_k: int = 10,
+    ) -> list[dict]:
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        results = search_kb_hybrid(query=query, doc_ids=doc_ids or [], top_k=top_k)
+        # Return simplified results
+        return [
+            {
+                "chunk_text": r.get("chunk_text", ""),
+                "doc_title": r.get("doc_title", ""),
+                "score": r.get("score", 0.0),
+            }
+            for r in results
+        ]
+
+    @mcp.tool(name="list_skills", description="List available skills (admin-gated)")
+    @mcp_tool_wrapper("list_skills")
+    def list_skills_tool(conn, identity: McpIdentity) -> list[dict]:
+        from app.services.skill_service import list_skills
+
+        return list_skills(conn)
+
+    @mcp.tool(name="run_general_task", description="Run a general task (auto-match or explicit skill)")
+    @mcp_tool_wrapper("run_general_task")
+    def run_general_task(
+        conn, identity: McpIdentity,
+        input_text: str,
+        skill_id: str | None = None,
+        input_files: list[str] | None = None,
+        options: dict | None = None,
+    ) -> dict:
+        from app.services.general_task_service import create_general_task
+
+        payload = {
+            "input_text": input_text,
+            "input_files": input_files or [],
+            "options": options or {},
+        }
+        if skill_id:
+            payload["skill_id"] = skill_id
+
+        return create_general_task(conn, payload)

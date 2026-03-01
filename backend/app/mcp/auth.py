@@ -172,14 +172,19 @@ class HmacAuthMiddleware:
             # Record nonce
             _nonce_cache[nonce] = time.time() + _NONCE_TTL
 
-            # Inject meta into scope state for downstream tools
-            scope.setdefault("state", {})
-            scope["state"]["mcp_meta"] = {
+            # Inject meta into scope state AND contextvar for downstream tools
+            mcp_meta = {
                 "im_platform": im_platform,
                 "im_user_id": im_user_id,
                 "source_skill": source_skill,
                 "tool_name": mcp_tool_name,
             }
+            scope.setdefault("state", {})
+            scope["state"]["mcp_meta"] = mcp_meta
+
+            # Set contextvar for tool functions (FastMCP doesn't expose ASGI scope)
+            from app.mcp.tools import mcp_meta_var
+            mcp_meta_var.set(mcp_meta)
 
         except Exception:
             # Malformed request — reject
