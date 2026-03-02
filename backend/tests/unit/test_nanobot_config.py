@@ -12,8 +12,8 @@ class TestGetConfigSnapshot(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.patcher = patch("app.services.nanobot_config_service.get_settings")
-        mock_settings = self.patcher.start()
-        mock_settings.return_value.nanobot_config_dir = self.tmpdir
+        self.mock_settings = self.patcher.start()
+        self.mock_settings.return_value.nanobot_config_dir = self.tmpdir
 
     def tearDown(self):
         self.patcher.stop()
@@ -37,14 +37,14 @@ class TestGetConfigSnapshot(unittest.TestCase):
 
     def test_directory_not_found_raises(self):
         from app.services.nanobot_config_service import get_config_snapshot
-        self.patcher.start().return_value.nanobot_config_dir = "/nonexistent/path"
+        self.mock_settings.return_value.nanobot_config_dir = "/nonexistent/path"
         with self.assertRaises(ValueError) as ctx:
             get_config_snapshot()
         self.assertEqual(str(ctx.exception), "CONFIG_DIR_NOT_FOUND")
 
     def test_directory_not_set_raises(self):
         from app.services.nanobot_config_service import get_config_snapshot
-        self.patcher.start().return_value.nanobot_config_dir = ""
+        self.mock_settings.return_value.nanobot_config_dir = ""
         with self.assertRaises(ValueError) as ctx:
             get_config_snapshot()
         self.assertEqual(str(ctx.exception), "CONFIG_DIR_NOT_SET")
