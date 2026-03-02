@@ -52,7 +52,9 @@ class TestNanobotAdminAPI(unittest.TestCase):
             headers={"X-Admin-Token": "test-token"},
         )
         self.assertEqual(resp.status_code, 404)
-        self.assertEqual(resp.json()["detail"]["error_code"], "CONTAINER_NOT_FOUND")
+        body = resp.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(body["error"]["code"], "CONTAINER_NOT_FOUND")
 
     @patch("app.services.nanobot_admin_service.restart_nanobot",
            side_effect=ValueError("RESTART_FAILED"))
@@ -64,7 +66,9 @@ class TestNanobotAdminAPI(unittest.TestCase):
             headers={"X-Admin-Token": "test-token"},
         )
         self.assertEqual(resp.status_code, 502)
-        self.assertEqual(resp.json()["detail"]["error_code"], "RESTART_FAILED")
+        body = resp.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(body["error"]["code"], "RESTART_FAILED")
 
 
 class TestMainAppRouteRegistration(unittest.TestCase):
@@ -97,6 +101,7 @@ class TestMainAppRouteRegistration(unittest.TestCase):
         paths = {r.path for r in app.routes}
         self.assertIn("/api/v1/nanobot/status", paths)
         self.assertIn("/api/v1/nanobot/restart", paths)
+        self.assertIn("/api/v1/nanobot/config", paths)
 
     def test_feature_mcp_false_excludes_nanobot_routes(self):
         """FEATURE_MCP=false → /api/v1/nanobot/* routes absent."""
@@ -104,6 +109,7 @@ class TestMainAppRouteRegistration(unittest.TestCase):
         paths = {r.path for r in app.routes}
         self.assertNotIn("/api/v1/nanobot/status", paths)
         self.assertNotIn("/api/v1/nanobot/restart", paths)
+        self.assertNotIn("/api/v1/nanobot/config", paths)
 
 
 if __name__ == "__main__":

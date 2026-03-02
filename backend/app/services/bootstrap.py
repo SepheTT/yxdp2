@@ -70,3 +70,23 @@ def ensure_seed_data(conn) -> None:
                 now,
             ),
         )
+
+    # Nanobot gateway identity binding (for HMAC proxy fixed identity)
+    # UPSERT: insert or fix stale/inactive record
+    execute(
+        conn,
+        """
+        INSERT INTO im_user_bindings(
+            binding_id, im_platform, im_user_id, platform_user_id,
+            role, display_name, is_active, created_at, updated_at
+        ) VALUES (%s, 'nanobot', 'gateway', 'nanobot-gateway',
+                  'reviewer', 'Nanobot Gateway', true, %s, %s)
+        ON CONFLICT (im_platform, im_user_id) DO UPDATE SET
+            role = 'reviewer',
+            is_active = true,
+            platform_user_id = EXCLUDED.platform_user_id,
+            display_name = EXCLUDED.display_name,
+            updated_at = EXCLUDED.updated_at
+        """,
+        (str(uuid.uuid4()), now, now),
+    )

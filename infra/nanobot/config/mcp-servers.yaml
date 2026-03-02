@@ -1,2 +1,2 @@
 yxdp2:
-  url: http://backend:8000/mcp
+  url: http://hmac-proxy:9000/

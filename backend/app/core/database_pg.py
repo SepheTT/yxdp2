@@ -580,6 +580,22 @@ def init_pg_tables() -> None:
             ON trigraph_edges(doc_id, edge_type, source_id)
         """))
 
+        # MCP: dedup im_user_bindings before adding UNIQUE constraint
+        # Runs every startup; after constraint exists this is a no-op
+        # Priority: active > recently updated > recently created > binding_id tie-break
+        conn.execute(text("""
+            DELETE FROM im_user_bindings
+            WHERE binding_id NOT IN (
+                SELECT DISTINCT ON (im_platform, im_user_id) binding_id
+                FROM im_user_bindings
+                ORDER BY im_platform, im_user_id,
+                         is_active DESC NULLS LAST,
+                         updated_at DESC NULLS LAST,
+                         created_at DESC NULLS LAST,
+                         binding_id DESC
+            )
+        """))
+
         # MCP: im_user_bindings UNIQUE constraint
         conn.execute(text("""
             DO $$ BEGIN

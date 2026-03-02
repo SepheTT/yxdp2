@@ -1001,3 +1001,60 @@ export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {
     })
   );
 }
+
+// --- Nanobot Config ---
+
+export type NanobotConfig = {
+  agent_md: string;
+  mcp_servers_yaml: string;
+  env_vars: Record<string, string>;
+};
+
+export type NanobotStatus = {
+  container_name: string;
+  status: string;
+  running: boolean;
+  started_at: string | null;
+};
+
+export async function getNanobotConfig(adminToken: string): Promise<NanobotConfig> {
+  return requestJson<NanobotConfig>("/nanobot/config", {
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function getNanobotStatus(adminToken: string): Promise<NanobotStatus> {
+  return requestJson<NanobotStatus>("/nanobot/status", {
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function updateNanobotEnv(adminToken: string, key: string, value: string) {
+  return requestJson("/nanobot/config/env", {
+    method: "PUT",
+    headers: { "X-Admin-Token": adminToken },
+    body: JSON.stringify({ key, value }),
+  });
+}
+
+export async function updateNanobotAgent(adminToken: string, content: string) {
+  return requestJson("/nanobot/config/agent", {
+    method: "PUT",
+    headers: { "X-Admin-Token": adminToken },
+    body: JSON.stringify({ content }),
+  });
+}
+
+export async function restartNanobot(adminToken: string) {
+  return requestJson("/nanobot/restart", {
+    method: "POST",
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function reloadNanobotConfig(adminToken: string) {
+  return requestJson("/nanobot/config/reload", {
+    method: "POST",
+    headers: { "X-Admin-Token": adminToken },
+  });
+}

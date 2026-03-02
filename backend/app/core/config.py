@@ -77,6 +77,8 @@ class Settings:
     mcp_hmac_secret: str
     mcp_timestamp_tolerance_sec: int
     nanobot_container_name: str
+    nanobot_config_dir: str
+    im_report_strict_mode: bool
 
 
 def _load_env_file(path: Path) -> None:
@@ -222,4 +224,6 @@ def get_settings() -> Settings:
         mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
         mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),
         nanobot_container_name=os.getenv("NANOBOT_CONTAINER_NAME", "yxdp2-nanobot").strip(),
+        nanobot_config_dir=os.getenv("NANOBOT_CONFIG_DIR", "").strip(),
+        im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
     )
