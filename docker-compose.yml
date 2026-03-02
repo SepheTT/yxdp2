@@ -48,6 +48,7 @@ services:
       STORAGE_ROOT: /data/storage
     volumes:
       - storage_data:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
 
   worker:
@@ -77,6 +78,19 @@ services:
       - backend
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+    restart: unless-stopped
+
+  nanobot:
+    build:
+      context: ./infra/nanobot
+      dockerfile: Dockerfile
+    container_name: yxdp2-nanobot
+    depends_on:
+      - backend
+    env_file:
+      - ./infra/nanobot/config/.env
+    volumes:
+      - ./infra/nanobot/config:/app/config:ro
     restart: unless-stopped
 
 volumes:

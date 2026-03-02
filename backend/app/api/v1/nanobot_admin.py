@@ -1,0 +1,28 @@
+"""Nanobot admin API — container status + restart."""
+from fastapi import APIRouter, Depends, HTTPException
+from app.api.deps import require_admin
+
+router = APIRouter(prefix="/nanobot", tags=["nanobot-admin"])
+
+# 固定错误码映射（不透传 ValueError 文本）
+_ERROR_MAP = {
+    "CONTAINER_NOT_FOUND": ("Container not found", 404),
+    "RESTART_FAILED": ("Failed to restart container", 502),
+}
+
+
+@router.get("/status")
+def nanobot_status(_admin: str = Depends(require_admin)):
+    from app.services.nanobot_admin_service import get_nanobot_status
+    return get_nanobot_status()
+
+
+@router.post("/restart")
+def nanobot_restart(_admin: str = Depends(require_admin)):
+    from app.services.nanobot_admin_service import restart_nanobot
+    try:
+        return restart_nanobot()
+    except ValueError as e:
+        error_code = str(e)
+        message, status = _ERROR_MAP.get(error_code, ("Operation failed", 502))
+        raise HTTPException(status_code=status, detail={"error_code": error_code, "message": message})
