@@ -94,7 +94,10 @@ class TestWrapperIntegration(unittest.TestCase):
 
         with self.assertRaises(ValueError) as ctx:
             asyncio.run(dummy_tool())
-        self.assertIn("IDENTITY_NOT_BOUND", str(ctx.exception))
+        import json as _json
+        err = _json.loads(str(ctx.exception))
+        self.assertEqual(err["error_code"], "IDENTITY_NOT_BOUND")
+        self.assertEqual(err["result_status"], "forbidden")
 
         # Verify audit was written with forbidden status
         mock_audit.assert_called_once()

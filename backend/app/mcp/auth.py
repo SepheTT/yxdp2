@@ -137,6 +137,14 @@ class HmacAuthMiddleware:
 
             # Validate nonce
             nonce = meta.get("gateway_nonce", "")
+            if not nonce:
+                await self._reject(
+                    send, "NONCE_MISSING",
+                    im_platform=im_platform, im_user_id=im_user_id,
+                    mcp_tool_name=mcp_tool_name, source_skill=source_skill,
+                    params_hash=hashlib.sha256(body).hexdigest(),
+                )
+                return
             _cleanup_nonces()
             if nonce in _nonce_cache:
                 await self._reject(

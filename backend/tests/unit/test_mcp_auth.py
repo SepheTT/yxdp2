@@ -270,6 +270,31 @@ class TestHmacMiddleware(unittest.TestCase):
         # mcp_meta should be injected into scope state
         self.assertIn("mcp_meta", self.passed_state)
 
+    # P2 fix: empty nonce → 401 NONCE_MISSING
+    @patch("app.mcp.auth.write_audit_log_safe")
+    def test_empty_nonce_rejected(self, mock_audit):
+        import asyncio
+        body = _build_jsonrpc_body("search_kb", {"query": "test"},
+                                   meta_overrides={"gateway_nonce": ""})
+        # Re-sign with empty nonce
+        rpc = json.loads(body)
+        meta = rpc["params"]["_meta"]
+        sig = compute_signature(
+            secret=SECRET, tool_name="search_kb",
+            im_platform="feishu", im_user_id="u1",
+            source_skill="kb-search", timestamp=meta["gateway_timestamp"],
+            nonce="", arguments={"query": "test"},
+        )
+        rpc["params"]["_meta"]["gateway_signature"] = sig
+        body = json.dumps(rpc).encode()
+
+        status, resp = asyncio.run(self._call(body))
+        self.assertEqual(status, 401)
+        resp_json = json.loads(resp)
+        self.assertEqual(resp_json["error_code"], "NONCE_MISSING")
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["result_status"], "auth_failed")
+
     # Non-tools/call methods should pass through without auth
     @patch("app.mcp.auth.write_audit_log_safe")
     def test_non_tools_call_passes_through(self, mock_audit):

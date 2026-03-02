@@ -3,18 +3,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import text
-
 from app.mcp.identity import McpIdentity
 
 
 def fetch_one(conn, run_id: str) -> Optional[dict]:
-    """Fetch review run with owner info."""
+    """Fetch review run with owner info (psycopg %s style)."""
     row = conn.execute(
-        text("SELECT run_id, owner_im_subject FROM review_runs WHERE run_id = :run_id"),
-        {"run_id": run_id},
+        "SELECT run_id, owner_im_subject FROM review_runs WHERE run_id = %s",
+        (run_id,),
     ).fetchone()
-    return dict(row._mapping) if row else None
+    return dict(row) if row else None
 
 
 def check_review_access(conn, *, run_id: str, identity: McpIdentity) -> Optional[str]:

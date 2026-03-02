@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import json
 import logging
 from typing import Any, Optional
 
@@ -37,9 +38,16 @@ def _get_mcp_context() -> dict:
 
 
 def _get_conn():
-    """Get an independent DB connection for tool use."""
-    from app.core.database_pg import get_engine
-    return get_engine().connect()
+    """Get a psycopg connection from the pool (same type as service layer).
+
+    Services use psycopg.Connection + %s placeholders (database.py),
+    NOT SQLAlchemy engine.connect(). Must match to avoid ObjectNotExecutableError.
+    """
+    from app.core.database import get_pool
+    from psycopg.rows import dict_row
+    conn = get_pool().getconn()
+    conn.row_factory = dict_row
+    return conn
 
 
 def _mcp_tool_precheck(meta: dict, conn) -> McpIdentity:
@@ -92,7 +100,13 @@ def mcp_tool_wrapper(tool_name: str):
                 return result
             except McpToolError as e:
                 audit_params.update(result_status=e.result_status, error_code=e.error_code)
-                raise ValueError(f"[{e.error_code}] {e}")
+                # Structured JSON so nanobot gateway can parse error_code
+                # FastMCP catches ValueError → CallToolResult(isError=True, content=str)
+                raise ValueError(json.dumps({
+                    "error_code": e.error_code,
+                    "result_status": e.result_status,
+                    "message": str(e),
+                }))
             except Exception as e:
                 audit_params.update(result_status="error", error_code=type(e).__name__)
                 raise
@@ -100,7 +114,8 @@ def mcp_tool_wrapper(tool_name: str):
                 write_audit_log_safe(**audit_params)
                 if conn is not None:
                     try:
-                        conn.close()
+                        from app.core.database import get_pool
+                        get_pool().putconn(conn)
                     except Exception:
                         pass
         return wrapped
@@ -116,24 +131,25 @@ def register_tools(mcp: FastMCP) -> None:
         conn, identity: McpIdentity,
         case_name: str, file_ids: list[str],
         review_types: list[str],
+        patient_id_masked: str = "IM_ANONYMOUS",
         runtime_options: dict | None = None,
     ) -> dict:
         from app.schemas.reviews import CreateReviewRequest
         from app.services.review_service import create_review_with_progress
-        from sqlalchemy import text as sa_text
 
         payload = CreateReviewRequest(
             case_name=case_name,
+            patient_id_masked=patient_id_masked,
             file_ids=file_ids,
             review_types=review_types,
             runtime_options=runtime_options or {},
         )
         run_id, status = create_review_with_progress(conn, payload)
 
-        # Set owner_im_subject for object ACL
+        # Set owner_im_subject for object ACL (psycopg %s style)
         conn.execute(
-            sa_text("UPDATE review_runs SET owner_im_subject = :owner WHERE run_id = :rid"),
-            {"owner": identity.im_subject, "rid": run_id},
+            "UPDATE review_runs SET owner_im_subject = %s WHERE run_id = %s",
+            (identity.im_subject, run_id),
         )
         conn.commit()
 
@@ -142,22 +158,23 @@ def register_tools(mcp: FastMCP) -> None:
     @mcp.tool(name="get_review_status", description="Get the status of a review run")
     @mcp_tool_wrapper("get_review_status")
     def get_review_status(conn, identity: McpIdentity, run_id: str) -> dict:
-        from sqlalchemy import text as sa_text
+        from app.core.database import fetch_one
 
         # ACL check
         acl_error = check_review_access(conn, run_id=run_id, identity=identity)
         if acl_error:
             raise McpToolError("forbidden", acl_error)
 
-        row = conn.execute(
-            sa_text("SELECT run_id, status, final_outcome, overall_risk_level, "
-                     "created_at, started_at, ended_at, duration_ms "
-                     "FROM review_runs WHERE run_id = :rid"),
-            {"rid": run_id},
-        ).fetchone()
+        row = fetch_one(
+            conn,
+            "SELECT run_id, status, final_outcome, overall_risk_level, "
+            "created_at, started_at, ended_at, duration_ms "
+            "FROM review_runs WHERE run_id = %s",
+            (run_id,),
+        )
         if row is None:
             raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-        return dict(row._mapping)
+        return row
 
     @mcp.tool(name="get_review_report", description="Get the full report of a completed review")
     @mcp_tool_wrapper("get_review_report")
