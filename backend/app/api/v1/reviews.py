@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.deps import get_db
+from app.api.deps import get_db, require_admin
 from app.core.config import get_settings
 from app.core.database import fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
@@ -145,6 +145,7 @@ def get_review_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
+    _admin=Depends(require_admin),
 ):
     result = list_reviews(
         conn,
@@ -160,7 +161,7 @@ def get_review_jobs(
 
 
 @router.get("/{run_id}")
-def get_review_job_detail(run_id: str, conn=Depends(get_db)):
+def get_review_job_detail(run_id: str, conn=Depends(get_db), _admin=Depends(require_admin)):
     detail = get_review_detail(conn, run_id)
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
@@ -168,7 +169,7 @@ def get_review_job_detail(run_id: str, conn=Depends(get_db)):
 
 
 @router.get("/{run_id}/export")
-def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db)):
+def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db), _admin=Depends(require_admin)):
     try:
         text, content_type = export_report(conn, run_id, format)
     except ValueError as exc:

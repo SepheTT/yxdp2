@@ -370,6 +370,12 @@ function withQuery(path: string, query?: Record<string, string | number | undefi
   return encoded ? `${path}?${encoded}` : path;
 }
 
+function adminHeaders(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const token = localStorage.getItem("admin_token");
+  return token ? { "X-Admin-Token": token } : {};
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -450,12 +456,15 @@ export async function listReviews(query: ReviewQuery): Promise<ReviewListRespons
       keyword: query.keyword,
       page: query.page ?? 1,
       page_size: query.page_size ?? 20
-    })
+    }),
+    { headers: adminHeaders() },
   );
 }
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
-  return requestJson<ReviewDetail>(`/reviews/${runId}`);
+  return requestJson<ReviewDetail>(`/reviews/${runId}`, {
+    headers: adminHeaders(),
+  });
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
@@ -466,7 +475,9 @@ export async function retryReview(runId: string, reason = "manual_retry"): Promi
 }
 
 export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
-  const response = await fetch(`${API_BASE}/reviews/${runId}/export?format=${format}`);
+  const response = await fetch(`${API_BASE}/reviews/${runId}/export?format=${format}`, {
+    headers: adminHeaders(),
+  });
   if (!response.ok) {
     throw new Error(`download failed: ${response.status}`);
   }

@@ -194,6 +194,79 @@ def mcp_tool_wrapper(tool_name: str):
     return decorator
 
 
+import re as _re
+
+# Patterns that may leak PII or internal details in error/warning messages
+_REDACT_PATTERNS: list[tuple[_re.Pattern, str]] = [
+    # Chinese ID card numbers (18 digits, last may be X) — before phone to avoid partial match
+    (_re.compile(r"\d{17}[\dXx]"), "[证件号]"),
+    # Chinese mobile phone numbers (13x-19x, 11 digits)
+    (_re.compile(r"1[3-9]\d{9}"), "[手机号]"),
+    # File system paths (Unix or Windows)
+    (_re.compile(r"(?:/[\w.-]+){3,}|[A-Z]:\\(?:[\w.-]+\\){2,}[\w.-]*"), "[路径]"),
+    # Chinese names (2-4 chars preceded by common context like 患者/姓名)
+    (_re.compile(r"(?:患者|姓名|病人)[：:\s]*[\u4e00-\u9fff]{2,4}"), "[患者信息]"),
+]
+
+
+def _sanitize_messages(values: object, max_items: int = 3, max_len: int = 120) -> list[str]:
+    """Best-effort sanitize for IM channel: cap count/length, redact PII, normalize."""
+    if values is None:
+        src: list = []
+    elif isinstance(values, (list, tuple, set)):
+        src = list(values)
+    elif isinstance(values, str):
+        src = [values]
+    else:
+        src = [values]
+    out: list[str] = []
+    for item in src[:max_items]:
+        text = " ".join(str(item).split())
+        for pattern, replacement in _REDACT_PATTERNS:
+            text = pattern.sub(replacement, text)
+        if len(text) > max_len:
+            text = text[:max_len] + "..."
+        out.append(text)
+    return out
+
+
+def _strict_mode_summary(detail: dict) -> dict:
+    """Strip sensitive findings/evidence/summary for IM channel safety."""
+    return {
+        "status": detail["status"],
+        "final_outcome": detail.get("final_outcome"),
+        "overall_risk_level": detail.get("overall_risk_level"),
+        "finding_count": len(detail.get("findings", [])),
+        "errors": _sanitize_messages(detail.get("errors", [])),
+        "warnings": _sanitize_messages(detail.get("warnings", [])),
+        "strict_mode": True,
+        "strict_mode_hint": "完整报告请在受控 Web 端查看（需登录/鉴权）",
+    }
+
+
+def get_review_report_core(conn, identity: McpIdentity, run_id: str) -> dict:
+    """Core logic of get_review_report — extracted for testability.
+
+    Used by both the MCP tool and integration tests so the branching logic
+    is tested through the real code path, not hand-written if/else.
+    """
+    from app.services.review_service import get_review_detail
+    from app.core.config import get_settings
+
+    acl_error = check_review_access(conn, run_id=run_id, identity=identity)
+    if acl_error:
+        raise McpToolError("forbidden", acl_error)
+
+    detail = get_review_detail(conn, run_id)
+    if detail is None:
+        raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
+
+    settings = get_settings()
+    if settings.im_report_strict_mode:
+        return _strict_mode_summary(detail)
+    return detail
+
+
 def register_tools(mcp: FastMCP) -> None:
     """Register all 7 MCP tools on the FastMCP instance."""
 
@@ -254,16 +327,7 @@ def register_tools(mcp: FastMCP) -> None:
     @mcp.tool(name="get_review_report", description="Get the full report of a completed review")
     @mcp_tool_wrapper("get_review_report")
     def get_review_report(conn, identity: McpIdentity, run_id: str) -> dict:
-        from app.services.review_service import get_review_detail
-
-        acl_error = check_review_access(conn, run_id=run_id, identity=identity)
-        if acl_error:
-            raise McpToolError("forbidden", acl_error)
-
-        detail = get_review_detail(conn, run_id)
-        if detail is None:
-            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-        return detail
+        return get_review_report_core(conn, identity, run_id)
 
     @mcp.tool(name="list_reviews", description="List review runs (filtered by owner)")
     @mcp_tool_wrapper("list_reviews")
