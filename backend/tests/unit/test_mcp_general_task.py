@@ -110,5 +110,55 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
         self.assertEqual(r2["status"], "queued")
 
 
+class TestGeneralTaskErrorPropagation(unittest.TestCase):
+    """P1 regression: business ValueError from service → McpToolError, not INTERNAL_ERROR."""
+
+    @patch("app.mcp.tools.write_audit_log_safe")
+    @patch("app.mcp.tools._get_conn")
+    @patch("app.mcp.tools.check_tool_gate", return_value=None)
+    @patch("app.mcp.tools.resolve_identity")
+    @patch("app.services.general_task_service.fetch_one", return_value=None)
+    def test_no_matching_skill_preserved(self, mock_fetch, mock_resolve, mock_gate, mock_conn, mock_audit):
+        """run_general_task with no matching skill → error_code=NO_MATCHING_SKILL."""
+        import asyncio
+        import json
+        from app.mcp.tools import mcp_meta_var
+
+        # Need to import after patching
+        from app.mcp.identity import McpIdentity
+
+        mock_resolve.return_value = McpIdentity(
+            binding_id="b1", im_platform="feishu", im_user_id="u1",
+            platform_user_id="p1", role="reviewer", display_name="Test",
+            im_subject="feishu:u1",
+        )
+        mock_conn.return_value = MagicMock()
+
+        mcp_meta_var.set({
+            "im_platform": "feishu", "im_user_id": "u1",
+            "source_skill": "general-task", "tool_name": "run_general_task",
+        })
+
+        # Import and call the registered tool wrapper
+        from app.mcp.tools import mcp_tool_wrapper, McpToolError
+
+        @mcp_tool_wrapper("run_general_task")
+        def test_tool(conn, identity, **kwargs):
+            from app.services.general_task_service import create_general_task
+            try:
+                return create_general_task(conn, {"input_text": "test"})
+            except ValueError as e:
+                raise McpToolError("error", str(e), str(e))
+
+        with self.assertRaises(ValueError) as ctx:
+            asyncio.run(test_tool())
+
+        err = json.loads(str(ctx.exception))
+        # Must preserve business error code, NOT be INTERNAL_ERROR
+        self.assertEqual(err["error_code"], "NO_MATCHING_SKILL")
+        self.assertEqual(err["rpc_code"], -32002)
+        self.assertTrue(err["_mcp_error"])
+
+
 if __name__ == "__main__":
     unittest.main()

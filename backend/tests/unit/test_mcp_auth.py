@@ -378,8 +378,8 @@ class TestResponseRewriting(unittest.TestCase):
         rewritten = _try_rewrite_tool_error(resp_body, rpc_id=1)
         self.assertEqual(rewritten, resp_body)
 
-    def test_no_rewrite_for_non_mcp_error(self):
-        """ToolError without _mcp_error marker passes through unchanged."""
+    def test_non_mcp_error_fallback_rewrite(self):
+        """ToolError without _mcp_error marker → fallback to generic -32002."""
         resp_body = json.dumps({
             "jsonrpc": "2.0",
             "id": 1,
@@ -390,7 +390,12 @@ class TestResponseRewriting(unittest.TestCase):
         }).encode()
 
         rewritten = _try_rewrite_tool_error(resp_body, rpc_id=1)
-        self.assertEqual(rewritten, resp_body)
+        result = json.loads(rewritten)
+        self.assertIn("error", result)
+        self.assertNotIn("result", result)
+        self.assertEqual(result["error"]["code"], -32002)
+        self.assertEqual(result["error"]["data"]["error_code"], "INTERNAL_ERROR")
+        self.assertEqual(result["id"], 1)
 
     def test_rewrite_via_middleware_integration(self):
         """Full middleware: tool error response is rewritten to JSON-RPC error."""

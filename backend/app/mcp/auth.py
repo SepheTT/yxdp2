@@ -75,25 +75,39 @@ def _try_rewrite_tool_error(resp_body: bytes, rpc_id: Any) -> bytes:
 
         error_text = content[0].get("text", "") if isinstance(content[0], dict) else ""
 
-        # Find our JSON marker within the ToolError wrapper text
+        # Try to find our JSON marker within the ToolError wrapper text
         json_start = error_text.find("{")
-        if json_start == -1:
-            return resp_body
+        if json_start != -1:
+            try:
+                error_data = json.loads(error_text[json_start:])
+                if error_data.get("_mcp_error"):
+                    # Our structured error — rewrite with specific codes
+                    return json.dumps({
+                        "jsonrpc": "2.0",
+                        "id": rpc_id,
+                        "error": {
+                            "code": error_data["rpc_code"],
+                            "message": error_data.get("message", error_data["error_code"]),
+                            "data": {
+                                "error_code": error_data["error_code"],
+                                "result_status": error_data.get("result_status"),
+                            },
+                        },
+                    }).encode()
+            except (json.JSONDecodeError, KeyError):
+                pass
 
-        error_data = json.loads(error_text[json_start:])
-        if not error_data.get("_mcp_error"):
-            return resp_body
-
-        # Rewrite to canonical JSON-RPC error
+        # Fallback: isError=True but no _mcp_error marker (e.g. FastMCP validation
+        # errors, unknown tool, etc.) → generic -32002 INTERNAL_ERROR
         return json.dumps({
             "jsonrpc": "2.0",
             "id": rpc_id,
             "error": {
-                "code": error_data["rpc_code"],
-                "message": error_data.get("message", error_data["error_code"]),
+                "code": -32002,
+                "message": "Internal server error",
                 "data": {
-                    "error_code": error_data["error_code"],
-                    "result_status": error_data.get("result_status"),
+                    "error_code": "INTERNAL_ERROR",
+                    "result_status": "error",
                 },
             },
         }).encode()

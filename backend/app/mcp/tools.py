@@ -166,7 +166,10 @@ def register_tools(mcp: FastMCP) -> None:
             review_types=review_types,
             runtime_options=runtime_options or {},
         )
-        run_id, status = create_review_with_progress(conn, payload)
+        try:
+            run_id, status = create_review_with_progress(conn, payload)
+        except ValueError as e:
+            raise McpToolError("error", str(e), str(e))
 
         # Set owner_im_subject for object ACL (psycopg %s style)
         conn.execute(
@@ -282,4 +285,9 @@ def register_tools(mcp: FastMCP) -> None:
         if skill_id:
             payload["skill_id"] = skill_id
 
-        return create_general_task(conn, payload)
+        try:
+            return create_general_task(conn, payload)
+        except ValueError as e:
+            # Service raises ValueError for business validation failures
+            # (NO_MATCHING_SKILL, skill not found, not published, etc.)
+            raise McpToolError("error", str(e), str(e))
