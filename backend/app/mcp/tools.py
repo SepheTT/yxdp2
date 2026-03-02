@@ -85,7 +85,9 @@ def _map_service_error(exc: ValueError) -> McpToolError:
     for prefix, code in _SERVICE_ERROR_MAP:
         if msg.startswith(prefix) or msg == prefix:
             return McpToolError("error", code, msg)
-    return McpToolError("error", "BUSINESS_ERROR", msg)
+    # Unmapped: log original for debugging but don't expose to client
+    logger.warning("Unmapped service ValueError (falling back to BUSINESS_ERROR): %s", msg)
+    return McpToolError("error", "BUSINESS_ERROR", "Business rule violation")
 
 
 def _get_mcp_context() -> dict:

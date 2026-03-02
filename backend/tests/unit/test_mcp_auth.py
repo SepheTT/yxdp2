@@ -98,7 +98,8 @@ class TestHmacMiddleware(unittest.TestCase):
     def setUp(self):
         # Force local nonce cache (no Redis dependency in unit tests)
         import app.mcp.auth as _auth_mod
-        _auth_mod._redis_client = False
+        _auth_mod._redis_client = None
+        _auth_mod._redis_fail_time = time.time() + 9999  # skip Redis retry
         _auth_mod._nonce_cache_local.clear()
 
         self.app_called = False
@@ -471,6 +472,118 @@ class TestResponseRewriting(unittest.TestCase):
         self.assertIn("error", result)
         self.assertEqual(result["error"]["code"], -32001)
         self.assertEqual(result["error"]["data"]["error_code"], "FORBIDDEN")
+
+
+class TestRedisNonceStore(unittest.TestCase):
+    """P2 fix: Redis nonce path + retry-after-failure behavior."""
+
+    def setUp(self):
+        import app.mcp.auth as _auth_mod
+        self._mod = _auth_mod
+        # Reset state
+        _auth_mod._redis_client = None
+        _auth_mod._redis_fail_time = 0
+        _auth_mod._nonce_cache_local.clear()
+
+    def tearDown(self):
+        # Always reset to local-only for other tests
+        self._mod._redis_client = None
+        self._mod._redis_fail_time = 0
+
+    def test_redis_setnx_fresh_nonce(self):
+        """Redis available: fresh nonce → True (recorded via SETNX)."""
+        mock_redis = MagicMock()
+        mock_redis.ping.return_value = True
+        mock_redis.set.return_value = True  # SETNX success
+        self._mod._redis_client = mock_redis
+
+        from app.mcp.auth import _check_and_record_nonce
+        result = _check_and_record_nonce("nonce-fresh")
+        self.assertTrue(result)
+        mock_redis.set.assert_called_once_with(
+            "mcp:nonce:nonce-fresh", "1", nx=True, ex=300,
+        )
+
+    def test_redis_setnx_replayed_nonce(self):
+        """Redis available: replayed nonce → False (SETNX returns False)."""
+        mock_redis = MagicMock()
+        mock_redis.ping.return_value = True
+        mock_redis.set.return_value = False  # already exists
+        self._mod._redis_client = mock_redis
+
+        from app.mcp.auth import _check_and_record_nonce
+        result = _check_and_record_nonce("nonce-replay")
+        self.assertFalse(result)
+
+    def test_redis_exception_falls_back_to_local(self):
+        """Redis raises during SET → falls back to local cache (still works)."""
+        mock_redis = MagicMock()
+        mock_redis.ping.return_value = True
+        mock_redis.set.side_effect = ConnectionError("Redis gone")
+        self._mod._redis_client = mock_redis
+
+        from app.mcp.auth import _check_and_record_nonce
+        # First call: Redis fails, local cache accepts
+        result = _check_and_record_nonce("nonce-fallback")
+        self.assertTrue(result)
+        # Second call: local cache catches replay
+        result2 = _check_and_record_nonce("nonce-fallback")
+        self.assertFalse(result2)
+
+    def test_redis_retry_after_backoff(self):
+        """After Redis failure, _get_redis retries after backoff interval."""
+        from app.mcp.auth import _get_redis, _REDIS_RETRY_INTERVAL
+
+        # Simulate recent failure (within backoff window)
+        self._mod._redis_client = None
+        self._mod._redis_fail_time = time.monotonic()  # just failed
+        result = _get_redis()
+        self.assertIsNone(result)  # should not retry yet
+
+        # Simulate backoff expired — mock Redis import to raise so we can
+        # confirm _get_redis actually attempted reconnection
+        self._mod._redis_fail_time = time.monotonic() - _REDIS_RETRY_INTERVAL - 1
+        fail_time_before = self._mod._redis_fail_time
+        mock_redis_mod = MagicMock()
+        mock_redis_mod.Redis.from_url.return_value.ping.side_effect = ConnectionError("down")
+        with patch.dict("sys.modules", {"redis": mock_redis_mod}):
+            result = _get_redis()
+        # Connection failed, but it DID retry (fail_time updated)
+        self.assertIsNone(result)
+        self.assertGreater(self._mod._redis_fail_time, fail_time_before)
+
+    def test_redis_reconnect_after_disconnect(self):
+        """Connected Redis that loses connection → cleared and retried later."""
+        mock_redis = MagicMock()
+        mock_redis.ping.side_effect = ConnectionError("lost")
+        self._mod._redis_client = mock_redis
+
+        from app.mcp.auth import _get_redis
+        result = _get_redis()
+        self.assertIsNone(result)
+        self.assertIsNone(self._mod._redis_client)  # cleared
+        self.assertGreater(self._mod._redis_fail_time, 0)  # backoff set
+
+
+class TestUnmappedErrorSanitization(unittest.TestCase):
+    """P2 fix: unmapped ValueError doesn't leak original message."""
+
+    def test_unmapped_error_generic_message(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("internal SQL: column xyz not found"))
+        self.assertEqual(err.error_code, "BUSINESS_ERROR")
+        # Original message NOT exposed
+        self.assertNotIn("SQL", str(err))
+        self.assertNotIn("xyz", str(err))
+        self.assertEqual(str(err), "Business rule violation")
+
+    def test_mapped_error_preserves_message(self):
+        """Mapped errors still keep original message for debugging."""
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill not found: sk-abc-123"))
+        self.assertEqual(err.error_code, "SKILL_NOT_FOUND")
+        # Mapped errors preserve message (useful for debugging skill ID)
+        self.assertIn("sk-abc-123", str(err))
 
 
 if __name__ == "__main__":

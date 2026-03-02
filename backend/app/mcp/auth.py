@@ -18,32 +18,47 @@ logger = logging.getLogger(__name__)
 
 _NONCE_TTL = 300  # 5 minutes
 _NONCE_KEY_PREFIX = "mcp:nonce:"
+_REDIS_RETRY_INTERVAL = 30  # seconds before retrying Redis after failure
 
 # Fallback in-process cache when Redis is unavailable
 _nonce_cache_local: dict[str, float] = {}
 
-# Lazy-initialized Redis client (None = not yet attempted, False = unavailable)
+# Lazy-initialized Redis client (None = not yet attempted)
 _redis_client: Any = None
+_redis_fail_time: float = 0  # monotonic timestamp of last failure
 
 
 def _get_redis():
-    """Lazy-init Redis client. Returns client or None if unavailable."""
-    global _redis_client
-    if _redis_client is False:
-        return None
+    """Lazy-init Redis client. Returns client or None if unavailable.
+
+    On failure, backs off for _REDIS_RETRY_INTERVAL seconds before retrying,
+    so a transient Redis outage doesn't permanently degrade the process.
+    """
+    global _redis_client, _redis_fail_time
     if _redis_client is not None:
-        return _redis_client
+        try:
+            _redis_client.ping()
+            return _redis_client
+        except Exception:
+            logger.warning("MCP nonce store: Redis connection lost, will retry")
+            _redis_client = None
+            _redis_fail_time = time.monotonic()
+            return None
+    # Back off after recent failure
+    if _redis_fail_time and (time.monotonic() - _redis_fail_time) < _REDIS_RETRY_INTERVAL:
+        return None
     try:
-        import redis
+        import redis as redis_lib
         from app.core.config import get_settings
         url = get_settings().redis_url
-        client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=1)
+        client = redis_lib.Redis.from_url(url, decode_responses=True, socket_timeout=1)
         client.ping()
         _redis_client = client
+        _redis_fail_time = 0
         logger.info("MCP nonce store: Redis connected (%s)", url)
         return client
     except Exception:
-        _redis_client = False
+        _redis_fail_time = time.monotonic()
         logger.warning("MCP nonce store: Redis unavailable, falling back to in-process cache")
         return None
 

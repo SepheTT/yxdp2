@@ -150,6 +150,9 @@ class TestServiceErrorMapping(unittest.TestCase):
         from app.mcp.tools import _map_service_error
         err = _map_service_error(ValueError("something completely unexpected"))
         self.assertEqual(err.error_code, "BUSINESS_ERROR")
+        # Original message NOT exposed to client
+        self.assertNotIn("completely unexpected", str(err))
+        self.assertEqual(str(err), "Business rule violation")
 
     # review_service mappings
     def test_review_types_empty(self):
