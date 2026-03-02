@@ -110,8 +110,51 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
         self.assertEqual(r2["status"], "queued")
 
 
+class TestServiceErrorMapping(unittest.TestCase):
+    """_map_service_error produces stable enum error_code, not raw message."""
+
+    def test_no_matching_skill(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("NO_MATCHING_SKILL"))
+        self.assertEqual(err.error_code, "NO_MATCHING_SKILL")
+        self.assertEqual(err.result_status, "error")
+
+    def test_skill_not_found_with_dynamic_id(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill not found: sk-abc-123"))
+        self.assertEqual(err.error_code, "SKILL_NOT_FOUND")
+        # Original message preserved for debugging
+        self.assertIn("sk-abc-123", str(err))
+
+    def test_skill_not_published(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill is not published"))
+        self.assertEqual(err.error_code, "SKILL_NOT_PUBLISHED")
+
+    def test_skill_not_installed(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill not installed"))
+        self.assertEqual(err.error_code, "SKILL_NOT_INSTALLED")
+
+    def test_skill_no_version(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill has no published version"))
+        self.assertEqual(err.error_code, "SKILL_NO_VERSION")
+
+    def test_profile_mismatch(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("skill is not a general_flexible skill"))
+        self.assertEqual(err.error_code, "SKILL_PROFILE_MISMATCH")
+
+    def test_unknown_error_fallback(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("something completely unexpected"))
+        self.assertEqual(err.error_code, "BUSINESS_ERROR")
+        self.assertIn("something completely unexpected", str(err))
+
+
 class TestGeneralTaskErrorPropagation(unittest.TestCase):
-    """P1 regression: business ValueError from service → McpToolError, not INTERNAL_ERROR."""
+    """E2E: business ValueError from service → stable error_code via _map_service_error."""
 
     @patch("app.mcp.tools.write_audit_log_safe")
     @patch("app.mcp.tools._get_conn")
@@ -122,9 +165,8 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
         """run_general_task with no matching skill → error_code=NO_MATCHING_SKILL."""
         import asyncio
         import json
-        from app.mcp.tools import mcp_meta_var
+        from app.mcp.tools import mcp_meta_var, _map_service_error
 
-        # Need to import after patching
         from app.mcp.identity import McpIdentity
 
         mock_resolve.return_value = McpIdentity(
@@ -139,8 +181,7 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
             "source_skill": "general-task", "tool_name": "run_general_task",
         })
 
-        # Import and call the registered tool wrapper
-        from app.mcp.tools import mcp_tool_wrapper, McpToolError
+        from app.mcp.tools import mcp_tool_wrapper
 
         @mcp_tool_wrapper("run_general_task")
         def test_tool(conn, identity, **kwargs):
@@ -148,13 +189,12 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
             try:
                 return create_general_task(conn, {"input_text": "test"})
             except ValueError as e:
-                raise McpToolError("error", str(e), str(e))
+                raise _map_service_error(e)
 
         with self.assertRaises(ValueError) as ctx:
             asyncio.run(test_tool())
 
         err = json.loads(str(ctx.exception))
-        # Must preserve business error code, NOT be INTERNAL_ERROR
         self.assertEqual(err["error_code"], "NO_MATCHING_SKILL")
         self.assertEqual(err["rpc_code"], -32002)
         self.assertTrue(err["_mcp_error"])

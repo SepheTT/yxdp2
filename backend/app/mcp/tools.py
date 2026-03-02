@@ -40,6 +40,34 @@ class McpToolError(Exception):
         super().__init__(message or error_code)
 
 
+# Maps service-layer ValueError messages to stable MCP error codes.
+# Key: prefix of the ValueError message; Value: fixed error_code enum.
+# Order matters: first match wins. More specific prefixes before general ones.
+_SERVICE_ERROR_MAP: list[tuple[str, str]] = [
+    ("NO_MATCHING_SKILL", "NO_MATCHING_SKILL"),
+    ("skill not found", "SKILL_NOT_FOUND"),
+    ("skill is not a general_flexible", "SKILL_PROFILE_MISMATCH"),
+    ("skill is not published", "SKILL_NOT_PUBLISHED"),
+    ("skill not installed", "SKILL_NOT_INSTALLED"),
+    ("no published skill_version", "SKILL_NO_VERSION"),
+    ("skill has no published version", "SKILL_NO_VERSION"),
+]
+
+
+def _map_service_error(exc: ValueError) -> McpToolError:
+    """Convert a service-layer ValueError to McpToolError with stable error_code.
+
+    The original message is preserved in McpToolError.message for debugging,
+    but error_code is always a machine-parseable enum from _SERVICE_ERROR_MAP.
+    Unmapped errors fall back to BUSINESS_ERROR.
+    """
+    msg = str(exc)
+    for prefix, code in _SERVICE_ERROR_MAP:
+        if msg.startswith(prefix) or msg == prefix:
+            return McpToolError("error", code, msg)
+    return McpToolError("error", "BUSINESS_ERROR", msg)
+
+
 def _get_mcp_context() -> dict:
     """Get mcp_meta from contextvar (set by auth middleware)."""
     try:
@@ -169,7 +197,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             run_id, status = create_review_with_progress(conn, payload)
         except ValueError as e:
-            raise McpToolError("error", str(e), str(e))
+            raise _map_service_error(e)
 
         # Set owner_im_subject for object ACL (psycopg %s style)
         conn.execute(
@@ -288,6 +316,4 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             return create_general_task(conn, payload)
         except ValueError as e:
-            # Service raises ValueError for business validation failures
-            # (NO_MATCHING_SKILL, skill not found, not published, etc.)
-            raise McpToolError("error", str(e), str(e))
+            raise _map_service_error(e)
