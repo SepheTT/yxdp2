@@ -195,6 +195,12 @@ class TestServiceErrorMapping(unittest.TestCase):
         err = _map_service_error(ValueError("General skills 应通过 POST /api/v1/general-tasks 执行"))
         self.assertEqual(err.error_code, "GENERAL_SKILL_WRONG_ENDPOINT")
 
+    def test_execution_profile_conflict_real_message(self):
+        """Real message from review_service has prefix before the mapped substring."""
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("所有生效 skill 的 execution_profile 必须一致"))
+        self.assertEqual(err.error_code, "EXECUTION_PROFILE_CONFLICT")
+
 
 class TestGeneralTaskErrorPropagation(unittest.TestCase):
     """E2E: business ValueError from service → stable error_code via _map_service_error."""

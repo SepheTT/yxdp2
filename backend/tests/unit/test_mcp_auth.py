@@ -516,16 +516,20 @@ class TestRedisNonceStore(unittest.TestCase):
         self.assertFalse(result)
 
     def test_redis_exception_falls_back_to_local(self):
-        """Redis raises during SET → falls back to local cache (still works)."""
+        """Redis raises during SET → falls back to local cache + enters backoff."""
         mock_redis = MagicMock()
         mock_redis.ping.return_value = True
         mock_redis.set.side_effect = ConnectionError("Redis gone")
         self._mod._redis_client = mock_redis
+        self._mod._redis_fail_time = 0
 
         from app.mcp.auth import _check_and_record_nonce
         # First call: Redis fails, local cache accepts
         result = _check_and_record_nonce("nonce-fallback")
         self.assertTrue(result)
+        # Connection should be cleared and backoff set
+        self.assertIsNone(self._mod._redis_client)
+        self.assertGreater(self._mod._redis_fail_time, 0)
         # Second call: local cache catches replay
         result2 = _check_and_record_nonce("nonce-fallback")
         self.assertFalse(result2)

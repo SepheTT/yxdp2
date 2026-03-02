@@ -77,7 +77,10 @@ def _check_and_record_nonce(nonce: str) -> bool:
             key = f"{_NONCE_KEY_PREFIX}{nonce}"
             return bool(r.set(key, "1", nx=True, ex=_NONCE_TTL))
         except Exception:
-            logger.warning("Redis nonce check failed, falling back to local cache")
+            global _redis_client, _redis_fail_time
+            logger.warning("Redis nonce check failed, entering backoff")
+            _redis_client = None
+            _redis_fail_time = time.monotonic()
 
     # Fallback: in-process dict
     now = time.time()

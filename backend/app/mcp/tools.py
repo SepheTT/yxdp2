@@ -62,7 +62,7 @@ _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
     ("selected skills not compatible", "SELECTED_SKILLS_INCOMPATIBLE"),
     # review_service — execution profile
     ("General skills", "GENERAL_SKILL_WRONG_ENDPOINT"),
-    ("execution_profile 必须一致", "EXECUTION_PROFILE_CONFLICT"),
+    ("execution_profile 必须一致", "EXECUTION_PROFILE_CONFLICT"),  # substring match
     # review_service — strict mode KB binding
     ("strict_mode 已开启，所选 skill 未绑定", "STRICT_MODE_KB_UNBOUND"),
     ("strict_mode 已开启，但存在 review_type 无可用", "STRICT_MODE_NO_KB_SKILL"),
@@ -82,8 +82,8 @@ def _map_service_error(exc: ValueError) -> McpToolError:
     Unmapped errors fall back to BUSINESS_ERROR.
     """
     msg = str(exc)
-    for prefix, code in _SERVICE_ERROR_MAP:
-        if msg.startswith(prefix) or msg == prefix:
+    for pattern, code in _SERVICE_ERROR_MAP:
+        if pattern in msg:
             return McpToolError("error", code, msg)
     # Unmapped: log original for debugging but don't expose to client
     logger.warning("Unmapped service ValueError (falling back to BUSINESS_ERROR): %s", msg)
