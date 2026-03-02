@@ -534,6 +534,12 @@ MCP_HMAC_SECRET=test-secret
 ADMIN_TOKEN=dev-admin-token
 ```
 
+Docker daemon 前置条件（避免“本机无可用 docker socket，只能 mock”）：
+- **本地直接跑 backend（macOS + colima）**：必须额外设置  
+  `DOCKER_HOST=unix:///Users/ryan/.colima/default/docker.sock`
+- **Docker Compose 跑 backend**：保持 `docker-compose.yml` 中  
+  `- /var/run/docker.sock:/var/run/docker.sock:ro` 挂载即可（容器内使用 `/var/run/docker.sock`）
+
 注入方式按运行场景区分：
 - **本地直接跑 backend**（`uvicorn app.main:app --reload`）：写入 `backend/.env`，`config.py` 会自动加载。
 - **Docker Compose**（`docker-compose up -d backend`）：写入 `docker-compose.yml` 的 `backend.environment` 或通过 `env_file` 引用。compose 场景下 `backend/.env` 不会被自动读取（容器内没有该文件），必须通过 compose 配置注入。
@@ -543,6 +549,11 @@ ADMIN_TOKEN=dev-admin-token
 cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend
 source .venv/bin/activate
 pip install .
+
+# 1.1 本机 Docker SDK 连通性自检（macOS + colima，本地直跑 backend 场景）
+export DOCKER_HOST=unix:///Users/ryan/.colima/default/docker.sock
+python3 -c "import docker; print(docker.from_env().ping())"
+# 期望输出 True；否则不要继续做 restart 端到端验证
 
 # 2. 单测（从 backend 目录，service + API 层）
 PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest tests.unit.test_nanobot_admin tests.unit.test_nanobot_admin_api -v
