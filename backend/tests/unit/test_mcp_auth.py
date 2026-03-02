@@ -96,6 +96,11 @@ class TestHmacMiddleware(unittest.TestCase):
     """AC 14-18: middleware tests."""
 
     def setUp(self):
+        # Force local nonce cache (no Redis dependency in unit tests)
+        import app.mcp.auth as _auth_mod
+        _auth_mod._redis_client = False
+        _auth_mod._nonce_cache_local.clear()
+
         self.app_called = False
         self.passed_state = None
 

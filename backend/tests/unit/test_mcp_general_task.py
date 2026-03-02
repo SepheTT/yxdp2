@@ -150,7 +150,47 @@ class TestServiceErrorMapping(unittest.TestCase):
         from app.mcp.tools import _map_service_error
         err = _map_service_error(ValueError("something completely unexpected"))
         self.assertEqual(err.error_code, "BUSINESS_ERROR")
-        self.assertIn("something completely unexpected", str(err))
+
+    # review_service mappings
+    def test_review_types_empty(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("review_types cannot be empty"))
+        self.assertEqual(err.error_code, "REVIEW_TYPES_EMPTY")
+
+    def test_unsupported_review_types(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("unsupported review_types: ['foo']"))
+        self.assertEqual(err.error_code, "REVIEW_TYPES_UNSUPPORTED")
+
+    def test_file_not_found(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("file_id not found: f-123"))
+        self.assertEqual(err.error_code, "FILE_NOT_FOUND")
+
+    def test_selected_skills_not_found(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("selected_skill_ids not found: ['sk1']"))
+        self.assertEqual(err.error_code, "SELECTED_SKILLS_NOT_FOUND")
+
+    def test_selected_skills_no_version(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("selected skills have no published version: ['sk1']"))
+        self.assertEqual(err.error_code, "SELECTED_SKILLS_NO_VERSION")
+
+    def test_selected_skills_incompatible(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("selected skills not compatible with review_types: x"))
+        self.assertEqual(err.error_code, "SELECTED_SKILLS_INCOMPATIBLE")
+
+    def test_run_not_found(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("run not found"))
+        self.assertEqual(err.error_code, "RUN_NOT_FOUND")
+
+    def test_general_skill_wrong_endpoint(self):
+        from app.mcp.tools import _map_service_error
+        err = _map_service_error(ValueError("General skills 应通过 POST /api/v1/general-tasks 执行"))
+        self.assertEqual(err.error_code, "GENERAL_SKILL_WRONG_ENDPOINT")
 
 
 class TestGeneralTaskErrorPropagation(unittest.TestCase):

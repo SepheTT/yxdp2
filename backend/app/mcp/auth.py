@@ -16,20 +16,65 @@ from app.mcp.audit import write_audit_log_safe
 
 logger = logging.getLogger(__name__)
 
-# Nonce cache: {nonce: expiry_timestamp}
-# TODO: migrate to Redis SET+EX for multi-worker deployments.
-# Current in-process dict is sufficient for single-worker (uvicorn --workers 1)
-# but won't prevent cross-process replay in multi-worker setups.
-_nonce_cache: dict[str, float] = {}
 _NONCE_TTL = 300  # 5 minutes
+_NONCE_KEY_PREFIX = "mcp:nonce:"
+
+# Fallback in-process cache when Redis is unavailable
+_nonce_cache_local: dict[str, float] = {}
+
+# Lazy-initialized Redis client (None = not yet attempted, False = unavailable)
+_redis_client: Any = None
 
 
-def _cleanup_nonces() -> None:
-    """Remove expired nonces."""
+def _get_redis():
+    """Lazy-init Redis client. Returns client or None if unavailable."""
+    global _redis_client
+    if _redis_client is False:
+        return None
+    if _redis_client is not None:
+        return _redis_client
+    try:
+        import redis
+        from app.core.config import get_settings
+        url = get_settings().redis_url
+        client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=1)
+        client.ping()
+        _redis_client = client
+        logger.info("MCP nonce store: Redis connected (%s)", url)
+        return client
+    except Exception:
+        _redis_client = False
+        logger.warning("MCP nonce store: Redis unavailable, falling back to in-process cache")
+        return None
+
+
+def _check_and_record_nonce(nonce: str) -> bool:
+    """Check if nonce was already used; record it if not.
+
+    Returns True if nonce is fresh (not replayed), False if replayed.
+    Uses Redis SETNX+EX for cross-process safety when available,
+    falls back to in-process dict otherwise.
+    """
+    r = _get_redis()
+    if r is not None:
+        try:
+            # SET NX returns True only if key was created (nonce is fresh)
+            key = f"{_NONCE_KEY_PREFIX}{nonce}"
+            return bool(r.set(key, "1", nx=True, ex=_NONCE_TTL))
+        except Exception:
+            logger.warning("Redis nonce check failed, falling back to local cache")
+
+    # Fallback: in-process dict
     now = time.time()
-    expired = [k for k, v in _nonce_cache.items() if v < now]
+    # Cleanup expired
+    expired = [k for k, v in _nonce_cache_local.items() if v < now]
     for k in expired:
-        del _nonce_cache[k]
+        del _nonce_cache_local[k]
+
+    if nonce in _nonce_cache_local:
+        return False
+    _nonce_cache_local[nonce] = now + _NONCE_TTL
+    return True
 
 
 def compute_signature(
@@ -216,17 +261,7 @@ class HmacAuthMiddleware:
                     params_hash=hashlib.sha256(body).hexdigest(),
                 )
                 return
-            _cleanup_nonces()
-            if nonce in _nonce_cache:
-                await self._reject(
-                    send, "NONCE_REPLAYED",
-                    im_platform=im_platform, im_user_id=im_user_id,
-                    mcp_tool_name=mcp_tool_name, source_skill=source_skill,
-                    params_hash=hashlib.sha256(body).hexdigest(),
-                )
-                return
-
-            # Validate signature
+            # Validate signature first (don't record nonce for invalid sigs)
             arguments = params.get("arguments", {})
             expected_sig = compute_signature(
                 secret=self._get_secret(),
@@ -248,8 +283,15 @@ class HmacAuthMiddleware:
                 )
                 return
 
-            # Record nonce
-            _nonce_cache[nonce] = time.time() + _NONCE_TTL
+            # Atomic check+record nonce (Redis SETNX or local fallback)
+            if not _check_and_record_nonce(nonce):
+                await self._reject(
+                    send, "NONCE_REPLAYED",
+                    im_platform=im_platform, im_user_id=im_user_id,
+                    mcp_tool_name=mcp_tool_name, source_skill=source_skill,
+                    params_hash=hashlib.sha256(body).hexdigest(),
+                )
+                return
 
             # Inject meta into scope state AND contextvar for downstream tools
             mcp_meta = {

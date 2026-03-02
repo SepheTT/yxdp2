@@ -44,6 +44,7 @@ class McpToolError(Exception):
 # Key: prefix of the ValueError message; Value: fixed error_code enum.
 # Order matters: first match wins. More specific prefixes before general ones.
 _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
+    # general_task_service
     ("NO_MATCHING_SKILL", "NO_MATCHING_SKILL"),
     ("skill not found", "SKILL_NOT_FOUND"),
     ("skill is not a general_flexible", "SKILL_PROFILE_MISMATCH"),
@@ -51,6 +52,25 @@ _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
     ("skill not installed", "SKILL_NOT_INSTALLED"),
     ("no published skill_version", "SKILL_NO_VERSION"),
     ("skill has no published version", "SKILL_NO_VERSION"),
+    # review_service — input validation
+    ("review_types cannot be empty", "REVIEW_TYPES_EMPTY"),
+    ("unsupported review_types", "REVIEW_TYPES_UNSUPPORTED"),
+    ("file_id not found", "FILE_NOT_FOUND"),
+    # review_service — skill validation
+    ("selected_skill_ids not found", "SELECTED_SKILLS_NOT_FOUND"),
+    ("selected skills have no published version", "SELECTED_SKILLS_NO_VERSION"),
+    ("selected skills not compatible", "SELECTED_SKILLS_INCOMPATIBLE"),
+    # review_service — execution profile
+    ("General skills", "GENERAL_SKILL_WRONG_ENDPOINT"),
+    ("execution_profile 必须一致", "EXECUTION_PROFILE_CONFLICT"),
+    # review_service — strict mode KB binding
+    ("strict_mode 已开启，所选 skill 未绑定", "STRICT_MODE_KB_UNBOUND"),
+    ("strict_mode 已开启，但存在 review_type 无可用", "STRICT_MODE_NO_KB_SKILL"),
+    # review_service — debug override
+    ("debug_override_reason is set but not authorized", "DEBUG_OVERRIDE_UNAUTHORIZED"),
+    # review_service — run not found / report
+    ("run not found", "RUN_NOT_FOUND"),
+    ("doctor report is empty", "REPORT_EMPTY"),
 ]
 
 
