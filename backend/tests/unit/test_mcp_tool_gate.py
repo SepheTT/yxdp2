@@ -96,8 +96,10 @@ class TestWrapperIntegration(unittest.TestCase):
             asyncio.run(dummy_tool())
         import json as _json
         err = _json.loads(str(ctx.exception))
+        self.assertTrue(err["_mcp_error"])
         self.assertEqual(err["error_code"], "IDENTITY_NOT_BOUND")
         self.assertEqual(err["result_status"], "forbidden")
+        self.assertEqual(err["rpc_code"], -32001)
 
         # Verify audit was written with forbidden status
         mock_audit.assert_called_once()
@@ -166,7 +168,7 @@ class TestWrapperIntegration(unittest.TestCase):
         mock_audit.assert_called_once()
         self.assertEqual(mock_audit.call_args.kwargs["result_status"], "forbidden")
 
-    # AC 25 (partial): error audit path
+    # AC 25 (partial): error audit path — runtime exception sanitized
     @patch("app.mcp.tools.write_audit_log_safe")
     @patch("app.mcp.tools._get_conn")
     @patch("app.mcp.tools.check_tool_gate", return_value=None)
@@ -183,7 +185,7 @@ class TestWrapperIntegration(unittest.TestCase):
 
         @mcp_tool_wrapper("search_kb")
         def dummy_tool(conn, identity, **kwargs):
-            raise RuntimeError("something broke")
+            raise RuntimeError("SQL column xyz does not exist")
 
         mcp_meta_var.set({
             "im_platform": "feishu", "im_user_id": "u1",
@@ -191,8 +193,18 @@ class TestWrapperIntegration(unittest.TestCase):
         })
         mock_conn.return_value = MagicMock()
 
-        with self.assertRaises(RuntimeError):
+        # Runtime exception is now sanitized to ValueError with INTERNAL_ERROR
+        with self.assertRaises(ValueError) as ctx:
             asyncio.run(dummy_tool())
+
+        import json as _json
+        err = _json.loads(str(ctx.exception))
+        self.assertTrue(err["_mcp_error"])
+        self.assertEqual(err["error_code"], "INTERNAL_ERROR")
+        self.assertEqual(err["message"], "Internal server error")
+        self.assertEqual(err["rpc_code"], -32002)
+        # Internal details NOT leaked
+        self.assertNotIn("SQL column", str(ctx.exception))
 
         mock_audit.assert_called_once()
         self.assertEqual(mock_audit.call_args.kwargs["result_status"], "error")

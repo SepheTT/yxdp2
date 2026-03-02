@@ -1,4 +1,8 @@
-"""HMAC-SHA256 signature verification ASGI middleware for MCP."""
+"""HMAC-SHA256 signature verification ASGI middleware for MCP.
+
+Also rewrites tool-level error responses to canonical JSON-RPC error format
+(error.code=-32001/-32002) on the response path.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -13,6 +17,9 @@ from app.mcp.audit import write_audit_log_safe
 logger = logging.getLogger(__name__)
 
 # Nonce cache: {nonce: expiry_timestamp}
+# TODO: migrate to Redis SET+EX for multi-worker deployments.
+# Current in-process dict is sufficient for single-worker (uvicorn --workers 1)
+# but won't prevent cross-process replay in multi-worker setups.
 _nonce_cache: dict[str, float] = {}
 _NONCE_TTL = 300  # 5 minutes
 
@@ -48,8 +55,58 @@ def compute_signature(
     ).hexdigest()
 
 
+def _try_rewrite_tool_error(resp_body: bytes, rpc_id: Any) -> bytes:
+    """Rewrite FastMCP's CallToolResult(isError=True) → canonical JSON-RPC error.
+
+    FastMCP chain: ValueError(json) → ToolError → CallToolResult(isError=True, text=...)
+    The text contains "Error executing tool <name>: <our_json>".
+    We extract our structured marker and rewrite to:
+      {"jsonrpc":"2.0","id":...,"error":{"code":-32001,"message":"...","data":{...}}}
+    """
+    try:
+        resp = json.loads(resp_body)
+        result = resp.get("result")
+        if not isinstance(result, dict) or not result.get("isError"):
+            return resp_body
+
+        content = result.get("content", [])
+        if not content:
+            return resp_body
+
+        error_text = content[0].get("text", "") if isinstance(content[0], dict) else ""
+
+        # Find our JSON marker within the ToolError wrapper text
+        json_start = error_text.find("{")
+        if json_start == -1:
+            return resp_body
+
+        error_data = json.loads(error_text[json_start:])
+        if not error_data.get("_mcp_error"):
+            return resp_body
+
+        # Rewrite to canonical JSON-RPC error
+        return json.dumps({
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "error": {
+                "code": error_data["rpc_code"],
+                "message": error_data.get("message", error_data["error_code"]),
+                "data": {
+                    "error_code": error_data["error_code"],
+                    "result_status": error_data.get("result_status"),
+                },
+            },
+        }).encode()
+    except Exception:
+        return resp_body
+
+
 class HmacAuthMiddleware:
-    """ASGI middleware for HMAC signature verification on MCP tools/call."""
+    """ASGI middleware for HMAC signature verification on MCP tools/call.
+
+    Request path: validate HMAC signature → inject mcp_meta → forward.
+    Response path (tools/call only): rewrite tool errors to JSON-RPC error format.
+    """
 
     def __init__(self, app, secret: str | None = None):
         self.app = app
@@ -204,11 +261,12 @@ class HmacAuthMiddleware:
             )
             return
 
-        # Pass through with cached body
-        await self._pass_through(scope, body, send)
+        # Pass through with response rewriting for tools/call errors
+        rpc_id = rpc.get("id")
+        await self._pass_through_with_rewrite(scope, body, rpc_id, send)
 
     async def _pass_through(self, scope, body: bytes, send):
-        """Forward request to downstream app with cached body."""
+        """Forward request to downstream app with cached body (no response rewriting)."""
         body_sent = False
 
         async def cached_receive():
@@ -219,6 +277,54 @@ class HmacAuthMiddleware:
             return {"type": "http.request", "body": b"", "more_body": False}
 
         await self.app(scope, cached_receive, send)
+
+    async def _pass_through_with_rewrite(self, scope, body: bytes, rpc_id: Any, send):
+        """Forward tools/call request; intercept response to rewrite errors.
+
+        Buffers the downstream response, checks for our _mcp_error marker,
+        and rewrites to canonical JSON-RPC error format if needed.
+        """
+        body_sent = False
+        response_start_event = None
+        response_body_parts: list[bytes] = []
+
+        async def cached_receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def capture_send(event):
+            nonlocal response_start_event
+            if event["type"] == "http.response.start":
+                response_start_event = event
+            elif event["type"] == "http.response.body":
+                response_body_parts.append(event.get("body", b""))
+                if not event.get("more_body", False):
+                    # Full response received — attempt rewrite
+                    original = b"".join(response_body_parts)
+                    rewritten = _try_rewrite_tool_error(original, rpc_id)
+                    # Send start with updated content-length
+                    headers = [
+                        h for h in (response_start_event or {}).get("headers", [])
+                        if h[0] not in (b"content-length", b"content-type")
+                    ]
+                    headers.extend([
+                        [b"content-type", b"application/json"],
+                        [b"content-length", str(len(rewritten)).encode()],
+                    ])
+                    await send({
+                        "type": "http.response.start",
+                        "status": (response_start_event or {}).get("status", 200),
+                        "headers": headers,
+                    })
+                    await send({
+                        "type": "http.response.body",
+                        "body": rewritten,
+                    })
+
+        await self.app(scope, cached_receive, capture_send)
 
     async def _reject(self, send, error_code: str, **audit_kwargs):
         """Send 401 + write audit."""

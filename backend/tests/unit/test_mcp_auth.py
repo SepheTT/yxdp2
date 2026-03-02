@@ -1,4 +1,4 @@
-"""MCP Auth tests — AC 13-18, AC 24."""
+"""MCP Auth tests — AC 13-18, AC 24 + response rewriting."""
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +13,7 @@ from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.mcp.auth import compute_signature, HmacAuthMiddleware
+from app.mcp.auth import compute_signature, HmacAuthMiddleware, _try_rewrite_tool_error
 
 SECRET = "test-secret-key"
 
@@ -307,6 +307,160 @@ class TestHmacMiddleware(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(self.app_called)
         mock_audit.assert_not_called()
+
+
+class TestResponseRewriting(unittest.TestCase):
+    """Tests for _try_rewrite_tool_error and middleware response interception."""
+
+    def test_rewrite_forbidden_error(self):
+        """_mcp_error with rpc_code=-32001 rewrites to JSON-RPC error."""
+        # Simulate FastMCP's CallToolResult(isError=True) response
+        our_error = json.dumps({
+            "_mcp_error": True,
+            "rpc_code": -32001,
+            "error_code": "IDENTITY_NOT_BOUND",
+            "result_status": "forbidden",
+            "message": "IDENTITY_NOT_BOUND",
+        })
+        resp_body = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "content": [{"type": "text", "text": f"Error executing tool search_kb: {our_error}"}],
+                "isError": True,
+            },
+        }).encode()
+
+        rewritten = _try_rewrite_tool_error(resp_body, rpc_id=1)
+        result = json.loads(rewritten)
+        self.assertIn("error", result)
+        self.assertNotIn("result", result)
+        self.assertEqual(result["error"]["code"], -32001)
+        self.assertEqual(result["error"]["data"]["error_code"], "IDENTITY_NOT_BOUND")
+        self.assertEqual(result["error"]["data"]["result_status"], "forbidden")
+        self.assertEqual(result["id"], 1)
+
+    def test_rewrite_business_error(self):
+        """_mcp_error with rpc_code=-32002 rewrites to JSON-RPC error."""
+        our_error = json.dumps({
+            "_mcp_error": True,
+            "rpc_code": -32002,
+            "error_code": "INTERNAL_ERROR",
+            "result_status": "error",
+            "message": "Internal server error",
+        })
+        resp_body = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "result": {
+                "content": [{"type": "text", "text": f"Error executing tool run_general_task: {our_error}"}],
+                "isError": True,
+            },
+        }).encode()
+
+        rewritten = _try_rewrite_tool_error(resp_body, rpc_id=42)
+        result = json.loads(rewritten)
+        self.assertEqual(result["error"]["code"], -32002)
+        self.assertEqual(result["error"]["data"]["error_code"], "INTERNAL_ERROR")
+        self.assertEqual(result["id"], 42)
+
+    def test_no_rewrite_for_success(self):
+        """Successful responses pass through unchanged."""
+        resp_body = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "content": [{"type": "text", "text": "search results here"}],
+                "isError": False,
+            },
+        }).encode()
+
+        rewritten = _try_rewrite_tool_error(resp_body, rpc_id=1)
+        self.assertEqual(rewritten, resp_body)
+
+    def test_no_rewrite_for_non_mcp_error(self):
+        """ToolError without _mcp_error marker passes through unchanged."""
+        resp_body = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "content": [{"type": "text", "text": "Error executing tool foo: some random error"}],
+                "isError": True,
+            },
+        }).encode()
+
+        rewritten = _try_rewrite_tool_error(resp_body, rpc_id=1)
+        self.assertEqual(rewritten, resp_body)
+
+    def test_rewrite_via_middleware_integration(self):
+        """Full middleware: tool error response is rewritten to JSON-RPC error."""
+        import asyncio
+        import uuid
+
+        # Build a dummy app that returns an isError response with our marker
+        our_error = json.dumps({
+            "_mcp_error": True,
+            "rpc_code": -32001,
+            "error_code": "FORBIDDEN",
+            "result_status": "forbidden",
+            "message": "FORBIDDEN",
+        })
+        error_resp = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "content": [{"type": "text", "text": f"Error executing tool create_review: {our_error}"}],
+                "isError": True,
+            },
+        }).encode()
+
+        async def error_app(scope, receive, send):
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [
+                    [b"content-type", b"application/json"],
+                    [b"content-length", str(len(error_resp)).encode()],
+                ],
+            })
+            await send({
+                "type": "http.response.body",
+                "body": error_resp,
+            })
+
+        middleware = HmacAuthMiddleware(error_app, secret=SECRET)
+
+        # Use unique nonce to avoid collision with other tests
+        unique_nonce = f"rewrite-test-{uuid.uuid4().hex}"
+        body = _build_jsonrpc_body("create_review", {"case_name": "test"},
+                                   meta_overrides={"gateway_nonce": unique_nonce})
+        events = []
+
+        async def run():
+            scope = {
+                "type": "http", "method": "POST", "path": "/mcp",
+                "headers": [[b"content-type", b"application/json"]],
+                "state": {},
+            }
+            async def receive():
+                return {"type": "http.request", "body": body, "more_body": False}
+            async def send(event):
+                events.append(event)
+            await middleware(scope, receive, send)
+
+        with patch("app.mcp.auth.write_audit_log_safe"):
+            asyncio.run(run())
+
+        # Extract response
+        resp_body = b""
+        for e in events:
+            if e["type"] == "http.response.body":
+                resp_body += e.get("body", b"")
+
+        result = json.loads(resp_body)
+        self.assertIn("error", result)
+        self.assertEqual(result["error"]["code"], -32001)
+        self.assertEqual(result["error"]["data"]["error_code"], "FORBIDDEN")
 
 
 if __name__ == "__main__":

@@ -20,12 +20,23 @@ logger = logging.getLogger(__name__)
 mcp_meta_var: contextvars.ContextVar[dict] = contextvars.ContextVar("mcp_meta")
 
 
+# JSON-RPC error codes per canonical spec
+_RPC_CODE_AUTH = -32001       # Authorization failure (IDENTITY_NOT_BOUND, FORBIDDEN, etc.)
+_RPC_CODE_BUSINESS = -32002   # Business/execution error (NOT_FOUND, NO_MATCHING_SKILL, etc.)
+
+_RPC_CODE_MAP = {
+    "forbidden": _RPC_CODE_AUTH,
+    "error": _RPC_CODE_BUSINESS,
+}
+
+
 class McpToolError(Exception):
     """Raised by precheck to signal a controlled rejection."""
 
     def __init__(self, result_status: str, error_code: str, message: str = ""):
         self.result_status = result_status
         self.error_code = error_code
+        self.rpc_code = _RPC_CODE_MAP.get(result_status, _RPC_CODE_BUSINESS)
         super().__init__(message or error_code)
 
 
@@ -100,16 +111,27 @@ def mcp_tool_wrapper(tool_name: str):
                 return result
             except McpToolError as e:
                 audit_params.update(result_status=e.result_status, error_code=e.error_code)
-                # Structured JSON so nanobot gateway can parse error_code
-                # FastMCP catches ValueError → CallToolResult(isError=True, content=str)
+                # Structured JSON marker for ASGI response rewriter in auth middleware.
+                # FastMCP wraps this as CallToolResult(isError=True), then the middleware
+                # rewrites it to a proper JSON-RPC error with error.code=-32001/-32002.
                 raise ValueError(json.dumps({
+                    "_mcp_error": True,
+                    "rpc_code": e.rpc_code,
                     "error_code": e.error_code,
                     "result_status": e.result_status,
                     "message": str(e),
                 }))
             except Exception as e:
                 audit_params.update(result_status="error", error_code=type(e).__name__)
-                raise
+                logger.exception("Unexpected error in MCP tool %s", tool_name)
+                # Sanitize: don't leak internal details (SQL, stack traces, etc.)
+                raise ValueError(json.dumps({
+                    "_mcp_error": True,
+                    "rpc_code": _RPC_CODE_BUSINESS,
+                    "error_code": "INTERNAL_ERROR",
+                    "result_status": "error",
+                    "message": "Internal server error",
+                }))
             finally:
                 write_audit_log_safe(**audit_params)
                 if conn is not None:
