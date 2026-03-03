@@ -46,8 +46,17 @@ backend/.env.*
 
 # Infrastructure data (not code)
 infra/postgres/pgdata/
+infra/postgres/pgdata_empty/
 infra/qdrant/collections/
 infra/redis/
+
+# Local assistant/tooling workspace artifacts
+.agent/
+.agents/
+.claude/
+
+# Legacy local virtualenv snapshot
+backend/.venv_old_39/
 
 # macOS
 .DS_Store
