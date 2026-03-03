@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -13,6 +11,11 @@ services:
       - "5432:5432"
     volumes:
       - ./infra/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -22,6 +25,11 @@ services:
     volumes:
       - ./infra/redis:/data
     command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   qdrant:
     image: qdrant/qdrant:v1.11.0
@@ -38,9 +46,24 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
-      - redis
-      - qdrant
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     environment:
       PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
       REDIS_URL: redis://redis:6379
@@ -58,9 +81,12 @@ services:
       context: ./backend
       dockerfile: Dockerfile.worker
     depends_on:
-      - postgres
-      - redis
-      - qdrant
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
     environment:
       PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
       REDIS_URL: redis://redis:6379
@@ -89,7 +115,20 @@ services:
       dockerfile: Dockerfile
     container_name: yxdp2-hmac-proxy
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     ports:
       - "9000:9000"
     environment:
@@ -106,7 +145,8 @@ services:
       dockerfile: Dockerfile
     container_name: yxdp2-nanobot
     depends_on:
-      - hmac-proxy
+      hmac-proxy:
+        condition: service_healthy
     env_file:
       - ./infra/nanobot/config/.env
     volumes:

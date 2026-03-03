@@ -1,11 +1,13 @@
 """Nanobot config file management — read/write config volume."""
 from __future__ import annotations
 
+import glob as _glob
 import logging
 import os
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from app.core.config import get_settings
@@ -64,13 +66,38 @@ def update_env_var(key: str, value: str) -> None:
         new_lines.append(line)
     if not found:
         new_lines.append(f"{key}={value}")
+    _backup_before_write(env_path)
     _atomic_write(env_path, "\n".join(new_lines) + "\n")
 
 
 def update_agent_md(content: str) -> None:
     """Update agents/main.md (atomic write)."""
     d = _config_dir()
-    _atomic_write(d / "agents" / "main.md", content)
+    agent_path = d / "agents" / "main.md"
+    _backup_before_write(agent_path)
+    _atomic_write(agent_path, content)
+
+
+_BACKUP_KEEP = 3
+
+
+def _backup_before_write(path: Path) -> None:
+    """Create a timestamped backup of path (if it exists), keep latest _BACKUP_KEEP copies."""
+    if not path.exists():
+        return
+    ts = str(time.time_ns())
+    bak = path.with_name(f"{path.name}.bak.{ts}")
+    shutil.copy2(path, bak)
+    logger.info("config backup: %s", bak.name)
+    # Prune old backups (keep latest _BACKUP_KEEP)
+    pattern = str(path.with_name(f"{path.name}.bak.*"))
+    backups = sorted(_glob.glob(pattern))
+    for old in backups[:-_BACKUP_KEEP]:
+        try:
+            os.unlink(old)
+            logger.info("pruned old backup: %s", os.path.basename(old))
+        except OSError:
+            pass
 
 
 def _atomic_write(path: Path, content: str) -> None:

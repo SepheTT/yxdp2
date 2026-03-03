@@ -134,14 +134,25 @@ async def on_startup(app):
 
 
 async def on_cleanup(app):
-    await session.close()
+    if session is not None:
+        await session.close()
 
 
-app = web.Application()
-app.router.add_post("/", handle)
-app.router.add_post("/{path:.*}", handle)
-app.on_startup.append(on_startup)
-app.on_cleanup.append(on_cleanup)
+async def health(request):
+    return web.json_response({"status": "ok"})
+
+
+def create_app() -> web.Application:
+    app = web.Application()
+    app.router.add_get("/health", health)
+    app.router.add_post("/", handle)
+    app.router.add_post("/{path:.*}", handle)
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    return app
+
+
+app = create_app()
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
