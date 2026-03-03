@@ -71,6 +71,7 @@ services:
       STORAGE_ROOT: /data/storage
       NANOBOT_CONFIG_DIR: /app/nanobot_config
       FEATURE_MCP: "true"
+      FEATURE_SKILL_MARKET: "true"
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
     volumes:
       - storage_data:/data/storage

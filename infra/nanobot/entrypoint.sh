@@ -36,7 +36,16 @@ def read_env_file(path: Path) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        data[key.strip()] = value.strip().strip("\"'")
+        value = value.strip()
+        if (value.startswith('"') and value.endswith('"')) or \
+           (value.startswith("'") and value.endswith("'")):
+            value = value[1:-1]
+        else:
+            # Strip inline comments (space + #) for unquoted values
+            idx = value.find(" #")
+            if idx >= 0:
+                value = value[:idx].rstrip()
+        data[key.strip()] = value
     return data
 
 
@@ -107,6 +116,44 @@ mcp_servers = parse_mcp_servers(MCP_SERVERS_FILE)
 if not mcp_servers:
     mcp_servers = {"yxdp2": {"url": pick("NANOBOT_MCP_URL", file_env, "http://hmac-proxy:9000/")}}
 
+channels_cfg: dict = {}
+
+# Telegram
+tg_token = pick("TELEGRAM_BOT_TOKEN", file_env)
+if tg_token:
+    tg_allow_raw = pick("TELEGRAM_ALLOW_FROM", file_env)
+    tg_allow = [s.strip() for s in tg_allow_raw.split(",") if s.strip()] if tg_allow_raw else []
+    tg_proxy = pick("TELEGRAM_PROXY", file_env) or None
+    channels_cfg["telegram"] = {
+        "enabled": True,
+        "token": tg_token,
+        "allow_from": tg_allow,
+        "proxy": tg_proxy,
+        "reply_to_message": pick("TELEGRAM_REPLY_TO_MESSAGE", file_env, "false").lower() == "true",
+    }
+    print(f"[nanobot-entrypoint] Telegram channel enabled", file=sys.stderr)
+
+# Feishu
+feishu_app_id = pick("FEISHU_APP_ID", file_env)
+if feishu_app_id:
+    channels_cfg["feishu"] = {
+        "enabled": True,
+        "app_id": feishu_app_id,
+        "app_secret": pick("FEISHU_APP_SECRET", file_env),
+        "verification_token": pick("FEISHU_VERIFICATION_TOKEN", file_env),
+    }
+    print(f"[nanobot-entrypoint] Feishu channel enabled", file=sys.stderr)
+
+# DingTalk
+dingtalk_key = pick("DINGTALK_APP_KEY", file_env)
+if dingtalk_key:
+    channels_cfg["dingtalk"] = {
+        "enabled": True,
+        "app_key": dingtalk_key,
+        "app_secret": pick("DINGTALK_APP_SECRET", file_env),
+    }
+    print(f"[nanobot-entrypoint] DingTalk channel enabled", file=sys.stderr)
+
 config = {
     "agents": {
         "defaults": {
@@ -123,6 +170,8 @@ config = {
     "gateway": {"host": "0.0.0.0", "port": GATEWAY_PORT},
     "tools": {"mcp_servers": mcp_servers},
 }
+if channels_cfg:
+    config["channels"] = channels_cfg
 
 CONFIG_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
 CONFIG_JSON_PATH.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
