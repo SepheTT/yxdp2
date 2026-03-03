@@ -72,6 +72,7 @@ services:
       NANOBOT_CONFIG_DIR: /app/nanobot_config
       FEATURE_MCP: "true"
       FEATURE_SKILL_MARKET: "true"
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
     volumes:
       - storage_data:/data/storage

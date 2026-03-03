@@ -4,10 +4,13 @@ Completely isolated from the medical review pipeline. Writes to `general_runs` t
 """
 from __future__ import annotations
 
+import json as _json
 import logging
 import re
+import re as _re
 import time
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
@@ -15,7 +18,7 @@ from typing import Any, Optional
 import httpx
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +43,7 @@ def create_general_task(conn: Any, payload: dict) -> dict:
     skill_match_method = "explicit"
 
     if not skill_id:
-        skill_id, skill_match_method = _resolve_general_skill(conn)
+        skill_id, skill_match_method = _resolve_general_skill(conn, input_text=payload.get("input_text", ""))
         if not skill_id:
             raise ValueError("NO_MATCHING_SKILL")
 
@@ -86,6 +89,9 @@ def create_general_task(conn: Any, payload: dict) -> dict:
         "clinical_intent": version.get("clinical_intent"),
     }
 
+    task_options = dict(payload.get("options") or {})
+    task_options["_match_method"] = skill_match_method
+
     execute(
         conn,
         """INSERT INTO general_runs
@@ -100,7 +106,7 @@ def create_general_task(conn: Any, payload: dict) -> dict:
             version.get("skill_version_id"),
             payload.get("input_text", ""),
             dumps_json(payload.get("input_files", [])),
-            dumps_json(payload.get("options", {})),
+            dumps_json(task_options),
             dumps_json(skill_snapshot),
             now,
         ),
@@ -150,26 +156,117 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     }
 
 
-def _resolve_general_skill(conn: Any) -> tuple[Optional[str], str]:
-    """Auto-match: find a general_flexible + published + installed skill.
+def _resolve_general_skill(conn: Any, input_text: str = "") -> tuple[Optional[str], str]:
+    """Auto-match: find the best general_flexible + published + installed skill.
 
-    Single match: return directly. Multiple: pick most recently updated.
-    Returns (skill_id, "auto") or (None, "auto").
+    Decision flow:
+    - 0 candidates → (None, "auto")
+    - 1 candidate  → (skill_id, "auto_single")
+    - no input     → newest by updated_at → (skill_id, "auto_recency")
+    - ranked       → BM25 keyword score → (skill_id, "auto_keyword")
+    - all score=0  → newest by updated_at → (skill_id, "auto_recency")
     """
-    rows = fetch_one(
-        conn,
-        """SELECT s.skill_id FROM skills s
-           JOIN skill_installs si ON si.installed_skill_id = s.skill_id
-           WHERE s.execution_profile = 'general_flexible'
-             AND s.status = 'published'
-             AND si.user_id = 'system' AND si.status = 'active'
-           ORDER BY s.updated_at DESC, s.skill_id DESC
-           LIMIT 1""",
-        (),
-    )
-    if rows:
-        return rows["skill_id"], "auto"
-    return None, "auto"
+    candidates = fetch_all(conn, """
+        SELECT DISTINCT ON (s.skill_id)
+               s.skill_id, s.skill_name, s.updated_at,
+               sv.clinical_intent,
+               l.display_name, l.display_description, l.tags
+        FROM skills s
+        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        JOIN LATERAL (
+            SELECT clinical_intent FROM skill_versions
+            WHERE skill_id = s.skill_id AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
+        ) sv ON true
+        LEFT JOIN skill_market_listings l
+            ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
+        WHERE s.execution_profile = 'general_flexible'
+          AND s.status = 'published'
+          AND si.user_id = 'system' AND si.status = 'active'
+        ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
+    """, ())
+
+    if not candidates:
+        return None, "auto"
+    if len(candidates) == 1:
+        return candidates[0]["skill_id"], "auto_single"
+    if not input_text or not input_text.strip():
+        return _newest(candidates), "auto_recency"
+
+    ranked = _rank_skills(candidates, input_text)
+    if ranked[0]["_score"] == 0:
+        return _newest(candidates), "auto_recency"
+    return ranked[0]["skill_id"], "auto_keyword"
+
+
+def _newest(candidates: list[dict]) -> str:
+    """Return skill_id of the most recently updated candidate."""
+    return max(candidates, key=lambda x: x.get("updated_at", ""))["skill_id"]
+
+
+# ─── BM25 keyword matching ──────────────────────────────────────────
+
+_TOKEN_RE = _re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
+
+
+def _tokenize(text: str) -> list[str]:
+    """小写化 → 提取英文单词和中文单字。"""
+    return _TOKEN_RE.findall(text.lower())
+
+
+def _bm25_score(query_tokens: list[str], doc_tokens: list[str]) -> float:
+    """简化 BM25：sum(tf/(tf+1.2)) for matching tokens. No IDF (few docs)."""
+    if not doc_tokens:
+        return 0.0
+    doc_freq = Counter(doc_tokens)
+    score = 0.0
+    for qt in set(query_tokens):
+        tf = doc_freq.get(qt, 0)
+        if tf > 0:
+            score += tf / (tf + 1.2)
+    return score
+
+
+def _parse_tags(raw) -> list[str]:
+    """DB 中 tags 可能是 JSON 字符串或已解析的 list，统一返回 list[str]。"""
+    items = []
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, str):
+        try:
+            parsed = _json.loads(raw)
+            items = parsed if isinstance(parsed, list) else []
+        except (ValueError, TypeError):
+            items = []
+    return [str(t) for t in items]
+
+
+def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
+    """按 input_text 与 skill 元数据的关键词重叠度排序。
+
+    始终为每个候选写入 _score（含 0.0 兜底），确保上层读取不会 KeyError。
+    排序规则：score 降序，同分按 updated_at 降序。
+    """
+    query_tokens = _tokenize(query)
+
+    for c in candidates:
+        if not query_tokens:
+            c["_score"] = 0.0
+            continue
+
+        tags_text = " ".join(_parse_tags(c.get("tags")))
+        doc = " ".join([
+            c["skill_name"] or "",
+            c["skill_name"] or "",          # 名称权重 x2
+            c.get("display_name") or "",
+            c.get("display_description") or c.get("clinical_intent") or "",
+            tags_text,
+        ])
+        c["_score"] = _bm25_score(query_tokens, _tokenize(doc))
+
+    # 排序：score 降序，同分按 updated_at 降序
+    candidates.sort(key=lambda x: (x["_score"], x.get("updated_at", "")), reverse=True)
+    return candidates
 
 
 # ─── Background execution ───────────────────────────────────────────

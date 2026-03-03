@@ -1,0 +1,231 @@
+"""Tests for general skill BM25 keyword matching logic.
+
+Pure-function tests (no DB/mock required) for _tokenize, _bm25_score,
+_parse_tags, _rank_skills, and _resolve_general_skill decision flow.
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.general_task_service import (
+    _bm25_score,
+    _newest,
+    _parse_tags,
+    _rank_skills,
+    _resolve_general_skill,
+    _tokenize,
+)
+
+
+# ─── _tokenize tests ────────────────────────────────────────────────
+
+
+class TestTokenize(unittest.TestCase):
+
+    def test_tokenize_english(self):
+        self.assertEqual(_tokenize("PDF extractor"), ["pdf", "extractor"])
+
+    def test_tokenize_chinese(self):
+        self.assertEqual(_tokenize("提取文本"), ["提", "取", "文", "本"])
+
+    def test_tokenize_mixed(self):
+        result = _tokenize("PDF文本")
+        self.assertEqual(result, ["pdf", "文", "本"])
+
+    def test_tokenize_symbols_only(self):
+        self.assertEqual(_tokenize("!!!"), [])
+
+
+# ─── _bm25_score tests ──────────────────────────────────────────────
+
+
+class TestBm25Score(unittest.TestCase):
+
+    def test_bm25_exact_match(self):
+        tokens = ["pdf", "extractor"]
+        score = _bm25_score(tokens, ["pdf", "extractor", "tool"])
+        self.assertGreater(score, 0)
+
+    def test_bm25_no_match(self):
+        score = _bm25_score(["pdf"], ["canvas", "design"])
+        self.assertEqual(score, 0.0)
+
+    def test_bm25_empty_doc(self):
+        self.assertEqual(_bm25_score(["pdf"], []), 0.0)
+
+    def test_bm25_repeated_term_saturates(self):
+        """Higher tf → higher score, but saturates via tf/(tf+1.2)."""
+        score1 = _bm25_score(["pdf"], ["pdf"])
+        score2 = _bm25_score(["pdf"], ["pdf", "pdf", "pdf"])
+        self.assertGreater(score2, score1)
+        # But not linearly — saturation
+        self.assertLess(score2, 1.0)
+
+
+# ─── _parse_tags tests ──────────────────────────────────────────────
+
+
+class TestParseTags(unittest.TestCase):
+
+    def test_parse_tags_json_string(self):
+        self.assertEqual(_parse_tags('["pdf", "text"]'), ["pdf", "text"])
+
+    def test_parse_tags_already_list(self):
+        self.assertEqual(_parse_tags(["pdf", "text"]), ["pdf", "text"])
+
+    def test_parse_tags_none(self):
+        self.assertEqual(_parse_tags(None), [])
+
+    def test_parse_tags_invalid_json(self):
+        self.assertEqual(_parse_tags("not json"), [])
+
+    def test_parse_tags_non_string_elements(self):
+        """Elements are coerced to str."""
+        self.assertEqual(_parse_tags([1, 2, None]), ["1", "2", "None"])
+
+
+# ─── _rank_skills tests ─────────────────────────────────────────────
+
+
+def _make_candidate(skill_id, skill_name, updated_at="2026-01-01T00:00:00",
+                    display_name=None, display_description=None,
+                    clinical_intent=None, tags=None):
+    return {
+        "skill_id": skill_id,
+        "skill_name": skill_name,
+        "updated_at": updated_at,
+        "display_name": display_name,
+        "display_description": display_description,
+        "clinical_intent": clinical_intent,
+        "tags": tags,
+    }
+
+
+class TestRankSkills(unittest.TestCase):
+
+    def test_rank_pdf_vs_canvas(self):
+        """'提取PDF' should rank pdf-text-extractor first."""
+        candidates = [
+            _make_candidate("sk-canvas", "canvas-design",
+                            display_description="设计海报和画布"),
+            _make_candidate("sk-pdf", "pdf-text-extractor",
+                            display_description="提取PDF文本内容"),
+        ]
+        ranked = _rank_skills(candidates, "提取PDF")
+        self.assertEqual(ranked[0]["skill_id"], "sk-pdf")
+
+    def test_rank_canvas_vs_pdf(self):
+        """'设计海报' should rank canvas-design first."""
+        candidates = [
+            _make_candidate("sk-pdf", "pdf-text-extractor",
+                            display_description="提取PDF文本内容"),
+            _make_candidate("sk-canvas", "canvas-design",
+                            display_description="设计海报和画布",
+                            tags='["design", "poster", "海报"]'),
+        ]
+        ranked = _rank_skills(candidates, "设计海报")
+        self.assertEqual(ranked[0]["skill_id"], "sk-canvas")
+
+    def test_rank_empty_query_all_zero(self):
+        candidates = [
+            _make_candidate("sk-a", "skill-a"),
+            _make_candidate("sk-b", "skill-b"),
+        ]
+        ranked = _rank_skills(candidates, "")
+        for c in ranked:
+            self.assertEqual(c["_score"], 0.0)
+
+    def test_rank_symbols_only_all_zero(self):
+        candidates = [
+            _make_candidate("sk-a", "skill-a"),
+            _make_candidate("sk-b", "skill-b"),
+        ]
+        ranked = _rank_skills(candidates, "!!!")
+        for c in ranked:
+            self.assertEqual(c["_score"], 0.0)
+
+    def test_rank_tie_prefers_newer(self):
+        """Same score → newer updated_at wins."""
+        candidates = [
+            _make_candidate("sk-old", "generic-tool",
+                            updated_at="2025-01-01T00:00:00"),
+            _make_candidate("sk-new", "generic-tool",
+                            updated_at="2026-01-01T00:00:00"),
+        ]
+        ranked = _rank_skills(candidates, "generic tool")
+        # Both should match equally, newer wins
+        self.assertEqual(ranked[0]["_score"], ranked[1]["_score"])
+        self.assertEqual(ranked[0]["skill_id"], "sk-new")
+
+    def test_rank_tags_contribute_to_score(self):
+        """Tags should boost matching score."""
+        candidates = [
+            _make_candidate("sk-no-tags", "tool-a"),
+            _make_candidate("sk-with-tags", "tool-b",
+                            tags='["pdf", "extraction"]'),
+        ]
+        ranked = _rank_skills(candidates, "pdf extraction")
+        self.assertEqual(ranked[0]["skill_id"], "sk-with-tags")
+        self.assertGreater(ranked[0]["_score"], ranked[1]["_score"])
+
+
+# ─── _resolve_general_skill decision flow ────────────────────────────
+
+
+class TestResolveGeneralSkill(unittest.TestCase):
+
+    @patch("app.services.general_task_service.fetch_all", return_value=[])
+    def test_resolve_no_candidates(self, mock_fetch):
+        result = _resolve_general_skill(MagicMock())
+        self.assertEqual(result, (None, "auto"))
+
+    @patch("app.services.general_task_service.fetch_all")
+    def test_resolve_single(self, mock_fetch):
+        mock_fetch.return_value = [
+            _make_candidate("sk-only", "only-skill"),
+        ]
+        skill_id, method = _resolve_general_skill(MagicMock())
+        self.assertEqual(skill_id, "sk-only")
+        self.assertEqual(method, "auto_single")
+
+    @patch("app.services.general_task_service.fetch_all")
+    def test_resolve_empty_input_recency(self, mock_fetch):
+        mock_fetch.return_value = [
+            _make_candidate("sk-old", "old", updated_at="2025-01-01T00:00:00"),
+            _make_candidate("sk-new", "new", updated_at="2026-01-01T00:00:00"),
+        ]
+        skill_id, method = _resolve_general_skill(MagicMock(), input_text="")
+        self.assertEqual(skill_id, "sk-new")
+        self.assertEqual(method, "auto_recency")
+
+    @patch("app.services.general_task_service.fetch_all")
+    def test_resolve_keyword_picks_correct(self, mock_fetch):
+        mock_fetch.return_value = [
+            _make_candidate("sk-canvas", "canvas-design",
+                            display_description="设计海报"),
+            _make_candidate("sk-pdf", "pdf-text-extractor",
+                            display_description="提取PDF"),
+        ]
+        skill_id, method = _resolve_general_skill(MagicMock(), input_text="提取PDF文本")
+        self.assertEqual(skill_id, "sk-pdf")
+        self.assertEqual(method, "auto_keyword")
+
+    @patch("app.services.general_task_service.fetch_all")
+    def test_resolve_no_match_falls_back_to_recency(self, mock_fetch):
+        mock_fetch.return_value = [
+            _make_candidate("sk-a", "skill-a", updated_at="2025-01-01T00:00:00"),
+            _make_candidate("sk-b", "skill-b", updated_at="2026-06-01T00:00:00"),
+        ]
+        # Completely unrelated query
+        skill_id, method = _resolve_general_skill(MagicMock(), input_text="完全无关的内容xyz")
+        self.assertEqual(method, "auto_recency")
+        self.assertEqual(skill_id, "sk-b")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -525,6 +525,28 @@ export async function importSkillFromMarkdown(
   return requestFormData<ImportMarkdownSkillResult>("/skills/import-markdown", formData);
 }
 
+export async function importSkillFromUrl(url: string): Promise<ImportMarkdownSkillResult> {
+  const formData = new FormData();
+  formData.append("url", url);
+  const response = await fetch(`${API_BASE}/skills/import-from-url`, {
+    method: "POST",
+    headers: adminHeaders(),
+    body: formData,
+  });
+  let payload: ApiEnvelope<ImportMarkdownSkillResult> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<ImportMarkdownSkillResult>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok || !payload?.success) {
+    const fallback = response.statusText || "request failed";
+    const msg = payload?.error?.message || (payload as unknown as { detail?: string })?.detail || fallback;
+    throw new Error(msg);
+  }
+  return payload.data;
+}
+
 export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
 }

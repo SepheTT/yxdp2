@@ -17,16 +17,14 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
     @patch("app.services.general_task_service._EXECUTOR")
     @patch("app.services.general_task_service.execute")
     @patch("app.services.general_task_service.fetch_one")
-    def test_ac12_auto_match_success(self, mock_fetch_one, mock_execute, mock_executor, mock_run):
+    @patch("app.services.general_task_service._resolve_general_skill", return_value=("sk1", "auto_keyword"))
+    def test_ac12_auto_match_success(self, mock_resolve, mock_fetch_one, mock_execute, mock_executor, mock_run):
         from app.services.general_task_service import create_general_task
 
         conn = MagicMock()
 
-        # _resolve_general_skill query returns a match
-        # Then Gate 1-5 queries
+        # Gate 1-5 queries (no longer need _resolve_general_skill fetch_one)
         mock_fetch_one.side_effect = [
-            # _resolve_general_skill: found skill
-            {"skill_id": "sk1"},
             # Gate 1: skill exists
             {"skill_id": "sk1", "execution_profile": "general_flexible",
              "status": "published", "skill_name": "Test Skill"},
@@ -46,12 +44,12 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
     @patch("app.services.general_task_service._EXECUTOR")
     @patch("app.services.general_task_service.execute")
     @patch("app.services.general_task_service.fetch_one")
-    def test_ac21_http_auto_match(self, mock_fetch_one, mock_execute, mock_executor, mock_run):
+    @patch("app.services.general_task_service._resolve_general_skill", return_value=("sk1", "auto_single"))
+    def test_ac21_http_auto_match(self, mock_resolve, mock_fetch_one, mock_execute, mock_executor, mock_run):
         from app.services.general_task_service import create_general_task
 
         conn = MagicMock()
         mock_fetch_one.side_effect = [
-            {"skill_id": "sk1"},
             {"skill_id": "sk1", "execution_profile": "general_flexible",
              "status": "published", "skill_name": "Test"},
             {"install_id": "i1"},
@@ -64,13 +62,11 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
         self.assertEqual(result["status"], "queued")
 
     # AC 22: HTTP POST without skill_id + no available skill → NO_MATCHING_SKILL
-    @patch("app.services.general_task_service.fetch_one")
-    def test_ac22_no_matching_skill(self, mock_fetch_one):
+    @patch("app.services.general_task_service._resolve_general_skill", return_value=(None, "auto"))
+    def test_ac22_no_matching_skill(self, mock_resolve):
         from app.services.general_task_service import create_general_task
 
         conn = MagicMock()
-        # _resolve_general_skill returns None
-        mock_fetch_one.return_value = None
 
         with self.assertRaises(ValueError) as ctx:
             create_general_task(conn, {"input_text": "test"})
@@ -81,7 +77,8 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
     @patch("app.services.general_task_service._EXECUTOR")
     @patch("app.services.general_task_service.execute")
     @patch("app.services.general_task_service.fetch_one")
-    def test_ac23_mcp_http_consistency(self, mock_fetch_one, mock_execute, mock_executor, mock_run):
+    @patch("app.services.general_task_service._resolve_general_skill", return_value=("sk1", "auto_keyword"))
+    def test_ac23_mcp_http_consistency(self, mock_resolve, mock_fetch_one, mock_execute, mock_executor, mock_run):
         """Both MCP (no skill_id key) and HTTP (skill_id=None) go through same path."""
         from app.services.general_task_service import create_general_task
 
@@ -90,7 +87,6 @@ class TestGeneralTaskAutoMatch(unittest.TestCase):
         def reset_mocks():
             mock_fetch_one.reset_mock()
             mock_fetch_one.side_effect = [
-                {"skill_id": "sk1"},
                 {"skill_id": "sk1", "execution_profile": "general_flexible",
                  "status": "published", "skill_name": "Test"},
                 {"install_id": "i1"},
@@ -209,8 +205,8 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
     @patch("app.mcp.tools._get_conn")
     @patch("app.mcp.tools.check_tool_gate", return_value=None)
     @patch("app.mcp.tools.resolve_identity")
-    @patch("app.services.general_task_service.fetch_one", return_value=None)
-    def test_no_matching_skill_preserved(self, mock_fetch, mock_resolve, mock_gate, mock_conn, mock_audit):
+    @patch("app.services.general_task_service._resolve_general_skill", return_value=(None, "auto"))
+    def test_no_matching_skill_preserved(self, mock_resolve_skill, mock_resolve, mock_gate, mock_conn, mock_audit):
         """run_general_task with no matching skill → error_code=NO_MATCHING_SKILL."""
         import asyncio
         import json

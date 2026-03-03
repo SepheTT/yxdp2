@@ -10,6 +10,7 @@ import {
   ReviewType,
   createSkill,
   importSkillFromMarkdown,
+  importSkillFromUrl,
   listSkills
 } from "@/lib/api";
 
@@ -35,6 +36,7 @@ export default function SkillsPage(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importingUrl, setImportingUrl] = useState(false);
   const [mdFile, setMdFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [keyword, setKeyword] = useState("");
@@ -96,6 +98,26 @@ export default function SkillsPage(): JSX.Element {
       messageApi.error(error instanceof Error ? error.message : "导入 Markdown 失败");
     } finally {
       setImporting(false);
+    }
+  }
+
+  async function onImportUrl(values: { url: string }): Promise<void> {
+    const url = values.url?.trim();
+    if (!url) {
+      messageApi.error("请输入 SKILL.md 的 URL");
+      return;
+    }
+    setImportingUrl(true);
+    try {
+      const result = await importSkillFromUrl(url);
+      messageApi.success(
+        `已导入 Skill：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`
+      );
+      await load();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "从 URL 导入失败");
+    } finally {
+      setImportingUrl(false);
     }
   }
 
@@ -196,6 +218,26 @@ export default function SkillsPage(): JSX.Element {
               </Form.Item>
             </Space>
           </Form>
+        </Card>
+
+        <Card title="从 URL 导入 SKILL.md">
+          <Form<{ url: string }> layout="inline" onFinish={onImportUrl}>
+            <Form.Item
+              name="url"
+              rules={[{ required: true, message: "请输入 URL" }]}
+              style={{ flex: 1, minWidth: 400 }}
+            >
+              <Input placeholder="https://raw.githubusercontent.com/.../SKILL.md" />
+            </Form.Item>
+            <Form.Item>
+              <Button type="primary" htmlType="submit" loading={importingUrl}>
+                导入
+              </Button>
+            </Form.Item>
+          </Form>
+          <div style={{ marginTop: 8, color: "#888", fontSize: 12 }}>
+            支持 GitHub / Gitee 等公开仓库的 SKILL.md 文件地址（需 HTTPS，仅限管理员）
+          </div>
         </Card>
 
         <Card title="Skill 列表">
