@@ -162,6 +162,10 @@ def _try_rewrite_tool_error(resp_body: bytes, rpc_id: Any) -> bytes:
 
         # Fallback: isError=True but no _mcp_error marker (e.g. FastMCP validation
         # errors, unknown tool, etc.) → generic -32002 INTERNAL_ERROR
+        logger.error(
+            "Unstructured MCP tool error, fallback to INTERNAL_ERROR: %s",
+            (error_text or "")[:500],
+        )
         return json.dumps({
             "jsonrpc": "2.0",
             "id": rpc_id,
@@ -335,9 +339,25 @@ class HmacAuthMiddleware:
             )
             return
 
+        # Strip transport-only auth metadata before forwarding to FastMCP.
+        # FastMCP's CallToolRequest schema does not accept extra top-level
+        # params fields like "_meta".
+        forward_body = body
+        try:
+            if isinstance(rpc, dict):
+                forward_rpc = dict(rpc)
+                forward_params = forward_rpc.get("params", {})
+                if isinstance(forward_params, dict) and "_meta" in forward_params:
+                    cleaned_params = dict(forward_params)
+                    cleaned_params.pop("_meta", None)
+                    forward_rpc["params"] = cleaned_params
+                    forward_body = json.dumps(forward_rpc).encode()
+        except Exception:
+            forward_body = body
+
         # Pass through with response rewriting for tools/call errors
         rpc_id = rpc.get("id")
-        await self._pass_through_with_rewrite(scope, body, rpc_id, send)
+        await self._pass_through_with_rewrite(scope, forward_body, rpc_id, send)
 
     async def _pass_through(self, scope, body: bytes, send):
         """Forward request to downstream app with cached body (no response rewriting)."""

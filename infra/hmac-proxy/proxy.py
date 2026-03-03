@@ -69,7 +69,10 @@ async def _forward(body: bytes, rpc_id=None) -> web.Response:
         async with session.post(
             UPSTREAM,
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
             timeout=UPSTREAM_TIMEOUT,
         ) as resp:
             return web.Response(

@@ -33,6 +33,52 @@ app.add_middleware(
 )
 
 
+def _mount_mcp_if_enabled() -> None:
+    """Mount MCP app before startup so FastMCP lifespan is initialized correctly."""
+    if not settings.feature_mcp:
+        return
+    if not settings.mcp_hmac_secret.strip():
+        raise RuntimeError(
+            "FEATURE_MCP=true but MCP_HMAC_SECRET is empty. "
+            "Refusing to start without HMAC secret (fail-closed). "
+            "Set MCP_HMAC_SECRET or disable FEATURE_MCP."
+        )
+    if not getattr(app.state, "mcp_mounted", False):
+        from app.mcp.server import create_mcp_app
+
+        mcp_app = create_mcp_app()
+        app.mount("/mcp", mcp_app)
+        app.state.mcp_app = mcp_app
+        app.state.mcp_mounted = True
+        logger.info("MCP endpoint mounted at /mcp")
+
+
+_mount_mcp_if_enabled()
+
+
+async def _start_mcp_lifespan_if_needed() -> None:
+    """Mounted sub-app lifespan is not auto-started; start it explicitly."""
+    mcp_app = getattr(app.state, "mcp_app", None)
+    if not mcp_app:
+        return
+    inner = getattr(mcp_app, "app", mcp_app)
+    router = getattr(inner, "router", None)
+    lifespan_context = getattr(router, "lifespan_context", None) if router else None
+    if lifespan_context is None:
+        return
+    cm = lifespan_context(inner)
+    await cm.__aenter__()
+    app.state.mcp_lifespan_cm = cm
+
+
+async def _stop_mcp_lifespan_if_needed() -> None:
+    cm = getattr(app.state, "mcp_lifespan_cm", None)
+    if cm is None:
+        return
+    await cm.__aexit__(None, None, None)
+    app.state.mcp_lifespan_cm = None
+
+
 def _sync_kb_background() -> None:
     """Run KB sync in background thread to avoid blocking startup."""
     try:
@@ -46,7 +92,7 @@ def _sync_kb_background() -> None:
 
 
 @app.on_event("startup")
-def startup() -> None:
+async def startup() -> None:
     init_pool()
     init_db()
     require_stack_or_raise()
@@ -54,26 +100,14 @@ def startup() -> None:
         ensure_seed_data(conn)
         ensure_kb_chunk_index(conn, force=False)
         conn.commit()
+    await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
-
-    # MCP integration (feature-gated, fail-closed, idempotent)
-    if get_settings().feature_mcp:
-        if not get_settings().mcp_hmac_secret.strip():
-            raise RuntimeError(
-                "FEATURE_MCP=true but MCP_HMAC_SECRET is empty. "
-                "Refusing to start without HMAC secret (fail-closed). "
-                "Set MCP_HMAC_SECRET or disable FEATURE_MCP."
-            )
-        if not getattr(app.state, "mcp_mounted", False):
-            from app.mcp.server import create_mcp_app
-            app.mount("/mcp", create_mcp_app())
-            app.state.mcp_mounted = True
-            logger.info("MCP endpoint mounted at /mcp")
 
 
 @app.on_event("shutdown")
-def shutdown() -> None:
+async def shutdown() -> None:
     from app.services.general_task_service import _EXECUTOR
+    await _stop_mcp_lifespan_if_needed()
     _EXECUTOR.shutdown(wait=False)
     close_pool()
 

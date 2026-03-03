@@ -6,7 +6,7 @@
     "dev": "rm -rf .next .next-dev && NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
     "dev:clean": "rm -rf .next .next-dev && NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
     "build": "rm -rf .next .next-build && NEXT_DIST_DIR=.next-build next build",
-    "start": "NEXT_DIST_DIR=.next-build next start --hostname 127.0.0.1 --port 3000"
+    "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",

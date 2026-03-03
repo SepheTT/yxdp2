@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import inspect
 import json
 import logging
 from typing import Any, Optional
@@ -190,6 +191,14 @@ def mcp_tool_wrapper(tool_name: str):
                         get_pool().putconn(conn)
                     except Exception:
                         pass
+        # Hide internal injected params from MCP schema validation.
+        # FastMCP should only validate user-facing tool arguments.
+        sig = inspect.signature(tool_func)
+        public_params = [
+            p for p in sig.parameters.values()
+            if p.name not in {"conn", "identity"}
+        ]
+        wrapped.__signature__ = sig.replace(parameters=public_params)
         return wrapped
     return decorator
 
