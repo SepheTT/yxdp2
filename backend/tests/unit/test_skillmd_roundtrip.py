@@ -73,6 +73,41 @@ pharma-review-type: stroke_medication_review
         self.assertIn("用药规则", result.body)
 
 
+class TestGeneralSkillAutoPublish(unittest.TestCase):
+    """Verify general skill import sets both skill.status and version.is_published."""
+
+    @patch("app.services.skill_service.get_storage")
+    @patch("app.services.skill_service.get_settings")
+    @patch("app.services.skill_service.execute")
+    @patch("app.services.skill_service.create_skill", return_value="sk-test-id")
+    @patch("app.services.skill_service.fetch_one", return_value=None)
+    def test_general_import_publishes_skill_status(
+        self, mock_fetch, mock_create, mock_execute, mock_settings, mock_storage,
+    ):
+        """_create_general_skill must UPDATE skills.status='published' in same transaction."""
+        from pathlib import Path
+        mock_settings.return_value.uploads_dir = Path("/tmp/test_uploads")
+        mock_settings.return_value.storage_root = Path("/tmp")
+        mock_storage.return_value.save = MagicMock()
+
+        from app.services.skill_service import _create_general_skill
+
+        conn = MagicMock()
+        result = _create_general_skill(
+            conn, "test.md", "---\nname: T\ndescription: d\n---\nbody", None,
+            {"skill_name": "T", "execution_profile": "general_flexible"},
+        )
+
+        # Check that execute was called with status='published' UPDATE
+        publish_calls = [
+            c for c in mock_execute.call_args_list
+            if len(c.args) >= 2
+            and isinstance(c.args[1], str)
+            and "status = 'published'" in c.args[1]
+        ]
+        self.assertTrue(publish_calls, "Expected UPDATE skills SET status='published' call")
+
+
 class TestExportSkillAsMd(unittest.TestCase):
     """Test export_skill_as_md with mocked DB."""
 

@@ -677,14 +677,14 @@ def create_skill_from_markdown(
         )
 
     if execution_profile == "general_flexible":
-        return _create_general_skill(conn, file_name, content, parse_result, overrides)
+        return _create_general_skill(conn, file_name, content, parse_result, overrides, raw_text=markdown_text)
 
     # Medical path: pass body (sans frontmatter) to avoid frontmatter polluting rule extraction
     medical_content = parse_result.body if parse_result else content
-    return _create_medical_skill(conn, file_name, medical_content, parse_result, overrides)
+    return _create_medical_skill(conn, file_name, medical_content, parse_result, overrides, raw_text=markdown_text)
 
 
-def _create_general_skill(conn, file_name: str, content: str, parse_result, overrides: dict) -> dict:
+def _create_general_skill(conn, file_name: str, content: str, parse_result, overrides: dict, *, raw_text: str = "") -> dict:
     """General skill path: store full SKILL.md, skip rule extraction/compilation."""
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
@@ -699,11 +699,14 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         "execution_profile": "general_flexible",
     }, file_name, "general_task", user_provided_code=bool(requested_code))
 
-    # Store full SKILL.md (with frontmatter, no truncation)
-    full_content = parse_result.full_content if parse_result else content
+    # Auto-publish: general skills need no compilation/sandbox, mark both skill and version as published
+    execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
+
+    # Store full SKILL.md (with frontmatter, no truncation) — use raw_text for bit-for-bit round-trip
+    full_content = raw_text or (parse_result.full_content if parse_result else content)
     _, stored_path = _write_import_source_file(conn, file_name=file_name, markdown_text=full_content)
 
-    # Create version with pack_format + skill_md_path
+    # Create version with pack_format + skill_md_path (is_published=1)
     version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content)
 
     return {
@@ -768,7 +771,7 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
             "pass",                                                    # general skill passes validation
             dumps_json([]),
-            0,
+            1,                                                             # auto-publish (no compilation/sandbox needed)
             None,
             "skill_md",                                                # pack_format
             stored_path,                                               # skill_md_path
@@ -813,7 +816,7 @@ def _create_skill_with_retry(
     return skill_id, payload["skill_code"]
 
 
-def _create_medical_skill(conn, file_name: str, content: str, parse_result, overrides: dict) -> dict:
+def _create_medical_skill(conn, file_name: str, content: str, parse_result, overrides: dict, *, raw_text: str = "") -> dict:
     """Medical skill path: full rule extraction → compilation → validation → sandbox."""
     title = _extract_markdown_title(content, file_name)
     detected_review_type = _detect_review_type(content)
@@ -874,8 +877,9 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
 
     # Also store full SKILL.md (with frontmatter) for export round-trip
     if parse_result:
+        full_md = raw_text or parse_result.full_content
         _, stored_path = _write_import_source_file(
-            conn, file_name=f"full_{file_name}", markdown_text=parse_result.full_content,
+            conn, file_name=f"full_{file_name}", markdown_text=full_md,
         )
         execute(
             conn,
