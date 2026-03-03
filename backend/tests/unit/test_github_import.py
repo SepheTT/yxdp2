@@ -158,6 +158,55 @@ class TestFrontmatter(unittest.TestCase):
             _validate_frontmatter(meta)
         self.assertIn("execution_profile", str(ctx.exception))
 
+    def test_fm7_no_execution_profile_passes(self):
+        """T-FM7: No execution_profile field → _validate_frontmatter does NOT raise."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Standard Skill\ndescription: A standard skill\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        # Should NOT raise — profile inference handled by skillmd_parser
+        _validate_frontmatter(meta)
+
+    def test_fm8_standard_skillmd_inferred_general(self):
+        """T-FM8: Standard SKILL.md (name+description only) → parser infers general_flexible."""
+        from app.skills_runtime.skillmd_parser import parse_skill_md
+        raw = "---\nname: File Organizer\ndescription: Organize files\n---\nYou are a file organizer."
+        result = parse_skill_md(raw)
+        self.assertEqual(result.overrides["execution_profile"], "general_flexible")
+        self.assertFalse(result.is_pharma_skill)
+
+    def test_fm9_pharma_field_inferred_medical(self):
+        """T-FM9: Containing pharma-profile → parser infers medical_strict."""
+        from app.skills_runtime.skillmd_parser import parse_skill_md
+        raw = "---\nname: Med Skill\ndescription: desc\npharma-profile: medical_strict\npharma-review-type: stroke_medication_review\n---\nbody"
+        result = parse_skill_md(raw)
+        self.assertEqual(result.overrides["execution_profile"], "medical_strict")
+        self.assertTrue(result.is_pharma_skill)
+
+    def test_fm10_pharma_profile_without_review_type_raises(self):
+        """T-FM10: pharma-profile=medical_strict without review_type raises."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Med Skill\ndescription: desc\npharma-profile: medical_strict\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("review_type", str(ctx.exception))
+
+    def test_fm11_implicit_pharma_category_without_review_type_raises(self):
+        """T-FM11: pharma-category (implicit medical) without review_type raises."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Pharma Skill\ndescription: desc\npharma-category: drug\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        with self.assertRaises(ValueError) as ctx:
+            _validate_frontmatter(meta)
+        self.assertIn("review_type", str(ctx.exception))
+
+    def test_fm12_implicit_pharma_with_review_type_passes(self):
+        """T-FM12: pharma-category + pharma-review-type → passes validation."""
+        from app.services.github_import_service import _parse_frontmatter, _validate_frontmatter
+        raw = "---\nname: Pharma Skill\ndescription: desc\npharma-category: drug\npharma-review-type: ppi_medication_review\n---\nbody"
+        meta, _ = _parse_frontmatter(raw)
+        _validate_frontmatter(meta)  # Should NOT raise
+
 
 # ─── T-GH: GitHub API / Path Tests ─────────────────────────────────
 

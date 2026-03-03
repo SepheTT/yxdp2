@@ -18,8 +18,19 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
-def validate_compiled_skill(dsl: dict[str, Any], review_type: str = "") -> tuple[str, list[str]]:
+def validate_compiled_skill(
+    dsl: dict[str, Any],
+    review_type: str = "",
+    execution_profile: str = "medical_strict",
+) -> tuple[str, list[str]]:
     rules = dsl.get("rules", [])
+
+    # General skills with general_skill marker: empty rules are valid
+    if execution_profile == "general_flexible":
+        compile_meta = dsl.get("compile_meta") if isinstance(dsl.get("compile_meta"), dict) else {}
+        if compile_meta.get("general_skill"):
+            return "pass", []
+
     if not isinstance(rules, list):
         return "error", ["rules must be an array"]
     if not rules:

@@ -32,8 +32,8 @@ def create_listing(conn, payload: dict) -> dict:
                (listing_id, skill_id, version_id, publisher_id, source_type,
                 source_repo, source_path, source_ref,
                 status, trust_level, display_name, display_description, tags,
-                install_count, created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s)""",
+                install_count, extra_meta_json, created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s)""",
             (
                 listing_id,
                 payload["skill_id"],
@@ -48,6 +48,7 @@ def create_listing(conn, payload: dict) -> dict:
                 payload.get("display_name") or skill["skill_name"],
                 payload.get("display_description"),
                 tags_json,
+                payload.get("extra_meta_json"),
                 now,
                 now,
             ),
@@ -76,7 +77,7 @@ def update_listing(conn, listing_id: str, payload: dict) -> dict:
     sets: list[str] = []
     params: list = []
 
-    for field in ("display_name", "display_description", "trust_level", "version_id", "status"):
+    for field in ("display_name", "display_description", "trust_level", "version_id", "status", "extra_meta_json"):
         val = payload.get(field)
         if val is not None:
             sets.append(f"{field} = %s")
@@ -143,6 +144,7 @@ def list_listings(
 
     for row in rows:
         row["tags"] = loads_json(row.get("tags"), [])
+        row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
     return rows
 
 
@@ -158,6 +160,7 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
     )
     if row:
         row["tags"] = loads_json(row.get("tags"), [])
+        row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
     return row
 
 

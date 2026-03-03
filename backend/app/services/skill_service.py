@@ -385,7 +385,11 @@ def _default_risk_mapping_rules() -> list[dict]:
     ]
 
 
-def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> str:
+def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tuple[str, str]:
+    """Save markdown to storage and record in files table.
+
+    Returns (file_id, stored_path_str).
+    """
     settings = get_settings()
     file_id = str(uuid.uuid4())
     suffix = Path(file_name).suffix or ".md"
@@ -407,7 +411,7 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> st
             utc_now_iso(),
         ),
     )
-    return file_id
+    return file_id, str(stored_path)
 
 
 def _create_auto_sandbox_run_for_import(
@@ -653,6 +657,164 @@ def create_skill_from_markdown(
         raise ValueError("markdown content is empty")
 
     overrides = overrides or {}
+
+    # Frontmatter detection and profile inference
+    parse_result = None
+    if content.startswith("---"):
+        from app.skills_runtime.skillmd_parser import parse_skill_md
+        parse_result = parse_skill_md(content)
+        # Merge: parser overrides as base, caller overrides win (when non-None)
+        merged = {**parse_result.overrides}
+        merged.update({k: v for k, v in overrides.items() if v is not None})
+        overrides = merged
+
+    # Route by execution_profile
+    execution_profile = str(overrides.get("execution_profile") or "medical_strict").strip()
+    if execution_profile not in ALLOWED_EXECUTION_PROFILES:
+        raise ValueError(
+            f"invalid execution_profile: {execution_profile}. "
+            "allowed: medical_strict, general_flexible"
+        )
+
+    if execution_profile == "general_flexible":
+        return _create_general_skill(conn, file_name, content, parse_result, overrides)
+
+    # Medical path: pass body (sans frontmatter) to avoid frontmatter polluting rule extraction
+    medical_content = parse_result.body if parse_result else content
+    return _create_medical_skill(conn, file_name, medical_content, parse_result, overrides)
+
+
+def _create_general_skill(conn, file_name: str, content: str, parse_result, overrides: dict) -> dict:
+    """General skill path: store full SKILL.md, skip rule extraction/compilation."""
+    skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
+    requested_code = str(overrides.get("skill_code") or "").strip()
+    skill_code = requested_code or _safe_skill_code("general_task", file_name)
+
+    skill_category = str(overrides.get("skill_category") or "general").strip()
+    skill_id, skill_code = _create_skill_with_retry(conn, {
+        "skill_name": skill_name,
+        "skill_code": skill_code,
+        "skill_category": skill_category,
+        "applicable_review_type": "general_task",
+        "execution_profile": "general_flexible",
+    }, file_name, "general_task", user_provided_code=bool(requested_code))
+
+    # Store full SKILL.md (with frontmatter, no truncation)
+    full_content = parse_result.full_content if parse_result else content
+    _, stored_path = _write_import_source_file(conn, file_name=file_name, markdown_text=full_content)
+
+    # Create version with pack_format + skill_md_path
+    version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content)
+
+    return {
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "skill_name": skill_name,
+        "skill_code": skill_code,
+        "skill_category": skill_category,
+        "applicable_review_type": "general_task",
+        "execution_profile": "general_flexible",
+        "detected_review_type": "general_task",
+        "detected_skill_category": skill_category,
+        "parse_summary": {
+            "title": skill_name,
+            "rule_template_count": 0,
+            "decision_rule_count": 0,
+            "info_check_rule_count": 0,
+            "list_rule_count": 0,
+            "paragraph_rule_count": 0,
+            "table_rule_count": 0,
+            "truncated": False,
+            "unparsed_decision_sections": [],
+            "low_confidence_sections": [],
+            "has_contraindication_notes": False,
+            "markdown_chars": len(content),
+        },
+        "validation_result": "pass",
+        "validation_messages": [],
+        "auto_sandbox_passed": True,
+    }
+
+
+def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: str, full_content: str) -> str:
+    """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
+    version_id = str(uuid.uuid4())
+    version_label = str(
+        overrides.get("version_label")
+        or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+    )
+    execute(
+        conn,
+        """
+        INSERT INTO skill_versions(
+          skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
+          contraindication_notes, input_schema_json, output_schema_json,
+          rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
+          validation_result, validation_messages_json, is_published, release_note,
+          pack_format, skill_md_path, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            version_id,
+            skill_id,
+            version_label,
+            overrides.get("clinical_intent") or overrides.get("description", ""),
+            full_content,                                              # logic_notes = full content (no truncation)
+            None,                                                      # no contraindication notes
+            dumps_json({"source": "skill_md"}),                        # input_schema
+            dumps_json({}),                                            # output_schema
+            dumps_json([]),                                            # empty rules
+            dumps_json([]),                                            # empty risk mapping
+            dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
+            "pass",                                                    # general skill passes validation
+            dumps_json([]),
+            0,
+            None,
+            "skill_md",                                                # pack_format
+            stored_path,                                               # skill_md_path
+            utc_now_iso(),
+        ),
+    )
+    return version_id
+
+
+def _create_skill_with_retry(
+    conn, payload: dict, file_name: str, review_type: str, *, user_provided_code: bool = False,
+) -> tuple[str, str]:
+    """Create skill with auto-retry on unique code conflicts.
+
+    Returns (skill_id, final_skill_code).
+    When user_provided_code=True, no retry — unique conflict raises directly.
+    """
+    if user_provided_code:
+        skill_id = create_skill(conn, payload)
+        return skill_id, payload["skill_code"]
+
+    last_error: Exception | None = None
+    skill_id = ""
+    for _ in range(5):
+        try:
+            skill_id = create_skill(conn, payload)
+            last_error = None
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            is_unique = False
+            try:
+                import psycopg.errors
+                is_unique = isinstance(exc, psycopg.errors.UniqueViolation)
+            except Exception:
+                is_unique = "unique" in str(exc).lower()
+            if not is_unique:
+                raise
+            payload["skill_code"] = _safe_skill_code(review_type, file_name)
+    if last_error is not None:
+        raise last_error
+    return skill_id, payload["skill_code"]
+
+
+def _create_medical_skill(conn, file_name: str, content: str, parse_result, overrides: dict) -> dict:
+    """Medical skill path: full rule extraction → compilation → validation → sandbox."""
     title = _extract_markdown_title(content, file_name)
     detected_review_type = _detect_review_type(content)
     detected_category = _detect_skill_category(content)
@@ -662,13 +824,7 @@ def create_skill_from_markdown(
     rule_templates, extract_stats = _extract_rules_from_markdown(content)
     risk_mapping_rules = _default_risk_mapping_rules()
 
-    execution_profile_raw = overrides.get("execution_profile")
-    execution_profile = str(execution_profile_raw or "medical_strict").strip()
-    if execution_profile not in ALLOWED_EXECUTION_PROFILES:
-        raise ValueError(
-            f"invalid execution_profile: {execution_profile}. "
-            "allowed: medical_strict, general_flexible"
-        )
+    execution_profile = "medical_strict"
 
     skill_name = str(overrides.get("skill_name") or title).strip()[:120]
     applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
@@ -676,54 +832,22 @@ def create_skill_from_markdown(
     requested_code = str(overrides.get("skill_code") or "").strip()
     skill_code = requested_code or _safe_skill_code(applicable_review_type, file_name)
 
-    # Only enforce medical review_type whitelist for medical_strict profile.
-    # general_flexible allows custom review_type; defaults to "general_task" if not given.
-    if execution_profile == "medical_strict":
-        if applicable_review_type not in {
-            "stroke_medication_review",
-            "pneumonia_medication_review",
-            "ppi_medication_review",
-            "antibiotic_medication_review",
-        }:
-            applicable_review_type = detected_review_type
-    else:
-        # general_flexible: keep caller's review_type, default to general_task
-        if not overrides.get("applicable_review_type"):
-            applicable_review_type = "general_task"
+    # Enforce medical review_type whitelist
+    if applicable_review_type not in {
+        "stroke_medication_review",
+        "pneumonia_medication_review",
+        "ppi_medication_review",
+        "antibiotic_medication_review",
+    }:
+        applicable_review_type = detected_review_type
 
-    payload = {
+    skill_id, skill_code = _create_skill_with_retry(conn, {
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
         "applicable_review_type": applicable_review_type,
         "execution_profile": execution_profile,
-    }
-
-    # Auto-generated codes retry on unique conflicts. User-provided code keeps strict behavior.
-    if requested_code:
-        skill_id = create_skill(conn, payload)
-    else:
-        last_error: Exception | None = None
-        skill_id = ""
-        for _ in range(5):
-            try:
-                payload["skill_code"] = skill_code
-                skill_id = create_skill(conn, payload)
-                last_error = None
-                break
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                is_unique = False
-                try:
-                    import psycopg.errors
-                    is_unique = isinstance(exc, psycopg.errors.UniqueViolation)
-                except Exception:
-                    is_unique = "unique" in str(exc).lower()
-                if not is_unique:
-                    raise
-                skill_code = _safe_skill_code(applicable_review_type, file_name)
-        if last_error is not None:
-            raise last_error
+    }, file_name, applicable_review_type, user_provided_code=bool(requested_code))
 
     version_payload = {
         "version_label": str(overrides.get("version_label") or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"),
@@ -744,7 +868,21 @@ def create_skill_from_markdown(
     }
     version_id = create_skill_version(conn, skill_id, version_payload)
     compile_result = compile_version(conn, skill_id, version_id)
-    import_file_id = _write_import_source_file(conn, file_name=file_name, markdown_text=content)
+
+    # Save source file for audit trail
+    import_file_id, _ = _write_import_source_file(conn, file_name=file_name, markdown_text=content)
+
+    # Also store full SKILL.md (with frontmatter) for export round-trip
+    if parse_result:
+        _, stored_path = _write_import_source_file(
+            conn, file_name=f"full_{file_name}", markdown_text=parse_result.full_content,
+        )
+        execute(
+            conn,
+            "UPDATE skill_versions SET skill_md_path = %s, pack_format = 'skill_md' WHERE skill_version_id = %s",
+            (stored_path, version_id),
+        )
+
     auto_sandbox_passed = _create_auto_sandbox_run_for_import(
         conn,
         skill_version_id=version_id,
@@ -758,11 +896,12 @@ def create_skill_from_markdown(
         "skill_id": skill_id,
         "version_id": version_id,
         "skill_name": skill_name,
-        "skill_code": payload["skill_code"],
+        "skill_code": skill_code,
         "skill_category": skill_category,
         "applicable_review_type": applicable_review_type,
         "detected_review_type": detected_review_type,
         "detected_skill_category": detected_category,
+        "execution_profile": execution_profile,
         "parse_summary": {
             "title": title,
             "rule_template_count": len(rule_templates),
@@ -787,7 +926,7 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT sv.*, s.applicable_review_type
+        SELECT sv.*, s.applicable_review_type, s.execution_profile
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -820,7 +959,10 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
     dsl["compile_meta"] = compile_meta
 
     review_type = str(row.get("applicable_review_type") or "")
-    validation_result, validation_messages = validate_compiled_skill(dsl, review_type=review_type)
+    execution_profile = str(row.get("execution_profile") or "medical_strict")
+    validation_result, validation_messages = validate_compiled_skill(
+        dsl, review_type=review_type, execution_profile=execution_profile,
+    )
 
     execute(
         conn,
@@ -844,7 +986,7 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, s.applicable_review_type
+        SELECT sv.skill_version_id, s.applicable_review_type, s.execution_profile
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -854,7 +996,11 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     if not row:
         raise ValueError("version not found")
 
-    result, messages = validate_compiled_skill(dsl, review_type=str(row.get("applicable_review_type") or ""))
+    result, messages = validate_compiled_skill(
+        dsl,
+        review_type=str(row.get("applicable_review_type") or ""),
+        execution_profile=str(row.get("execution_profile") or "medical_strict"),
+    )
     execute(
         conn,
         "UPDATE skill_versions SET validation_result = %s, validation_messages_json = %s WHERE skill_version_id = %s",
@@ -903,7 +1049,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
                     *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
                 ]
             ).strip()
-            test_file_id = _write_import_source_file(
+            test_file_id, _ = _write_import_source_file(
                 conn,
                 file_name="auto_sandbox_from_markdown.md",
                 markdown_text=auto_text or "auto sandbox from markdown import",
@@ -966,3 +1112,74 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
+
+
+# ─── Export ────────────────────────────────────────────────────────
+
+
+def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) -> str:
+    """Export skill as SKILL.md format.
+
+    Default: latest published version. With version_id: allows draft (for debugging).
+    Returns full SKILL.md content (with frontmatter).
+    Raises ValueError when skill not found or no published version.
+    """
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise ValueError(f"skill not found: {skill_id}")
+
+    if version_id:
+        version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s",
+            (version_id, skill_id),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            """SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1
+               ORDER BY created_at DESC LIMIT 1""",
+            (skill_id,),
+        )
+
+    if not version:
+        raise ValueError("no published version found for export")
+
+    # Priority 1: skill_md_path original content (bit-for-bit round-trip)
+    if version.get("skill_md_path"):
+        content = _read_skill_md_safe(version["skill_md_path"])
+        if content:
+            return content
+
+    # Priority 2: reconstruct from DB metadata (fallback for legacy skills)
+    import yaml as _yaml
+    fm: dict[str, Any] = {
+        "name": skill["skill_name"],
+        "description": version.get("clinical_intent") or "",
+    }
+    if skill.get("execution_profile") == "medical_strict":
+        fm["pharma-profile"] = "medical_strict"
+        fm["pharma-review-type"] = skill.get("applicable_review_type") or ""
+        fm["pharma-category"] = skill.get("skill_category") or ""
+
+    body = version.get("logic_notes") or ""
+    return f"---\n{_yaml.dump(fm, allow_unicode=True, default_flow_style=False)}---\n\n{body}"
+
+
+def _read_skill_md_safe(md_path_str: str) -> Optional[str]:
+    """Read skill markdown file with path traversal protection."""
+    settings = get_settings()
+    storage_root = settings.storage_root.resolve()
+    try:
+        md_path = Path(md_path_str)
+        if not md_path.is_absolute():
+            md_path = storage_root / md_path
+        resolved = md_path.resolve()
+        if not resolved.is_relative_to(storage_root):
+            return None
+        if resolved.is_file():
+            text = resolved.read_text(encoding="utf-8")
+            return text if text.strip() else None
+    except Exception:
+        pass
+    return None

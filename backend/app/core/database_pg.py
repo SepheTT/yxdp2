@@ -285,6 +285,7 @@ skill_market_listings = Table(
     Column("source_ref", Text),
     Column("tags", Text),
     Column("install_count", Integer, server_default="0"),
+    Column("extra_meta_json", Text),
     Column("published_at", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -610,6 +611,9 @@ def init_pg_tables() -> None:
                 END IF;
             END $$;
         """))
+
+        # SKILL.md unification: extra_meta_json for author/license
+        conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS extra_meta_json TEXT"))
 
         # MCP: mcp_audit_log result_status CHECK constraint
         conn.execute(text("""
