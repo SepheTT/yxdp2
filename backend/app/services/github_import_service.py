@@ -199,16 +199,34 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
 
 
 def _validate_frontmatter(meta: dict[str, Any]) -> None:
-    """Validate required frontmatter fields."""
+    """Validate required frontmatter fields.
+
+    Only name + description are required (standard SKILL.md format).
+    execution_profile is validated only when explicitly declared.
+    """
     if not meta.get("name"):
         raise ValueError("frontmatter missing required field: name")
     if not meta.get("description"):
         raise ValueError("frontmatter missing required field: description")
-    ep = str(meta.get("execution_profile", "medical_strict")).strip()
-    if ep not in _ALLOWED_EXECUTION_PROFILES:
-        raise ValueError("frontmatter invalid execution_profile: must be medical_strict or general_flexible")
+
+    # Determine effective profile using same logic as skillmd_parser._infer_profile:
+    # 1. Explicit execution_profile / pharma-profile
+    # 2. Any pharma-* field or review_type → implicit medical_strict
+    # 3. Otherwise → general_flexible (no further validation needed)
+    explicit_ep = meta.get("execution_profile") or meta.get("pharma-profile")
+    if explicit_ep is not None:
+        ep = str(explicit_ep).strip()
+        if ep not in _ALLOWED_EXECUTION_PROFILES:
+            raise ValueError("frontmatter invalid execution_profile: must be medical_strict or general_flexible")
+    else:
+        # Implicit inference: pharma-* fields or review_type → medical_strict
+        has_pharma = any(str(k).startswith("pharma-") for k in meta)
+        has_review_type = bool(meta.get("review_type"))
+        ep = "medical_strict" if (has_pharma or has_review_type) else None
+
+    # When effective profile is medical_strict, review_type is mandatory
     if ep == "medical_strict":
-        rt = meta.get("review_type", "")
+        rt = meta.get("review_type") or meta.get("pharma-review-type") or ""
         if not rt:
             raise ValueError("frontmatter missing required field: review_type (required for medical_strict)")
 
@@ -262,18 +280,12 @@ def import_skill_from_github(
     meta, body = _parse_frontmatter(content)
     _validate_frontmatter(meta)
 
-    # Build overrides from frontmatter
-    execution_profile = str(meta.get("execution_profile", "medical_strict")).strip()
+    # Minimal overrides — profile inference handled by skillmd_parser in create_skill_from_markdown
     overrides: dict[str, Any] = {
         "skill_name": str(meta["name"]).strip()[:120],
-        "execution_profile": execution_profile,
     }
-    if meta.get("review_type"):
-        overrides["applicable_review_type"] = str(meta["review_type"]).strip()
-    if meta.get("category"):
-        overrides["skill_category"] = str(meta["category"]).strip()
 
-    # Create skill + version via existing markdown pipeline
+    # Create skill + version via markdown pipeline (frontmatter detection + profile routing)
     skill_result = create_skill_from_markdown(
         conn,
         file_name=f"{skill_path.replace('/', '_')}_SKILL.md",
@@ -283,6 +295,13 @@ def import_skill_from_github(
 
     # Create listing with source traceability
     source_repo = f"{cfg.owner}/{cfg.repo}"
+    import json as _json
+    extra_meta: dict[str, str] = {}
+    if meta.get("author"):
+        extra_meta["author"] = str(meta["author"])
+    if meta.get("license"):
+        extra_meta["license"] = str(meta["license"])
+
     listing_result = create_listing(conn, {
         "skill_id": skill_result["skill_id"],
         "version_id": skill_result["version_id"],
@@ -294,6 +313,7 @@ def import_skill_from_github(
         "display_name": str(meta.get("name", skill_path)),
         "display_description": str(meta.get("description", "")),
         "tags": meta.get("tags", []) if isinstance(meta.get("tags"), list) else [],
+        "extra_meta_json": _json.dumps(extra_meta, ensure_ascii=False) if extra_meta else None,
     })
 
     return GitHubImportResult(

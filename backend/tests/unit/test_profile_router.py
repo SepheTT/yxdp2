@@ -42,11 +42,11 @@ class TestRouteByProfile(unittest.TestCase):
 class TestRunEngineWorkflow(unittest.TestCase):
     """Dispatcher tests: run_engine_workflow routes correctly."""
 
-    def test_general_raises_not_implemented(self) -> None:
-        """general_flexible -> NotImplementedError (PR5 placeholder)."""
-        with self.assertRaises(NotImplementedError) as ctx:
+    def test_general_raises_value_error(self) -> None:
+        """general_flexible -> ValueError (should use /api/v1/general-tasks)."""
+        with self.assertRaises(ValueError) as ctx:
             run_engine_workflow("general_flexible", None, {})
-        self.assertIn("General Engine", str(ctx.exception))
+        self.assertIn("general-tasks", str(ctx.exception))
 
 
 # ---------------------------------------------------------------------------

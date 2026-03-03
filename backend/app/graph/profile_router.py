@@ -42,6 +42,7 @@ def run_engine_workflow(
     if engine == MEDICAL_ENGINE:
         from app.graph.workflow import ReviewWorkflow
         return ReviewWorkflow(conn, progress_callback=progress_callback).run(state)
-    raise NotImplementedError(
-        f"General Engine 尚未实现 (engine_profile={engine_profile})，请等待 PR5"
+    raise ValueError(
+        "General skills should be executed via POST /api/v1/general-tasks, "
+        "not through the medical review pipeline."
     )

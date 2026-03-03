@@ -3,11 +3,11 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 
 logger = logging.getLogger(__name__)
 
-from app.api.deps import get_db
+from app.api.deps import get_db, require_admin
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -23,6 +23,7 @@ from app.services.skill_service import (
     create_skill_from_markdown,
     create_skill,
     create_skill_version,
+    export_skill_as_md,
     get_skill_detail,
     list_skills,
     list_skill_versions,
@@ -116,6 +117,23 @@ async def import_markdown_to_skill(
     return ok(result)
 
 
+@router.get("/{skill_id}/export")
+def export_skill(
+    skill_id: str,
+    version_id: Optional[str] = Query(default=None),
+    conn=Depends(get_db),
+):
+    try:
+        content = export_skill_as_md(conn, skill_id, version_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return Response(
+        content=content,
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{skill_id}_SKILL.md"'},
+    )
+
+
 @router.get("/{skill_id}")
 def get_skill_item(skill_id: str, conn=Depends(get_db)):
     item = get_skill_detail(conn, skill_id)
@@ -185,3 +203,112 @@ def rollback_skill_version(skill_id: str, payload: RollbackSkillRequest, conn=De
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "target_version": payload.target_version, "status": "rolled_back"})
+
+
+# ─── URL Import ──────────────────────────────────────────────────
+
+
+import ipaddress
+import socket
+from urllib.parse import urlparse
+
+import httpx
+
+from app.core.config import get_settings as _get_settings
+
+_DEFAULT_ALLOWED_DOMAINS = {"github.com", "raw.githubusercontent.com", "gitee.com"}
+_MAX_IMPORT_SIZE = 50 * 1024  # 50 KB
+
+
+def _check_url_safety(url: str) -> str:
+    """Validate URL for SSRF protection. Returns the validated URL.
+
+    Checks: HTTPS only, domain whitelist, IP not private/reserved, no redirects.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise ValueError("only HTTPS URLs are allowed")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("invalid URL: no hostname")
+
+    # Domain whitelist
+    settings = _get_settings()
+    extra = getattr(settings, "skill_import_allowed_domains", "")
+    allowed = set(_DEFAULT_ALLOWED_DOMAINS)
+    if extra:
+        allowed.update(d.strip() for d in str(extra).split(",") if d.strip())
+    if hostname not in allowed:
+        raise ValueError(f"domain not allowed: {hostname}. Allowed: {', '.join(sorted(allowed))}")
+
+    # Resolve IP and check for private/reserved addresses
+    try:
+        addrs = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"DNS resolution failed for {hostname}") from exc
+
+    for family, _, _, _, sockaddr in addrs:
+        ip_str = sockaddr[0]
+        ip = ipaddress.ip_address(ip_str)
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_unspecified
+            or ip.is_reserved
+            or ip.is_multicast
+        ):
+            raise ValueError(f"resolved IP {ip_str} is not a public address")
+
+    return url
+
+
+@router.post("/import-from-url")
+async def import_skill_from_url(
+    url: str = Form(...),
+    conn=Depends(get_db),
+    _admin=Depends(require_admin),
+):
+    """Import a SKILL.md from a URL (admin only, SSRF-protected)."""
+    try:
+        validated_url = _check_url_safety(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Download with size limit, no redirects
+    try:
+        async with httpx.AsyncClient(follow_redirects=False, timeout=15.0) as client:
+            resp = await client.get(validated_url)
+        if resp.status_code >= 300:
+            raise HTTPException(
+                status_code=400,
+                detail=f"URL returned status {resp.status_code} (redirects not followed)",
+            )
+        if len(resp.content) > _MAX_IMPORT_SIZE:
+            raise HTTPException(status_code=400, detail=f"file too large (max {_MAX_IMPORT_SIZE} bytes)")
+        content = resp.content.decode("utf-8")
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=400, detail=f"download failed: {exc}") from exc
+
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="downloaded file is empty")
+
+    # Derive file name from URL path
+    path = urlparse(validated_url).path
+    file_name = path.rsplit("/", 1)[-1] or "SKILL.md"
+    if not file_name.lower().endswith(".md"):
+        file_name = f"{file_name}.md"
+
+    try:
+        result = create_skill_from_markdown(
+            conn,
+            file_name=file_name,
+            markdown_text=content,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Unexpected error importing skill from URL")
+        raise HTTPException(status_code=500, detail="Internal server error") from exc
+
+    return ok(result)
