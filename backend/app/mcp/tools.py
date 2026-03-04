@@ -412,3 +412,20 @@ def register_tools(mcp: FastMCP) -> None:
             return create_general_task(conn, payload)
         except ValueError as e:
             raise _map_service_error(e)
+
+    @mcp.tool(
+        name="list_available_skills",
+        description="List available general skills for run_general_task. "
+                    "Returns {items: [{skill_id, skill_name, display_name, description, tags}], total, offset, limit}. "
+                    "Use query to filter by keyword, offset/limit to paginate.",
+    )
+    @mcp_tool_wrapper("list_available_skills")
+    def list_available_skills(
+        conn, identity: McpIdentity,
+        query: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        from app.services.general_task_service import list_general_skills
+
+        return list_general_skills(conn, query=query, limit=limit, offset=offset)

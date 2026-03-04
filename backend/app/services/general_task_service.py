@@ -26,7 +26,86 @@ logger = logging.getLogger(__name__)
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
 
 
+# ─── Constants for list output sanitization ─────────────────────────
+
+_MAX_DISPLAY_NAME = 80
+_MAX_DESCRIPTION = 200
+_MAX_TAG_LEN = 30
+_MAX_TAGS = 10
+_DEFAULT_LIMIT = 50
+_MAX_LIMIT = 200
+
+
+def _sanitize_text(text: str, max_len: int) -> str:
+    """Truncate and normalize whitespace/control chars.
+
+    Defence-in-depth layer — not a standalone injection guard.
+    Primary defences: prompt policy (metadata is descriptive only) +
+    admin review (trusted source constraint).
+    """
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len] + "…"
+    return cleaned
+
+
 # ─── Public API ──────────────────────────────────────────────────────
+
+
+def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIMIT, offset: int = 0) -> dict:
+    """Return general_flexible + published + installed skills with sanitized metadata.
+
+    Supports optional keyword filtering and offset/limit pagination.
+    Returns {"items": [...], "total": int, "offset": int, "limit": int}.
+    """
+    limit = max(1, min(limit, _MAX_LIMIT))
+    offset = max(0, offset)
+
+    candidates = fetch_all(conn, """
+        SELECT DISTINCT ON (s.skill_id)
+               s.skill_id, s.skill_name, s.updated_at,
+               sv.clinical_intent,
+               l.display_name, l.display_description, l.tags
+        FROM skills s
+        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        JOIN LATERAL (
+            SELECT clinical_intent FROM skill_versions
+            WHERE skill_id = s.skill_id AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
+        ) sv ON true
+        LEFT JOIN skill_market_listings l
+            ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
+        WHERE s.execution_profile = 'general_flexible'
+          AND s.status = 'published'
+          AND si.user_id = 'system' AND si.status = 'active'
+        ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
+    """, ())
+
+    # Optional keyword filtering
+    if query and query.strip():
+        ranked = _rank_skills(list(candidates), query)
+        candidates = [c for c in ranked if c["_score"] > 0]
+
+    total = len(candidates)
+    page = candidates[offset:offset + limit]
+
+    items = []
+    for c in page:
+        raw_desc = c.get("display_description") or c.get("clinical_intent") or ""
+        raw_tags = _parse_tags(c.get("tags"))
+        safe_tags = [_sanitize_text(str(t), _MAX_TAG_LEN) for t in raw_tags[:_MAX_TAGS]]
+
+        items.append({
+            "skill_id": c["skill_id"],
+            "skill_name": _sanitize_text(c["skill_name"] or "", _MAX_DISPLAY_NAME),
+            "display_name": _sanitize_text(
+                c.get("display_name") or c["skill_name"] or "", _MAX_DISPLAY_NAME
+            ),
+            "description": _sanitize_text(raw_desc, _MAX_DESCRIPTION),
+            "tags": safe_tags,
+        })
+    return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
 def create_general_task(conn: Any, payload: dict) -> dict:
