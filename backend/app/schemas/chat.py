@@ -13,11 +13,13 @@ class CreateSessionRequest(BaseModel):
 class UpdateSessionRequest(BaseModel):
     title: Optional[str] = None
     status: Optional[str] = None  # active | archived
+    model_name: Optional[str] = None
 
 
 class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
+    file_ids: Optional[List[str]] = None
 
 
 class ChatSessionResponse(BaseModel):

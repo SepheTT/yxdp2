@@ -1,4 +1,4 @@
-"""Async streaming LLM client for chat completions."""
+"""Async streaming LLM client for chat completions with tool calling support."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import asyncio
 import json
 import logging
 import re
-from typing import AsyncGenerator, Optional
+from dataclasses import dataclass, field
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
@@ -20,11 +21,26 @@ _THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
 _MOCK_TEXT = "这是一条模拟回复。系统当前处于 Mock 模式，实际 LLM 未被调用。如需真实响应，请关闭 LLM_MOCK_MODE。"
 
 
+@dataclass
+class StreamEvent:
+    """Event yielded by stream_chat_completion."""
+    type: str  # "text" | "tool_call_start" | "tool_call_delta" | "tool_call_done"
+    data: Any = None
+
+
+@dataclass
+class _ToolCallAccumulator:
+    """Accumulates incremental tool_call deltas from the SSE stream."""
+    id: str = ""
+    name: str = ""
+    arguments: str = ""
+    started: bool = False
+
+
 def _get_safe_text(raw: str) -> str:
     """Strip completed <think>...</think> blocks, then truncate at any
     unclosed <think> tag.  Returns only text safe to show the user."""
     cleaned = _THINK_RE.sub("", raw)
-    # If an unclosed <think> remains in cleaned, truncate there.
     idx = cleaned.find("<think>")
     if idx != -1:
         cleaned = cleaned[:idx]
@@ -32,38 +48,51 @@ def _get_safe_text(raw: str) -> str:
 
 
 async def stream_chat_completion(
-    messages: list[dict],
+    messages: List[Dict[str, Any]],
     model: Optional[str] = None,
     temperature: Optional[float] = None,
     max_tokens: int = 2000,
-) -> AsyncGenerator[str, None]:
-    """Stream chat completion tokens from OpenAI-compatible API.
+    tools: Optional[List[Dict[str, Any]]] = None,
+) -> AsyncGenerator[StreamEvent, None]:
+    """Stream chat completion from OpenAI-compatible API.
 
-    In mock mode, yields mock text character by character.
+    Yields StreamEvent objects:
+    - type="text": data is a text token string
+    - type="tool_call_start": data is {"id": str, "name": str}
+    - type="tool_call_delta": data is {"id": str, "delta": str}
+    - type="tool_call_done": data is {"id": str, "name": str, "args": dict}
+
+    In mock mode, yields text events character by character.
     """
     settings = get_settings()
 
     if settings.llm_mock_mode or not settings.llm_enabled:
         for char in _MOCK_TEXT:
-            yield char
+            yield StreamEvent(type="text", data=char)
             await asyncio.sleep(0.02)
         return
 
     url = _chat_completions_url(settings.llm_api_base)
-    payload = {
+    payload: Dict[str, Any] = {
         "model": model or settings.llm_model_name,
         "messages": messages,
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "max_tokens": max_tokens,
         "stream": True,
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+
     headers = {"Authorization": f"Bearer {settings.llm_api_key}"}
+
+    # Track tool_calls being accumulated (keyed by index)
+    tc_accumulators: Dict[int, _ToolCallAccumulator] = {}
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(settings.chat_stream_timeout_seconds, connect=10.0)) as client:
         async with client.stream("POST", url, json=payload, headers=headers) as resp:
             resp.raise_for_status()
-            # For reasoning_split: accumulate full text, strip <think> blocks,
-            # and only yield the delta of the cleaned text.
+
             raw_buffer = ""
             yielded_len = 0
 
@@ -75,30 +104,74 @@ async def stream_chat_completion(
                     break
                 try:
                     chunk = json.loads(data)
-                    delta = chunk.get("choices", [{}])[0].get("delta", {})
+                    choice = chunk.get("choices", [{}])[0]
+                    delta = choice.get("delta", {})
+
+                    # --- Text content ---
                     content = delta.get("content")
-                    if not content:
-                        continue
+                    if content:
+                        if not settings.llm_reasoning_split:
+                            yield StreamEvent(type="text", data=content)
+                        else:
+                            raw_buffer += content
+                            safe = _get_safe_text(raw_buffer)
+                            if len(safe) > yielded_len:
+                                delta_text = safe[yielded_len:]
+                                yielded_len = len(safe)
+                                yield StreamEvent(type="text", data=delta_text)
 
-                    if not settings.llm_reasoning_split:
-                        yield content
-                        continue
+                    # --- Tool calls ---
+                    tool_calls = delta.get("tool_calls")
+                    if tool_calls:
+                        for tc_delta in tool_calls:
+                            idx = tc_delta.get("index", 0)
+                            if idx not in tc_accumulators:
+                                tc_accumulators[idx] = _ToolCallAccumulator()
+                            acc = tc_accumulators[idx]
 
-                    # Reasoning split mode: strip <think>...</think> and
-                    # yield only the new portion of safe-to-output text.
-                    raw_buffer += content
-                    safe = _get_safe_text(raw_buffer)
+                            # First chunk: has id and function.name
+                            tc_id = tc_delta.get("id")
+                            if tc_id:
+                                acc.id = tc_id
+                            func = tc_delta.get("function", {})
+                            if func.get("name"):
+                                acc.name = func["name"]
 
-                    if len(safe) > yielded_len:
-                        delta_text = safe[yielded_len:]
-                        yielded_len = len(safe)
-                        yield delta_text
+                            # Emit start event on first encounter
+                            if acc.id and acc.name and not acc.started:
+                                acc.started = True
+                                yield StreamEvent(
+                                    type="tool_call_start",
+                                    data={"id": acc.id, "name": acc.name},
+                                )
+
+                            # Accumulate arguments
+                            args_delta = func.get("arguments", "")
+                            if args_delta:
+                                acc.arguments += args_delta
+                                if acc.started:
+                                    yield StreamEvent(
+                                        type="tool_call_delta",
+                                        data={"id": acc.id, "delta": args_delta},
+                                    )
 
                 except (json.JSONDecodeError, IndexError, KeyError):
                     continue
 
-            # Flush any remaining safe text after stream ends
+            # Flush remaining safe text
             if settings.llm_reasoning_split and raw_buffer:
                 safe = _get_safe_text(raw_buffer)
                 if len(safe) > yielded_len:
-                    yield safe[yielded_len:]
+                    yield StreamEvent(type="text", data=safe[yielded_len:])
+
+    # Emit tool_call_done for all accumulated tool calls
+    for acc in tc_accumulators.values():
+        if acc.id and acc.name:
+            try:
+                args_dict = json.loads(acc.arguments) if acc.arguments else {}
+            except json.JSONDecodeError:
+                args_dict = {"_raw": acc.arguments}
+            yield StreamEvent(
+                type="tool_call_done",
+                data={"id": acc.id, "name": acc.name, "args": args_dict},
+            )

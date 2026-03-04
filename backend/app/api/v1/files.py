@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from app.api.deps import get_db
+from app.api.deps import get_db, get_user_id
 from app.core.config import get_settings
 from app.core.database import execute, utc_now_iso
 from app.core.storage import get_storage
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/files", tags=["files"])
 
 
 @router.post("")
-def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
+def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user_id: str = Depends(get_user_id)):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
@@ -37,8 +37,8 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
         execute(
             conn,
             """
-            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, uploaded_by, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 file_id,
@@ -46,6 +46,7 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db)):
                 str(target),
                 hashlib.sha256(content).hexdigest(),
                 len(content),
+                user_id,
                 utc_now_iso(),
             ),
         )

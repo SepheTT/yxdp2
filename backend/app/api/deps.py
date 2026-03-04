@@ -29,6 +29,17 @@ def require_admin(
     return "admin"
 
 
+def get_user_id(
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+) -> str:
+    """Extract user identity from request header.
+
+    Returns the X-User-Id header value, or "default" if not provided.
+    When a real auth system is added, this should validate tokens instead.
+    """
+    return (x_user_id or "").strip() or "default"
+
+
 def get_db() -> Generator[psycopg.Connection, None, None]:
     from psycopg.rows import dict_row
 

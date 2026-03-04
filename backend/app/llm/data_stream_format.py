@@ -3,6 +3,10 @@
 Format: each line is `TYPE_CODE:JSON_VALUE\n`
   0: text delta
   2: data part (custom data)
+  9: tool call (complete)
+  a: tool result
+  b: tool call streaming start
+  c: tool call delta (args text)
   d: finish signal
 
 Header: x-vercel-ai-data-stream: v1
@@ -31,6 +35,26 @@ def format_finish(
         "usage": {"promptTokens": prompt_tokens, "completionTokens": completion_tokens},
     }
     return f"d:{json.dumps(payload)}\n"
+
+
+def format_tool_call(tool_call_id: str, tool_name: str, args: dict) -> str:
+    """9: tool_call — notify frontend a complete tool call was made."""
+    return f"9:{json.dumps({'toolCallId': tool_call_id, 'toolName': tool_name, 'args': args})}\n"
+
+
+def format_tool_result(tool_call_id: str, result: str) -> str:
+    """a: tool_result — send tool execution result to frontend."""
+    return f"a:{json.dumps({'toolCallId': tool_call_id, 'result': result})}\n"
+
+
+def format_tool_call_streaming_start(tool_call_id: str, tool_name: str) -> str:
+    """b: tool_call_streaming_start — signal start of a streaming tool call."""
+    return f"b:{json.dumps({'toolCallId': tool_call_id, 'toolName': tool_name})}\n"
+
+
+def format_tool_call_delta(tool_call_id: str, args_text_delta: str) -> str:
+    """c: tool_call_delta — incremental args text for a streaming tool call."""
+    return f"c:{json.dumps({'toolCallId': tool_call_id, 'argsTextDelta': args_text_delta})}\n"
 
 
 def data_stream_headers() -> dict[str, str]:

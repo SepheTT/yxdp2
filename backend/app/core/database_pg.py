@@ -44,6 +44,7 @@ files = Table(
     Column("stored_path", String, nullable=False),
     Column("file_sha256", String, nullable=False),
     Column("file_size_bytes", Integer, nullable=False),
+    Column("uploaded_by", String, server_default="default"),
     Column("created_at", String, nullable=False),
 )
 
@@ -400,6 +401,7 @@ chat_messages = Table(
     Column("content", Text, nullable=False),
     Column("tool_name", String),
     Column("tool_args_json", Text),
+    Column("tool_call_id", String),
     Column("tool_result_json", Text),
     Column("token_count", Integer),
     Column("duration_ms", Integer),
@@ -668,6 +670,15 @@ def init_pg_tables() -> None:
                 END IF;
             END $$;
         """))
+
+        # Chat enhancement: tool_call_id + attachment columns
+        for col_sql in [
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS tool_call_id TEXT",
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment_ids_json TEXT",
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment_snapshot_json TEXT",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
+        ]:
+            conn.execute(text(col_sql))
 
         conn.commit()
 
