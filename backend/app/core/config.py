@@ -85,6 +85,9 @@ class Settings:
     chat_max_tool_rounds: int
     chat_stream_timeout_seconds: int
     chat_available_models: str
+    # Auth
+    auth_user_tokens: str  # format: "user1:token1,user2:token2"
+    auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
 
 
 def _load_env_file(path: Path) -> None:
@@ -237,4 +240,6 @@ def get_settings() -> Settings:
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
+        auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
+        auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )

@@ -390,9 +390,34 @@ export function setUserId(id: string): void {
   }
 }
 
+/** Get auth token (Bearer token for server-side authentication). */
+export function getAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem("auth_token") || "";
+}
+
+/** Set auth token (call on login). */
+export function setAuthToken(token: string): void {
+  if (typeof window !== "undefined") {
+    if (token) {
+      localStorage.setItem("auth_token", token);
+    } else {
+      localStorage.removeItem("auth_token");
+    }
+  }
+}
+
 function userHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getAuthToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
   const uid = getUserId();
-  return uid ? { "X-User-Id": uid } : {};
+  if (uid) {
+    headers["X-User-Id"] = uid;
+  }
+  return headers;
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -400,6 +425,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...userHeaders(),
       ...(init?.headers ?? {})
     }
   });
@@ -423,7 +449,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 async function requestFormData<T>(path: string, formData: FormData, extraHeaders?: Record<string, string>): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     method: "POST",
-    headers: extraHeaders,
+    headers: { ...userHeaders(), ...extraHeaders },
     body: formData
   });
 
@@ -1201,7 +1227,9 @@ export type ChatModel = {
 };
 
 export async function listChatModels(): Promise<ChatModel[]> {
-  const resp = await fetch(`${API_BASE}/chat/models`);
+  const resp = await fetch(`${API_BASE}/chat/models`, {
+    headers: userHeaders(),
+  });
   if (!resp.ok) return [];
   return resp.json();
 }
