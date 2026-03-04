@@ -84,6 +84,7 @@ class Settings:
     chat_max_history_messages: int
     chat_max_tool_rounds: int
     chat_stream_timeout_seconds: int
+    chat_available_models: str
 
 
 def _load_env_file(path: Path) -> None:
@@ -235,4 +236,5 @@ def get_settings() -> Settings:
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
+        chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
     )

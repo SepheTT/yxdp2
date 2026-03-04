@@ -29,7 +29,7 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]]) -> list[dict[str, A
 
         if msg_type == "tool_result" and pending_tool_call:
             # Merge with pending tool_call into a tool-invocation part
-            tool_call_id = pending_tool_call.get("message_id", str(uuid.uuid4()))
+            tool_call_id = pending_tool_call.get("tool_call_id") or pending_tool_call.get("message_id", str(uuid.uuid4()))
             tool_name = pending_tool_call.get("tool_name", "unknown")
             try:
                 args = json.loads(pending_tool_call.get("tool_args_json") or "{}")
@@ -116,11 +116,74 @@ def build_core_messages_for_llm(
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
 
+    pending_tool_calls: list[dict] = []
+
     for row in core_history:
         role = row.get("role", "user")
         content = row.get("content", "")
-        if role in ("user", "assistant", "system") and content:
-            messages.append({"role": role, "content": content})
+        msg_type = row.get("message_type", "text")
+
+        if msg_type == "tool_call":
+            # Buffer tool_call, emit as assistant message with tool_calls
+            tool_call_id = row.get("tool_call_id") or row.get("message_id", "")
+            tool_name = row.get("tool_name", "unknown")
+            tool_args = row.get("tool_args_json") or "{}"
+            pending_tool_calls.append({
+                "id": tool_call_id,
+                "type": "function",
+                "function": {"name": tool_name, "arguments": tool_args},
+            })
+            continue
+
+        if msg_type == "tool_result":
+            # Flush pending tool_calls as assistant message, then add tool result
+            if pending_tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": pending_tool_calls,
+                })
+                # Add tool result for each pending call
+                tool_call_id = row.get("tool_call_id") or (
+                    pending_tool_calls[-1]["id"] if pending_tool_calls else ""
+                )
+                pending_tool_calls = []
+            else:
+                tool_call_id = row.get("tool_call_id", "")
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call_id,
+                "content": content,
+            })
+            continue
+
+        # Flush any orphaned tool_calls
+        if pending_tool_calls:
+            messages.append({
+                "role": "assistant",
+                "content": None,
+                "tool_calls": pending_tool_calls,
+            })
+            pending_tool_calls = []
+
+        if role in ("user", "assistant", "system"):
+            msg_content = content or ""
+            # Annotate historical user messages that had attachments
+            has_attachments = False
+            if role == "user":
+                att_ids = row.get("attachment_ids_json")
+                if att_ids:
+                    try:
+                        ids_list = json.loads(att_ids)
+                        if ids_list:
+                            has_attachments = True
+                            msg_content += f"\n[此消息附带了 {len(ids_list)} 个文件]"
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+            # Include message if it has content or attachments
+            if msg_content or has_attachments:
+                messages.append({"role": role, "content": msg_content})
 
     if new_user_text:
         messages.append({"role": "user", "content": new_user_text})

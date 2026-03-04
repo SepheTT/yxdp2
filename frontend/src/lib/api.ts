@@ -199,6 +199,7 @@ export type SkillItem = {
   skill_category: string;
   applicable_review_type: ReviewType;
   status: "draft" | "published" | "archived" | string;
+  execution_profile?: string;
   updated_by?: string | null;
   created_at: string;
   updated_at: string;
@@ -376,6 +377,24 @@ function adminHeaders(): Record<string, string> {
   return token ? { "X-Admin-Token": token } : {};
 }
 
+/** Get current user ID for multi-tenant isolation. */
+export function getUserId(): string {
+  if (typeof window === "undefined") return "default";
+  return localStorage.getItem("user_id") || "default";
+}
+
+/** Set user ID (call on login or identity switch). */
+export function setUserId(id: string): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem("user_id", id || "default");
+  }
+}
+
+function userHeaders(): Record<string, string> {
+  const uid = getUserId();
+  return uid ? { "X-User-Id": uid } : {};
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -401,9 +420,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return payload.data;
 }
 
-async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
+async function requestFormData<T>(path: string, formData: FormData, extraHeaders?: Record<string, string>): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     method: "POST",
+    headers: extraHeaders,
     body: formData
   });
 
@@ -428,7 +448,7 @@ export async function uploadFiles(files: File[]): Promise<string[]> {
   for (const file of files) {
     formData.append("files", file);
   }
-  const data = await requestFormData<{ file_ids: string[] }>("/files", formData);
+  const data = await requestFormData<{ file_ids: string[] }>("/files", formData, userHeaders());
   return data.file_ids;
 }
 
@@ -1145,7 +1165,7 @@ export async function createChatSession(
 ): Promise<ChatSession> {
   const resp = await fetch(`${API_BASE}/chat/sessions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify({ title: title || "", model_name: modelName }),
   });
   if (!resp.ok) throw new Error("Failed to create session");
@@ -1157,7 +1177,8 @@ export async function listChatSessions(
   offset = 0
 ): Promise<{ items: ChatSession[]; total: number }> {
   const resp = await fetch(
-    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`
+    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`,
+    { headers: userHeaders() }
   );
   if (!resp.ok) throw new Error("Failed to list sessions");
   return resp.json();
@@ -1166,18 +1187,43 @@ export async function listChatSessions(
 export async function getChatSession(
   sessionId: string
 ): Promise<ChatSession & { messages: ApiChatMessage[] }> {
-  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`);
+  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
+    headers: userHeaders(),
+  });
   if (!resp.ok) throw new Error("Failed to get session");
   return resp.json();
 }
 
+export type ChatModel = {
+  id: string;
+  name: string;
+  default: boolean;
+};
+
+export async function listChatModels(): Promise<ChatModel[]> {
+  const resp = await fetch(`${API_BASE}/chat/models`);
+  if (!resp.ok) return [];
+  return resp.json();
+}
+
+export async function clearChatMessages(
+  sessionId: string,
+  afterSeq?: number
+): Promise<void> {
+  const url = afterSeq != null
+    ? `${API_BASE}/chat/sessions/${sessionId}/messages?after_seq=${afterSeq}`
+    : `${API_BASE}/chat/sessions/${sessionId}/messages`;
+  const resp = await fetch(url, { method: "DELETE", headers: userHeaders() });
+  if (!resp.ok) throw new Error("Failed to clear messages");
+}
+
 export async function updateChatSession(
   sessionId: string,
-  data: { title?: string; status?: string }
+  data: { title?: string; status?: string; model_name?: string }
 ): Promise<ChatSession> {
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify(data),
   });
   if (!resp.ok) throw new Error("Failed to update session");
@@ -1187,6 +1233,7 @@ export async function updateChatSession(
 export async function deleteChatSession(sessionId: string): Promise<void> {
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     method: "DELETE",
+    headers: userHeaders(),
   });
   if (!resp.ok) throw new Error("Failed to delete session");
 }
