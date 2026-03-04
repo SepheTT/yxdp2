@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+import unittest.mock
 import uuid
 from pathlib import Path
 
@@ -20,7 +21,7 @@ class TestFeatureFlags(unittest.TestCase):
     """Test that feature flags have expected defaults (most OFF, kb_flex_binding ON)."""
 
     def setUp(self) -> None:
-        for key in [
+        self._env_keys = [
             "FEATURE_SKILL_PROFILE_ROUTER",
             "FEATURE_GENERAL_ENGINE",
             "FEATURE_LINEARRAG",
@@ -28,11 +29,16 @@ class TestFeatureFlags(unittest.TestCase):
             "FEATURE_SKILL_MARKET",
             "ADMIN_TOKEN",
             "SKILL_MARKET_GITHUB_SOURCES",
-        ]:
-            os.environ.pop(key, None)
+        ]
+        self._saved = {k: os.environ.pop(k) for k in self._env_keys if k in os.environ}
+        # Prevent _load_env_file from re-injecting values from .env
+        self._patcher = unittest.mock.patch("app.core.config._load_env_file")
+        self._patcher.start()
         get_settings.cache_clear()
 
     def tearDown(self) -> None:
+        self._patcher.stop()
+        os.environ.update(self._saved)
         get_settings.cache_clear()
 
     def test_feature_flags_expected_defaults(self):
