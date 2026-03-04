@@ -14,6 +14,7 @@ node_modules/
 .next/
 .next-dev/
 .next-build/
+*.tsbuildinfo
 
 # Local DB and runtime data
 backend/*.db
