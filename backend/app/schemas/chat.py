@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class CreateSessionRequest(BaseModel):
+    title: str = ""
+    model_name: Optional[str] = None
+
+
+class UpdateSessionRequest(BaseModel):
+    title: Optional[str] = None
+    status: Optional[str] = None  # active | archived
+
+
+class SendMessageRequest(BaseModel):
+    content: str
+    client_message_id: Optional[str] = None
+
+
+class ChatSessionResponse(BaseModel):
+    session_id: str
+    title: str
+    user_id: str
+    model_name: Optional[str] = None
+    status: str
+    message_count: int
+    last_message_at: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
+class ToolInvocationData(BaseModel):
+    """v4 ToolInvocation — nested inside tool-invocation part."""
+
+    model_config = {"populate_by_name": True}
+
+    toolCallId: str = Field(..., alias="toolCallId")
+    toolName: str = Field(..., alias="toolName")
+    args: Dict = {}
+    state: str = "call"  # "partial-call" | "call" | "result"
+    result: Optional[str] = None
+
+
+class UiMessagePart(BaseModel):
+    """AI SDK v4 Message.parts union type."""
+
+    model_config = {"populate_by_name": True}
+
+    type: str  # "text" | "tool-invocation"
+    text: Optional[str] = None
+    toolInvocation: Optional[ToolInvocationData] = Field(None, alias="toolInvocation")
+
+
+class UiChatMessageResponse(BaseModel):
+    """Aligned with AI SDK v4 Message interface.
+
+    content is required (string). parts is optional (v4.3+).
+    createdAt is ISO string — frontend adapter converts to Date.
+    """
+
+    model_config = {"populate_by_name": True}
+
+    id: str
+    role: str
+    content: str
+    parts: List[UiMessagePart] = []
+    createdAt: Optional[str] = Field(None, alias="createdAt")

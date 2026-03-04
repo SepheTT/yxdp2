@@ -1091,3 +1091,115 @@ export async function reloadNanobotConfig(adminToken: string) {
     headers: { "X-Admin-Token": adminToken },
   });
 }
+
+// ─── Feature Flags ───────────────────────────────────────────────────
+
+export type FeatureFlags = {
+  chat: boolean;
+  mcp: boolean;
+};
+
+export async function getFeatureFlags(): Promise<FeatureFlags> {
+  const resp = await fetch(`${API_BASE}/features`);
+  if (!resp.ok) return { chat: false, mcp: false };
+  return resp.json();
+}
+
+// ─── Chat ────────────────────────────────────────────────────────────
+
+export type ChatSession = {
+  session_id: string;
+  title: string;
+  user_id: string;
+  model_name?: string | null;
+  status: string;
+  message_count: number;
+  last_message_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ApiChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  parts: Array<
+    | { type: "text"; text: string }
+    | {
+        type: "tool-invocation";
+        toolInvocation: {
+          toolCallId: string;
+          toolName: string;
+          args: object;
+          state: string;
+          result?: string;
+        };
+      }
+  >;
+  createdAt?: string;
+};
+
+export async function createChatSession(
+  title?: string,
+  modelName?: string
+): Promise<ChatSession> {
+  const resp = await fetch(`${API_BASE}/chat/sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: title || "", model_name: modelName }),
+  });
+  if (!resp.ok) throw new Error("Failed to create session");
+  return resp.json();
+}
+
+export async function listChatSessions(
+  limit = 50,
+  offset = 0
+): Promise<{ items: ChatSession[]; total: number }> {
+  const resp = await fetch(
+    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`
+  );
+  if (!resp.ok) throw new Error("Failed to list sessions");
+  return resp.json();
+}
+
+export async function getChatSession(
+  sessionId: string
+): Promise<ChatSession & { messages: ApiChatMessage[] }> {
+  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`);
+  if (!resp.ok) throw new Error("Failed to get session");
+  return resp.json();
+}
+
+export async function updateChatSession(
+  sessionId: string,
+  data: { title?: string; status?: string }
+): Promise<ChatSession> {
+  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!resp.ok) throw new Error("Failed to update session");
+  return resp.json();
+}
+
+export async function deleteChatSession(sessionId: string): Promise<void> {
+  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
+    method: "DELETE",
+  });
+  if (!resp.ok) throw new Error("Failed to delete session");
+}
+
+/** Adapter: backend ApiChatMessage → AI SDK v4 Message (createdAt string → Date) */
+export function toInitialMessages(
+  apiMessages: ApiChatMessage[]
+): Array<Omit<ApiChatMessage, "createdAt"> & { createdAt?: Date }> {
+  return apiMessages.map((m) => ({
+    ...m,
+    createdAt: m.createdAt ? new Date(m.createdAt) : undefined,
+  }));
+}
+
+/** Chat API base URL for useChat */
+export const CHAT_API_BASE = API_BASE;

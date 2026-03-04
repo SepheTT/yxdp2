@@ -126,6 +126,14 @@ app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 
+# Always-on routes (not gated by feature flags)
+from app.api.v1.features import router as features_router
+app.include_router(features_router, prefix=settings.api_prefix)
+
+if settings.feature_chat:
+    from app.api.v1.chat import router as chat_router
+    app.include_router(chat_router, prefix=settings.api_prefix)
+
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router
     from app.api.v1.nanobot_config import router as nanobot_config_router

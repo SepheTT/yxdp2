@@ -1,0 +1,380 @@
+"""Tests for Chat feature: service, adapter, data stream format, feature flags."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+class TestDataStreamFormat(unittest.TestCase):
+    """Test AI SDK v4 Data Stream Protocol formatting."""
+
+    def test_format_text_delta(self):
+        from app.llm.data_stream_format import format_text_delta
+
+        result = format_text_delta("Hello")
+        self.assertEqual(result, '0:"Hello"\n')
+
+    def test_format_text_delta_with_quotes(self):
+        from app.llm.data_stream_format import format_text_delta
+
+        result = format_text_delta('He said "hi"')
+        self.assertTrue(result.startswith("0:"))
+        self.assertTrue(result.endswith("\n"))
+        # Should be valid JSON after prefix
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed, 'He said "hi"')
+
+    def test_format_data_part(self):
+        from app.llm.data_stream_format import format_data_part
+
+        result = format_data_part([{"type": "keepalive"}])
+        self.assertTrue(result.startswith("2:"))
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed, [{"type": "keepalive"}])
+
+    def test_format_finish(self):
+        from app.llm.data_stream_format import format_finish
+
+        result = format_finish("stop", 10, 20)
+        self.assertTrue(result.startswith("d:"))
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed["finishReason"], "stop")
+        self.assertEqual(parsed["usage"]["promptTokens"], 10)
+        self.assertEqual(parsed["usage"]["completionTokens"], 20)
+
+    def test_data_stream_headers(self):
+        from app.llm.data_stream_format import data_stream_headers
+
+        headers = data_stream_headers()
+        self.assertEqual(headers["x-vercel-ai-data-stream"], "v1")
+        self.assertIn("text/plain", headers["Content-Type"])
+
+
+class TestChatMessageAdapter(unittest.TestCase):
+    """Test CoreMessage → UiChatMessageResponse conversion."""
+
+    def test_simple_text_messages(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        core = [
+            {"message_id": "m1", "role": "user", "message_type": "text", "content": "Hello", "created_at": "2026-01-01"},
+            {"message_id": "m2", "role": "assistant", "message_type": "text", "content": "Hi there", "created_at": "2026-01-01"},
+        ]
+        ui = core_to_ui_messages(core)
+        self.assertEqual(len(ui), 2)
+        self.assertEqual(ui[0]["role"], "user")
+        self.assertEqual(ui[0]["content"], "Hello")
+        self.assertEqual(ui[0]["parts"][0]["type"], "text")
+        self.assertEqual(ui[1]["role"], "assistant")
+        self.assertEqual(ui[1]["content"], "Hi there")
+
+    def test_tool_call_and_result_merge(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        core = [
+            {"message_id": "m1", "role": "user", "message_type": "text", "content": "Search aspirin", "created_at": "t1"},
+            {
+                "message_id": "tc1", "role": "assistant", "message_type": "tool_call",
+                "content": "Calling search_knowledge_base",
+                "tool_name": "search_knowledge_base",
+                "tool_args_json": '{"query": "aspirin"}',
+                "created_at": "t2",
+            },
+            {
+                "message_id": "tr1", "role": "assistant", "message_type": "tool_result",
+                "content": "Found 3 results about aspirin",
+                "created_at": "t3",
+            },
+            {"message_id": "m3", "role": "assistant", "message_type": "text", "content": "Based on the results...", "created_at": "t4"},
+        ]
+        ui = core_to_ui_messages(core)
+        # user msg + assistant (tool-invocation) + assistant (text) → could merge
+        self.assertEqual(ui[0]["role"], "user")
+
+        # Find the assistant message with tool-invocation
+        assistant_msgs = [m for m in ui if m["role"] == "assistant"]
+        self.assertTrue(len(assistant_msgs) >= 1)
+
+        # Check tool invocation part exists
+        has_tool_part = False
+        for msg in assistant_msgs:
+            for part in msg["parts"]:
+                if part["type"] == "tool-invocation":
+                    has_tool_part = True
+                    inv = part["toolInvocation"]
+                    self.assertEqual(inv["toolName"], "search_knowledge_base")
+                    self.assertEqual(inv["state"], "result")
+                    self.assertEqual(inv["result"], "Found 3 results about aspirin")
+                    self.assertEqual(inv["args"], {"query": "aspirin"})
+        self.assertTrue(has_tool_part, "Should have a tool-invocation part")
+
+    def test_consecutive_same_role_merge(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        core = [
+            {"message_id": "m1", "role": "assistant", "message_type": "text", "content": "Part 1. ", "created_at": "t1"},
+            {"message_id": "m2", "role": "assistant", "message_type": "text", "content": "Part 2.", "created_at": "t2"},
+        ]
+        ui = core_to_ui_messages(core)
+        self.assertEqual(len(ui), 1)
+        self.assertEqual(ui[0]["content"], "Part 1. Part 2.")
+        self.assertEqual(len(ui[0]["parts"]), 2)
+
+    def test_content_field_always_present(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        core = [
+            {"message_id": "m1", "role": "user", "message_type": "text", "content": "Hi", "created_at": "t1"},
+        ]
+        ui = core_to_ui_messages(core)
+        self.assertIn("content", ui[0])
+        self.assertIsInstance(ui[0]["content"], str)
+
+
+class TestBuildCoreMessagesForLLM(unittest.TestCase):
+    def test_basic_build(self):
+        from app.services.chat_message_adapter import build_core_messages_for_llm
+
+        history = [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi"},
+        ]
+        messages = build_core_messages_for_llm("You are helpful.", history, "What is aspirin?")
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(messages[0]["content"], "You are helpful.")
+        self.assertEqual(messages[1]["role"], "user")
+        self.assertEqual(messages[1]["content"], "Hello")
+        self.assertEqual(messages[2]["role"], "assistant")
+        # new_user_text should NOT be appended since it's already in history flow
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertEqual(messages[-1]["content"], "What is aspirin?")
+
+    def test_empty_system_prompt(self):
+        from app.services.chat_message_adapter import build_core_messages_for_llm
+
+        messages = build_core_messages_for_llm("", [], "Hi")
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["role"], "user")
+
+
+class TestChatSchemas(unittest.TestCase):
+    def test_send_message_request_requires_content(self):
+        from app.schemas.chat import SendMessageRequest
+
+        req = SendMessageRequest(content="Hello")
+        self.assertEqual(req.content, "Hello")
+
+    def test_send_message_request_rejects_empty(self):
+        from app.schemas.chat import SendMessageRequest
+        from pydantic import ValidationError
+
+        # content is required
+        with self.assertRaises(ValidationError):
+            SendMessageRequest()
+
+    def test_ui_message_response_serialization(self):
+        from app.schemas.chat import UiChatMessageResponse, UiMessagePart
+
+        msg = UiChatMessageResponse(
+            id="m1",
+            role="assistant",
+            content="Hello world",
+            parts=[UiMessagePart(type="text", text="Hello world")],
+            createdAt="2026-01-01T00:00:00Z",
+        )
+        data = msg.model_dump(by_alias=True)
+        self.assertEqual(data["createdAt"], "2026-01-01T00:00:00Z")
+        self.assertEqual(data["content"], "Hello world")
+
+    def test_tool_invocation_nested_structure(self):
+        from app.schemas.chat import ToolInvocationData, UiMessagePart
+
+        part = UiMessagePart(
+            type="tool-invocation",
+            toolInvocation=ToolInvocationData(
+                toolCallId="tc1",
+                toolName="search_kb",
+                args={"query": "aspirin"},
+                state="result",
+                result="Found results",
+            ),
+        )
+        data = part.model_dump(by_alias=True)
+        self.assertEqual(data["type"], "tool-invocation")
+        self.assertEqual(data["toolInvocation"]["toolName"], "search_kb")
+        self.assertEqual(data["toolInvocation"]["state"], "result")
+
+
+class TestFeatureFlagConfig(unittest.TestCase):
+    """Test that feature_chat config is properly loaded."""
+
+    @patch.dict("os.environ", {"FEATURE_CHAT": "true"}, clear=False)
+    def test_feature_chat_enabled(self):
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+        try:
+            s = get_settings()
+            self.assertTrue(s.feature_chat)
+        finally:
+            get_settings.cache_clear()
+
+    @patch.dict("os.environ", {"FEATURE_CHAT": "false"}, clear=False)
+    def test_feature_chat_disabled(self):
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+        try:
+            s = get_settings()
+            self.assertFalse(s.feature_chat)
+        finally:
+            get_settings.cache_clear()
+
+
+class TestChatServiceUnit(unittest.TestCase):
+    """Unit tests for chat_service functions using mock DB connection."""
+
+    def _make_mock_conn(self):
+        conn = MagicMock()
+        cursor = MagicMock()
+        conn.execute.return_value = cursor
+        cursor.fetchall.return_value = []
+        cursor.fetchone.return_value = None
+        return conn
+
+    def test_create_session_sql(self):
+        from app.services.chat_service import create_session
+
+        conn = self._make_mock_conn()
+        result = create_session(conn, user_id="user1", title="Test")
+        self.assertEqual(result["title"], "Test")
+        self.assertEqual(result["user_id"], "user1")
+        self.assertEqual(result["status"], "active")
+        self.assertEqual(result["message_count"], 0)
+        self.assertIn("session_id", result)
+        # Verify SQL was executed
+        conn.execute.assert_called()
+        conn.commit.assert_called()
+
+    def test_create_session_default_title(self):
+        from app.services.chat_service import create_session
+
+        conn = self._make_mock_conn()
+        result = create_session(conn, user_id="user1")
+        self.assertEqual(result["title"], "新对话")
+
+    def test_delete_session_calls_both_deletes(self):
+        from app.services.chat_service import delete_session
+
+        conn = self._make_mock_conn()
+        delete_session(conn, "sid1")
+        # Should have called execute twice (delete messages + delete session)
+        calls = conn.execute.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertIn("chat_messages", calls[0][0][0])
+        self.assertIn("chat_sessions", calls[1][0][0])
+
+
+class TestReasoningSplitStripping(unittest.TestCase):
+    """Test that _THINK_RE + delta logic correctly strips <think> blocks."""
+
+    def test_strip_complete_think_block(self):
+        import re
+        _THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
+        raw = "<think>internal reasoning here</think>Hello world"
+        cleaned = _THINK_RE.sub("", raw)
+        self.assertEqual(cleaned, "Hello world")
+
+    def test_strip_multiple_think_blocks(self):
+        import re
+        _THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
+        raw = "<think>first</think>Part A<think>second</think>Part B"
+        cleaned = _THINK_RE.sub("", raw)
+        self.assertEqual(cleaned, "Part APart B")
+
+    def test_unclosed_think_not_stripped(self):
+        import re
+        _THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
+        raw = "Hello<think>still thinking..."
+        cleaned = _THINK_RE.sub("", raw)
+        # Unclosed tag stays in buffer
+        self.assertEqual(cleaned, raw)
+
+    def test_delta_yielding_logic(self):
+        """Simulate the delta-yield algorithm from chat_stream._get_safe_text."""
+        from app.llm.chat_stream import _get_safe_text
+
+        tokens = ["<think>", "reasoning", "</think>", "Hello", " world"]
+        raw_buffer = ""
+        yielded_len = 0
+        output_parts = []
+
+        for token in tokens:
+            raw_buffer += token
+            safe = _get_safe_text(raw_buffer)
+            if len(safe) > yielded_len:
+                output_parts.append(safe[yielded_len:])
+                yielded_len = len(safe)
+
+        self.assertEqual("".join(output_parts), "Hello world")
+
+    def test_think_block_between_visible_text(self):
+        """Text before and after think block should both be yielded."""
+        from app.llm.chat_stream import _get_safe_text
+
+        tokens = ["Hi ", "<think>", "hmm", "</think>", "there"]
+        raw_buffer = ""
+        yielded_len = 0
+        output_parts = []
+
+        for token in tokens:
+            raw_buffer += token
+            safe = _get_safe_text(raw_buffer)
+            if len(safe) > yielded_len:
+                output_parts.append(safe[yielded_len:])
+                yielded_len = len(safe)
+
+        self.assertEqual("".join(output_parts), "Hi there")
+
+    def test_no_think_block_passes_through(self):
+        """Without think blocks, all text should pass through."""
+        from app.llm.chat_stream import _get_safe_text
+
+        tokens = ["Hello", " world", "!"]
+        raw_buffer = ""
+        yielded_len = 0
+        output_parts = []
+
+        for token in tokens:
+            raw_buffer += token
+            safe = _get_safe_text(raw_buffer)
+            if len(safe) > yielded_len:
+                output_parts.append(safe[yielded_len:])
+                yielded_len = len(safe)
+
+        self.assertEqual("".join(output_parts), "Hello world!")
+
+
+class TestStreamErrorFinishReason(unittest.TestCase):
+    """Test that format_finish distinguishes error vs stop."""
+
+    def test_error_finish_reason(self):
+        from app.llm.data_stream_format import format_finish
+        result = format_finish(finish_reason="error")
+        self.assertIn('"finishReason": "error"', result.replace("\\", ""))
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed["finishReason"], "error")
+
+    def test_stop_finish_reason(self):
+        from app.llm.data_stream_format import format_finish
+        result = format_finish(finish_reason="stop")
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed["finishReason"], "stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -79,6 +79,11 @@ class Settings:
     nanobot_container_name: str
     nanobot_config_dir: str
     im_report_strict_mode: bool
+    # Chat feature
+    feature_chat: bool
+    chat_max_history_messages: int
+    chat_max_tool_rounds: int
+    chat_stream_timeout_seconds: int
 
 
 def _load_env_file(path: Path) -> None:
@@ -226,4 +231,8 @@ def get_settings() -> Settings:
         nanobot_container_name=os.getenv("NANOBOT_CONTAINER_NAME", "yxdp2-nanobot").strip(),
         nanobot_config_dir=os.getenv("NANOBOT_CONFIG_DIR", "").strip(),
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
+        feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
+        chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
+        chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
+        chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
     )

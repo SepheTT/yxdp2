@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { getFeatureFlags } from "@/lib/api";
 
 type NavItem = {
   label: string;
@@ -145,7 +147,29 @@ function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
   );
 }
 
+const CHAT_ITEM: NavItem = {
+  label: "AI 对话",
+  href: "/chat",
+  icon: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  ),
+};
+
 export default function Sidebar() {
+  const [chatEnabled, setChatEnabled] = useState(false);
+
+  useEffect(() => {
+    getFeatureFlags()
+      .then((flags) => setChatEnabled(flags.chat))
+      .catch(() => setChatEnabled(false));
+  }, []);
+
+  const reviewerItems = chatEnabled
+    ? [...REVIEWER_ITEMS, CHAT_ITEM]
+    : REVIEWER_ITEMS;
+
   return (
     <nav className="sidebar">
       <div className="sidebar-logo">
@@ -153,7 +177,7 @@ export default function Sidebar() {
         <div className="sidebar-logo-text">药学审方系统</div>
       </div>
 
-      <NavGroup label="审方" items={REVIEWER_ITEMS} />
+      <NavGroup label="审方" items={reviewerItems} />
       <NavGroup label="管理" items={ADMIN_ITEMS} />
 
       <div className="sidebar-spacer" />

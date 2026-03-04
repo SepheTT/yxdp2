@@ -371,6 +371,45 @@ mcp_audit_log = Table(
 )
 
 
+# ─── Chat Tables ────────────────────────────────────────────────────
+
+chat_sessions = Table(
+    "chat_sessions",
+    metadata,
+    Column("session_id", String, primary_key=True),
+    Column("title", String, nullable=False, server_default="新对话"),
+    Column("user_id", String, nullable=False, server_default="default"),
+    Column("model_name", String),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("message_count", Integer, server_default="0"),
+    Column("last_message_at", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_chat_sessions_user", "user_id"),
+    Index("idx_chat_sessions_updated", "updated_at"),
+)
+
+chat_messages = Table(
+    "chat_messages",
+    metadata,
+    Column("message_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("chat_sessions.session_id", ondelete="CASCADE"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("role", String, nullable=False),
+    Column("message_type", String, nullable=False, server_default="text"),
+    Column("content", Text, nullable=False),
+    Column("tool_name", String),
+    Column("tool_args_json", Text),
+    Column("tool_result_json", Text),
+    Column("token_count", Integer),
+    Column("duration_ms", Integer),
+    Column("model_name", String),
+    Column("created_at", String, nullable=False),
+    Index("idx_chat_messages_session", "session_id"),
+    Index("idx_chat_messages_order", "session_id", "seq", unique=True),
+)
+
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
