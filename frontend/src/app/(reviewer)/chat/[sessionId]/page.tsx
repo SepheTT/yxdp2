@@ -10,6 +10,7 @@ import {
   toInitialMessages,
   CHAT_API_BASE,
   getUserId,
+  getAuthToken,
   listChatModels,
   updateChatSession,
   clearChatMessages,
@@ -181,7 +182,10 @@ function ChatView({
     error,
   } = useChat({
     api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/messages`,
-    headers: { "X-User-Id": getUserId() },
+    headers: {
+      ...(getAuthToken() ? { "Authorization": `Bearer ${getAuthToken()}` } : {}),
+      "X-User-Id": getUserId(),
+    },
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs }) => {
       const lastMsg = msgs[msgs.length - 1];

@@ -29,15 +29,50 @@ def require_admin(
     return "admin"
 
 
+def _parse_token_map(raw: str) -> dict[str, str]:
+    """Parse 'user1:token1,user2:token2' into {token: user_id} mapping."""
+    result: dict[str, str] = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if ":" not in pair:
+            continue
+        uid, tok = pair.split(":", 1)
+        uid, tok = uid.strip(), tok.strip()
+        if uid and tok:
+            result[tok] = uid
+    return result
+
+
 def get_user_id(
+    authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
 ) -> str:
-    """Extract user identity from request header.
+    """Extract authenticated user identity.
 
-    Returns the X-User-Id header value, or "default" if not provided.
-    When a real auth system is added, this should validate tokens instead.
+    Auth priority:
+    1. Authorization: Bearer <token> — validated against AUTH_USER_TOKENS
+    2. AUTH_DEBUG_MODE=true — trust X-User-Id header (local dev only)
+    3. Otherwise — 401 Unauthorized
     """
-    return (x_user_id or "").strip() or "default"
+    settings = get_settings()
+
+    # 1. Bearer token auth
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if token:
+            token_map = _parse_token_map(settings.auth_user_tokens)
+            uid = token_map.get(token)
+            if uid:
+                return uid
+            # Token provided but invalid
+            raise HTTPException(401, "invalid or expired token")
+
+    # 2. DEBUG mode: trust X-User-Id header (local dev)
+    if settings.auth_debug_mode:
+        return (x_user_id or "").strip() or "default"
+
+    # 3. No auth → 401
+    raise HTTPException(401, "authentication required")
 
 
 def get_db() -> Generator[psycopg.Connection, None, None]:
