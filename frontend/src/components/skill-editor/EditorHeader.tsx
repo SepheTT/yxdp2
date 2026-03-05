@@ -27,6 +27,7 @@ type EditorHeaderProps = {
   publishing: boolean;
   skillName: string;
   onNameChange: (name: string) => void;
+  backHref?: string;
 };
 
 // ─── Component ───────────────────────────────────────────────────────
@@ -42,6 +43,7 @@ export default function EditorHeader({
   publishing,
   skillName,
   onNameChange,
+  backHref = "/skills",
 }: EditorHeaderProps) {
   const profileLabel =
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
@@ -51,7 +53,7 @@ export default function EditorHeader({
   return (
     <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white sticky top-0 z-10">
       {/* Back button */}
-      <Link href="/skills" className="shrink-0">
+      <Link href={backHref} className="shrink-0">
         <Button variant="ghost" size="icon" className="h-8 w-8">
           <ArrowLeft className="h-4 w-4" />
         </Button>

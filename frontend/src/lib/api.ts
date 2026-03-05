@@ -2,7 +2,8 @@ export type ReviewType =
   | "stroke_medication_review"
   | "pneumonia_medication_review"
   | "ppi_medication_review"
-  | "antibiotic_medication_review";
+  | "antibiotic_medication_review"
+  | "general_task";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
 export type FinalOutcome = "normal" | "insufficient_info" | "blocked";
@@ -231,6 +232,7 @@ export type CreateSkillPayload = {
   skill_code: string;
   skill_category: string;
   applicable_review_type: ReviewType;
+  execution_profile?: "medical_strict" | "general_flexible";
 };
 
 export type CreateSkillVersionPayload = {
@@ -348,7 +350,8 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   stroke_medication_review: "脑卒中",
   pneumonia_medication_review: "肺炎",
   ppi_medication_review: "PPI",
-  antibiotic_medication_review: "抗菌药"
+  antibiotic_medication_review: "抗菌药",
+  general_task: "通用任务",
 };
 
 export function reviewTypeLabel(value: string): string {
@@ -1153,11 +1156,12 @@ export async function reloadNanobotConfig(adminToken: string) {
 export type FeatureFlags = {
   chat: boolean;
   mcp: boolean;
+  skill_studio: boolean;
 };
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`);
-  if (!resp.ok) return { chat: false, mcp: false };
+  if (!resp.ok) return { chat: false, mcp: false, skill_studio: false };
   return resp.json();
 }
 
@@ -1288,3 +1292,6 @@ export function toInitialMessages(
 
 /** Chat API base URL for useChat */
 export const CHAT_API_BASE = API_BASE;
+
+/** Skill Studio AI create endpoint */
+export const STUDIO_AI_CREATE_API = `${API_BASE}/skill-studio/ai-create/messages`;

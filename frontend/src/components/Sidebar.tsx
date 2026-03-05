@@ -157,18 +157,42 @@ const CHAT_ITEM: NavItem = {
   ),
 };
 
+const SKILL_STUDIO_ITEM: NavItem = {
+  label: "Skill Studio",
+  href: "/skill-studio",
+  icon: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
+    </svg>
+  ),
+};
+
 export default function Sidebar() {
   const [chatEnabled, setChatEnabled] = useState(false);
+  const [studioEnabled, setStudioEnabled] = useState(false);
 
   useEffect(() => {
     getFeatureFlags()
-      .then((flags) => setChatEnabled(flags.chat))
-      .catch(() => setChatEnabled(false));
+      .then((flags) => {
+        setChatEnabled(flags.chat);
+        setStudioEnabled(flags.skill_studio);
+      })
+      .catch(() => {
+        setChatEnabled(false);
+        setStudioEnabled(false);
+      });
   }, []);
 
-  const reviewerItems = chatEnabled
-    ? [...REVIEWER_ITEMS, CHAT_ITEM]
-    : REVIEWER_ITEMS;
+  const reviewerItems = [
+    ...REVIEWER_ITEMS,
+    ...(chatEnabled ? [CHAT_ITEM] : []),
+    ...(studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+  ];
+
+  const adminItems = [
+    ...ADMIN_ITEMS,
+    ...(studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+  ];
 
   return (
     <nav className="sidebar">
@@ -178,7 +202,7 @@ export default function Sidebar() {
       </div>
 
       <NavGroup label="审方" items={reviewerItems} />
-      <NavGroup label="管理" items={ADMIN_ITEMS} />
+      <NavGroup label="管理" items={adminItems} />
 
       <div className="sidebar-spacer" />
 
