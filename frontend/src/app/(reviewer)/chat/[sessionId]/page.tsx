@@ -170,6 +170,13 @@ function ChatView({
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+  const autoOpenedRef = useRef<Set<string>>(new Set());
+  // Hydration gate: skip auto-open for history messages on first render
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    // Mark hydrated after initial render cycle completes
+    hydratedRef.current = true;
+  }, []);
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -184,7 +191,8 @@ function ChatView({
     setMessages,
     handleInputChange,
     handleSubmit,
-    isLoading,
+    status,
+    reload,
     stop,
     error,
   } = useChat({
@@ -209,8 +217,9 @@ function ChatView({
       return body;
     },
     onFinish: (_message, options) => {
-      // Clear attachments after sending
-      setAttachedFiles([]);
+      if (options.finishReason !== "error") {
+        setAttachedFiles([]);
+      }
       if (options.finishReason === "error") {
         setStreamError("生成回复时出错，请重试");
       }
@@ -374,17 +383,23 @@ function ChatView({
               </div>
             )}
             {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
+              <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} autoOpenedRef={autoOpenedRef} hydratedRef={hydratedRef} />
             ))}
-            {isLoading &&
+            {status === "submitted" &&
               messages[messages.length - 1]?.role === "user" && (
                 <div className="flex items-center gap-2 text-zinc-400 text-sm">
                   <span className="animate-pulse">●</span> 正在思考...
                 </div>
               )}
             {(streamError || error) && (
-              <div className="px-3.5 py-2.5 rounded-lg bg-red-50 text-red-600 text-sm mt-2">
-                {streamError || error?.message || "发生错误"}
+              <div className="px-3.5 py-2.5 rounded-lg bg-red-50 text-red-600 text-sm mt-2 flex items-center justify-between">
+                <span>{streamError || error?.message || "发生错误"}</span>
+                <button
+                  onClick={() => { setStreamError(null); reload(); }}
+                  className="text-xs text-red-700 hover:text-red-900 underline ml-2 shrink-0"
+                >
+                  重试
+                </button>
               </div>
             )}
           </div>
@@ -404,7 +419,7 @@ function ChatView({
                     size="sm"
                     className="h-7 px-2 text-xs text-zinc-500"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={isLoading}
+                    disabled={status === "submitted" || status === "streaming"}
                   >
                     <PaperclipIcon className="h-3.5 w-3.5 mr-1" />
                     附件
@@ -532,7 +547,7 @@ function ChatView({
                     size="sm"
                     className="h-7 px-2 text-xs text-zinc-500"
                     onClick={handleClearContext}
-                    disabled={isLoading || messages.length === 0}
+                    disabled={status === "submitted" || status === "streaming" || messages.length === 0}
                   >
                     <RefreshIcon className="h-3.5 w-3.5 mr-1" />
                     清空上下文
@@ -581,7 +596,7 @@ function ChatView({
                 rows={1}
                 className="flex-1 resize-none min-h-[42px] max-h-[160px]"
               />
-              {isLoading ? (
+              {status === "submitted" || status === "streaming" ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -627,7 +642,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void }) {
+function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean> }) {
   const isUser = message.role === "user";
 
   return (
@@ -661,6 +676,8 @@ function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenAr
                     key={i}
                     inv={part.toolInvocation}
                     onOpenArtifact={onOpenArtifact}
+                    autoOpenedRef={autoOpenedRef}
+                    hydratedRef={hydratedRef}
                   />
                 );
               }
@@ -689,6 +706,8 @@ function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenAr
 function ToolInvocationCard({
   inv,
   onOpenArtifact,
+  autoOpenedRef,
+  hydratedRef,
 }: {
   inv: {
     toolCallId: string;
@@ -698,6 +717,8 @@ function ToolInvocationCard({
     result?: unknown;
   };
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  autoOpenedRef?: React.RefObject<Set<string>>;
+  hydratedRef?: React.RefObject<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
@@ -717,7 +738,31 @@ function ToolInvocationCard({
     }
   }, [resultText]);
 
+  // Auto-open artifact panel for run_skill with formatted output
+  // Skip during initial hydration (history replay) to avoid panel hijacking
+  useEffect(() => {
+    if (!hydratedRef?.current) return; // still in initial render — history replay
+    if (inv.toolName !== "run_skill" || inv.state !== "result" || !onOpenArtifact) return;
+    if (autoOpenedRef?.current?.has(inv.toolCallId)) return;
+    try {
+      const parsed = JSON.parse(resultText);
+      if (!parsed?.output || !["html", "markdown"].includes(parsed.output_format)) return;
+      autoOpenedRef?.current?.add(inv.toolCallId);
+      onOpenArtifact({
+        id: `skill-${inv.toolCallId}`,
+        type: parsed.output_format === "html" ? "html" : "markdown",
+        code: parsed.output,
+        language: parsed.output_format,
+        title: parsed.skill_name || "技能输出",
+      });
+    } catch { /* ignore */ }
+  }, [inv.state, inv.toolName, inv.toolCallId, resultText, onOpenArtifact, autoOpenedRef, hydratedRef]);
+
   const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
+
+  // Determine if this is a run_skill result with formatted output
+  const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && parsedResult?.output
+    && ["html", "markdown"].includes(parsedResult.output_format);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -729,14 +774,18 @@ function ToolInvocationCard({
             <span className="animate-spin">&#9696;</span>
           )}
           <span className="font-medium">{toolLabel}</span>
-          {inv.args && Object.keys(inv.args).length > 0 && (
+          {isRunSkillFormatted ? (
+            <Badge variant="secondary" className="text-[10px] h-4 px-1">
+              {parsedResult.skill_name}
+            </Badge>
+          ) : inv.args && Object.keys(inv.args).length > 0 ? (
             <span className="text-zinc-400 truncate">
               {Object.entries(inv.args)
                 .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
                 .join(", ")
                 .slice(0, 60)}
             </span>
-          )}
+          ) : null}
           <span className="ml-auto text-zinc-400">
             {open ? "▾" : "▸"}
           </span>
@@ -745,7 +794,29 @@ function ToolInvocationCard({
           <Separator />
           <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
             {isComplete ? (
-              parsedResult && Array.isArray(parsedResult.results) ? (
+              isRunSkillFormatted ? (
+                <div className="space-y-2">
+                  {parsedResult.output_format === "markdown" ? (
+                    <MarkdownRenderer content={parsedResult.output} />
+                  ) : (
+                    <p className="text-zinc-500">HTML 文档，共 {parsedResult.output.length} 字符</p>
+                  )}
+                  {onOpenArtifact && (
+                    <button
+                      className="text-xs text-blue-600 hover:text-blue-800 underline"
+                      onClick={() => onOpenArtifact({
+                        id: `skill-${inv.toolCallId}`,
+                        type: parsedResult.output_format === "html" ? "html" : "markdown",
+                        code: parsedResult.output,
+                        language: parsedResult.output_format,
+                        title: parsedResult.skill_name || "技能输出",
+                      })}
+                    >
+                      在面板中打开
+                    </button>
+                  )}
+                </div>
+              ) : parsedResult && Array.isArray(parsedResult.results) ? (
                 <KBSearchResults results={parsedResult.results} />
               ) : (
                 <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
@@ -763,6 +834,7 @@ function ToolInvocationCard({
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",
   list_review_skills: "查询审查技能",
+  run_skill: "执行技能",
 };
 
 // ─── KB Search Results Display ──────────────────────────────────────

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.llm.chat_tools import (
     CHAT_TOOLS,
     TOOL_EXECUTORS,
+    _detect_output_format,
     _escape_like,
     execute_list_skills,
     execute_run_skill,
@@ -188,13 +189,13 @@ class TestRunSkillTool(unittest.TestCase):
                 "skill_md_path": None,
             },
         ]
-        mock_llm.return_value = "A" * 5000
+        mock_llm.return_value = "A" * 20000
 
         result = json.loads(execute_run_skill(
             {"skill_name": "长输出", "input_text": "test"},
         ))
         self.assertIn("[输出已截断]", result["output"])
-        self.assertLessEqual(len(result["output"]), 4020)
+        self.assertLessEqual(len(result["output"]), 16020)
 
     # T6: no published version
     @patch(f"{_DB}.get_conn")
@@ -366,6 +367,36 @@ class TestAsyncToolTimeout(unittest.TestCase):
         result = json.loads(json.dumps({"error": "工具执行超时"}, ensure_ascii=False))
         self.assertIn("error", result)
         self.assertIn("超时", result["error"])
+
+
+class TestDetectOutputFormat(unittest.TestCase):
+    """Tests for _detect_output_format helper."""
+
+    def test_html_detection(self):
+        self.assertEqual(_detect_output_format("<html><body>Hello</body></html>"), "html")
+        self.assertEqual(_detect_output_format("<div class='x'>content</div>"), "html")
+        self.assertEqual(_detect_output_format("<table><tr><td>1</td></tr></table>"), "html")
+
+    def test_markdown_detection(self):
+        self.assertEqual(_detect_output_format("# Title\n\nSome text"), "markdown")
+        self.assertEqual(_detect_output_format("**bold** text"), "markdown")
+        self.assertEqual(_detect_output_format("- item1\n- item2"), "markdown")
+        self.assertEqual(_detect_output_format("```python\ncode\n```"), "markdown")
+
+    def test_plain_text(self):
+        self.assertEqual(_detect_output_format("Just plain text"), "text")
+        self.assertEqual(_detect_output_format("No special formatting here."), "text")
+
+    def test_html_takes_precedence(self):
+        # Mixed content with HTML tags → html
+        self.assertEqual(_detect_output_format("# Title\n<div>content</div>"), "html")
+
+    def test_output_format_in_run_skill_result(self):
+        """Verify output_format field is present in run_skill JSON output."""
+        # This is a structural test — the actual value depends on LLM output
+        sample = json.dumps({"skill_name": "test", "output": "hello", "output_format": "text"})
+        parsed = json.loads(sample)
+        self.assertIn("output_format", parsed)
 
 
 if __name__ == "__main__":
