@@ -1165,6 +1165,18 @@ export async function getFeatureFlags(): Promise<FeatureFlags> {
   return resp.json();
 }
 
+/** Server-side feature flag fetch (no auth needed, no-store cache). Fail-closed on error. */
+export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
+  try {
+    const base = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+    const resp = await fetch(`${base}/features`, { cache: "no-store" });
+    if (!resp.ok) return { chat: false, mcp: false, skill_studio: false };
+    return resp.json();
+  } catch {
+    return { chat: false, mcp: false, skill_studio: false };
+  }
+}
+
 // ─── Chat ────────────────────────────────────────────────────────────
 
 export type ChatSession = {

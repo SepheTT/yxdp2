@@ -3,8 +3,14 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { useChat, type Message } from "@ai-sdk/react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { CodeArtifact } from "@/components/chat/CodeArtifact";
+import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
+import {
+  Dialog,
+  DialogContent,
+} from "@/components/ui/dialog";
 import {
   getChatSession,
   toInitialMessages,
@@ -163,6 +169,7 @@ function ChatView({
   const [modelOpen, setModelOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
+  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -355,7 +362,9 @@ function ChatView({
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex flex-col h-full">
+      <div className="flex h-full">
+        {/* Main chat area */}
+        <div className={`flex flex-col ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200 h-full`}>
         {/* Messages area */}
         <div ref={scrollRef} className="flex-1 overflow-auto py-6">
           <div className="max-w-3xl mx-auto px-6">
@@ -365,7 +374,7 @@ function ChatView({
               </div>
             )}
             {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} />
+              <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
             ))}
             {isLoading &&
               messages[messages.length - 1]?.role === "user" && (
@@ -594,6 +603,23 @@ function ChatView({
             </form>
           </div>
         </div>
+        </div>{/* end main chat area */}
+
+        {/* Artifact side panel (lg+) */}
+        {artifactOpen && isLargeScreen && artifactData && (
+          <div className="w-[45%] border-l border-zinc-100 overflow-hidden">
+            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+          </div>
+        )}
+
+        {/* Artifact dialog (<lg) */}
+        {artifactOpen && !isLargeScreen && artifactData && (
+          <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
+            <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+              <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
     </TooltipProvider>
   );
@@ -601,7 +627,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void }) {
   const isUser = message.role === "user";
 
   return (
@@ -620,11 +646,12 @@ function MessageBubble({ message }: { message: Message }) {
             return isUser ? (
               <span key={i}>{part.text}</span>
             ) : (
-              <div key={i} className="prose prose-sm max-w-none">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {part.text}
-                </ReactMarkdown>
-              </div>
+              <MarkdownRenderer
+                key={i}
+                content={part.text}
+                enableArtifactPanel={!!onOpenArtifact}
+                onOpenArtifact={onOpenArtifact}
+              />
             );
           }
           if (part.type === "tool-invocation" && "toolInvocation" in part) {
@@ -632,6 +659,7 @@ function MessageBubble({ message }: { message: Message }) {
               <ToolInvocationCard
                 key={i}
                 inv={part.toolInvocation}
+                onOpenArtifact={onOpenArtifact}
               />
             );
           }
@@ -641,11 +669,7 @@ function MessageBubble({ message }: { message: Message }) {
           (isUser ? (
             <span>{message.content}</span>
           ) : (
-            <div className="prose prose-sm max-w-none">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {message.content}
-              </ReactMarkdown>
-            </div>
+            <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
           ))}
       </div>
 
@@ -663,6 +687,7 @@ function MessageBubble({ message }: { message: Message }) {
 
 function ToolInvocationCard({
   inv,
+  onOpenArtifact,
 }: {
   inv: {
     toolCallId: string;
@@ -671,6 +696,7 @@ function ToolInvocationCard({
     state: string;
     result?: unknown;
   };
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
 }) {
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
@@ -721,9 +747,7 @@ function ToolInvocationCard({
               parsedResult && Array.isArray(parsedResult.results) ? (
                 <KBSearchResults results={parsedResult.results} />
               ) : (
-                <pre className="whitespace-pre-wrap text-zinc-600">
-                  {resultText.slice(0, 2000)}
-                </pre>
+                <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
               )
             ) : (
               <span className="text-zinc-400">执行中...</span>

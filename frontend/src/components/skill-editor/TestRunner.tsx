@@ -2,8 +2,15 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+} from "@/components/ui/dialog";
 import { getAuthToken, getUserId } from "@/lib/api";
 import { Play, Square, Loader2 } from "lucide-react";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import type { ModelConfig } from "./types";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -29,6 +36,34 @@ export default function TestRunner({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const pendingTextRef = useRef("");
+  const rafRef = useRef<number | null>(null);
+  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+
+  // Batched text append: accumulate deltas and flush on RAF
+  const appendText = useCallback((text: string) => {
+    pendingTextRef.current += text;
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        const batch = pendingTextRef.current;
+        pendingTextRef.current = "";
+        rafRef.current = null;
+        setOutput((prev) => prev + batch);
+      });
+    }
+  }, []);
+
+  const flushPending = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingTextRef.current) {
+      const batch = pendingTextRef.current;
+      pendingTextRef.current = "";
+      setOutput((prev) => prev + batch);
+    }
+  }, []);
 
   const run = useCallback(async () => {
     // Reset state
@@ -100,10 +135,10 @@ export default function TestRunner({
             try {
               const text = JSON.parse(trimmed.slice(2));
               if (typeof text === "string") {
-                setOutput((prev) => prev + text);
+                appendText(text);
               }
             } catch {
-              setOutput((prev) => prev + trimmed.slice(2));
+              appendText(trimmed.slice(2));
             }
           } else if (trimmed.startsWith("d:")) {
             try {
@@ -125,10 +160,10 @@ export default function TestRunner({
           try {
             const text = JSON.parse(trimmed.slice(2));
             if (typeof text === "string") {
-              setOutput((prev) => prev + text);
+              appendText(text);
             }
           } catch {
-            setOutput((prev) => prev + trimmed.slice(2));
+            appendText(trimmed.slice(2));
           }
         } else if (trimmed.startsWith("d:")) {
           try {
@@ -141,7 +176,11 @@ export default function TestRunner({
           }
         }
       }
+
+      // Flush any remaining batched text
+      flushPending();
     } catch (err) {
+      flushPending();
       if ((err as Error).name === "AbortError") {
         setOutput((prev) => prev + "\n\n[已停止]");
       } else {
@@ -151,7 +190,7 @@ export default function TestRunner({
       setRunning(false);
       abortRef.current = null;
     }
-  }, [promptTemplate, inputs, modelConfig]);
+  }, [promptTemplate, inputs, modelConfig, appendText, flushPending]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
@@ -185,19 +224,49 @@ export default function TestRunner({
       </div>
 
       {/* Output area */}
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 min-h-[200px] max-h-[400px] overflow-auto">
-        {error ? (
-          <div className="p-4 text-sm text-red-600">{error}</div>
-        ) : output ? (
-          <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-800">
-            {output}
-          </pre>
-        ) : (
-          <div className="p-4 text-sm text-zinc-400 flex items-center justify-center h-[200px]">
-            {running ? "正在生成..." : "点击「测试运行」查看 AI 输出"}
+      <div className="flex gap-3">
+        <div className={`rounded-lg border border-zinc-200 bg-zinc-50 min-h-[200px] max-h-[400px] overflow-auto ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200`}>
+          {error ? (
+            <div className="p-4 text-sm text-red-600">{error}</div>
+          ) : output ? (
+            running ? (
+              // Lightweight rendering during streaming
+              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-800">
+                {output}
+              </pre>
+            ) : (
+              // Full markdown + code highlight after completion
+              <div className="p-4">
+                <MarkdownRenderer
+                  content={output}
+                  enableArtifactPanel
+                  onOpenArtifact={openArtifact}
+                />
+              </div>
+            )
+          ) : (
+            <div className="p-4 text-sm text-zinc-400 flex items-center justify-center h-[200px]">
+              {running ? "正在生成..." : "点击「测试运行」查看 AI 输出"}
+            </div>
+          )}
+        </div>
+
+        {/* Artifact side panel (lg+) */}
+        {artifactOpen && isLargeScreen && artifactData && (
+          <div className="w-[45%] rounded-lg border border-zinc-200 overflow-hidden">
+            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}
       </div>
+
+      {/* Artifact dialog (<lg) */}
+      {artifactOpen && !isLargeScreen && artifactData && (
+        <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
+          <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
