@@ -54,7 +54,9 @@ export function MarkdownRenderer({
             );
           },
         }}
-      />
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }

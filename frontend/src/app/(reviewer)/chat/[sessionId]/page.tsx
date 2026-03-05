@@ -641,36 +641,37 @@ function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenAr
             : "bg-[#f5f5f0] text-[#1a1a18]"
         }`}
       >
-        {message.parts?.map((part, i) => {
-          if (part.type === "text") {
-            return isUser ? (
-              <span key={i}>{part.text}</span>
+        {message.parts && message.parts.length > 0
+          ? message.parts.map((part, i) => {
+              if (part.type === "text") {
+                return isUser ? (
+                  <span key={i}>{part.text}</span>
+                ) : (
+                  <MarkdownRenderer
+                    key={i}
+                    content={part.text}
+                    enableArtifactPanel={!!onOpenArtifact}
+                    onOpenArtifact={onOpenArtifact}
+                  />
+                );
+              }
+              if (part.type === "tool-invocation" && "toolInvocation" in part) {
+                return (
+                  <ToolInvocationCard
+                    key={i}
+                    inv={part.toolInvocation}
+                    onOpenArtifact={onOpenArtifact}
+                  />
+                );
+              }
+              return null;
+            })
+          : // Fallback: render content directly
+            isUser ? (
+              <span>{message.content}</span>
             ) : (
-              <MarkdownRenderer
-                key={i}
-                content={part.text}
-                enableArtifactPanel={!!onOpenArtifact}
-                onOpenArtifact={onOpenArtifact}
-              />
-            );
-          }
-          if (part.type === "tool-invocation" && "toolInvocation" in part) {
-            return (
-              <ToolInvocationCard
-                key={i}
-                inv={part.toolInvocation}
-                onOpenArtifact={onOpenArtifact}
-              />
-            );
-          }
-          return null;
-        }) ??
-          // Fallback: render content directly
-          (isUser ? (
-            <span>{message.content}</span>
-          ) : (
-            <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
-          ))}
+              <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
+            )}
       </div>
 
       {/* Message action bar (copy) */}
