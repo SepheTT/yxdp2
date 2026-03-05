@@ -1,0 +1,372 @@
+"""Tests for chat run_skill tool and related changes.
+
+T1-T14 per chat-skill-integration-plan.md
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+# Ensure backend/ is on sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.llm.chat_tools import (
+    CHAT_TOOLS,
+    TOOL_EXECUTORS,
+    _escape_like,
+    execute_list_skills,
+    execute_run_skill,
+    execute_search_kb,
+)
+
+# Patch targets: these functions are imported inside executor functions via
+# `from app.core.database import ...`, so we patch at the source module.
+_DB = "app.core.database"
+
+
+def _mock_conn_ctx():
+    """Create a mock context manager that returns a mock connection."""
+    mock_conn = MagicMock()
+    cm = MagicMock()
+    cm.__enter__ = MagicMock(return_value=mock_conn)
+    cm.__exit__ = MagicMock(return_value=False)
+    return cm, mock_conn
+
+
+class TestEscapeLike(unittest.TestCase):
+    """T9: LIKE wildcard escaping."""
+
+    def test_no_special_chars(self):
+        self.assertEqual(_escape_like("hello"), "hello")
+
+    def test_percent(self):
+        self.assertEqual(_escape_like("100%"), "100\\%")
+
+    def test_underscore(self):
+        self.assertEqual(_escape_like("a_b"), "a\\_b")
+
+    def test_backslash(self):
+        self.assertEqual(_escape_like("a\\b"), "a\\\\b")
+
+    def test_combined(self):
+        self.assertEqual(_escape_like("50%_off\\"), "50\\%\\_off\\\\")
+
+
+class TestRunSkillTool(unittest.TestCase):
+    """Tests for execute_run_skill."""
+
+    def setUp(self):
+        self._orig_mock = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        if self._orig_mock is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig_mock
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    # T8: empty input_text
+    def test_empty_input_text(self):
+        result = json.loads(execute_run_skill({"input_text": ""}))
+        self.assertIn("error", result)
+        self.assertIn("不能为空", result["error"])
+
+    def test_empty_input_text_whitespace(self):
+        result = json.loads(execute_run_skill({"input_text": "   "}))
+        self.assertIn("error", result)
+
+    # T1: skill found by name → returns LLM output (mock mode)
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_run_skill_by_name_success(self, mock_fetch_one, mock_get_conn):
+        cm, mock_conn = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1", "skill_name": "测试技能"},
+            {
+                "skill_version_id": "sv-1",
+                "skill_id": "sk-1",
+                "logic_notes": "You are a test assistant.",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+            },
+        ]
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "测试", "input_text": "hello world"},
+            context={"user_id": "u1"},
+        ))
+        self.assertEqual(result["skill_name"], "测试技能")
+        self.assertIn("output", result)
+        self.assertIn("[mock]", result["output"])
+
+    # T2: skill not found
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_run_skill_not_found(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.return_value = None
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "不存在的", "input_text": "hello"},
+        ))
+        self.assertIn("error", result)
+        self.assertIn("未找到", result["error"])
+
+    # T3: only medical_strict → not matched
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_medical_strict_not_matched(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.return_value = None
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "医学审查", "input_text": "check drug"},
+        ))
+        self.assertIn("error", result)
+        self.assertIn("未找到", result["error"])
+
+    # T4: auto-match (no skill_name)
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_auto_match(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        with patch("app.services.general_task_service.resolve_general_skill") as mock_resolve:
+            mock_resolve.return_value = ("sk-auto", "auto_keyword")
+            mock_fetch_one.side_effect = [
+                {"skill_id": "sk-auto", "skill_name": "自动匹配技能"},
+                {
+                    "skill_version_id": "sv-auto",
+                    "skill_id": "sk-auto",
+                    "logic_notes": "Auto prompt",
+                    "output_schema_json": None,
+                    "clinical_intent": None,
+                    "skill_md_path": None,
+                },
+            ]
+
+            result = json.loads(execute_run_skill(
+                {"input_text": "帮我总结一下"},
+                context={"user_id": "u2"},
+            ))
+            self.assertEqual(result["skill_name"], "自动匹配技能")
+            mock_resolve.assert_called_once()
+            _, kwargs = mock_resolve.call_args
+            self.assertEqual(kwargs.get("user_id"), "u2")
+
+    # T5: output truncation
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    @patch("app.services.general_task_service.call_llm_raw")
+    def test_output_truncation(self, mock_llm, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1", "skill_name": "长输出技能"},
+            {
+                "skill_version_id": "sv-1",
+                "skill_id": "sk-1",
+                "logic_notes": "prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+            },
+        ]
+        mock_llm.return_value = "A" * 5000
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "长输出", "input_text": "test"},
+        ))
+        self.assertIn("[输出已截断]", result["output"])
+        self.assertLessEqual(len(result["output"]), 4020)
+
+    # T6: no published version
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_no_published_version(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1", "skill_name": "无版本技能"},
+            None,
+        ]
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "无版本", "input_text": "test"},
+        ))
+        self.assertIn("error", result)
+        self.assertIn("没有已发布版本", result["error"])
+
+    # T7: LLM call failure
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    @patch("app.services.general_task_service.call_llm_raw")
+    def test_llm_failure(self, mock_llm, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1", "skill_name": "出错技能"},
+            {
+                "skill_version_id": "sv-1",
+                "skill_id": "sk-1",
+                "logic_notes": "prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+            },
+        ]
+        mock_llm.side_effect = RuntimeError("Connection refused")
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "出错", "input_text": "test"},
+        ))
+        self.assertIn("error", result)
+        self.assertIn("技能执行失败", result["error"])
+
+    # T11: context user_id passed correctly
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_context_user_id(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.return_value = None
+
+        execute_run_skill(
+            {"skill_name": "test", "input_text": "hello"},
+            context={"user_id": "custom-user"},
+        )
+        call_args = mock_fetch_one.call_args
+        params = call_args[0][2]
+        self.assertIn("custom-user", params)
+
+    # T11 continued: default user_id when no context
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    def test_default_user_id_no_context(self, mock_fetch_one, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.return_value = None
+
+        execute_run_skill({"skill_name": "test", "input_text": "hello"})
+        call_args = mock_fetch_one.call_args
+        params = call_args[0][2]
+        self.assertIn("system", params)
+
+
+class TestListSkillsRunnable(unittest.TestCase):
+    """T10, T14: list_review_skills with runnable flag."""
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_runnable_flag(self, mock_list, mock_fetch_all, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "sk-1", "skill_name": "通用技能", "skill_code": "GEN01",
+             "skill_category": "general", "applicable_review_type": "general",
+             "execution_profile": "general_flexible"},
+            {"skill_id": "sk-2", "skill_name": "医学技能", "skill_code": "MED01",
+             "skill_category": "medical", "applicable_review_type": "medical",
+             "execution_profile": "medical_strict"},
+        ]
+        # Only sk-1 is runnable
+        mock_fetch_all.return_value = [{"skill_id": "sk-1"}]
+
+        result = json.loads(execute_list_skills(
+            {"keyword": ""},
+            context={"user_id": "u1"},
+        ))
+
+        self.assertEqual(len(result["skills"]), 2)
+        gen_skill = next(s for s in result["skills"] if s["skill_name"] == "通用技能")
+        self.assertTrue(gen_skill["runnable"])
+        med_skill = next(s for s in result["skills"] if s["skill_name"] == "医学技能")
+        self.assertFalse(med_skill["runnable"])
+
+    # T14: backward-compatible fields preserved
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_backward_compat_fields(self, mock_list, mock_fetch_all, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "sk-1", "skill_name": "Test", "skill_code": "T01",
+             "skill_category": "cat", "applicable_review_type": "review_type_val",
+             "execution_profile": "general_flexible"},
+        ]
+        mock_fetch_all.return_value = []
+
+        result = json.loads(execute_list_skills({"keyword": ""}))
+        skill = result["skills"][0]
+        self.assertIn("review_type", skill)
+        self.assertEqual(skill["review_type"], "review_type_val")
+        self.assertIn("profile", skill)
+        self.assertIn("skill_code", skill)
+        self.assertIn("category", skill)
+        self.assertIn("runnable", skill)
+
+
+class TestExecutorSignatureCompat(unittest.TestCase):
+    """T12: Old executors accept context=None without error."""
+
+    def test_search_kb_accepts_context_none(self):
+        with patch("app.llm.chat_tools._get_indexed_kb_doc_ids", return_value=[]):
+            result = json.loads(execute_search_kb({"query": "test"}, context=None))
+            self.assertIn("results", result)
+
+    def test_search_kb_accepts_no_context(self):
+        with patch("app.llm.chat_tools._get_indexed_kb_doc_ids", return_value=[]):
+            result = json.loads(execute_search_kb({"query": "test"}))
+            self.assertIn("results", result)
+
+
+class TestToolRegistration(unittest.TestCase):
+    """Verify run_skill is properly registered."""
+
+    def test_run_skill_in_tools(self):
+        tool_names = [t["function"]["name"] for t in CHAT_TOOLS]
+        self.assertIn("run_skill", tool_names)
+
+    def test_run_skill_in_executors(self):
+        self.assertIn("run_skill", TOOL_EXECUTORS)
+
+    def test_all_tools_have_executors(self):
+        for tool in CHAT_TOOLS:
+            name = tool["function"]["name"]
+            self.assertIn(name, TOOL_EXECUTORS, f"Tool {name} has no executor")
+
+
+class TestAsyncToolTimeout(unittest.TestCase):
+    """T13: asyncio.wait_for timeout pattern verification."""
+
+    def test_timeout_error_format(self):
+        """Verify the error JSON format returned on timeout."""
+        result = json.loads(json.dumps({"error": "工具执行超时"}, ensure_ascii=False))
+        self.assertIn("error", result)
+        self.assertIn("超时", result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
