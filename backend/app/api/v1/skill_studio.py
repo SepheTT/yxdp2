@@ -2,12 +2,15 @@
 
 Stateless multi-turn conversation — frontend sends full message history each request.
 Backend streams LLM response using the same Data Stream format as chat.py.
-When the LLM calls `create_skill_from_chat`, we create a skill + version via skill_service.
+LLM can call tools: preview_skill, create_skill_from_chat, test_skill_prompt, update_skill_prompt.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac as hmac_mod
 import json
 import logging
 import re
@@ -17,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any, AsyncGenerator, Dict, List
 
+import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
@@ -24,6 +28,7 @@ from app.api.deps import get_user_id
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.llm.chat_stream import stream_chat_completion
+from app.llm.client import _chat_completions_url
 from app.llm.data_stream_format import (
     data_stream_headers,
     format_data_part,
@@ -46,31 +51,90 @@ _TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="stud
 # ─── System prompt ──────────────────────────────────────────────────
 
 _STUDIO_SYSTEM_PROMPT = (
-    "你是 Skill Studio 助手，帮助用户通过对话创建技能（Skill）。\n\n"
-    "你的工作流程：\n"
-    "1. 引导用户描述他们想要创建的技能，包括：\n"
-    "   - 技能名称和用途\n"
-    "   - 需要哪些输入字段（用户填写的表单）\n"
-    "   - Prompt 模板（LLM 将使用的提示词）\n"
-    "   - 模型偏好（可选）\n"
-    "2. 收集到足够信息后，调用 create_skill_from_chat 工具创建技能\n"
-    "3. 创建成功后告知用户，并提示可以跳转到编辑器进一步调整\n\n"
-    "注意事项：\n"
+    "你是 Skill Studio 助手，帮助用户通过对话创建和优化技能（Skill）。\n\n"
+    "## 工作流程\n\n"
+    "### 阶段 1 — 理解意图\n"
+    "- 引导用户描述技能的名称、用途、需要的输入字段\n"
+    "- 不要一次问太多，分步引导\n"
+    "- 主动建议 prompt 模板结构\n\n"
+    "### 阶段 2 — 预览确认\n"
+    "- 收集到足够信息后，调用 preview_skill 展示技能配置\n"
+    "- 等待用户确认后再创建（用户可能要求修改）\n\n"
+    "### 阶段 3 — 创建并测试\n"
+    "- 用户确认后调用 create_skill_from_chat 创建技能\n"
+    "- 创建成功后，主动用 sample_inputs 调用 test_skill_prompt 测试一次\n"
+    "- 展示测试结果，说明效果\n\n"
+    "### 阶段 4 — 迭代优化\n"
+    "- 如果测试结果不理想，分析问题并建议优化方向\n"
+    "- 用 update_skill_prompt 更新 prompt，再用 test_skill_prompt 验证\n"
+    "- 可多轮迭代，直到用户满意\n\n"
+    "## 注意事项\n"
     "- 用中文交流\n"
     "- 如果用户描述比较模糊，主动追问细节\n"
-    "- prompt_template 应该是完整的、可用的提示词模板，使用 {{field_name}} 表示变量\n"
+    "- prompt_template 使用 {{field_name}} 表示变量\n"
     "- input_fields 中每个字段包含 name、label、type（text/textarea/select）、required\n"
     "- 一次对话只创建一个技能\n"
+    "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n"
 )
 
-# ─── Tool definition ────────────────────────────────────────────────
+# ─── Tool definitions ──────────────────────────────────────────────
 
 STUDIO_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "preview_skill",
+            "description": "在创建技能之前，先展示技能配置摘要让用户确认。纯预览，不会写入数据库。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {
+                        "type": "string",
+                        "description": "技能名称",
+                    },
+                    "clinical_intent": {
+                        "type": "string",
+                        "description": "技能用途说明",
+                    },
+                    "prompt_template": {
+                        "type": "string",
+                        "description": "完整的 Prompt 模板，使用 {{field_name}} 表示变量",
+                    },
+                    "input_fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "label": {"type": "string"},
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["text", "textarea", "select"],
+                                },
+                                "required": {"type": "boolean"},
+                                "options": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                            },
+                            "required": ["name", "label", "type"],
+                        },
+                        "description": "输入字段定义列表",
+                    },
+                    "sample_inputs": {
+                        "type": "object",
+                        "description": "示例输入值，key 对应 input_fields 中的 name",
+                    },
+                },
+                "required": ["skill_name", "prompt_template"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_skill_from_chat",
-            "description": "当收集到足够信息后，调用此工具创建一个新的技能。",
+            "description": "当用户确认预览后，调用此工具正式创建技能。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -129,18 +193,171 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                 "required": ["skill_name", "prompt_template"],
             },
         },
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "test_skill_prompt",
+            "description": "测试 Prompt 模板的效果。替换变量后调用 LLM，返回完整输出。可在创建前后使用。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt_template": {
+                        "type": "string",
+                        "description": "Prompt 模板，使用 {{field_name}} 表示变量",
+                    },
+                    "inputs": {
+                        "type": "object",
+                        "description": "变量值，key 对应模板中的 {{field_name}}",
+                    },
+                    "model_name": {
+                        "type": "string",
+                        "description": "使用的模型名称（可选，默认使用系统配置）",
+                    },
+                },
+                "required": ["prompt_template", "inputs"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_skill_prompt",
+            "description": "更新已创建技能的 Prompt 模板或配置。只能更新当前对话中通过 create_skill_from_chat 创建的技能。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt_template": {
+                        "type": "string",
+                        "description": "新的 Prompt 模板（可选，不传则保留原有）",
+                    },
+                    "input_fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "label": {"type": "string"},
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["text", "textarea", "select"],
+                                },
+                                "required": {"type": "boolean"},
+                                "options": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                            },
+                            "required": ["name", "label", "type"],
+                        },
+                        "description": "新的输入字段定义（可选，不传则保留原有）",
+                    },
+                    "clinical_intent": {
+                        "type": "string",
+                        "description": "新的技能用途说明（可选）",
+                    },
+                },
+            },
+        },
+    },
 ]
+
+
+# ─── Creation token (HMAC-SHA256) ──────────────────────────────────
+
+_TOKEN_TTL = 3600  # 1 hour
+
+def _get_token_secret() -> str:
+    """Get signing secret. Validated non-empty at startup (main.py)."""
+    return get_settings().studio_token_secret
+
+
+def _sign_creation_token(skill_id: str, user_id: str) -> str:
+    """Sign a creation_token: base64(payload) + '.' + hmac_signature."""
+    secret = _get_token_secret()
+    payload = json.dumps({
+        "skill_id": skill_id,
+        "user_id": user_id,
+        "exp": int(time.time()) + _TOKEN_TTL,
+    })
+    payload_b64 = base64.urlsafe_b64encode(payload.encode()).decode()
+    sig = hmac_mod.new(secret.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{sig}"
+
+
+def _verify_creation_token(token: str, user_id: str) -> str | None:
+    """Verify token signature + TTL + user_id. Returns skill_id or None."""
+    secret = _get_token_secret()
+    parts = token.split(".", 1)
+    if len(parts) != 2:
+        return None
+    payload_b64, sig = parts
+    expected = hmac_mod.new(secret.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()
+    if not hmac_mod.compare_digest(sig, expected):
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(payload_b64))
+    except Exception:
+        return None
+    if data.get("user_id") != user_id:
+        return None
+    if data.get("exp", 0) < time.time():
+        return None
+    return data.get("skill_id")
+
+
+# ─── Sync LLM call for test_skill_prompt ───────────────────────────
+
+def _call_completion_sync(
+    prompt: str,
+    model: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int = 4096,
+) -> tuple[str, dict | None]:
+    """Synchronous OpenAI-compatible chat completion. Returns (text, usage_or_none).
+
+    - Mock mode: returns fixed text + usage=None
+    - Real call: httpx.post stream=False
+    """
+    settings = get_settings()
+
+    if settings.llm_mock_mode or not settings.llm_enabled:
+        return "这是模拟测试输出。实际使用时将由 LLM 生成真实回复。", None
+
+    url = _chat_completions_url(settings.llm_api_base)
+    payload = {
+        "model": model or settings.llm_model_name,
+        "messages": [
+            {"role": "system", "content": "你是一个 AI 助手。请根据用户的指令完成任务。"},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": temperature if temperature is not None else settings.llm_temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    headers = {}
+    if settings.llm_api_key:
+        headers["Authorization"] = f"Bearer {settings.llm_api_key}"
+
+    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
+        resp = client.post(url, json=payload, headers=headers)
+        resp.raise_for_status()
+
+    data = resp.json()
+    content = data["choices"][0]["message"]["content"] or ""
+    # Strip <think> blocks if reasoning split enabled
+    if settings.llm_reasoning_split and "<think>" in content:
+        content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    usage = data.get("usage")
+    return content, usage
 
 
 # ─── skill_code generation ──────────────────────────────────────────
 
 def _slugify(text: str) -> str:
     """Convert text to a URL-safe slug. Supports Chinese by transliterating."""
-    # Keep alphanumeric and hyphens; replace spaces/underscores with hyphens
     slug = re.sub(r"[^\w\s-]", "", text.lower().strip())
     slug = re.sub(r"[-\s_]+", "-", slug).strip("-")
-    # If empty (e.g. pure Chinese that regex removed), use generic prefix
     if not slug or not re.search(r"[a-z0-9]", slug):
         slug = "skill"
     return slug[:50]
@@ -153,13 +370,10 @@ def _generate_skill_code(skill_name: str) -> str:
     return f"{slug}-{suffix}"
 
 
-# ─── Tool executor ──────────────────────────────────────────────────
+# ─── Tool executors ────────────────────────────────────────────────
 
 def _normalize_input_fields(raw_fields: list) -> list:
-    """Normalize LLM-generated input_fields to FieldSchema format.
-
-    Maps: name -> key, string[] options -> {label, value}[] options.
-    """
+    """Normalize LLM-generated input_fields to FieldSchema format."""
     normalized = []
     for f in raw_fields:
         if not isinstance(f, dict):
@@ -171,7 +385,6 @@ def _normalize_input_fields(raw_fields: list) -> list:
         }
         if f.get("required") is not None:
             field["required"] = bool(f["required"])
-        # Normalize options: string[] -> {label, value}[]
         raw_opts = f.get("options")
         if raw_opts and isinstance(raw_opts, list):
             field["options"] = [
@@ -184,10 +397,7 @@ def _normalize_input_fields(raw_fields: list) -> list:
 
 
 def _normalize_model_config(raw: dict) -> dict:
-    """Normalize LLM-generated model_config to editor-compatible format.
-
-    Maps: model_name -> model (editor uses 'model' key).
-    """
+    """Normalize LLM-generated model_config to editor-compatible format."""
     return {
         "model": raw.get("model") or raw.get("model_name", ""),
         "temperature": raw.get("temperature", 0.7),
@@ -195,12 +405,49 @@ def _normalize_model_config(raw: dict) -> dict:
     }
 
 
-def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
-    """Execute the create_skill_from_chat tool.
+def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
+    """Pure computation: format a preview summary, no DB writes."""
+    skill_name = args.get("skill_name", "").strip()
+    if not skill_name:
+        return json.dumps({"ok": False, "error": "skill_name 不能为空"}, ensure_ascii=False)
 
-    Creates a skill + initial version in a single transaction.
-    Returns JSON with skill_id, version_id, editor_url, etc.
-    """
+    prompt_template = args.get("prompt_template", "").strip()
+    if not prompt_template:
+        return json.dumps({"ok": False, "error": "prompt_template 不能为空"}, ensure_ascii=False)
+
+    clinical_intent = args.get("clinical_intent", "")
+    input_fields = args.get("input_fields") or []
+    sample_inputs = args.get("sample_inputs") or {}
+
+    # Extract variable names from prompt template
+    variables = re.findall(r"\{\{(\w+)\}\}", prompt_template)
+
+    # Truncate prompt for preview
+    prompt_preview = prompt_template[:200] + ("..." if len(prompt_template) > 200 else "")
+
+    fields_summary = []
+    for f in input_fields:
+        if not isinstance(f, dict):
+            continue
+        req = "必填" if f.get("required") else "选填"
+        fields_summary.append(f"  - {f.get('name', '?')}: {f.get('label', '')} ({f.get('type', 'text')}, {req})")
+
+    return json.dumps({
+        "ok": True,
+        "preview": {
+            "skill_name": skill_name,
+            "clinical_intent": clinical_intent,
+            "input_fields": input_fields,
+            "fields_summary": "\n".join(fields_summary) if fields_summary else "（无输入字段）",
+            "prompt_preview": prompt_preview,
+            "variables": variables,
+            "sample_inputs": sample_inputs,
+        },
+    }, ensure_ascii=False)
+
+
+def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
+    """Create a skill + initial version. Returns JSON with skill_id, creation_token, etc."""
     from app.core.database import execute, utc_now_iso
     from app.services.skill_service import create_skill, create_skill_version, publish_version
 
@@ -217,9 +464,10 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     model_config = _normalize_model_config(args.get("model_config") or {})
     skill_category = args.get("skill_category") or "general"
     applicable_review_type = args.get("applicable_review_type") or "general_task"
+    user_id = (context or {}).get("user_id", "system")
 
-    # Atomic: create skill + version in one transaction, retry on skill_code conflict
     max_retries = 5
+    skill_id = version_id = None
     for attempt in range(max_retries):
         skill_code = _generate_skill_code(skill_name)
         try:
@@ -245,10 +493,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     "rule_templates": [],
                     "risk_mapping_rules": [],
                 })
-                # Auto-publish the version (general_flexible skips sandbox)
                 publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
-                # Create a stub listing so install can reference it
-                user_id = (context or {}).get("user_id", "system")
                 now = utc_now_iso()
                 listing_id = uuid.uuid4().hex
                 execute(
@@ -260,7 +505,6 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     """,
                     (listing_id, skill_id, version_id, user_id, now, now),
                 )
-                # Auto-install for the creator (makes it runnable in chat)
                 install_id = uuid.uuid4().hex
                 execute(
                     conn,
@@ -293,12 +537,16 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             ensure_ascii=False,
         )
 
+    # Sign creation_token for cross-request skill reference
+    creation_token = _sign_creation_token(skill_id, user_id)
+
     return json.dumps(
         {
             "ok": True,
             "skill_id": skill_id,
             "version_id": version_id,
             "skill_name": skill_name,
+            "creation_token": creation_token,
             "editor_url": f"/skill-studio/prompt/{skill_id}",
             "activation_hint": "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。",
         },
@@ -306,8 +554,112 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     )
 
 
+def _execute_test_skill_prompt(args: Dict[str, Any], *, context: Any = None) -> str:
+    """Test a prompt template by calling LLM with substituted variables."""
+    settings = get_settings()
+    prompt_template = args.get("prompt_template", "")
+    inputs = args.get("inputs") or {}
+    model_name = args.get("model_name")
+
+    if not prompt_template.strip():
+        return json.dumps({"ok": False, "error": "prompt_template 不能为空"}, ensure_ascii=False)
+
+    # Model whitelist validation
+    if model_name:
+        allowed = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
+        if allowed and model_name not in allowed:
+            return json.dumps(
+                {"ok": False, "error": f"不支持的模型: {model_name}"},
+                ensure_ascii=False,
+            )
+
+    # {{var}} substitution
+    resolved = re.sub(r"\{\{(\w+)\}\}", lambda m: str(inputs.get(m.group(1), "")), prompt_template)
+
+    try:
+        content, usage = _call_completion_sync(resolved, model=model_name)
+    except Exception as exc:
+        logger.exception("test_skill_prompt LLM call failed")
+        return json.dumps(
+            {"ok": False, "error": f"LLM 调用失败: {type(exc).__name__}"},
+            ensure_ascii=False,
+        )
+
+    return json.dumps({
+        "ok": True,
+        "output": content,
+        "usage": {"total_tokens": usage.get("total_tokens")} if usage else None,
+    }, ensure_ascii=False)
+
+
+def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -> str:
+    """Update a skill's prompt by creating a new version. Requires creation_token."""
+    from app.core.database import fetch_one, utc_now_iso
+    from app.services.skill_service import create_skill_version, publish_version
+
+    skill_id = (context or {}).get("created_skill_id")
+    if not skill_id:
+        return json.dumps({"ok": False, "error": "请先创建技能"}, ensure_ascii=False)
+
+    with get_conn() as conn:
+        # Hard-check execution_profile
+        skill_row = fetch_one(
+            conn, "SELECT execution_profile FROM skills WHERE skill_id = %s", (skill_id,)
+        )
+        if not skill_row or skill_row.get("execution_profile") != "general_flexible":
+            return json.dumps(
+                {"ok": False, "error": "仅支持 general_flexible 类型技能的更新"},
+                ensure_ascii=False,
+            )
+
+        # Get latest version to copy schema from
+        latest = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
+            (skill_id,),
+        )
+        if not latest:
+            return json.dumps({"ok": False, "error": "未找到技能版本"}, ensure_ascii=False)
+
+        # Build new version payload, copying from latest and overriding provided fields
+        new_prompt = args.get("prompt_template") or latest.get("logic_notes", "")
+        new_intent = args.get("clinical_intent") or latest.get("clinical_intent", "")
+
+        # Parse existing schemas
+        existing_input_schema = json.loads(latest.get("input_schema_json") or "{}")
+        existing_output_schema = json.loads(latest.get("output_schema_json") or "{}")
+
+        # Override input_fields if provided
+        if args.get("input_fields"):
+            new_input_fields = _normalize_input_fields(args["input_fields"])
+            existing_input_schema["fields"] = new_input_fields
+
+        version_label = f"ai-revision-{utc_now_iso()}"
+
+        version_id = create_skill_version(conn, skill_id, {
+            "version_label": version_label,
+            "clinical_intent": new_intent,
+            "logic_notes": new_prompt,
+            "input_schema": existing_input_schema,
+            "output_schema": existing_output_schema,
+            "rule_templates": json.loads(latest.get("rule_templates_json") or "[]"),
+            "risk_mapping_rules": json.loads(latest.get("risk_mapping_rules_json") or "[]"),
+        })
+        publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
+        conn.commit()
+
+    return json.dumps({
+        "ok": True,
+        "version_id": version_id,
+        "version_label": version_label,
+    }, ensure_ascii=False)
+
+
 STUDIO_TOOL_EXECUTORS = {
     "create_skill_from_chat": _execute_create_skill,
+    "preview_skill": _execute_preview_skill,
+    "test_skill_prompt": _execute_test_skill_prompt,
+    "update_skill_prompt": _execute_update_skill_prompt,
 }
 
 
@@ -321,7 +673,6 @@ async def api_studio_ai_create(
     """Stateless AI-guided skill creation. Streams Data Stream format."""
     settings = get_settings()
 
-    # Build LLM messages from frontend history
     llm_messages: List[Dict[str, Any]] = [
         {"role": "system", "content": _STUDIO_SYSTEM_PROMPT},
     ]
@@ -329,11 +680,17 @@ async def api_studio_ai_create(
         llm_messages.append({"role": msg.role, "content": msg.content})
 
     tool_timeout = settings.llm_timeout_seconds + 10
-    tool_context = {"user_id": user_id}
+    tool_context: Dict[str, Any] = {"user_id": user_id}
+
+    # Restore created_skill_id from creation_token if present
+    if req.creation_token:
+        verified_skill_id = _verify_creation_token(req.creation_token, user_id)
+        if verified_skill_id:
+            tool_context["created_skill_id"] = verified_skill_id
 
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal llm_messages
-        max_rounds = 3  # AI create rarely needs more than 1 tool round
+        max_rounds = 6
         stream_error = False
 
         try:
@@ -397,6 +754,15 @@ async def api_studio_ai_create(
                             logger.exception("Studio tool %s failed", tc["name"])
 
                     yield format_tool_result(tc["id"], result)
+
+                    # If create_skill succeeded, update tool_context for same-request follow-up tools
+                    if tc["name"] == "create_skill_from_chat":
+                        try:
+                            create_result = json.loads(result)
+                            if create_result.get("ok") and create_result.get("skill_id"):
+                                tool_context["created_skill_id"] = create_result["skill_id"]
+                        except (json.JSONDecodeError, TypeError):
+                            pass
 
                     # Append to messages for next round
                     llm_messages.append({
