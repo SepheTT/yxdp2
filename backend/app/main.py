@@ -137,6 +137,10 @@ if settings.feature_chat:
     app.include_router(chat_router, prefix=settings.api_prefix)
 
 if settings.feature_skill_studio:
+    if not settings.studio_token_secret:
+        raise RuntimeError(
+            "STUDIO_TOKEN_SECRET or MCP_HMAC_SECRET must be set when FEATURE_SKILL_STUDIO is enabled"
+        )
     from app.api.v1.skill_studio import router as skill_studio_router
     app.include_router(skill_studio_router, prefix=settings.api_prefix)
 

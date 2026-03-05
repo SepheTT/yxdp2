@@ -30,6 +30,7 @@ import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 export default function AICreatePage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [creationToken, setCreationToken] = useState<string | null>(null);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
 
   const {
@@ -49,12 +50,14 @@ export default function AICreatePage() {
       "X-User-Id": getUserId(),
     },
     experimental_prepareRequestBody: ({ messages: msgs }) => {
-      // Send full message history for stateless backend
       const normalized = msgs.map((m) => ({
         role: m.role as "user" | "assistant",
         content: m.content,
       }));
-      return { messages: normalized };
+      return {
+        messages: normalized,
+        ...(creationToken ? { creation_token: creationToken } : {}),
+      };
     },
     onFinish: (_message, options) => {
       if (options.finishReason === "error") {
@@ -65,6 +68,27 @@ export default function AICreatePage() {
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  // Extract creation_token from the LATEST create_skill_from_chat result (reverse scan)
+  useEffect(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (!msg.parts) continue;
+      for (let j = msg.parts.length - 1; j >= 0; j--) {
+        const part = msg.parts[j];
+        if (part.type !== "tool-invocation" || !("toolInvocation" in part)) continue;
+        const inv = part.toolInvocation;
+        if (inv.toolName !== "create_skill_from_chat" || inv.state !== "result") continue;
+        try {
+          const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
+          if (result?.ok && result?.creation_token) {
+            setCreationToken((prev) => prev === result.creation_token ? prev : result.creation_token);
+            return;
+          }
+        } catch { /* ignore parse errors */ }
+      }
+    }
+  }, [messages]);
 
   // Check data parts for error events
   useEffect(() => {
@@ -276,6 +300,16 @@ function ToolResultCard({
 
   const isSuccess = parsedResult?.ok === true;
 
+  const toolLabel = useMemo(() => {
+    switch (inv.toolName) {
+      case "create_skill_from_chat": return "创建技能";
+      case "preview_skill": return "预览技能";
+      case "test_skill_prompt": return "测试 Prompt";
+      case "update_skill_prompt": return "更新技能";
+      default: return inv.toolName;
+    }
+  }, [inv.toolName]);
+
   return (
     <div className="mt-2 space-y-2">
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -288,11 +322,7 @@ function ToolResultCard({
             ) : (
               <span className="text-zinc-400">{"\u2022"}</span>
             )}
-            <span className="font-medium">
-              {inv.toolName === "create_skill_from_chat"
-                ? "创建技能"
-                : inv.toolName}
-            </span>
+            <span className="font-medium">{toolLabel}</span>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="px-3 pb-2 text-xs">
@@ -314,8 +344,78 @@ function ToolResultCard({
         </div>
       </Collapsible>
 
-      {/* Success card with CTA */}
-      {isComplete && isSuccess && parsedResult && (
+      {/* preview_skill result card */}
+      {isComplete && isSuccess && inv.toolName === "preview_skill" && parsedResult?.preview && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-blue-600 text-sm font-medium">技能预览</span>
+            <Badge variant="secondary" className="text-xs">
+              {parsedResult.preview.skill_name}
+            </Badge>
+          </div>
+          {parsedResult.preview.clinical_intent && (
+            <p className="text-xs text-zinc-600">
+              用途：{parsedResult.preview.clinical_intent}
+            </p>
+          )}
+          {parsedResult.preview.fields_summary && (
+            <div className="text-xs text-zinc-500">
+              <p className="font-medium text-zinc-600 mb-0.5">输入字段：</p>
+              <pre className="whitespace-pre-wrap">{parsedResult.preview.fields_summary}</pre>
+            </div>
+          )}
+          {parsedResult.preview.prompt_preview && (
+            <div className="text-xs text-zinc-500">
+              <p className="font-medium text-zinc-600 mb-0.5">Prompt 预览：</p>
+              <p className="bg-white/60 rounded px-2 py-1 font-mono">
+                {parsedResult.preview.prompt_preview}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* test_skill_prompt result card */}
+      {isComplete && inv.toolName === "test_skill_prompt" && parsedResult && (
+        <div className={`rounded-lg border p-3 space-y-1.5 ${
+          isSuccess ? "border-green-200 bg-green-50" : "border-yellow-200 bg-yellow-50"
+        }`}>
+          <div className="flex items-center gap-2">
+            <span className={`text-sm font-medium ${isSuccess ? "text-green-600" : "text-yellow-600"}`}>
+              {isSuccess ? "测试结果" : "测试失败"}
+            </span>
+            {isSuccess && parsedResult.usage?.total_tokens && (
+              <Badge variant="secondary" className="text-xs">
+                {parsedResult.usage.total_tokens} tokens
+              </Badge>
+            )}
+          </div>
+          {isSuccess && parsedResult.output ? (
+            <div className="text-xs bg-white/60 rounded p-2 max-h-[300px] overflow-y-auto">
+              <MarkdownRenderer content={parsedResult.output} />
+            </div>
+          ) : parsedResult.error ? (
+            <p className="text-xs text-yellow-700">{parsedResult.error}</p>
+          ) : null}
+        </div>
+      )}
+
+      {/* update_skill_prompt result card */}
+      {isComplete && isSuccess && inv.toolName === "update_skill_prompt" && parsedResult && (
+        <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="text-green-600 text-sm font-medium">版本已更新</span>
+            {parsedResult.version_label && (
+              <Badge variant="secondary" className="text-xs">
+                {parsedResult.version_label}
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* create_skill_from_chat success card */}
+      {isComplete && isSuccess && inv.toolName === "create_skill_from_chat" && parsedResult && (
         <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2">
           <div className="flex items-center gap-2">
             <span className="text-green-600 text-sm font-medium">
