@@ -29,11 +29,12 @@ import { Loader2 } from "lucide-react";
 
 type SkillEditorPageProps = {
   skillId: string;
+  backHref?: string;
 };
 
 // ─── Component ───────────────────────────────────────────────────────
 
-export function SkillEditorPage({ skillId }: SkillEditorPageProps) {
+export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -212,6 +213,7 @@ export function SkillEditorPage({ skillId }: SkillEditorPageProps) {
         publishing={publishing}
         skillName={skillName}
         onNameChange={setSkillName}
+        backHref={backHref}
       />
 
       {/* Main Content */}

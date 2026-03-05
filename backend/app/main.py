@@ -136,6 +136,10 @@ if settings.feature_chat:
     from app.api.v1.chat import router as chat_router
     app.include_router(chat_router, prefix=settings.api_prefix)
 
+if settings.feature_skill_studio:
+    from app.api.v1.skill_studio import router as skill_studio_router
+    app.include_router(skill_studio_router, prefix=settings.api_prefix)
+
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router
     from app.api.v1.nanobot_config import router as nanobot_config_router

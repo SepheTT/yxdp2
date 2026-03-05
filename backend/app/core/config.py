@@ -79,6 +79,8 @@ class Settings:
     nanobot_container_name: str
     nanobot_config_dir: str
     im_report_strict_mode: bool
+    # Skill Studio
+    feature_skill_studio: bool
     # Chat feature
     feature_chat: bool
     chat_max_history_messages: int
@@ -229,6 +231,7 @@ def get_settings() -> Settings:
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
+        feature_skill_studio=os.getenv("FEATURE_SKILL_STUDIO", "false").lower() in {"1", "true", "yes", "on"},
         feature_mcp=os.getenv("FEATURE_MCP", "false").lower() in {"1", "true", "yes", "on"},
         mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
         mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),
