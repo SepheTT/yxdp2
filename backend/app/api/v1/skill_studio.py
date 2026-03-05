@@ -201,7 +201,8 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     Creates a skill + initial version in a single transaction.
     Returns JSON with skill_id, version_id, editor_url, etc.
     """
-    from app.services.skill_service import create_skill, create_skill_version
+    from app.core.database import execute, utc_now_iso
+    from app.services.skill_service import create_skill, create_skill_version, publish_version
 
     skill_name = args.get("skill_name", "").strip()
     if not skill_name:
@@ -244,6 +245,34 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     "rule_templates": [],
                     "risk_mapping_rules": [],
                 })
+                # Auto-publish the version (general_flexible skips sandbox)
+                publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
+                # Create a stub listing so install can reference it
+                user_id = (context or {}).get("user_id", "system")
+                now = utc_now_iso()
+                listing_id = uuid.uuid4().hex
+                execute(
+                    conn,
+                    """INSERT INTO skill_market_listings
+                       (listing_id, skill_id, version_id, publisher_id,
+                        source_type, status, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, 'studio', 'published', %s, %s)
+                    """,
+                    (listing_id, skill_id, version_id, user_id, now, now),
+                )
+                # Auto-install for the creator (makes it runnable in chat)
+                install_id = uuid.uuid4().hex
+                execute(
+                    conn,
+                    """INSERT INTO skill_installs
+                       (install_id, user_id, listing_id, installed_skill_id,
+                        installed_version_id, pin_version, status, installed_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
+                       ON CONFLICT ON CONSTRAINT uq_installs_user_listing
+                       DO UPDATE SET status = 'active', updated_at = EXCLUDED.updated_at
+                    """,
+                    (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
+                )
                 conn.commit()
             break
         except Exception as exc:
@@ -271,7 +300,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             "version_id": version_id,
             "skill_name": skill_name,
             "editor_url": f"/skill-studio/prompt/{skill_id}",
-            "activation_hint": "技能已创建。如需在 Chat 中直接调用，请确认已安装/激活该技能。",
+            "activation_hint": "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。",
         },
         ensure_ascii=False,
     )

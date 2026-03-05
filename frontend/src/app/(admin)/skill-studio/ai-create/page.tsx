@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { useChat, type Message } from "@ai-sdk/react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,16 +12,25 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  Dialog,
+  DialogContent,
+} from "@/components/ui/dialog";
 import { ArrowLeft, Send } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
   getUserId,
   getAuthToken,
 } from "@/lib/api";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { CodeArtifact } from "@/components/chat/CodeArtifact";
+import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 
 export default function AICreatePage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
 
   const {
     messages,
@@ -99,79 +107,98 @@ export default function AICreatePage() {
   );
 
   return (
-    <div className="flex flex-col h-full bg-zinc-50">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white">
-        <Link href="/skill-studio">
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-        </Link>
-        <h1 className="text-sm font-semibold text-zinc-900">
-          AI 对话创建技能
-        </h1>
-        <Badge variant="secondary" className="text-xs">
-          无状态对话
-        </Badge>
-      </div>
+    <div className="flex h-full bg-zinc-50">
+      {/* Main content area */}
+      <div className={`flex flex-col ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200 h-full`}>
+        {/* Header */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white">
+          <Link href="/skill-studio">
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <h1 className="text-sm font-semibold text-zinc-900">
+            AI 对话创建技能
+          </h1>
+          <Badge variant="secondary" className="text-xs">
+            无状态对话
+          </Badge>
+        </div>
 
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.length === 0 && (
-          <div className="text-center text-zinc-400 text-sm mt-20">
-            <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
-            <p className="mt-1 text-xs">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
-          </div>
-        )}
-
-        {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} />
-        ))}
-
-        {isLoading && messages.length > 0 && !messages[messages.length - 1]?.content && (
-          <div className="flex justify-start">
-            <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm">
-              思考中...
+        {/* Messages */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+          {messages.length === 0 && (
+            <div className="text-center text-zinc-400 text-sm mt-20">
+              <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
+              <p className="mt-1 text-xs">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
             </div>
+          )}
+
+          {messages.map((message) => (
+            <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
+          ))}
+
+          {isLoading && messages.length > 0 && !messages[messages.length - 1]?.content && (
+            <div className="flex justify-start">
+              <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm">
+                思考中...
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Error bar */}
+        {(streamError || error) && (
+          <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100">
+            {streamError || error?.message}
           </div>
         )}
+
+        {/* Input */}
+        <div className="border-t border-zinc-200 bg-white p-4">
+          <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
+            <Textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="描述你想创建的技能..."
+              className="min-h-[44px] max-h-[120px] resize-none text-sm"
+              rows={1}
+            />
+            <Button
+              type="submit"
+              size="icon"
+              disabled={isLoading || !input.trim()}
+              className="h-[44px] w-[44px] shrink-0"
+            >
+              <Send className="h-4 w-4" />
+            </Button>
+          </form>
+        </div>
       </div>
 
-      {/* Error bar */}
-      {(streamError || error) && (
-        <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100">
-          {streamError || error?.message}
+      {/* Artifact side panel (lg+) */}
+      {artifactOpen && isLargeScreen && artifactData && (
+        <div className="w-[45%] border-l border-zinc-100 overflow-hidden">
+          <ArtifactPanel data={artifactData} onClose={closeArtifact} />
         </div>
       )}
 
-      {/* Input */}
-      <div className="border-t border-zinc-200 bg-white p-4">
-        <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
-          <Textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="描述你想创建的技能..."
-            className="min-h-[44px] max-h-[120px] resize-none text-sm"
-            rows={1}
-          />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={isLoading || !input.trim()}
-            className="h-[44px] w-[44px] shrink-0"
-          >
-            <Send className="h-4 w-4" />
-          </Button>
-        </form>
-      </div>
+      {/* Artifact dialog (<lg) */}
+      {artifactOpen && !isLargeScreen && artifactData && (
+        <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
+          <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void }) {
   const isUser = message.role === "user";
 
   return (
@@ -188,11 +215,12 @@ function MessageBubble({ message }: { message: Message }) {
             return isUser ? (
               <span key={i}>{part.text}</span>
             ) : (
-              <div key={i} className="prose prose-sm max-w-none">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {part.text}
-                </ReactMarkdown>
-              </div>
+              <MarkdownRenderer
+                key={i}
+                content={part.text}
+                enableArtifactPanel={!!onOpenArtifact}
+                onOpenArtifact={onOpenArtifact}
+              />
             );
           }
           if (part.type === "tool-invocation" && "toolInvocation" in part) {
@@ -200,6 +228,7 @@ function MessageBubble({ message }: { message: Message }) {
               <ToolResultCard
                 key={i}
                 inv={part.toolInvocation}
+                onOpenArtifact={onOpenArtifact}
               />
             );
           }
@@ -208,11 +237,7 @@ function MessageBubble({ message }: { message: Message }) {
           (isUser ? (
             <span>{message.content}</span>
           ) : (
-            <div className="prose prose-sm max-w-none">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {message.content}
-              </ReactMarkdown>
-            </div>
+            <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
           ))}
       </div>
     </div>
@@ -223,6 +248,7 @@ function MessageBubble({ message }: { message: Message }) {
 
 function ToolResultCard({
   inv,
+  onOpenArtifact,
 }: {
   inv: {
     toolCallId: string;
@@ -231,7 +257,9 @@ function ToolResultCard({
     state: string;
     result?: unknown;
   };
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
 
@@ -257,7 +285,7 @@ function ToolResultCard({
                 {isSuccess ? "\u2713" : "\u2717"}
               </span>
             ) : (
-              <span className="animate-spin">\u25D0</span>
+              <span className="text-zinc-400">{"\u2022"}</span>
             )}
             <span className="font-medium">
               {inv.toolName === "create_skill_from_chat"
@@ -267,15 +295,18 @@ function ToolResultCard({
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="px-3 pb-2 text-xs">
-              <pre className="bg-zinc-50 rounded p-2 overflow-auto max-h-40 text-[11px]">
-                {JSON.stringify(inv.args, null, 2)}
-              </pre>
+              <CodeArtifact code={JSON.stringify(inv.args, null, 2)} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
               {inv.result != null && (
-                <pre className="bg-zinc-50 rounded p-2 mt-1 overflow-auto max-h-40 text-[11px]">
-                  {typeof inv.result === "string"
-                    ? inv.result
-                    : JSON.stringify(inv.result as Record<string, unknown>, null, 2)}
-                </pre>
+                <div className="mt-1">
+                  <CodeArtifact
+                    code={typeof inv.result === "string"
+                      ? inv.result
+                      : JSON.stringify(inv.result as Record<string, unknown>, null, 2)}
+                    language="json"
+                    showOpenInPanel={!!onOpenArtifact}
+                    onOpenInPanel={onOpenArtifact}
+                  />
+                </div>
               )}
             </div>
           </CollapsibleContent>
@@ -298,11 +329,13 @@ function ToolResultCard({
               {parsedResult.activation_hint}
             </p>
           )}
-          <Link href={parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`}>
-            <Button size="sm" className="h-7 text-xs mt-1">
-              进入编辑器
-            </Button>
-          </Link>
+          <Button
+            size="sm"
+            className="h-7 text-xs mt-1"
+            onClick={() => router.push(parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`)}
+          >
+            进入编辑器
+          </Button>
         </div>
       )}
     </div>
