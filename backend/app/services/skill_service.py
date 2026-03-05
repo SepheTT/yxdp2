@@ -1029,56 +1029,65 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     if validation_result == "error":
         raise ValueError("cannot publish: validation_result is error")
 
-    sandbox = fetch_one(
+    # General flexible skills skip sandbox requirement
+    skill_row = fetch_one(
         conn,
-        """
-        SELECT passed FROM sandbox_runs
-        WHERE skill_version_id = %s
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (version_id,),
+        "SELECT execution_profile FROM skills WHERE skill_id = %s",
+        (skill_id,),
     )
+    is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
 
-    if not sandbox:
-        input_schema = loads_json(version.get("input_schema_json"), {})
-        source = str(input_schema.get("source") or "").strip().lower()
-        if source == "markdown_import":
-            clinical_intent = str(version.get("clinical_intent") or "").strip()
-            rule_templates = loads_json(version.get("rule_templates_json"), [])
-            auto_text = "\n".join(
-                [
-                    "# auto sandbox from markdown import",
-                    clinical_intent[:1200] if clinical_intent else "",
-                    *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
-                ]
-            ).strip()
-            test_file_id, _ = _write_import_source_file(
-                conn,
-                file_name="auto_sandbox_from_markdown.md",
-                markdown_text=auto_text or "auto sandbox from markdown import",
-            )
-            _create_auto_sandbox_run_for_import(
-                conn,
-                skill_version_id=version_id,
-                test_file_id=test_file_id,
-                validation_result=str(version.get("validation_result") or ""),
-                validation_messages=[],
-                rule_templates=rule_templates if isinstance(rule_templates, list) else [],
-            )
-            sandbox = fetch_one(
-                conn,
-                """
-                SELECT passed FROM sandbox_runs
-                WHERE skill_version_id = %s
-                ORDER BY created_at DESC
-                LIMIT 1
-                """,
-                (version_id,),
-            )
+    if not is_general:
+        sandbox = fetch_one(
+            conn,
+            """
+            SELECT passed FROM sandbox_runs
+            WHERE skill_version_id = %s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (version_id,),
+        )
 
-    if not sandbox or int(sandbox["passed"]) != 1:
-        raise ValueError("latest sandbox run must pass before publish")
+        if not sandbox:
+            input_schema = loads_json(version.get("input_schema_json"), {})
+            source = str(input_schema.get("source") or "").strip().lower()
+            if source == "markdown_import":
+                clinical_intent = str(version.get("clinical_intent") or "").strip()
+                rule_templates = loads_json(version.get("rule_templates_json"), [])
+                auto_text = "\n".join(
+                    [
+                        "# auto sandbox from markdown import",
+                        clinical_intent[:1200] if clinical_intent else "",
+                        *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
+                    ]
+                ).strip()
+                test_file_id, _ = _write_import_source_file(
+                    conn,
+                    file_name="auto_sandbox_from_markdown.md",
+                    markdown_text=auto_text or "auto sandbox from markdown import",
+                )
+                _create_auto_sandbox_run_for_import(
+                    conn,
+                    skill_version_id=version_id,
+                    test_file_id=test_file_id,
+                    validation_result=str(version.get("validation_result") or ""),
+                    validation_messages=[],
+                    rule_templates=rule_templates if isinstance(rule_templates, list) else [],
+                )
+                sandbox = fetch_one(
+                    conn,
+                    """
+                    SELECT passed FROM sandbox_runs
+                    WHERE skill_version_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    (version_id,),
+                )
+
+        if not sandbox or int(sandbox["passed"]) != 1:
+            raise ValueError("latest sandbox run must pass before publish")
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(

@@ -195,11 +195,10 @@ export type EditorDraft = {
 
 | 编辑器字段 | 后端 SkillVersion 字段 | 映射方式 |
 |---|---|---|
-| `prompt_template` | `clinical_intent` | **直接存入 clinical_intent**（general runtime 的 system prompt fallback） |
-| `prompt_template` | `logic_notes` | 同时备份到 logic_notes（保留完整模板供编辑器回读） |
+| `prompt_template` | `logic_notes` | 存入 logic_notes（runtime 最高优先级，编辑器回读源） |
 | `input_schema` | `input_schema_json` | **包裹为 dict**: `{ "source": "prompt_editor", "fields": FieldSchema[] }` |
 | `model_config` | `output_schema_json` | **包裹为 dict**: `{ "source": "prompt_editor", "model_config": ModelConfig }` |
-| `clinical_intent` | `clinical_intent` | medical 专用时由用户独立填写（非 prompt_template） |
+| `clinical_intent` | `clinical_intent` | **general_flexible**: 用户可选填临床意图描述（独立于 prompt_template，不互相覆盖）；**medical_strict**: 必填，由用户独立填写 |
 | `contraindication_notes` | `contraindication_notes` | medical 专用，直接映射 |
 | `rule_templates` | `rule_templates_json` | medical 专用，RuleTemplate[] 直接映射 |
 | `risk_mapping_rules` | `risk_mapping_rules_json` | medical 专用，直接映射 |
@@ -316,8 +315,9 @@ export type EditorDraft = {
 **新文件**：`backend/app/api/v1/skill_test.py`
 
 ```python
-POST /api/v1/skills/test-prompt
-Headers: X-User-Id (required, 复用 get_user_id 依赖)
+POST /api/v1/skill-editor/test-prompt
+Headers: Authorization: Bearer <token> (prod) 或 X-User-Id (AUTH_DEBUG_MODE=true)
+  # 鉴权由 get_user_id() 统一处理：prod 需 Bearer token，本地开发 debug 模式信任 X-User-Id
 Request: {
   "prompt_template": str,        # 带 {{变量}} 的模板
   "inputs": dict,                # 变量值
@@ -374,7 +374,7 @@ Response: StreamingResponse (Data Stream format)
 | 操作 | API | 变动 |
 |---|---|---|
 | 加载 skill | `GET /skills/{id}` | 无 |
-| **更新 skill 元数据** | `PATCH /skills/{id}` | **新增**：skill_name, skill_category 等可编辑字段 |
+| **更新 skill 元数据** | `PATCH /skill-editor/{id}` | **新增**：skill_name, skill_category 等可编辑字段（独立前缀避免与 `/{skill_id}` 冲突） |
 | 版本列表 | `GET /skills/{id}/versions` | 无 |
 | 保存草稿 | `POST /skills/{id}/versions` | 无（input_schema/output_schema 为 dict，见数据映射） |
 | 编译 | `POST /skills/{id}/compile` | 无 |
@@ -384,8 +384,8 @@ Response: StreamingResponse (Data Stream format)
 | 导出 | `GET /skills/{id}/export` | 无 |
 | KB 绑定 | `/skills/{id}/kb-bindings/*` | 无 |
 | 沙箱测试 | `POST /sandbox/runs` | 无（已有，SandboxPanel 复用） |
-| **可用模型列表** | `GET /skills/models` | **新增**：独立于 FEATURE_CHAT，直接读 `chat_available_models` 配置 |
-| **Prompt 测试** | `POST /skills/test-prompt` | **新增**：流式 LLM 调用（带鉴权 + 安全约束） |
+| **可用模型列表** | `GET /skill-editor/models` | **新增**：独立前缀 `/skill-editor/*` 避免被 `/{skill_id}` 抢匹配 |
+| **Prompt 测试** | `POST /skill-editor/test-prompt` | **新增**：流式 LLM 调用（带鉴权 + 安全约束） |
 
 ---
 
@@ -540,7 +540,7 @@ components/skill-editor/workflow/
 
 ### Phase 1+2 验证
 1. `cd frontend && npm run build` — 编译通过
-2. `PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v` — 测试通过（含 runtime 适配测试）
+2. `cd backend && source .venv/bin/activate && PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s tests -p 'test_*.py' -v` — 测试通过（含 runtime 适配测试）
 3. 打开 general_flexible skill → CodeMirror 加载内容、{{变量}} 高亮、补全工作
 4. Schema Editor 增删字段 → FormPreview 实时更新
 5. 填写表单 → 测试运行 → 流式输出正确（验证后端变量替换，前端不做替换）

@@ -366,8 +366,14 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             system_prompt = _build_system_prompt(version)
             user_message = payload.get("input_text", "")
 
+            mc = _extract_model_config(version)
             start_ts = time.monotonic()
-            output = _call_llm_raw(system_prompt, user_message)
+            output = _call_llm_raw(
+                system_prompt, user_message,
+                model=mc.get("model", ""),
+                temperature=mc.get("temperature"),
+                max_tokens=mc.get("max_tokens"),
+            )
             duration_ms = int((time.monotonic() - start_ts) * 1000)
 
             ended_at = utc_now_iso()
@@ -397,8 +403,13 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 def _build_system_prompt(version: dict) -> str:
     """Build system prompt from skill version metadata.
 
-    Priority: skill_md_path file → clinical_intent → fallback.
+    Priority: logic_notes → skill_md_path file → clinical_intent → fallback.
     """
+    # Prompt editor stores template in logic_notes
+    logic_notes = version.get("logic_notes")
+    if logic_notes and logic_notes.strip():
+        return logic_notes.strip()
+
     # Try reading SKILL.md file
     md_path_str = version.get("skill_md_path")
     if md_path_str:
@@ -441,7 +452,21 @@ def _read_skill_md_safe(md_path_str: str) -> Optional[str]:
 # ─── LLM raw call ───────────────────────────────────────────────────
 
 
-def _call_llm_raw(system_prompt: str, user_message: str) -> str:
+def _extract_model_config(version: dict) -> dict:
+    """Extract per-skill model config from output_schema_json if source is prompt_editor."""
+    raw = version.get("output_schema_json")
+    if not raw:
+        return {}
+    try:
+        data = _json.loads(raw) if isinstance(raw, str) else raw
+    except (_json.JSONDecodeError, TypeError):
+        return {}
+    if isinstance(data, dict) and data.get("source") == "prompt_editor":
+        return data.get("model_config") or {}
+    return {}
+
+
+def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", temperature: float | None = None, max_tokens: int | None = None) -> str:
     """Call LLM and return raw text output (no structured/JSON parsing).
 
     Mock condition aligned with LLMClient (client.py:L101-104):
@@ -455,14 +480,14 @@ def _call_llm_raw(system_prompt: str, user_message: str) -> str:
     url = _normalize_chat_url(settings.llm_api_base)
 
     payload: dict[str, Any] = {
-        "model": settings.llm_model_name,
+        "model": model or settings.llm_model_name,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
-        "temperature": settings.llm_temperature,
+        "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
-        "max_tokens": settings.llm_max_tokens,
+        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
         # Keep raw-call behavior aligned with global LLM settings.
         "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
