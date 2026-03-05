@@ -2,13 +2,16 @@
 
 Each tool is defined in OpenAI function-calling format and has a
 corresponding executor that takes args dict → returns result string.
+
+Executor signature: executor(args, *, context=None) -> str
+  context dict may contain {"user_id": "..."} when called from chat.py.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +50,7 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
             "description": (
                 "列出系统中已发布的药学审查技能/方法。"
                 "当用户询问系统能做什么审查或有哪些技能时使用。"
+                "返回结果中 runnable=true 的技能可以用 run_skill 工具执行。"
             ),
             "parameters": {
                 "type": "object",
@@ -60,7 +64,38 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_skill",
+            "description": (
+                "执行一个通用技能(Skill)。可指定技能名称或自动匹配。"
+                "仅支持 general_flexible 类型的技能。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {
+                        "type": "string",
+                        "description": "技能名称（模糊匹配），为空时根据 input_text 自动匹配",
+                    },
+                    "input_text": {
+                        "type": "string",
+                        "description": "传给技能的输入内容",
+                    },
+                },
+                "required": ["input_text"],
+            },
+        },
+    },
 ]
+
+
+# ─── Helpers ──────────────────────────────────────────────────────
+
+def _escape_like(s: str) -> str:
+    """转义 LIKE/ILIKE 通配符 % 和 _。"""
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 # ─── Tool Executors ─────────────────────────────────────────────────
@@ -78,7 +113,7 @@ def _get_indexed_kb_doc_ids() -> List[str]:
     return [r["doc_id"] for r in rows]
 
 
-def execute_search_kb(args: Dict[str, Any]) -> str:
+def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
     """Execute KB hybrid search and return formatted results."""
     query = args.get("query", "")
     top_k = min(int(args.get("top_k", 5)), 10)
@@ -119,16 +154,33 @@ def execute_search_kb(args: Dict[str, Any]) -> str:
     )
 
 
-def execute_list_skills(args: Dict[str, Any]) -> str:
-    """List published review skills."""
+def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
+    """List published review skills with runnable flag."""
     keyword = args.get("keyword", "")
+    user_id = (context or {}).get("user_id", "system")
 
     try:
-        from app.core.database import get_conn
+        from app.core.database import fetch_all, get_conn
         from app.services.skill_service import list_skills
 
         with get_conn() as conn:
             rows = list_skills(conn, status="published", keyword=keyword or None)
+
+        # Check which skills are actually runnable (general_flexible + installed + has published version)
+        with get_conn() as conn:
+            runnable_rows = fetch_all(conn, """
+                SELECT DISTINCT s.skill_id FROM skills s
+                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                WHERE s.execution_profile = 'general_flexible'
+                  AND s.status = 'published'
+                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND EXISTS (
+                      SELECT 1 FROM skill_versions sv
+                      WHERE sv.skill_id = s.skill_id AND sv.is_published = 1
+                  )
+            """, (user_id,))
+        runnable_ids = {r["skill_id"] for r in runnable_rows}
+
     except Exception as exc:
         logger.exception("list_skills failed")
         return json.dumps(
@@ -144,6 +196,7 @@ def execute_list_skills(args: Dict[str, Any]) -> str:
             "category": r.get("skill_category", ""),
             "review_type": r.get("applicable_review_type", ""),
             "profile": r.get("execution_profile", ""),
+            "runnable": r.get("skill_id") in runnable_ids,
         })
 
     return json.dumps(
@@ -152,9 +205,94 @@ def execute_list_skills(args: Dict[str, Any]) -> str:
     )
 
 
+def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
+    """Execute a general_flexible skill and return the LLM output."""
+    skill_name = args.get("skill_name", "")
+    input_text = args.get("input_text", "")
+    user_id = (context or {}).get("user_id", "system")
+
+    if not input_text.strip():
+        return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
+
+    from app.core.database import fetch_all, fetch_one, get_conn
+
+    with get_conn() as conn:
+        # 1. Find matching skill
+        if skill_name:
+            escaped = _escape_like(skill_name)
+            row = fetch_one(conn, """
+                SELECT s.skill_id, s.skill_name FROM skills s
+                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                WHERE s.execution_profile = 'general_flexible'
+                  AND s.status = 'published'
+                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND s.skill_name ILIKE %s ESCAPE '\\'
+                ORDER BY
+                  CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
+                       WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
+                       ELSE 2 END,
+                  s.updated_at DESC
+                LIMIT 1
+            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+        else:
+            # Auto-match by input_text
+            from app.services.general_task_service import resolve_general_skill
+            skill_id, _ = resolve_general_skill(conn, input_text, user_id=user_id)
+            row = fetch_one(conn, "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s",
+                            (skill_id,)) if skill_id else None
+
+        if not row:
+            return json.dumps(
+                {"error": f"未找到匹配的技能（关键词: {skill_name or '自动'}）"},
+                ensure_ascii=False,
+            )
+
+        # 2. Load published version
+        version = fetch_one(conn,
+            "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
+            "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+            (row["skill_id"],))
+        if not version:
+            return json.dumps(
+                {"error": f"技能 {row['skill_name']} 没有已发布版本"},
+                ensure_ascii=False,
+            )
+
+    # 3. Build prompt + call LLM (outside DB connection)
+    from app.services.general_task_service import (
+        build_system_prompt, call_llm_raw, extract_model_config,
+    )
+    system_prompt = build_system_prompt(version)
+    mc = extract_model_config(version)
+
+    try:
+        output = call_llm_raw(
+            system_prompt, input_text,
+            model=mc.get("model", ""),
+            temperature=mc.get("temperature"),
+            max_tokens=mc.get("max_tokens"),
+        )
+    except Exception as exc:
+        return json.dumps(
+            {"error": f"技能执行失败: {str(exc)[:200]}"},
+            ensure_ascii=False,
+        )
+
+    # 4. Truncate output
+    MAX_OUTPUT = 4000
+    if len(output) > MAX_OUTPUT:
+        output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
+
+    return json.dumps({
+        "skill_name": row["skill_name"],
+        "output": output,
+    }, ensure_ascii=False)
+
+
 # ─── Registry ──────────────────────────────────────────────────────
 
-TOOL_EXECUTORS: Dict[str, Callable[[Dict[str, Any]], str]] = {
+TOOL_EXECUTORS: Dict[str, Callable[..., str]] = {
     "search_knowledge_base": execute_search_kb,
     "list_review_skills": execute_list_skills,
+    "run_skill": execute_run_skill,
 }

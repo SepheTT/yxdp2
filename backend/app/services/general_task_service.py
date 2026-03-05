@@ -235,7 +235,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     }
 
 
-def _resolve_general_skill(conn: Any, input_text: str = "") -> tuple[Optional[str], str]:
+def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "system") -> tuple[Optional[str], str]:
     """Auto-match: find the best general_flexible + published + installed skill.
 
     Decision flow:
@@ -261,9 +261,9 @@ def _resolve_general_skill(conn: Any, input_text: str = "") -> tuple[Optional[st
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id = 'system' AND si.status = 'active'
+          AND si.user_id IN ('system', %s) AND si.status = 'active'
         ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
-    """, ())
+    """, (user_id,))
 
     if not candidates:
         return None, "auto"
@@ -551,3 +551,11 @@ def _normalize_chat_url(base: str) -> str:
 def _strip_think(text: str) -> str:
     """Remove <think>...</think> blocks from reasoning model output."""
     return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+
+
+# ─── Public aliases (for use by chat_tools.py) ──────────────────────
+
+build_system_prompt = _build_system_prompt
+call_llm_raw = _call_llm_raw
+extract_model_config = _extract_model_config
+resolve_general_skill = _resolve_general_skill

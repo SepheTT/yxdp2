@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import AsyncGenerator, List, Optional
 
@@ -16,6 +18,10 @@ from app.core.config import get_settings
 from app.core.database import fetch_all, get_conn
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.chat_tools import CHAT_TOOLS, TOOL_EXECUTORS
+
+# Module-level bounded thread pool for chat tool execution.
+# Limits cross-request concurrency so timed-out threads don't exhaust the default pool.
+_TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chat-tool")
 from app.llm.data_stream_format import (
     data_stream_headers,
     format_data_part,
@@ -53,7 +59,11 @@ _SYSTEM_PROMPT = (
     "你是药学点评系统的 AI 助手。你可以：\n"
     "1. 回答关于药物、临床指南、用药审查的问题\n"
     "2. 使用 search_knowledge_base 工具搜索知识库中的指南和说明书\n"
-    "3. 使用 list_review_skills 工具列出可用的审查技能\n\n"
+    "3. 使用 list_review_skills 工具列出可用的审查技能\n"
+    "4. 使用 run_skill 工具执行通用技能（仅限 runnable=true 的技能）\n\n"
+    "当用户要求执行某个技能时：\n"
+    "- 先用 list_review_skills 查找，注意只有 runnable=true 的技能才能用 run_skill 执行\n"
+    "- 或者直接用 run_skill 自动匹配（适合用户描述了任务但没指定技能名称的场景）\n"
     "当用户询问具体药物或临床问题时，优先搜索知识库获取准确信息。"
     "引用知识库内容时，标注来源文档名称。请用中文回复，回答时尽量简洁准确。\n\n"
     "重要安全规则：\n"
@@ -306,6 +316,10 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
             # was skipped); append one so the model sees the files.
             llm_messages.append({"role": "user", "content": attachment_block})
 
+    # Tool-level timeout (slightly wider than httpx internal timeout)
+    tool_timeout = settings.llm_timeout_seconds + 10
+    tool_context = {"user_id": user_id}
+
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal llm_messages
         max_rounds = settings.chat_max_tool_rounds
@@ -353,7 +367,8 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 if not tool_calls_collected:
                     break
 
-                # Execute tools
+                # Execute tools with context, timeout, and bounded thread pool
+                loop = asyncio.get_running_loop()
                 for tc in tool_calls_collected:
                     executor = TOOL_EXECUTORS.get(tc["name"])
                     if executor is None:
@@ -361,7 +376,16 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:
                         try:
-                            result = await asyncio.to_thread(executor, tc["args"])
+                            result = await asyncio.wait_for(
+                                loop.run_in_executor(
+                                    _TOOL_EXECUTOR_POOL,
+                                    partial(executor, tc["args"], context=tool_context),
+                                ),
+                                timeout=tool_timeout,
+                            )
+                        except asyncio.TimeoutError:
+                            result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
+                            logger.warning("Tool %s timed out after %ss", tc["name"], tool_timeout)
                         except Exception as exc:
                             result = json.dumps(
                                 {"error": f"工具执行失败: {type(exc).__name__}"},
