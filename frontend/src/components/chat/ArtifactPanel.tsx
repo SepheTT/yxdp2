@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Artifact,
   ArtifactHeader,
@@ -10,15 +10,16 @@ import {
   ArtifactClose,
   ArtifactContent,
 } from "@/components/ai-elements/artifact";
-import { Copy, Download, CheckIcon } from "lucide-react";
+import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
 import { CodeArtifact } from "./CodeArtifact";
+import { MarkdownRenderer } from "./MarkdownRenderer";
 
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
 
 export type ArtifactPanelData = {
   id: string;
-  type: "code" | "html";
+  type: "code" | "html" | "markdown";
   code: string;
   language: string;
   title?: string;
@@ -32,29 +33,38 @@ type ArtifactPanelProps = {
 
 export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [copied, setCopied] = useState(false);
-  const isTruncated = data.code.length > PANEL_MAX_CHARS;
-  const displayCode = isTruncated ? data.code.slice(0, PANEL_MAX_CHARS) : data.code;
+  const [isEditing, setIsEditing] = useState(false);
+  const [editedCode, setEditedCode] = useState(data.code);
+
+  // Reset when data changes
+  useEffect(() => {
+    setEditedCode(data.code);
+    setIsEditing(false);
+  }, [data.id, data.code]);
+
+  const isTruncated = editedCode.length > PANEL_MAX_CHARS;
+  const displayCode = isTruncated ? editedCode.slice(0, PANEL_MAX_CHARS) : editedCode;
 
   const handleCopy = useCallback(async () => {
-    await navigator.clipboard.writeText(displayCode);
+    await navigator.clipboard.writeText(editedCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  }, [displayCode]);
+  }, [editedCode]);
 
   const handleDownload = useCallback(() => {
-    const ext = data.language === "html" ? "html" : data.language || "txt";
+    const extMap: Record<string, string> = { html: "html", markdown: "md" };
+    const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title}.${ext}`
       : `artifact.${ext}`;
-    const suffix = isTruncated ? "-truncated" : "";
-    const blob = new Blob([displayCode], { type: "text/plain" });
+    const blob = new Blob([editedCode], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename.replace(`.${ext}`, `${suffix}.${ext}`);
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-  }, [data, displayCode, isTruncated]);
+  }, [data, editedCode]);
 
   return (
     <Artifact>
@@ -69,6 +79,11 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         </div>
         <ArtifactActions>
           <ArtifactAction
+            tooltip={isEditing ? "预览" : "编辑"}
+            icon={isEditing ? Eye : Pencil}
+            onClick={() => setIsEditing(!isEditing)}
+          />
+          <ArtifactAction
             tooltip={copied ? "已复制" : "复制"}
             icon={copied ? CheckIcon : Copy}
             onClick={handleCopy}
@@ -78,13 +93,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         </ArtifactActions>
       </ArtifactHeader>
       <ArtifactContent className="p-0">
-        {data.type === "code" ? (
-          <CodeArtifact
-            code={displayCode}
-            language={data.language}
-            title={data.title}
+        {isEditing ? (
+          <textarea
+            value={editedCode}
+            onChange={(e) => setEditedCode(e.target.value)}
+            className="w-full h-full min-h-[400px] p-4 font-mono text-sm resize-none border-0 focus:outline-none bg-white"
           />
-        ) : (
+        ) : data.type === "html" ? (
           <iframe
             srcDoc={`<!DOCTYPE html>
 <html>
@@ -96,6 +111,16 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             className="w-full h-full min-h-[400px] border-0 bg-white"
             sandbox=""
             title="HTML Preview"
+          />
+        ) : data.type === "markdown" ? (
+          <div className="p-4 overflow-auto h-full">
+            <MarkdownRenderer content={displayCode} />
+          </div>
+        ) : (
+          <CodeArtifact
+            code={displayCode}
+            language={data.language}
+            title={data.title}
           />
         )}
       </ArtifactContent>

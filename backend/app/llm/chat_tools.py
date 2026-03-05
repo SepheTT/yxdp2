@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -205,6 +206,20 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
     )
 
 
+def _detect_output_format(text: str) -> str:
+    """Detect output format: html > markdown > text."""
+    stripped = text.strip()
+    if re.search(
+        r"<(?:html|div|table|h[1-6]|p|ul|ol|section|article)\b",
+        stripped,
+        re.IGNORECASE,
+    ):
+        return "html"
+    if re.search(r"(?:^#{1,6}\s|^\*\*|^\- |^\d+\.\s|```)", stripped, re.MULTILINE):
+        return "markdown"
+    return "text"
+
+
 def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
     """Execute a general_flexible skill and return the LLM output."""
     skill_name = args.get("skill_name", "")
@@ -279,13 +294,14 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         )
 
     # 4. Truncate output
-    MAX_OUTPUT = 4000
+    MAX_OUTPUT = 16000
     if len(output) > MAX_OUTPUT:
         output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
 
     return json.dumps({
         "skill_name": row["skill_name"],
         "output": output,
+        "output_format": _detect_output_format(output),
     }, ensure_ascii=False)
 
 

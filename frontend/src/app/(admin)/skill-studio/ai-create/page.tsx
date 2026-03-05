@@ -39,7 +39,8 @@ export default function AICreatePage() {
     setInput,
     data,
     handleSubmit,
-    isLoading,
+    status,
+    reload,
     error,
   } = useChat({
     api: STUDIO_AI_CREATE_API,
@@ -162,7 +163,7 @@ export default function AICreatePage() {
             <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
           ))}
 
-          {isLoading && messages.length > 0 && !messages[messages.length - 1]?.content && (
+          {status === "submitted" && messages.length > 0 && !messages[messages.length - 1]?.content && (
             <div className="flex justify-start">
               <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm">
                 思考中...
@@ -173,8 +174,14 @@ export default function AICreatePage() {
 
         {/* Error bar */}
         {(streamError || error) && (
-          <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100">
-            {streamError || error?.message}
+          <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100 flex items-center justify-between">
+            <span>{streamError || error?.message}</span>
+            <button
+              onClick={() => { setStreamError(null); reload(); }}
+              className="text-xs text-red-700 hover:text-red-900 underline ml-2 shrink-0"
+            >
+              重试
+            </button>
           </div>
         )}
 
@@ -192,7 +199,7 @@ export default function AICreatePage() {
             <Button
               type="submit"
               size="icon"
-              disabled={isLoading || !input.trim()}
+              disabled={(status === "submitted" || status === "streaming") || !input.trim()}
               className="h-[44px] w-[44px] shrink-0"
             >
               <Send className="h-4 w-4" />
