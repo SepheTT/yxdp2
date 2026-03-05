@@ -643,6 +643,16 @@ export async function publishSkillVersion(
   });
 }
 
+export async function updateSkillMeta(
+  skillId: string,
+  payload: { skill_name?: string; skill_category?: string }
+): Promise<{ skill_id: string; updated: boolean }> {
+  return requestJson<{ skill_id: string; updated: boolean }>(`/skill-editor/${skillId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function rollbackSkillVersion(
   skillId: string,
   targetVersion: string,
