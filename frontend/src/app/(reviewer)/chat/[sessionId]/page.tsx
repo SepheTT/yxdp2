@@ -385,10 +385,11 @@ function ChatView({
             {messages.map((message) => (
               <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} autoOpenedRef={autoOpenedRef} hydratedRef={hydratedRef} />
             ))}
-            {status === "submitted" &&
+            {(status === "submitted" || status === "streaming") &&
               messages[messages.length - 1]?.role === "user" && (
                 <div className="flex items-center gap-2 text-zinc-400 text-sm">
-                  <span className="animate-pulse">●</span> 正在思考...
+                  <span className="animate-pulse">●</span>
+                  {status === "submitted" ? "正在思考..." : "生成中..."}
                 </div>
               )}
             {(streamError || error) && (

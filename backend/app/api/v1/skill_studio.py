@@ -46,7 +46,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-studio", tags=["skill-studio"])
 
 # Bounded thread pool for tool execution (shared across requests)
-_TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="studio-tool")
+_TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="studio-tool")
+
+# Per-tool timeout overrides (seconds). None = derive at runtime.
+TOOL_TIMEOUTS: dict[str, int | None] = {
+    "preview_skill": 5,           # Pure computation, no I/O
+    "create_skill_from_chat": 30, # DB operations
+    "update_skill_prompt": 30,    # DB operations
+    "test_skill_prompt": None,    # Derived from settings.llm_timeout_seconds + margin
+}
 
 # ─── System prompt ──────────────────────────────────────────────────
 
@@ -732,20 +740,28 @@ async def api_studio_ai_create(
                             ensure_ascii=False,
                         )
                     else:
+                        configured = TOOL_TIMEOUTS.get(tc["name"], tool_timeout)
+                        # None means derive from LLM timeout (for LLM-bound tools)
+                        per_tool_timeout = (settings.llm_timeout_seconds + 10) if configured is None else configured
+                        t0 = time.monotonic()
                         try:
                             result = await asyncio.wait_for(
                                 loop.run_in_executor(
                                     _TOOL_EXECUTOR_POOL,
                                     partial(executor, tc["args"], context=tool_context),
                                 ),
-                                timeout=tool_timeout,
+                                timeout=per_tool_timeout,
                             )
                         except asyncio.TimeoutError:
+                            elapsed = time.monotonic() - t0
                             result = json.dumps(
                                 {"error": "工具执行超时"},
                                 ensure_ascii=False,
                             )
-                            logger.warning("Studio tool %s timed out", tc["name"])
+                            logger.warning(
+                                "Studio tool %s timed out after %.1fs (limit=%ds)",
+                                tc["name"], elapsed, per_tool_timeout,
+                            )
                         except Exception as exc:
                             result = json.dumps(
                                 {"error": f"工具执行失败: {type(exc).__name__}"},

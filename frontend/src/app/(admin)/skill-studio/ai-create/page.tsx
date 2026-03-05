@@ -163,10 +163,11 @@ export default function AICreatePage() {
             <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
           ))}
 
-          {status === "submitted" && messages.length > 0 && !messages[messages.length - 1]?.content && (
+          {(status === "submitted" || status === "streaming") && messages.length > 0 && !messages[messages.length - 1]?.content && (
             <div className="flex justify-start">
-              <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm">
-                思考中...
+              <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm flex items-center gap-2">
+                <span className="animate-pulse">●</span>
+                {status === "submitted" ? "思考中..." : "生成中..."}
               </div>
             </div>
           )}
@@ -327,7 +328,7 @@ function ToolResultCard({
                 {isSuccess ? "\u2713" : "\u2717"}
               </span>
             ) : (
-              <span className="text-zinc-400">{"\u2022"}</span>
+              <span className="text-zinc-400 animate-pulse">{"\u2022"}</span>
             )}
             <span className="font-medium">{toolLabel}</span>
           </CollapsibleTrigger>

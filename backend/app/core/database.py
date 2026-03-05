@@ -82,8 +82,13 @@ def init_db() -> None:
 
 @contextmanager
 def get_conn() -> Iterable[psycopg.Connection]:
-    """Get a connection from the pool."""
-    with get_pool().connection() as conn:
+    """Get a connection from the pool.
+
+    timeout: max seconds to wait for a free connection from the pool
+    (connection *acquisition* timeout, not statement execution timeout).
+    """
+    pool_acquire_timeout = get_settings().pg_timeout_seconds
+    with get_pool().connection(timeout=pool_acquire_timeout) as conn:
         conn.row_factory = dict_row
         yield conn
 
