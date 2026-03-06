@@ -211,6 +211,7 @@ def search_retrieval_chunks_fts(
     run_id: Optional[str] = None,
     doc_ids: Optional[list[str]] = None,
     limit: int = 40,
+    require_searchable: bool = False,
 ) -> list[dict[str, Any]]:
     if limit <= 0 or not pg_available():
         return []
@@ -237,6 +238,11 @@ def search_retrieval_chunks_fts(
             return []
         where_clauses.append("doc_id = ANY(%s)")
         params.append(ids)
+
+    # PR5: push down lifecycle + searchable filters for KB scope
+    if require_searchable:
+        where_clauses.append("lifecycle_status = 'active'")
+        where_clauses.append("is_searchable = TRUE")
 
     where_sql = " AND ".join(where_clauses)
     sql: str

@@ -16,6 +16,7 @@ from app.graph.state import GraphState
 from app.retrieval.pg_qdrant_stack import choose_retrieval_path, search_kb_hybrid, stack_enabled
 from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.services.kb_service import list_bound_doc_ids_for_skills, list_retrieval_chunks_for_skills
+from app.services.library_access_service import resolve_readable_doc_ids
 from app.tools.search_chunks import search_chunks
 
 # Fallback queries when rules are not available
@@ -88,20 +89,30 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
     review_types = state.get("review_types", [])
     gated_rules: list[dict[str, Any]] = state.get("gated_rules") or []
     retrieval_path = choose_retrieval_path()
+    user_id = state.get("user_id", "system")
 
     if not review_types or not skill_ids:
         state["kb_evidence_context"] = {}
         state["per_rule_evidence"] = {}
         return state
 
-    # Resolve KB doc scope once
+    # PR5: resolve user-readable doc set for visibility gating
+    readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+
+    # Resolve KB doc scope once — intersect with readable set
     kb_doc_ids: list[str] = []
     kb_source_chunks: list[dict] = []
 
     if retrieval_path == "pg_qdrant":
-        kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+        bound = list_bound_doc_ids_for_skills(
+            conn, skill_ids, include_all_bound=False, require_searchable=True,
+        )
+        kb_doc_ids = [d for d in bound if d in readable_set]
         if not kb_doc_ids:
-            kb_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+            bound = list_bound_doc_ids_for_skills(
+                conn, skill_ids, include_all_bound=True, require_searchable=True,
+            )
+            kb_doc_ids = [d for d in bound if d in readable_set]
     elif retrieval_path != "blocked":
         kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query="", limit=800)
         if not kb_source_chunks:

@@ -14,6 +14,7 @@ class GraphFlags(TypedDict, total=False):
 class GraphState(TypedDict, total=False):
     run_id: str
     case_id: str
+    user_id: str
     review_types: list[str]
     runtime_options: dict[str, Any]
     patient_context: dict[str, Any]

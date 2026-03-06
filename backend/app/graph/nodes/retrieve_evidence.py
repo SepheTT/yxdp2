@@ -18,6 +18,7 @@ from app.retrieval.pg_qdrant_stack import (
 from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
+from app.services.library_access_service import resolve_readable_doc_ids
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -526,11 +527,21 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             return state
     # === End pre-flight ===
 
-    # Cache bound doc IDs once per run; avoid per-finding repeated DB queries.
-    selected_bound_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=False)
+    # PR5: resolve user-readable doc set for visibility gating
+    user_id = state.get("user_id", "system")
+    readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+
+    # Cache bound doc IDs once per run; intersect with readable set.
+    _raw_bound = list_bound_doc_ids_for_skills(
+        conn, skill_ids, include_all_bound=False, require_searchable=True,
+    )
+    selected_bound_doc_ids = [d for d in _raw_bound if d in readable_set]
     fallback_bound_doc_ids: list[str] = []
     if not selected_bound_doc_ids:
-        fallback_bound_doc_ids = list_bound_doc_ids_for_skills(conn, skill_ids, include_all_bound=True)
+        _raw_fallback = list_bound_doc_ids_for_skills(
+            conn, skill_ids, include_all_bound=True, require_searchable=True,
+        )
+        fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
 
     if retrieval_path == "pg_qdrant":
         index_case_chunks(

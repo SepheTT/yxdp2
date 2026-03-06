@@ -122,7 +122,13 @@ def search_case_hybrid(*, run_id: str, query: str, top_k: int = 40) -> list[dict
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k)
 
 
-def search_kb_hybrid(*, query: str, doc_ids: list[str], top_k: int = 40) -> list[dict[str, Any]]:
+def search_kb_hybrid(
+    *,
+    query: str,
+    doc_ids: list[str],
+    top_k: int = 40,
+    require_searchable: bool = False,
+) -> list[dict[str, Any]]:
     clean_doc_ids = [str(item).strip() for item in doc_ids if str(item).strip()]
     if not clean_doc_ids:
         return []
@@ -132,6 +138,7 @@ def search_kb_hybrid(*, query: str, doc_ids: list[str], top_k: int = 40) -> list
         source_scope="kb",
         doc_ids=clean_doc_ids,
         limit=candidate_limit,
+        require_searchable=require_searchable,
     )
     semantic = search_semantic_remote(
         query=query,

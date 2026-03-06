@@ -101,17 +101,13 @@ def _escape_like(s: str) -> str:
 
 # ─── Tool Executors ─────────────────────────────────────────────────
 
-def _get_indexed_kb_doc_ids() -> List[str]:
-    """Get all doc_ids from kb_documents where index_status='success'."""
-    from app.core.database import fetch_all, get_conn
+def _get_readable_kb_doc_ids(user_id: str) -> List[str]:
+    """Get doc_ids readable by the given user via the library access resolver."""
+    from app.core.database import get_conn
+    from app.services.library_access_service import resolve_readable_doc_ids
 
     with get_conn() as conn:
-        rows = fetch_all(
-            conn,
-            "SELECT doc_id FROM kb_documents WHERE index_status = 'success'",
-            (),
-        )
-    return [r["doc_id"] for r in rows]
+        return resolve_readable_doc_ids(conn, user_id=user_id)
 
 
 def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
@@ -122,7 +118,8 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     if not query.strip():
         return json.dumps({"results": [], "message": "查询词为空"}, ensure_ascii=False)
 
-    doc_ids = _get_indexed_kb_doc_ids()
+    user_id = (context or {}).get("user_id", "system")
+    doc_ids = _get_readable_kb_doc_ids(user_id)
     if not doc_ids:
         return json.dumps(
             {"results": [], "message": "知识库中暂无已索引文档"},

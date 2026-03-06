@@ -1168,7 +1168,9 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     return run_id, final_state["status"]
 
 
-def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
+def create_review_with_progress(
+    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system",
+) -> tuple[str, str]:
     """Create review records synchronously, then run workflow in a background thread with progress events.
 
     Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
@@ -1183,6 +1185,7 @@ def create_review_with_progress(conn: Any, payload: CreateReviewRequest) -> tupl
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
     _assert_kb_bindings_ready(
         conn,
@@ -1378,6 +1381,7 @@ def retry_review(
     run_id: str,
     reason: str = "manual_retry",
     runtime_options_patch: Optional[dict[str, Any]] = None,
+    user_id: str = "system",
 ) -> tuple[str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
@@ -1392,6 +1396,10 @@ def retry_review(
     runtime_opts["retry_reason"] = reason
     runtime_opts["retry_parent_run_id"] = run_id
 
+    # PR5: preserve original run's user_id for retrieval scope;
+    # fall back to caller's identity if the original run has none.
+    effective_user_id = runtime_opts.get("_user_id") or user_id
+
     payload = CreateReviewRequest(
         case_name=case["case_name"],
         patient_id_masked=case["patient_id_masked"],
@@ -1403,7 +1411,7 @@ def retry_review(
         runtime_options=runtime_opts,
     )
 
-    return create_review_with_progress(conn, payload)
+    return create_review_with_progress(conn, payload, user_id=effective_user_id)
 
 
 def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
@@ -1420,11 +1428,13 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         (run["case_id"],),
     )
 
+    rt_opts = loads_json(run["runtime_options_json"], {})
     return GraphState(
         run_id=run_id,
         case_id=run["case_id"],
+        user_id=rt_opts.get("_user_id", "system"),
         review_types=loads_json(run["review_types_json"], []),
-        runtime_options=loads_json(run["runtime_options_json"], {}),
+        runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,
         llm_events=[],
@@ -1692,7 +1702,7 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     return report_text
 
 
-def create_batch_reviews(conn: Any, payload) -> dict:
+def create_batch_reviews(conn: Any, payload, *, user_id: str = "system") -> dict:
     """Create multiple reviews, one per file_id. Each runs independently."""
     import uuid as _uuid
 
@@ -1723,7 +1733,7 @@ def create_batch_reviews(conn: Any, payload) -> dict:
         )
 
         try:
-            run_id, status = create_review_with_progress(conn, single_request)
+            run_id, status = create_review_with_progress(conn, single_request, user_id=user_id)
             items.append({"file_id": file_id, "run_id": run_id, "status": status})
         except Exception as exc:
             _logger.warning("Batch review failed for file_id=%s: %s", file_id, exc)

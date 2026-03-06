@@ -286,9 +286,17 @@ def search_semantic_remote(
     if source_scope == "case" and run_id:
         must_filters.append({"key": "run_id", "match": {"value": run_id}})
 
+    # PR5: push doc_ids filter to Qdrant query-time (not post-filter)
+    filter_doc_ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
+    if source_scope == "kb" and filter_doc_ids:
+        must_filters.append({
+            "key": "doc_id",
+            "match": {"any": filter_doc_ids},
+        })
+
     payload: dict[str, Any] = {
         "vector": _embed(query),
-        "limit": int(max(1, min(limit * 6, 500))),
+        "limit": int(max(1, min(limit * 3, 300))),
         "with_payload": True,
     }
     if must_filters:
@@ -301,17 +309,12 @@ def search_semantic_remote(
     if not isinstance(rows, list):
         return []
 
-    filter_doc_ids = {str(item).strip() for item in (doc_ids or []) if str(item).strip()}
     hits: list[dict] = []
     for row in rows:
         chunk_payload = row.get("payload") or {}
         chunk_id = str(chunk_payload.get("chunk_id") or "").strip()
         if not chunk_id:
             continue
-        if source_scope == "kb" and filter_doc_ids:
-            doc_id = str(chunk_payload.get("doc_id") or "").strip()
-            if not doc_id or doc_id not in filter_doc_ids:
-                continue
 
         text = str(chunk_payload.get("text") or "").strip()
         hits.append(

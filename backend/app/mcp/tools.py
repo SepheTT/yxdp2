@@ -299,7 +299,9 @@ def register_tools(mcp: FastMCP) -> None:
             runtime_options=runtime_options or {},
         )
         try:
-            run_id, status = create_review_with_progress(conn, payload)
+            run_id, status = create_review_with_progress(
+                conn, payload, user_id=identity.platform_user_id,
+            )
         except ValueError as e:
             raise _map_service_error(e)
 
@@ -370,8 +372,22 @@ def register_tools(mcp: FastMCP) -> None:
         top_k: int = 10,
     ) -> list[dict]:
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+        from app.services.library_access_service import resolve_readable_doc_ids
 
-        results = search_kb_hybrid(query=query, doc_ids=doc_ids or [], top_k=top_k)
+        # PR5: gate through readable document resolver
+        readable = set(resolve_readable_doc_ids(
+            conn, user_id=identity.platform_user_id, is_admin=(identity.role == "admin"),
+        ))
+        if doc_ids:
+            # Intersect caller-requested doc_ids with readable set
+            safe_ids = [d for d in doc_ids if d in readable]
+        else:
+            safe_ids = list(readable)
+
+        if not safe_ids:
+            return []
+
+        results = search_kb_hybrid(query=query, doc_ids=safe_ids, top_k=top_k)
         # Return simplified results
         return [
             {

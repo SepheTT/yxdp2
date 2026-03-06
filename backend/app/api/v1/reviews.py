@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, get_user_id, require_admin
 from app.core.config import get_settings
 from app.core.database import fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
@@ -74,10 +74,11 @@ def create_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
 ):
     _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
     try:
-        run_id, status = create_review_with_progress(conn, payload)
+        run_id, status = create_review_with_progress(conn, payload, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -124,6 +125,7 @@ def create_batch_review(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
 ):
     if len(payload.file_ids) > 20:
         raise HTTPException(status_code=400, detail="单批最多 20 个文件")
@@ -131,7 +133,7 @@ def create_batch_review(
         raise HTTPException(status_code=400, detail="file_ids is required")
 
     _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
-    result = create_batch_reviews(conn, payload)
+    result = create_batch_reviews(conn, payload, user_id=user_id)
     return ok(result)
 
 
@@ -186,6 +188,7 @@ def retry_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
 ):
     base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
     runtime_options_patch = None
@@ -205,6 +208,7 @@ def retry_review_job(
             run_id,
             reason=payload.reason,
             runtime_options_patch=runtime_options_patch,
+            user_id=user_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

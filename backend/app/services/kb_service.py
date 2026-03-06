@@ -628,11 +628,22 @@ def list_retrieval_chunks_for_skills(
     return list(merged.values())[:limit]
 
 
-def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bound: bool = False) -> list[str]:
+def list_bound_doc_ids_for_skills(
+    conn,
+    skill_ids: list[str],
+    *,
+    include_all_bound: bool = False,
+    require_searchable: bool = False,
+) -> list[str]:
     where_sql, params = _build_binding_scope_filter(
         skill_ids=skill_ids,
         include_all_bound=include_all_bound,
     )
+
+    # PR5: optionally filter to active + searchable docs only
+    lifecycle_clause = ""
+    if require_searchable:
+        lifecycle_clause = " AND d.lifecycle_status = 'active' AND d.is_searchable = TRUE"
 
     rows = fetch_all(
         conn,
@@ -643,7 +654,7 @@ def list_bound_doc_ids_for_skills(conn, skill_ids: list[str], *, include_all_bou
                    MAX(d.created_at) AS latest_created
             FROM skill_kb_bindings skb
             JOIN kb_documents d ON d.doc_id = skb.doc_id
-            WHERE ({where_sql})
+            WHERE ({where_sql}){lifecycle_clause}
             GROUP BY skb.doc_id
         ) t
         ORDER BY max_priority DESC, latest_created DESC

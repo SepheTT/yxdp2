@@ -333,12 +333,12 @@ class TestExecutorSignatureCompat(unittest.TestCase):
     """T12: Old executors accept context=None without error."""
 
     def test_search_kb_accepts_context_none(self):
-        with patch("app.llm.chat_tools._get_indexed_kb_doc_ids", return_value=[]):
+        with patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=[]):
             result = json.loads(execute_search_kb({"query": "test"}, context=None))
             self.assertIn("results", result)
 
     def test_search_kb_accepts_no_context(self):
-        with patch("app.llm.chat_tools._get_indexed_kb_doc_ids", return_value=[]):
+        with patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=[]):
             result = json.loads(execute_search_kb({"query": "test"}))
             self.assertIn("results", result)
 
