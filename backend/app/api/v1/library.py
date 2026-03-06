@@ -1,9 +1,12 @@
-"""Unified library API — file upload, list, patch, delete, references, reprocess, folders.
+"""Unified library API — file upload, list, patch, delete, references, reprocess, folders,
+and file-bindings facade for Skill ↔ File binding.
 
 Upload:  POST /api/v1/library/files/upload
 Files:   GET /files, GET /files/{id}, PATCH /files/{id}, DELETE /files/{id}
          GET /files/{id}/references, POST /files/{id}/reprocess
 Folders: GET /folders, POST /folders, PATCH /folders/{id}, DELETE /folders/{id}
+Bindings: GET /skills/{id}/file-bindings, POST /skills/{id}/file-bindings,
+          DELETE /skills/{id}/file-bindings/{bid}
 """
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-from app.api.deps import get_db, get_user_id
+from app.api.deps import get_db, get_user_id, require_admin
 from app.schemas.common import fail, ok
 
 
@@ -42,6 +45,11 @@ from app.services.library_folder_service import (
     delete_folder,
     list_folders,
     rename_folder,
+)
+from app.services.file_binding_service import (
+    create_file_binding,
+    delete_file_binding,
+    list_file_bindings,
 )
 from app.services.upload_service import (
     build_upload_response,
@@ -323,4 +331,85 @@ def delete_folder_endpoint(
         if "NOT_EMPTY" in msg:
             raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
+    return ok(result)
+
+
+# ─── File-bindings facade (Skill ↔ File) ────────────────────────────
+
+
+class FileBindingCreateBody(BaseModel):
+    file_id: str
+    binding_scope: str = "specific_skill"
+    enabled: bool = True
+    priority: int = 0
+
+
+@router.get("/skills/{skill_id}/file-bindings")
+def list_file_bindings_api(
+    skill_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(_is_admin),
+    _admin: str = Depends(require_admin),
+):
+    """List file-bindings for a skill, enriched with file_id and file name."""
+    bindings = list_file_bindings(
+        conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin
+    )
+    return ok(bindings)
+
+
+@router.post("/skills/{skill_id}/file-bindings")
+def create_file_binding_api(
+    skill_id: str,
+    body: FileBindingCreateBody,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(_is_admin),
+    _admin: str = Depends(require_admin),
+):
+    """Bind a file to a skill. Accepts file_id, translates to doc_id internally."""
+    try:
+        result = create_file_binding(
+            conn,
+            skill_id=skill_id,
+            file_id=body.file_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            binding_scope=body.binding_scope,
+            enabled=body.enabled,
+            priority=body.priority,
+        )
+    except ValueError as e:
+        msg = str(e)
+        if "NOT_FOUND" in msg:
+            raise HTTPException(status_code=404, detail=msg)
+        if "NOT_READY" in msg:
+            raise HTTPException(status_code=409, detail=msg)
+        if "already_bound" in msg:
+            raise HTTPException(status_code=409, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return ok(result)
+
+
+@router.delete("/skills/{skill_id}/file-bindings/{binding_id}")
+def delete_file_binding_api(
+    skill_id: str,
+    binding_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(_is_admin),
+    _admin: str = Depends(require_admin),
+):
+    """Delete a file-binding."""
+    try:
+        result = delete_file_binding(
+            conn, skill_id=skill_id, binding_id=binding_id,
+            user_id=user_id, is_admin=is_admin,
+        )
+    except ValueError as e:
+        msg = str(e)
+        if "PERMISSION_DENIED" in msg:
+            raise HTTPException(status_code=403, detail=msg)
+        raise HTTPException(status_code=404, detail=msg)
     return ok(result)

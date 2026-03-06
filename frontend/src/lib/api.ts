@@ -1514,3 +1514,56 @@ export async function deleteLibraryFolder(
     headers: adminHeaders(),
   });
 }
+
+// ─── File-bindings facade (Skill ↔ File) ────────────────────────────
+
+export type FileBinding = {
+  binding_id: string;
+  skill_id: string;
+  file_id: string | null;
+  doc_id: string;
+  binding_scope: string;
+  enabled: boolean;
+  priority: number;
+  created_at: string;
+  doc_title: string | null;
+  file_name: string | null;
+};
+
+export async function listFileBindings(
+  skillId: string
+): Promise<FileBinding[]> {
+  return requestJson<FileBinding[]>(
+    `/library/skills/${skillId}/file-bindings`,
+    { headers: adminHeaders() }
+  );
+}
+
+export async function createFileBinding(
+  skillId: string,
+  payload: {
+    file_id: string;
+    binding_scope?: string;
+    enabled?: boolean;
+    priority?: number;
+  }
+): Promise<FileBinding> {
+  return requestJson<FileBinding>(
+    `/library/skills/${skillId}/file-bindings`,
+    {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function deleteFileBinding(
+  skillId: string,
+  bindingId: string
+): Promise<{ binding_id: string }> {
+  return requestJson(`/library/skills/${skillId}/file-bindings/${bindingId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+}
