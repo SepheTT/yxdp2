@@ -1,10 +1,11 @@
 """Chinese medical NER for LinearRAG Tri-Graph construction.
 
-Supports spaCy (optional, lazy-loaded) with rule-based fallback.
+Priority: dictionary (longest-match) -> regex -> spaCy (optional supplement).
 Entity types: DRUG / DISEASE / SYMPTOM / LAB / PROCEDURE
 """
 from __future__ import annotations
 
+import importlib.resources
 import re
 from typing import NamedTuple
 
@@ -19,67 +20,45 @@ class MedicalEntity(NamedTuple):
     end: int
 
 
-def extract_entities(text: str) -> list[MedicalEntity]:
-    """Unified NER entry point. Prefers spaCy, falls back to rules silently."""
-    if not text or not text.strip():
+# ─── Dictionary loader ───────────────────────────────────────────────
+
+_RESOURCES_PKG = "app.retrieval.linearrag.resources"
+
+
+def _load_dictionary(filename: str) -> list[str]:
+    """Load dictionary entries from a packaged resource file, one per line, skip comments."""
+    try:
+        ref = importlib.resources.files(_RESOURCES_PKG).joinpath(filename)
+        text = ref.read_text(encoding="utf-8")
+    except (FileNotFoundError, ModuleNotFoundError, TypeError):
         return []
-
-    global _spacy_nlp, _spacy_loaded
-    if not _spacy_loaded:
-        _spacy_loaded = True
-        try:
-            import spacy
-            _spacy_nlp = spacy.load("zh_core_web_sm")
-        except Exception:
-            _spacy_nlp = None
-
-    entities: list[MedicalEntity] = []
-    if _spacy_nlp is not None:
-        try:
-            entities = _spacy_ner(text)
-        except Exception:
-            entities = []
-
-    # Always supplement with rule-based NER (catches patterns spaCy might miss)
-    rule_entities = _rule_based_ner(text)
-    seen = {(e.text.lower(), e.type) for e in entities}
-    for ent in rule_entities:
-        key = (ent.text.lower(), ent.type)
-        if key not in seen:
-            entities.append(ent)
-            seen.add(key)
-
-    return entities
+    entries: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            entries.append(line)
+    return entries
 
 
-def _spacy_ner(text: str) -> list[MedicalEntity]:
-    """Extract entities using spaCy NLP pipeline."""
-    doc = _spacy_nlp(text)  # type: ignore[misc]
-    entities: list[MedicalEntity] = []
-    for ent in doc.ents:
-        ent_type = _map_spacy_label(ent.label_)
-        if ent_type:
-            entities.append(MedicalEntity(text=ent.text, type=ent_type, start=ent.start_char, end=ent.end_char))
-    return entities
+# Pre-compiled dictionary regex patterns (built once at module load).
+# Sorted by length descending for longest-match semantics via regex alternation.
+
+def _build_dict_pattern(entries: list[str]) -> re.Pattern[str] | None:
+    """Build a regex pattern from dictionary entries, longest-first."""
+    if not entries:
+        return None
+    sorted_entries = sorted(set(entries), key=len, reverse=True)
+    escaped = [re.escape(e) for e in sorted_entries]
+    return re.compile("|".join(escaped))
 
 
-def _map_spacy_label(label: str) -> str | None:
-    """Map spaCy NER labels to our medical entity types."""
-    mapping = {
-        "DRUG": "DRUG",
-        "DISEASE": "DISEASE",
-        "SYMPTOM": "SYMPTOM",
-        "LAB": "LAB",
-        "PROCEDURE": "PROCEDURE",
-        "ORG": None,
-        "PERSON": None,
-        "GPE": None,
-        "LOC": None,
-    }
-    return mapping.get(label)
+_DRUG_DICT_ENTRIES = _load_dictionary("drug_names.txt")
+_DISEASE_DICT_ENTRIES = _load_dictionary("disease_names.txt")
+_DRUG_DICT_RE = _build_dict_pattern(_DRUG_DICT_ENTRIES)
+_DISEASE_DICT_RE = _build_dict_pattern(_DISEASE_DICT_ENTRIES)
 
 
-# ─── Rule-based NER patterns ─────────────────────────────────────────
+# ─── Rule-based NER patterns (regex fallback) ────────────────────────
 
 # Chinese drug suffixes
 _DRUG_SUFFIX_RE = re.compile(
@@ -113,10 +92,84 @@ _PROCEDURE_EN_RE = re.compile(
 )
 
 
-def _rule_based_ner(text: str) -> list[MedicalEntity]:
-    """Rule-based medical NER using regex patterns."""
-    entities: list[MedicalEntity] = []
+# ─── Public API ───────────────────────────────────────────────────────
+
+def extract_entities(text: str) -> list[MedicalEntity]:
+    """Unified NER entry point.
+
+    Priority order:
+      1. Dictionary scan (longest-match, highest priority)
+      2. Regex rules (catches suffix-based patterns the dictionary misses)
+      3. spaCy (optional supplement, lazy-loaded)
+
+    Dedup: (lower(text), type) uniqueness. Stable sort by (start, -length).
+    """
+    if not text or not text.strip():
+        return []
+
+    # Track occupied spans to avoid overlapping matches across layers.
+    # Each layer only adds entities whose spans don't overlap prior ones.
+    occupied: list[tuple[int, int]] = []
     seen: set[tuple[str, str]] = set()
+    entities: list[MedicalEntity] = []
+
+    def _add(ent: MedicalEntity) -> bool:
+        """Add entity if key is new and span doesn't overlap. Returns True if added."""
+        key = (ent.text.lower(), ent.type)
+        if key in seen:
+            return False
+        if _overlaps(ent.start, ent.end, occupied):
+            return False
+        seen.add(key)
+        entities.append(ent)
+        occupied.append((ent.start, ent.end))
+        return True
+
+    # Layer 1: Dictionary scan
+    _dictionary_ner(text, _add)
+
+    # Layer 2: Regex rules
+    _rule_based_ner(text, _add)
+
+    # Layer 3: spaCy (optional)
+    _optional_spacy_ner(text, _add)
+
+    # Stable sort: by start position, then longer entity first
+    entities.sort(key=lambda e: (e.start, -(e.end - e.start)))
+    return entities
+
+
+# ─── Layer 1: Dictionary NER ─────────────────────────────────────────
+
+def _dictionary_ner(text: str, add_fn) -> None:
+    """Scan text against dictionary entries using pre-compiled regex."""
+    for pattern, ent_type in [
+        (_DRUG_DICT_RE, "DRUG"),
+        (_DISEASE_DICT_RE, "DISEASE"),
+    ]:
+        if pattern is None:
+            continue
+        for match in pattern.finditer(text):
+            add_fn(MedicalEntity(
+                text=match.group(),
+                type=ent_type,
+                start=match.start(),
+                end=match.end(),
+            ))
+
+
+# ─── Layer 2: Rule-based NER ─────────────────────────────────────────
+
+def _rule_based_ner(text: str, add_fn=None) -> list[MedicalEntity]:
+    """Rule-based medical NER using regex patterns.
+
+    When called with add_fn, adds to shared dedup set (layered mode).
+    When called without add_fn, returns standalone entity list (backward compat).
+    """
+    standalone = add_fn is None
+    if standalone:
+        seen: set[tuple[str, str]] = set()
+        result: list[MedicalEntity] = []
 
     patterns: list[tuple[re.Pattern[str], str]] = [
         (_DRUG_SUFFIX_RE, "DRUG"),
@@ -130,14 +183,70 @@ def _rule_based_ner(text: str) -> list[MedicalEntity]:
 
     for pattern, ent_type in patterns:
         for match in pattern.finditer(text):
-            key = (match.group().lower(), ent_type)
-            if key not in seen:
-                seen.add(key)
-                entities.append(MedicalEntity(
-                    text=match.group(),
-                    type=ent_type,
-                    start=match.start(),
-                    end=match.end(),
-                ))
+            ent = MedicalEntity(
+                text=match.group(),
+                type=ent_type,
+                start=match.start(),
+                end=match.end(),
+            )
+            if standalone:
+                key = (ent.text.lower(), ent.type)
+                if key not in seen:
+                    seen.add(key)
+                    result.append(ent)
+            else:
+                add_fn(ent)
 
-    return entities
+    if standalone:
+        return result
+    return []
+
+
+# ─── Layer 3: spaCy (optional) ───────────────────────────────────────
+
+def _optional_spacy_ner(text: str, add_fn) -> None:
+    """Extract entities using spaCy NLP pipeline (optional, lazy-loaded)."""
+    global _spacy_nlp, _spacy_loaded
+    if not _spacy_loaded:
+        _spacy_loaded = True
+        try:
+            import spacy
+            _spacy_nlp = spacy.load("zh_core_web_sm")
+        except Exception:
+            _spacy_nlp = None
+
+    if _spacy_nlp is None:
+        return
+
+    try:
+        doc = _spacy_nlp(text)
+    except Exception:
+        return
+
+    _SPACY_LABEL_MAP = {
+        "DRUG": "DRUG",
+        "DISEASE": "DISEASE",
+        "SYMPTOM": "SYMPTOM",
+        "LAB": "LAB",
+        "PROCEDURE": "PROCEDURE",
+    }
+
+    for ent in doc.ents:
+        ent_type = _SPACY_LABEL_MAP.get(ent.label_)
+        if ent_type:
+            add_fn(MedicalEntity(
+                text=ent.text,
+                type=ent_type,
+                start=ent.start_char,
+                end=ent.end_char,
+            ))
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────
+
+def _overlaps(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    """Check if [start, end) overlaps any span in the list."""
+    for s, e in spans:
+        if start < e and end > s:
+            return True
+    return False

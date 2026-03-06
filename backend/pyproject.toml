@@ -52,4 +52,4 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["llm/prompts/system/*.md", "llm/prompts/tasks/*.md", "llm/prompts/templates/*.md"]
+app = ["llm/prompts/system/*.md", "llm/prompts/tasks/*.md", "llm/prompts/templates/*.md", "retrieval/linearrag/resources/*.txt"]

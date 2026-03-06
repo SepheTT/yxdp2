@@ -10,6 +10,14 @@ from unittest.mock import MagicMock, patch, call
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+def _mock_conn_cm(conn: MagicMock | None = None) -> MagicMock:
+    """Return a context manager mock compatible with get_conn()."""
+    ctx = MagicMock()
+    ctx.__enter__.return_value = conn or MagicMock()
+    ctx.__exit__.return_value = False
+    return ctx
+
+
 class TestRuleBasedNER(unittest.TestCase):
     """T-L1: _rule_based_ner extracts drugs/diseases/lab items."""
 
@@ -186,7 +194,7 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
         )
         mock_choose.return_value = "pg_qdrant"
         mock_check_kb.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_bound_docs.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_bound_docs.side_effect = lambda conn, skill_ids, **kwargs: ["doc-kb-1"]
         mock_case.return_value = []
         mock_hybrid.return_value = [
             {"chunk_id": "kb-1", "source_scope": "kb", "doc_title": "KB Doc",
@@ -209,7 +217,8 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
                 "evidence_queries": ["阿司匹林"],
             }],
         }
-        out = retrieve_evidence(state, object())
+        with patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-kb-1"]):
+            out = retrieve_evidence(state, MagicMock())
 
         # search_kb_hybrid must have been called (flag off path)
         mock_hybrid.assert_called()
@@ -227,7 +236,8 @@ class TestFallbackScenarios(unittest.TestCase):
     def test_no_activated_entities(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
             hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "no_activated_entities")
             mock_hybrid.assert_called_once()
@@ -236,7 +246,8 @@ class TestFallbackScenarios(unittest.TestCase):
     def test_empty_passages(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[]):
             hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "empty_passages")
@@ -246,7 +257,8 @@ class TestFallbackScenarios(unittest.TestCase):
     def test_activation_exception(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
             hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_error")
             mock_hybrid.assert_called_once()
@@ -349,7 +361,8 @@ class TestOutputFieldCompatibility(unittest.TestCase):
             "_lexical_score": 0.0, "_semantic_score": 0.0,
         }
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[mock_hit]):
             hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertIsNone(meta["fallback_reason"])
@@ -364,6 +377,8 @@ class TestSavepointIsolation(unittest.TestCase):
     @patch("app.core.config.get_settings")
     @patch("app.retrieval.linearrag.trigraph_builder.build_trigraph_for_document", side_effect=RuntimeError("SQL error"))
     def test_savepoint_rollback(self, mock_build: MagicMock, mock_settings: MagicMock) -> None:
+        from app.parsing.docling_parser import ParseResult
+
         settings = MagicMock()
         settings.feature_linearrag = True
         mock_settings.return_value = settings
@@ -376,12 +391,36 @@ class TestSavepointIsolation(unittest.TestCase):
             execute_calls.append(sql.strip())
 
         with patch("app.services.kb_service.execute", side_effect=track_execute), \
-             patch("app.services.kb_service.fetch_one", return_value={"doc_title": "test", "doc_version": "v1"}), \
+             patch(
+                 "app.services.kb_service.fetch_one",
+                 side_effect=[
+                     {
+                         "doc_title": "test",
+                         "doc_version": "v1",
+                         "visibility_scope": "system",
+                         "owner_user_id": "system",
+                         "source_file_id": "file-1",
+                         "doc_type": "guideline",
+                     },
+                     {"folder_id": None},
+                     {"ok": 1},
+                 ],
+             ), \
              patch("app.services.kb_service.fetch_all", return_value=[]), \
-             patch("app.services.kb_service.parse_document"), \
+             patch(
+                 "app.services.kb_service.parse_document",
+                 return_value=ParseResult(
+                     text="test",
+                     pages=[],
+                     total_pages=1,
+                     ocr_pages=0,
+                     parse_status="success_docling",
+                 ),
+             ), \
              patch("app.services.kb_service._build_document_chunks", return_value=[{"text": "t", "page_no": 1}]), \
              patch("app.services.kb_service._replace_kb_chunk_rows"), \
-             patch("app.services.kb_service.index_kb_chunks"):
+             patch("app.services.kb_service.index_kb_chunks"), \
+             patch("app.services.ingest_service.should_build_trigraph", return_value=True):
 
             from app.services.kb_service import _index_document_chunks
 
@@ -407,7 +446,8 @@ class TestWithMetaAllReasons(unittest.TestCase):
     def test_no_activated_entities(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
             _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "no_activated_entities")
 
@@ -415,7 +455,8 @@ class TestWithMetaAllReasons(unittest.TestCase):
     def test_activation_timeout(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, "timeout")):
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, "timeout")):
             _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_timeout")
 
@@ -423,7 +464,8 @@ class TestWithMetaAllReasons(unittest.TestCase):
     def test_activation_error(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
             _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_error")
 
@@ -431,7 +473,8 @@ class TestWithMetaAllReasons(unittest.TestCase):
     def test_empty_passages(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        with patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
+        with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
+             patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[]):
             _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "empty_passages")
@@ -469,7 +512,7 @@ class TestTraceEntryAuditFields(unittest.TestCase):
         )
         mock_choose.return_value = "pg_qdrant"
         mock_check_kb.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_bound_docs.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_bound_docs.side_effect = lambda conn, skill_ids, **kwargs: ["doc-kb-1"]
         mock_case.return_value = []
         mock_linearrag.return_value = (
             [{"chunk_id": "kb-lr-1", "source_scope": "kb", "doc_title": "KB Doc",
@@ -494,7 +537,8 @@ class TestTraceEntryAuditFields(unittest.TestCase):
                 "evidence_queries": ["阿司匹林"],
             }],
         }
-        out = retrieve_evidence(state, object())
+        with patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-kb-1"]):
+            out = retrieve_evidence(state, MagicMock())
 
         # linearrag_with_meta must have been called (flag on path)
         mock_linearrag.assert_called()
@@ -512,22 +556,16 @@ class TestFeatureLinearragDefault(unittest.TestCase):
     """T-R5: feature_linearrag defaults to False."""
 
     def test_default_false(self) -> None:
-        # Clear any env override and invalidate settings cache
-        env_backup = os.environ.pop("FEATURE_LINEARRAG", None)
-        try:
-            from app.core.config import get_settings
+        from app.core import config
 
-            # get_settings is cached; read current value — it should be false unless env is set
-            settings = get_settings()
-            # If env was not set to true, it should be false
-            if env_backup is None or env_backup.lower() not in {"1", "true", "yes", "on"}:
+        config.get_settings.cache_clear()
+        try:
+            with patch.object(config, "_load_env_file", return_value=None), \
+                 patch.dict(config.os.environ, {}, clear=True):
+                settings = config.get_settings()
                 self.assertFalse(settings.feature_linearrag)
-            else:
-                # If it was set, just verify the attribute exists
-                self.assertIsInstance(settings.feature_linearrag, bool)
         finally:
-            if env_backup is not None:
-                os.environ["FEATURE_LINEARRAG"] = env_backup
+            config.get_settings.cache_clear()
 
 
 if __name__ == "__main__":
