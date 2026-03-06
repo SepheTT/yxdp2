@@ -1431,6 +1431,21 @@ export async function listLibraryFiles(
   );
 }
 
+/** List library files for chat reference picker (uses user auth, not admin). */
+export async function listLibraryFilesForChat(
+  query?: Pick<LibraryFileQuery, "q" | "page" | "page_size">
+): Promise<LibraryFileListResponse> {
+  return requestJson<LibraryFileListResponse>(
+    withQuery("/library/files", {
+      q: query?.q,
+      lifecycle_status: "active",
+      page: query?.page,
+      page_size: query?.page_size,
+    }),
+    { headers: userHeaders() }
+  );
+}
+
 export async function getLibraryFile(fileId: string): Promise<LibraryFile> {
   return requestJson<LibraryFile>(`/library/files/${fileId}`, {
     headers: adminHeaders(),

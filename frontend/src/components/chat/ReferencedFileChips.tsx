@@ -1,0 +1,53 @@
+"use client";
+
+import React from "react";
+import { Badge } from "@/components/ui/badge";
+
+export type ReferencedFile = {
+  file_id: string;
+  original_name: string;
+  is_searchable: boolean;
+  visibility_scope: string;
+};
+
+type ReferencedFileChipsProps = {
+  files: ReferencedFile[];
+  onRemove: (fileId: string) => void;
+};
+
+export const ReferencedFileChips = React.memo(function ReferencedFileChips({
+  files,
+  onRemove,
+}: ReferencedFileChipsProps) {
+  if (files.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap gap-1.5 mb-2">
+      {files.map((f) => (
+        <Badge
+          key={f.file_id}
+          variant="outline"
+          className={`gap-1 text-xs pr-1 ${
+            f.is_searchable
+              ? "border-green-300 bg-green-50/50 text-green-700"
+              : "border-amber-300 bg-amber-50/50 text-amber-700"
+          }`}
+        >
+          <span className="text-[10px] mr-0.5">
+            {f.is_searchable ? "📚" : "⚡"}
+          </span>
+          {f.original_name.length > 20
+            ? f.original_name.slice(0, 17) + "..."
+            : f.original_name}
+          <button
+            className="ml-1 rounded-full hover:bg-zinc-200 w-4 h-4 flex items-center justify-center text-xs"
+            onClick={() => onRemove(f.file_id)}
+            title="移除引用"
+          >
+            ×
+          </button>
+        </Badge>
+      ))}
+    </div>
+  );
+});

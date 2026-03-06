@@ -16,6 +16,10 @@ import {
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
 import type { ChatModel, SkillItem } from "@/lib/api";
+import {
+  ReferencedFileChips,
+  type ReferencedFile,
+} from "./ReferencedFileChips";
 
 // ─── Icons (inline SVG) ──────────────────────────────────────────────
 
@@ -40,6 +44,15 @@ function SkillIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
       <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    </svg>
+  );
+}
+
+function BookOpenIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+      <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
     </svg>
   );
 }
@@ -79,6 +92,9 @@ type ChatInputAreaProps = {
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemoveFile: (index: number) => void;
   fileInputRef: React.RefObject<HTMLInputElement>;
+  referencedFiles: ReferencedFile[];
+  onOpenReferencePicker: () => void;
+  onRemoveReference: (fileId: string) => void;
   onClearContext: () => void;
   messagesLength: number;
   canSubmit: boolean;
@@ -103,6 +119,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
   onFileSelect,
   onRemoveFile,
   fileInputRef,
+  referencedFiles,
+  onOpenReferencePicker,
+  onRemoveReference,
   onClearContext,
   messagesLength,
   canSubmit,
@@ -173,6 +192,29 @@ const ChatInputArea = React.memo(function ChatInputArea({
             onChange={onFileSelect}
             accept=".pdf,.txt,.md,.csv,.json,.xml,.html"
           />
+
+          {/* Reference library files */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-zinc-500"
+                onClick={onOpenReferencePicker}
+                disabled={status === "submitted" || status === "streaming"}
+              >
+                <BookOpenIcon className="h-3.5 w-3.5 mr-1" />
+                引用资料
+                {referencedFiles.length > 0 && (
+                  <span className="ml-1 bg-green-100 text-green-700 rounded-full px-1.5 text-[10px] font-medium">
+                    {referencedFiles.length}
+                  </span>
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>从资料库引用已有文件</TooltipContent>
+          </Tooltip>
 
           <Separator orientation="vertical" className="h-4 mx-1" />
 
@@ -294,7 +336,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
           </Tooltip>
         </div>
 
-        {/* Attached files */}
+        {/* Attached files (new uploads) */}
         {attachedFiles.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-2">
             {attachedFiles.map((af, i) => (
@@ -306,6 +348,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 {af.uploading && (
                   <span className="animate-spin mr-1">⏳</span>
                 )}
+                <span className="text-[10px] mr-0.5">📎</span>
                 {af.file.name.length > 20
                   ? af.file.name.slice(0, 17) + "..."
                   : af.file.name}
@@ -319,6 +362,12 @@ const ChatInputArea = React.memo(function ChatInputArea({
             ))}
           </div>
         )}
+
+        {/* Referenced library files */}
+        <ReferencedFileChips
+          files={referencedFiles}
+          onRemove={onRemoveReference}
+        />
 
         {/* Input + send */}
         <form onSubmit={onSubmit} className="flex gap-2 items-end">

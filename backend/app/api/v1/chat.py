@@ -359,7 +359,31 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                     conn, ref_ids, user_id=user_id,
                     files_remaining=files_remaining, chars_used=chars_used,
                 )
-    # Combined for LLM context injection; origin tags preserved in each snapshot
+
+    # Split referenced files: searchable → retrieval path, non-searchable → fast path
+    # Searchable referenced files are passed to tool context for KB search prioritization.
+    # Only non-searchable references (+ all uploads) get injected as full-text attachments.
+    referenced_doc_ids: list[str] = []
+    searchable_fids: set[str] = set()
+    if ref_snapshots:
+        with get_conn() as conn:
+            ref_file_ids = [s["file_id"] for s in ref_snapshots]
+            placeholders = ",".join(["%s"] * len(ref_file_ids))
+            doc_rows = fetch_all(
+                conn,
+                f"""SELECT f.file_id, d.doc_id, d.is_searchable
+                    FROM files f
+                    LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
+                    WHERE f.file_id IN ({placeholders})""",
+                tuple(ref_file_ids),
+            )
+            searchable_map = {r["file_id"]: r for r in doc_rows if r.get("is_searchable")}
+            searchable_fids = set(searchable_map.keys())
+            referenced_doc_ids = [r["doc_id"] for r in searchable_map.values() if r.get("doc_id")]
+
+    # For LLM injection: uploads always + non-searchable references only
+    inject_snapshots = upload_snapshots + [s for s in ref_snapshots if s["file_id"] not in searchable_fids]
+    # All snapshots for storage (preserves origin tags)
     all_snapshots = upload_snapshots + ref_snapshots
 
     # Save user message — store upload and reference ids separately
@@ -387,25 +411,51 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
         )
     llm_messages = build_core_messages_for_llm(_SYSTEM_PROMPT, core_history, "")
 
-    # Inject attachment content into the last user message in llm_messages
-    if all_snapshots and llm_messages:
-        attachment_block = _build_attachment_block(all_snapshots)
-        # Find the last user message and append attachment block
+    # Build reference marker for searchable files (names only, no content)
+    # This tells the LLM that the user has explicitly referenced these documents
+    # and it should use search_knowledge_base to find relevant content within them.
+    searchable_ref_names = [
+        s["filename"] for s in ref_snapshots if s["file_id"] in searchable_fids
+    ]
+    ref_marker = ""
+    if searchable_ref_names:
+        names_list = "、".join(json.dumps(n, ensure_ascii=False) for n in searchable_ref_names)
+        ref_marker = (
+            f"[REFERENCED_DOCUMENTS]\n"
+            f"用户引用了以下资料文件：{names_list}\n"
+            f"请使用 search_knowledge_base 工具搜索这些文件中与问题相关的内容，"
+            f"优先引用这些资料回答问题。\n"
+            f"[/REFERENCED_DOCUMENTS]"
+        )
+
+    # Inject non-searchable content as full-text blocks + searchable reference markers
+    combined_injection = ""
+    if inject_snapshots:
+        combined_injection += _build_attachment_block(inject_snapshots)
+    if ref_marker:
+        if combined_injection:
+            combined_injection += "\n\n"
+        combined_injection += ref_marker
+
+    if combined_injection and llm_messages:
+        # Find the last user message and append
         found = False
         for i in range(len(llm_messages) - 1, -1, -1):
             if llm_messages[i].get("role") == "user":
                 existing = llm_messages[i].get("content") or ""
-                llm_messages[i]["content"] = (existing + "\n\n" + attachment_block).strip()
+                llm_messages[i]["content"] = (existing + "\n\n" + combined_injection).strip()
                 found = True
                 break
         if not found:
             # No user message found (e.g. attachment-only with empty content that
             # was skipped); append one so the model sees the files.
-            llm_messages.append({"role": "user", "content": attachment_block})
+            llm_messages.append({"role": "user", "content": combined_injection})
 
     # Tool-level timeout (slightly wider than httpx internal timeout)
     tool_timeout = settings.llm_timeout_seconds + 10
-    tool_context = {"user_id": user_id}
+    tool_context: dict = {"user_id": user_id}
+    if referenced_doc_ids:
+        tool_context["referenced_doc_ids"] = referenced_doc_ids
 
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal llm_messages

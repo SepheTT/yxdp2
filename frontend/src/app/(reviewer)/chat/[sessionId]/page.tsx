@@ -9,6 +9,9 @@ import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
+import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
+import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
+import type { LibraryFile } from "@/lib/api";
 import {
   Dialog,
   DialogContent,
@@ -148,6 +151,9 @@ function ChatView({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  // Referenced library files — persist across messages until user removes them
+  const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
+  const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Hydration gate: skip auto-open for history messages on first render
@@ -186,12 +192,20 @@ function ChatView({
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
       };
-      // Attach uploaded file_ids
+      // Attach uploaded file_ids (new uploads)
       const uploadedIds = attachedFiles
         .filter((f) => f.fileId && !f.error)
         .map((f) => f.fileId!);
       if (uploadedIds.length > 0) {
         body.file_ids = uploadedIds;
+      }
+      // Referenced library file_ids — dedup against uploads
+      const uploadSet = new Set(uploadedIds);
+      const refIds = referencedFiles
+        .map((f) => f.file_id)
+        .filter((id) => !uploadSet.has(id));
+      if (refIds.length > 0) {
+        body.referenced_file_ids = refIds;
       }
       return body;
     },
@@ -233,24 +247,25 @@ function ChatView({
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
       setStreamError(null);
-      // allowEmptySubmit: when user attaches files but types no text,
+      // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
-      handleSubmit(e, { allowEmptySubmit: hasAttachments });
+      const hasReferences = referencedFiles.length > 0;
+      handleSubmit(e, { allowEmptySubmit: hasAttachments || hasReferences });
     },
-    [handleSubmit, attachedFiles]
+    [handleSubmit, attachedFiles, referencedFiles]
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        if (input.trim() || attachedFiles.some((f) => f.fileId)) {
+        if (input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0) {
           wrappedHandleSubmit(e as unknown as React.FormEvent);
         }
       }
     },
-    [wrappedHandleSubmit, input, attachedFiles]
+    [wrappedHandleSubmit, input, attachedFiles, referencedFiles]
   );
 
   const handleFileSelect = useCallback(
@@ -300,6 +315,23 @@ function ChatView({
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  const handleAddReference = useCallback((file: LibraryFile) => {
+    setRefPickerOpen(false);
+    setReferencedFiles((prev) => {
+      if (prev.some((f) => f.file_id === file.file_id)) return prev;
+      return [...prev, {
+        file_id: file.file_id,
+        original_name: file.original_name,
+        is_searchable: file.is_searchable,
+        visibility_scope: file.visibility_scope,
+      }];
+    });
+  }, []);
+
+  const handleRemoveReference = useCallback((fileId: string) => {
+    setReferencedFiles((prev) => prev.filter((f) => f.file_id !== fileId));
+  }, []);
+
   const handleModelChange = useCallback(
     async (modelId: string) => {
       if (modelId === currentModel) return;
@@ -331,7 +363,11 @@ function ChatView({
     [setInput]
   );
 
-  const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId));
+  const referencedFileIds = useMemo(
+    () => new Set(referencedFiles.map((f) => f.file_id)),
+    [referencedFiles]
+  );
+  const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
 
   return (
@@ -388,6 +424,9 @@ function ChatView({
           onFileSelect={handleFileSelect}
           onRemoveFile={removeFile}
           fileInputRef={fileInputRef}
+          referencedFiles={referencedFiles}
+          onOpenReferencePicker={() => setRefPickerOpen(true)}
+          onRemoveReference={handleRemoveReference}
           onClearContext={handleClearContext}
           messagesLength={messages.length}
           canSubmit={canSubmit}
@@ -411,6 +450,14 @@ function ChatView({
           </Dialog>
         )}
       </div>
+
+      {/* Referenced file picker */}
+      <ReferencedFilePicker
+        open={refPickerOpen}
+        onClose={() => setRefPickerOpen(false)}
+        onSelect={handleAddReference}
+        alreadyReferencedIds={referencedFileIds}
+      />
     </TooltipProvider>
   );
 }

@@ -111,7 +111,12 @@ def _get_readable_kb_doc_ids(user_id: str) -> List[str]:
 
 
 def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
-    """Execute KB hybrid search and return formatted results."""
+    """Execute KB hybrid search and return formatted results.
+
+    If context contains referenced_doc_ids (from user's explicit file references),
+    those docs are searched first. If results are insufficient, a broader search
+    across all readable docs fills the remaining slots.
+    """
     query = args.get("query", "")
     top_k = min(int(args.get("top_k", 5)), 10)
 
@@ -119,8 +124,10 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         return json.dumps({"results": [], "message": "查询词为空"}, ensure_ascii=False)
 
     user_id = (context or {}).get("user_id", "system")
-    doc_ids = _get_readable_kb_doc_ids(user_id)
-    if not doc_ids:
+    referenced_doc_ids: List[str] = (context or {}).get("referenced_doc_ids", [])
+
+    all_doc_ids = _get_readable_kb_doc_ids(user_id)
+    if not all_doc_ids and not referenced_doc_ids:
         return json.dumps(
             {"results": [], "message": "知识库中暂无已索引文档"},
             ensure_ascii=False,
@@ -129,7 +136,28 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     try:
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
 
-        hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+        hits: list = []
+
+        # Phase 1: Search within referenced docs first (priority)
+        if referenced_doc_ids:
+            # Intersect with readable docs to enforce visibility
+            valid_ref_ids = [d for d in referenced_doc_ids if d in set(all_doc_ids)]
+            if valid_ref_ids:
+                hits = search_kb_hybrid(query=query, doc_ids=valid_ref_ids, top_k=top_k)
+
+        # Phase 2: If referenced docs didn't fill top_k, search broader
+        if len(hits) < top_k and all_doc_ids:
+            seen_chunks = {h.get("chunk_id") or h.get("text", "")[:50] for h in hits}
+            remaining = top_k - len(hits)
+            broader_hits = search_kb_hybrid(query=query, doc_ids=all_doc_ids, top_k=remaining + len(hits))
+            for bh in broader_hits:
+                if len(hits) >= top_k:
+                    break
+                chunk_key = bh.get("chunk_id") or bh.get("text", "")[:50]
+                if chunk_key not in seen_chunks:
+                    hits.append(bh)
+                    seen_chunks.add(chunk_key)
+
     except Exception as exc:
         logger.exception("KB search failed for query=%s", query)
         return json.dumps(
