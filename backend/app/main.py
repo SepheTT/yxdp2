@@ -122,6 +122,9 @@ app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
+
+from app.api.v1.library import router as library_router
+app.include_router(library_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)

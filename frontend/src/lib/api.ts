@@ -481,6 +481,38 @@ export async function uploadFiles(files: File[]): Promise<string[]> {
   return data.file_ids;
 }
 
+// ── Unified Library Upload ──
+
+export type LibraryFileUploadResult = {
+  file_id: string;
+  original_name: string;
+  visibility_scope: string;
+  folder_id: string | null;
+  source_channel: string;
+  doc_id: string | null;
+  parse_status: string | null;
+  index_status: string | null;
+  is_searchable: boolean;
+};
+
+export async function uploadLibraryFiles(payload: {
+  files: File[];
+  folder_id?: string;
+}): Promise<{ files: LibraryFileUploadResult[] }> {
+  const formData = new FormData();
+  for (const file of payload.files) {
+    formData.append("files", file);
+  }
+  if (payload.folder_id) {
+    formData.append("folder_id", payload.folder_id);
+  }
+  return requestFormData<{ files: LibraryFileUploadResult[] }>(
+    "/library/files/upload",
+    formData,
+    userHeaders()
+  );
+}
+
 export async function createReview(payload: CreateReviewPayload): Promise<CreateReviewResult> {
   return requestJson<CreateReviewResult>("/reviews", {
     method: "POST",

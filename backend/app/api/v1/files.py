@@ -1,16 +1,15 @@
-from __future__ import annotations
+"""Legacy file upload endpoint — compat facade over unified upload service.
 
-import hashlib
-import uuid
-from pathlib import Path
+POST /api/v1/files — returns { file_ids: [...] } for backward compatibility.
+Internally delegates to upload_service.save_uploaded_files().
+"""
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.api.deps import get_db, get_user_id
-from app.core.config import get_settings
-from app.core.database import execute, utc_now_iso
-from app.core.storage import get_storage
 from app.schemas.common import ok
+from app.services.upload_service import save_uploaded_files
 
 router = APIRouter(prefix="/files", tags=["files"])
 
@@ -20,42 +19,11 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
-    settings = get_settings()
-    file_ids: list[str] = []
+    file_records = save_uploaded_files(
+        conn,
+        files=files,
+        user_id=user_id,
+        source_channel="legacy",
+    )
 
-    for file in files:
-        content = file.file.read()
-        if not content:
-            continue
-
-        file_id = str(uuid.uuid4())
-        suffix = Path(file.filename or "uploaded.pdf").suffix or ".pdf"
-        name = f"{file_id}{suffix}"
-        target = settings.uploads_dir / name
-        get_storage().save(str(target), content)
-
-        execute(
-            conn,
-            """
-            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
-                              uploaded_by, created_at,
-                              visibility_scope, owner_user_id, source_channel, lifecycle_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                file_id,
-                file.filename or name,
-                str(target),
-                hashlib.sha256(content).hexdigest(),
-                len(content),
-                user_id,
-                utc_now_iso(),
-                "user",
-                user_id,
-                "legacy",
-                "active",
-            ),
-        )
-        file_ids.append(file_id)
-
-    return ok({"file_ids": file_ids})
+    return ok({"file_ids": [r["file_id"] for r in file_records]})

@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, get_user_id, require_admin
 from app.core.config import get_settings
 from app.schemas.common import ok
 from app.schemas.kb import BindExistingDocRequest, UpdateBindingRequest
@@ -22,7 +22,7 @@ from app.services.kb_service import (
     reparse_kb_document,
     update_binding,
 )
-from app.services.review_service import _load_files
+from app.services.upload_service import save_uploaded_files
 
 router = APIRouter(tags=["kb"])
 
@@ -46,24 +46,28 @@ def upload_kb_documents(
     version_label: Optional[str] = Form(default=None),
     effective_date: Optional[date] = Form(default=None),
     conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    _admin: str = Depends(require_admin),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
-    from app.api.v1.files import upload_files
-
-    # Reuse file upload logic then map to kb docs.
-    upload_result = upload_files(files=files, conn=conn)
-    file_ids = upload_result["data"]["file_ids"]
+    file_records = save_uploaded_files(
+        conn,
+        files=files,
+        user_id=user_id,
+        source_channel="kb_upload",
+        visibility_scope="system",
+        owner_user_id="system",
+    )
 
     doc_ids: list[str] = []
     index_statuses: list[str] = []
-    for file_id in file_ids:
-        file_row = _load_files(conn, [file_id])[0]
+    for rec in file_records:
         doc_id, index_status = create_kb_document_async(
             conn,
-            file_id=file_id,
-            doc_title=file_row["original_name"],
+            file_id=rec["file_id"],
+            doc_title=rec["original_name"],
             doc_type=doc_type,
             version_label=version_label,
             effective_date=effective_date.isoformat() if effective_date else None,

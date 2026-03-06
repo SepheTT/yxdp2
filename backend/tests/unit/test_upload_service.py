@@ -1,0 +1,708 @@
+"""Tests for unified upload service and library upload endpoint.
+
+Tests:
+1. upload_service.save_uploaded_files — core file persistence logic
+2. upload_service.build_upload_response — response contract builder
+3. POST /library/files/upload — endpoint contract
+4. POST /files — legacy compat facade
+5. POST /kb/documents — KB compat path
+"""
+from __future__ import annotations
+
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from fastapi import UploadFile
+
+
+def _make_upload_file(filename: str = "test.pdf", content: bytes = b"PDF content") -> UploadFile:
+    """Create a mock UploadFile."""
+    return UploadFile(filename=filename, file=io.BytesIO(content))
+
+
+def _make_empty_upload_file(filename: str = "empty.pdf") -> UploadFile:
+    return UploadFile(filename=filename, file=io.BytesIO(b""))
+
+
+class TestSaveUploadedFiles(unittest.TestCase):
+    """Test upload_service.save_uploaded_files."""
+
+    def setUp(self):
+        self.execute_calls = []
+        self.conn = MagicMock()
+
+        self.patcher_execute = patch(
+            "app.services.upload_service.execute",
+            side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
+        )
+        self.patcher_storage = patch(
+            "app.services.upload_service.get_storage",
+            return_value=MagicMock(save=MagicMock(return_value="/stored/path")),
+        )
+        self.patcher_settings = patch(
+            "app.services.upload_service.get_settings",
+            return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
+        )
+
+        self.patcher_execute.start()
+        self.patcher_storage.start()
+        self.patcher_settings.start()
+
+    def tearDown(self):
+        self.patcher_execute.stop()
+        self.patcher_storage.stop()
+        self.patcher_settings.stop()
+
+    def test_single_file_returns_metadata(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file("report.pdf", b"hello")]
+        results = save_uploaded_files(
+            self.conn, files=files, user_id="alice", source_channel="library_upload",
+        )
+
+        self.assertEqual(len(results), 1)
+        rec = results[0]
+        self.assertEqual(rec["original_name"], "report.pdf")
+        self.assertEqual(rec["visibility_scope"], "user")
+        self.assertEqual(rec["owner_user_id"], "alice")
+        self.assertEqual(rec["source_channel"], "library_upload")
+        self.assertEqual(rec["lifecycle_status"], "active")
+        self.assertIsNotNone(rec["file_id"])
+        self.assertIsNotNone(rec["file_sha256"])
+        self.assertEqual(rec["file_size_bytes"], 5)
+
+    def test_empty_file_skipped(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_empty_upload_file(), _make_upload_file("valid.pdf")]
+        results = save_uploaded_files(
+            self.conn, files=files, user_id="alice", source_channel="legacy",
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["original_name"], "valid.pdf")
+
+    def test_multiple_files(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file(f"file{i}.pdf") for i in range(3)]
+        results = save_uploaded_files(
+            self.conn, files=files, user_id="bob", source_channel="library_upload",
+        )
+
+        self.assertEqual(len(results), 3)
+        file_ids = [r["file_id"] for r in results]
+        self.assertEqual(len(set(file_ids)), 3)  # all unique
+
+    def test_source_channel_preserved(self):
+        from app.services.upload_service import save_uploaded_files
+
+        for channel in ["legacy", "library_upload", "kb_upload"]:
+            files = [_make_upload_file()]
+            results = save_uploaded_files(
+                self.conn, files=files, user_id="alice", source_channel=channel,
+            )
+            self.assertEqual(results[0]["source_channel"], channel)
+
+    def test_folder_id_passed_through(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file()]
+        results = save_uploaded_files(
+            self.conn, files=files, user_id="alice",
+            source_channel="library_upload", folder_id="folder-123",
+        )
+        self.assertEqual(results[0]["folder_id"], "folder-123")
+
+    def test_db_insert_called(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file()]
+        save_uploaded_files(self.conn, files=files, user_id="alice", source_channel="legacy")
+
+        self.assertEqual(len(self.execute_calls), 1)
+        sql = self.execute_calls[0][0]
+        self.assertIn("INSERT INTO files", sql)
+        self.assertIn("visibility_scope", sql)
+        self.assertIn("source_channel", sql)
+
+
+class TestBuildUploadResponse(unittest.TestCase):
+    """Test upload_service.build_upload_response contract."""
+
+    def setUp(self):
+        self.patcher = patch("app.services.upload_service.fetch_one")
+        self.mock_fetch = self.patcher.start()
+
+    def tearDown(self):
+        self.patcher.stop()
+
+    def test_no_kb_doc_returns_null_doc_fields(self):
+        from app.services.upload_service import build_upload_response
+
+        self.mock_fetch.return_value = None
+        conn = MagicMock()
+
+        records = [{
+            "file_id": "f1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "folder_id": None,
+            "source_channel": "library_upload",
+        }]
+
+        result = build_upload_response(conn, records)
+
+        self.assertEqual(len(result), 1)
+        entry = result[0]
+        self.assertEqual(entry["file_id"], "f1")
+        self.assertIsNone(entry["doc_id"])
+        self.assertIsNone(entry["parse_status"])
+        self.assertIsNone(entry["index_status"])
+        self.assertFalse(entry["is_searchable"])
+
+    def test_with_kb_doc_returns_status(self):
+        from app.services.upload_service import build_upload_response
+
+        self.mock_fetch.return_value = {
+            "doc_id": "d1",
+            "parse_status": "success",
+            "index_status": "success",
+            "is_searchable": True,
+        }
+        conn = MagicMock()
+
+        records = [{
+            "file_id": "f1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "folder_id": None,
+            "source_channel": "library_upload",
+        }]
+
+        result = build_upload_response(conn, records)
+
+        entry = result[0]
+        self.assertEqual(entry["doc_id"], "d1")
+        self.assertEqual(entry["parse_status"], "success")
+        self.assertTrue(entry["is_searchable"])
+
+    def test_response_contract_fields(self):
+        """All required fields must be present in response."""
+        from app.services.upload_service import build_upload_response
+
+        self.mock_fetch.return_value = None
+        conn = MagicMock()
+
+        records = [{
+            "file_id": "f1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "folder_id": "folder-1",
+            "source_channel": "library_upload",
+        }]
+
+        result = build_upload_response(conn, records)
+        entry = result[0]
+
+        required_fields = [
+            "file_id", "original_name", "visibility_scope", "folder_id",
+            "source_channel", "doc_id", "parse_status", "index_status", "is_searchable",
+        ]
+        for field in required_fields:
+            self.assertIn(field, entry, f"Missing required field: {field}")
+
+
+class TestLibraryUploadEndpoint(unittest.TestCase):
+    """Test POST /api/v1/library/files/upload endpoint."""
+
+    def setUp(self):
+        self.patcher_save = patch(
+            "app.api.v1.library.save_uploaded_files",
+            return_value=[{
+                "file_id": "f-new",
+                "original_name": "uploaded.pdf",
+                "visibility_scope": "user",
+                "owner_user_id": "test-user",
+                "folder_id": None,
+                "source_channel": "library_upload",
+            }],
+        )
+        self.patcher_pending = patch(
+            "app.api.v1.library.create_pending_kb_document",
+            return_value={
+                "doc_id": "d-new",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            },
+        )
+        self.patcher_response = patch(
+            "app.api.v1.library.build_upload_response",
+            return_value=[{
+                "file_id": "f-new",
+                "original_name": "uploaded.pdf",
+                "visibility_scope": "user",
+                "folder_id": None,
+                "source_channel": "library_upload",
+                "doc_id": "d-new",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            }],
+        )
+        self.mock_save = self.patcher_save.start()
+        self.mock_pending = self.patcher_pending.start()
+        self.mock_response = self.patcher_response.start()
+
+    def tearDown(self):
+        self.patcher_save.stop()
+        self.patcher_pending.stop()
+        self.patcher_response.stop()
+
+    def test_endpoint_returns_files_array(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+
+        # Override dependencies
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["success"])
+        self.assertIn("files", body["data"])
+        self.assertEqual(len(body["data"]["files"]), 1)
+
+        entry = body["data"]["files"][0]
+        self.assertEqual(entry["file_id"], "f-new")
+        self.assertEqual(entry["source_channel"], "library_upload")
+
+    def test_endpoint_rejects_empty_files(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        resp = client.post("/library/files/upload")
+        self.assertEqual(resp.status_code, 422)
+
+
+class TestLegacyFilesEndpoint(unittest.TestCase):
+    """Test POST /api/v1/files still works as compat facade."""
+
+    def setUp(self):
+        self.patcher_save = patch(
+            "app.api.v1.files.save_uploaded_files",
+            return_value=[
+                {"file_id": "f-legacy-1", "original_name": "a.pdf",
+                 "visibility_scope": "user", "source_channel": "legacy"},
+            ],
+        )
+        self.mock_save = self.patcher_save.start()
+
+    def tearDown(self):
+        self.patcher_save.stop()
+
+    def test_returns_file_ids_array(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/files",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["data"]["file_ids"], ["f-legacy-1"])
+
+    def test_save_called_with_legacy_channel(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        client.post(
+            "/files",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        call_kwargs = self.mock_save.call_args
+        self.assertEqual(call_kwargs.kwargs.get("source_channel") or call_kwargs[1].get("source_channel"), "legacy")
+
+
+class TestKbDocumentsEndpoint(unittest.TestCase):
+    """Test POST /api/v1/kb/documents uses upload service."""
+
+    def setUp(self):
+        self.patcher_save = patch(
+            "app.api.v1.kb.save_uploaded_files",
+            return_value=[
+                {"file_id": "f-kb-1", "original_name": "guideline.pdf",
+                 "visibility_scope": "user", "source_channel": "kb_upload"},
+            ],
+        )
+        self.patcher_async = patch(
+            "app.api.v1.kb.create_kb_document_async",
+            return_value=("doc-kb-1", "queued"),
+        )
+        self.mock_save = self.patcher_save.start()
+        self.mock_async = self.patcher_async.start()
+
+    def tearDown(self):
+        self.patcher_save.stop()
+        self.patcher_async.stop()
+
+    def test_returns_doc_ids_and_statuses(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.kb import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/kb/documents",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"doc_type": "guideline"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["data"]["doc_ids"], ["doc-kb-1"])
+        self.assertEqual(body["data"]["index_statuses"], ["queued"])
+
+    def test_save_called_with_kb_upload_channel(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.kb import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+        }
+
+        client = TestClient(app)
+        client.post(
+            "/kb/documents",
+            files=[("files", ("g.pdf", b"content", "application/pdf"))],
+            data={"doc_type": "guideline"},
+        )
+
+        call_kwargs = self.mock_save.call_args
+        self.assertEqual(call_kwargs.kwargs.get("source_channel") or call_kwargs[1].get("source_channel"), "kb_upload")
+
+    def test_save_called_with_system_visibility(self):
+        """KB upload must write files as system-scoped, not user-private."""
+        from fastapi.testclient import TestClient
+        from app.api.v1.kb import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+        }
+
+        client = TestClient(app)
+        client.post(
+            "/kb/documents",
+            files=[("files", ("g.pdf", b"content", "application/pdf"))],
+            data={"doc_type": "guideline"},
+        )
+
+        call_kwargs = self.mock_save.call_args
+        self.assertEqual(
+            call_kwargs.kwargs.get("visibility_scope") or call_kwargs[1].get("visibility_scope"),
+            "system",
+        )
+        self.assertEqual(
+            call_kwargs.kwargs.get("owner_user_id") or call_kwargs[1].get("owner_user_id"),
+            "system",
+        )
+
+    def test_rejects_without_admin_token(self):
+        """Non-admin users should get 403 on KB upload."""
+        from fastapi.testclient import TestClient
+        from app.api.v1.kb import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            # No require_admin override — uses real dependency which raises 403
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/kb/documents",
+            files=[("files", ("g.pdf", b"content", "application/pdf"))],
+            data={"doc_type": "guideline"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+
+class TestCreatePendingKbDocument(unittest.TestCase):
+    """Test upload_service.create_pending_kb_document."""
+
+    def setUp(self):
+        self.execute_calls = []
+        self.patcher_execute = patch(
+            "app.services.upload_service.execute",
+            side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
+        )
+        self.patcher_execute.start()
+
+    def tearDown(self):
+        self.patcher_execute.stop()
+
+    def test_creates_doc_with_pending_status(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "owner_user_id": "alice",
+            "source_channel": "library_upload",
+        }
+        result = create_pending_kb_document(MagicMock(), file_record=rec)
+
+        self.assertIsNotNone(result["doc_id"])
+        self.assertEqual(result["parse_status"], "pending")
+        self.assertEqual(result["index_status"], "pending")
+        self.assertFalse(result["is_searchable"])
+
+    def test_inserts_into_kb_documents(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "owner_user_id": "alice",
+            "source_channel": "library_upload",
+        }
+        create_pending_kb_document(MagicMock(), file_record=rec)
+
+        self.assertEqual(len(self.execute_calls), 1)
+        sql = self.execute_calls[0][0]
+        self.assertIn("INSERT INTO kb_documents", sql)
+        self.assertIn("source_file_id", sql)
+
+    def test_inherits_visibility_from_file(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-sys",
+            "original_name": "system.pdf",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "source_channel": "kb_upload",
+        }
+        create_pending_kb_document(MagicMock(), file_record=rec)
+
+        params = self.execute_calls[0][1]
+        # visibility_scope and owner_user_id should be system
+        self.assertIn("system", params)
+
+
+class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
+    """Library upload should return real initial statuses, not nulls."""
+
+    def setUp(self):
+        self.patcher_save = patch(
+            "app.api.v1.library.save_uploaded_files",
+            return_value=[{
+                "file_id": "f-new",
+                "original_name": "uploaded.pdf",
+                "visibility_scope": "user",
+                "owner_user_id": "test-user",
+                "folder_id": None,
+                "source_channel": "library_upload",
+            }],
+        )
+        self.patcher_pending = patch(
+            "app.api.v1.library.create_pending_kb_document",
+            return_value={
+                "doc_id": "d-pending",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            },
+        )
+        self.patcher_response = patch(
+            "app.api.v1.library.build_upload_response",
+            return_value=[{
+                "file_id": "f-new",
+                "original_name": "uploaded.pdf",
+                "visibility_scope": "user",
+                "folder_id": None,
+                "source_channel": "library_upload",
+                "doc_id": "d-pending",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            }],
+        )
+        self.mock_save = self.patcher_save.start()
+        self.mock_pending = self.patcher_pending.start()
+        self.mock_response = self.patcher_response.start()
+
+    def tearDown(self):
+        self.patcher_save.stop()
+        self.patcher_pending.stop()
+        self.patcher_response.stop()
+
+    def test_response_has_real_statuses_not_null(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        entry = resp.json()["data"]["files"][0]
+        self.assertEqual(entry["doc_id"], "d-pending")
+        self.assertEqual(entry["parse_status"], "pending")
+        self.assertEqual(entry["index_status"], "pending")
+        self.assertFalse(entry["is_searchable"])
+
+    def test_create_pending_called_for_each_file(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        client.post(
+            "/library/files/upload",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.mock_pending.assert_called_once()
+
+
+class TestOwnerUserIdOverride(unittest.TestCase):
+    """Test that save_uploaded_files supports owner_user_id override."""
+
+    def setUp(self):
+        self.execute_calls = []
+        self.patcher_execute = patch(
+            "app.services.upload_service.execute",
+            side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
+        )
+        self.patcher_storage = patch(
+            "app.services.upload_service.get_storage",
+            return_value=MagicMock(save=MagicMock(return_value="/stored/path")),
+        )
+        self.patcher_settings = patch(
+            "app.services.upload_service.get_settings",
+            return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
+        )
+        self.patcher_execute.start()
+        self.patcher_storage.start()
+        self.patcher_settings.start()
+
+    def tearDown(self):
+        self.patcher_execute.stop()
+        self.patcher_storage.stop()
+        self.patcher_settings.stop()
+
+    def test_default_owner_is_user_id(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file()]
+        results = save_uploaded_files(
+            MagicMock(), files=files, user_id="alice", source_channel="legacy",
+        )
+        self.assertEqual(results[0]["owner_user_id"], "alice")
+
+    def test_override_owner_to_system(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file()]
+        results = save_uploaded_files(
+            MagicMock(), files=files, user_id="admin-user",
+            source_channel="kb_upload", visibility_scope="system", owner_user_id="system",
+        )
+        self.assertEqual(results[0]["owner_user_id"], "system")
+        self.assertEqual(results[0]["visibility_scope"], "system")
+
+
+if __name__ == "__main__":
+    unittest.main()
