@@ -1,0 +1,393 @@
+"""Library file management service — list, patch, delete, references, reprocess.
+
+All queries enforce the visibility model:
+- system: visible to all authenticated users
+- user + owner_user_id=<uid>: visible only to owner
+- user + owner_user_id='legacy_default': visible only to admins
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+
+
+# ─── Visibility SQL builder ─────────────────────────────────────────
+
+
+def _visibility_where(
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    table_alias: str = "f",
+) -> tuple[str, list]:
+    """Build a WHERE clause fragment enforcing file visibility rules.
+
+    Returns (sql_fragment, params).
+    """
+    parts = [
+        f"{table_alias}.visibility_scope = 'system'",
+        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = %s"
+        f" AND {table_alias}.owner_user_id != 'legacy_default')",
+    ]
+    params: list = [user_id]
+
+    if is_admin:
+        parts.append(
+            f"({table_alias}.visibility_scope = 'user'"
+            f" AND {table_alias}.owner_user_id = 'legacy_default')"
+        )
+
+    return f"({' OR '.join(parts)})", params
+
+
+# ─── List files ──────────────────────────────────────────────────────
+
+
+def list_library_files(
+    conn,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    scope: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    q: Optional[str] = None,
+    lifecycle_status: Optional[str] = None,
+    linked_skill_id: Optional[str] = None,
+    index_status: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    """List library files with filters, pagination, and visibility enforcement."""
+    vis_sql, vis_params = _visibility_where(user_id=user_id, is_admin=is_admin)
+
+    where_clauses = [vis_sql]
+    params: list = list(vis_params)
+
+    if scope in ("system", "user"):
+        where_clauses.append("f.visibility_scope = %s")
+        params.append(scope)
+
+    if folder_id is not None:
+        if folder_id == "":
+            where_clauses.append("(f.folder_id IS NULL OR f.folder_id = '')")
+        else:
+            where_clauses.append("f.folder_id = %s")
+            params.append(folder_id)
+
+    if q:
+        where_clauses.append("f.original_name ILIKE %s")
+        params.append(f"%{q}%")
+
+    if lifecycle_status:
+        where_clauses.append("f.lifecycle_status = %s")
+        params.append(lifecycle_status)
+    else:
+        # Default: exclude deleted files
+        where_clauses.append("f.lifecycle_status != 'deleted'")
+
+    if index_status:
+        where_clauses.append("kd.index_status = %s")
+        params.append(index_status)
+
+    if linked_skill_id:
+        where_clauses.append("""
+            EXISTS (
+                SELECT 1 FROM skill_kb_bindings skb
+                JOIN kb_documents kd2 ON kd2.doc_id = skb.doc_id
+                WHERE kd2.source_file_id = f.file_id
+                  AND skb.skill_id = %s AND skb.enabled = TRUE
+            )
+        """)
+        params.append(linked_skill_id)
+
+    where_sql = " AND ".join(where_clauses)
+
+    # Count query
+    count_sql = f"""
+        SELECT COUNT(1) AS total
+        FROM files f
+        LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+        WHERE {where_sql}
+    """
+    count_row = fetch_one(conn, count_sql, tuple(params))
+    total = int((count_row or {}).get("total", 0))
+
+    # Data query
+    offset = (max(1, page) - 1) * page_size
+    data_params = list(params) + [page_size, offset]
+    data_sql = f"""
+        SELECT f.file_id, f.original_name, f.stored_path,
+               f.file_size_bytes, f.visibility_scope, f.owner_user_id,
+               f.folder_id, f.source_channel, f.lifecycle_status,
+               f.created_at,
+               kd.doc_id, kd.parse_status, kd.index_status,
+               kd.is_searchable, kd.graph_status
+        FROM files f
+        LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+        WHERE {where_sql}
+        ORDER BY f.created_at DESC
+        LIMIT %s OFFSET %s
+    """
+    rows = fetch_all(conn, data_sql, tuple(data_params))
+
+    items = []
+    for r in rows:
+        items.append({
+            "file_id": r["file_id"],
+            "original_name": r["original_name"],
+            "file_size_bytes": r["file_size_bytes"],
+            "visibility_scope": r["visibility_scope"],
+            "owner_user_id": r["owner_user_id"],
+            "folder_id": r.get("folder_id"),
+            "source_channel": r["source_channel"],
+            "lifecycle_status": r["lifecycle_status"],
+            "created_at": r["created_at"],
+            "doc_id": r.get("doc_id"),
+            "parse_status": r.get("parse_status"),
+            "index_status": r.get("index_status"),
+            "is_searchable": bool(r.get("is_searchable")),
+            "graph_status": r.get("graph_status"),
+        })
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+# ─── Get single file ────────────────────────────────────────────────
+
+
+def get_file_or_raise(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """Load a file by id, enforcing visibility. Raises ValueError if not found/visible."""
+    vis_sql, vis_params = _visibility_where(user_id=user_id, is_admin=is_admin)
+    row = fetch_one(
+        conn,
+        f"""SELECT f.*, kd.doc_id, kd.parse_status, kd.index_status,
+                   kd.is_searchable, kd.graph_status
+            FROM files f
+            LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+            WHERE f.file_id = %s AND {vis_sql}""",
+        (file_id, *vis_params),
+    )
+    if not row:
+        raise ValueError("FILE_NOT_FOUND")
+    return dict(row)
+
+
+# ─── Write authorization ─────────────────────────────────────────────
+
+
+def _check_write_permission(
+    row: dict[str, Any],
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> None:
+    """Enforce write authorization on a file.
+
+    - system files: only admins can mutate
+    - user files: only the owner can mutate
+    """
+    scope = row.get("visibility_scope", "user")
+    owner = row.get("owner_user_id", "")
+    if scope == "system":
+        if not is_admin:
+            raise ValueError("PERMISSION_DENIED")
+    else:
+        if owner != user_id and not is_admin:
+            raise ValueError("PERMISSION_DENIED")
+
+
+# ─── Patch file ──────────────────────────────────────────────────────
+
+
+def patch_library_file(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool = False,
+    display_name: Optional[str] = None,
+    folder_id: Optional[str] = ...,  # sentinel: ... means "not provided"
+    lifecycle_action: Optional[str] = None,
+) -> dict[str, Any]:
+    """Update file metadata. Returns updated file dict.
+
+    lifecycle_action: 'archive' | 'restore'
+    folder_id: set to None to unset, set to string to move, omit (default ...) to skip
+    """
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    _check_write_permission(row, user_id=user_id, is_admin=is_admin)
+
+    sets: list[str] = []
+    params: list = []
+
+    if display_name is not None:
+        sets.append("original_name = %s")
+        params.append(display_name)
+
+    if folder_id is not ...:
+        sets.append("folder_id = %s")
+        params.append(folder_id)
+
+    if lifecycle_action == "archive":
+        if row["lifecycle_status"] != "active":
+            raise ValueError("ONLY_ACTIVE_CAN_ARCHIVE")
+        sets.append("lifecycle_status = 'archived'")
+    elif lifecycle_action == "restore":
+        if row["lifecycle_status"] != "archived":
+            raise ValueError("ONLY_ARCHIVED_CAN_RESTORE")
+        sets.append("lifecycle_status = 'active'")
+    elif lifecycle_action is not None:
+        raise ValueError(f"INVALID_LIFECYCLE_ACTION: {lifecycle_action}")
+
+    if not sets:
+        raise ValueError("NO_CHANGES")
+
+    params.append(file_id)
+    execute(conn, f"UPDATE files SET {', '.join(sets)} WHERE file_id = %s", tuple(params))
+    conn.commit()
+
+    return get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+
+
+# ─── Soft delete ─────────────────────────────────────────────────────
+
+
+def soft_delete_file(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """Soft-delete a file: lifecycle_status='deleted', record deleted_at."""
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    _check_write_permission(row, user_id=user_id, is_admin=is_admin)
+    if row["lifecycle_status"] == "deleted":
+        raise ValueError("ALREADY_DELETED")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s",
+        (file_id,),
+    )
+    conn.commit()
+    return {"file_id": file_id, "lifecycle_status": "deleted", "deleted_at": now}
+
+
+# ─── References ──────────────────────────────────────────────────────
+
+
+def get_file_references(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """Get reference counts for a file across skills, chat, and reviews."""
+    # Verify file is visible to user
+    get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+
+    # Skill bindings: skill_kb_bindings -> kb_documents.source_file_id
+    skill_row = fetch_one(conn, """
+        SELECT COUNT(DISTINCT skb.skill_id) AS cnt
+        FROM skill_kb_bindings skb
+        JOIN kb_documents kd ON kd.doc_id = skb.doc_id
+        WHERE kd.source_file_id = %s AND skb.enabled = TRUE
+    """, (file_id,))
+    skill_count = int((skill_row or {}).get("cnt", 0))
+
+    # Chat references: chat_messages.attachment_ids_json contains file_id
+    chat_row = fetch_one(conn, """
+        SELECT COUNT(1) AS cnt
+        FROM chat_messages
+        WHERE attachment_ids_json IS NOT NULL
+          AND attachment_ids_json LIKE %s
+    """, (f"%{file_id}%",))
+    chat_count = int((chat_row or {}).get("cnt", 0))
+
+    # Review references: review_case_files
+    review_row = fetch_one(conn, """
+        SELECT COUNT(1) AS cnt
+        FROM review_case_files
+        WHERE file_id = %s
+    """, (file_id,))
+    review_count = int((review_row or {}).get("cnt", 0))
+
+    return {
+        "file_id": file_id,
+        "skill_count": skill_count,
+        "chat_count": chat_count,
+        "review_count": review_count,
+    }
+
+
+# ─── Reprocess ───────────────────────────────────────────────────────
+
+
+def reprocess_file(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """Re-trigger ingest for a file. Creates or resets kb_document + enqueues job."""
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    _check_write_permission(row, user_id=user_id, is_admin=is_admin)
+    stored_path = row["stored_path"]
+
+    # Check if kb_document exists
+    doc = fetch_one(
+        conn,
+        "SELECT doc_id FROM kb_documents WHERE source_file_id = %s",
+        (file_id,),
+    )
+
+    if doc:
+        doc_id = doc["doc_id"]
+        # Reset statuses
+        execute(conn, """
+            UPDATE kb_documents
+            SET parse_status = 'pending', index_status = 'pending',
+                is_searchable = FALSE, graph_status = 'pending', graph_built_at = NULL
+            WHERE doc_id = %s
+        """, (doc_id,))
+        conn.commit()
+    else:
+        # Create new placeholder
+        from app.services.upload_service import create_pending_kb_document
+        file_record = {
+            "file_id": file_id,
+            "original_name": row["original_name"],
+            "visibility_scope": row["visibility_scope"],
+            "owner_user_id": row["owner_user_id"],
+            "source_channel": row.get("source_channel", "library_upload"),
+        }
+        doc_meta = create_pending_kb_document(conn, file_record=file_record)
+        doc_id = doc_meta["doc_id"]
+
+    # Enqueue ingest via the standard pipeline
+    from app.services.ingest_service import enqueue_library_ingest
+    index_status = enqueue_library_ingest(conn, doc_id=doc_id, stored_path=stored_path)
+
+    return {
+        "file_id": file_id,
+        "doc_id": doc_id,
+        "index_status": index_status,
+        "parse_status": "pending",
+        "is_searchable": False,
+    }

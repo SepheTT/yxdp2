@@ -1349,3 +1349,152 @@ export const CHAT_API_BASE = API_BASE;
 
 /** Skill Studio AI create endpoint */
 export const STUDIO_AI_CREATE_API = `${API_BASE}/skill-studio/ai-create/messages`;
+
+// ─── Library Files & Folders ─────────────────────────────────────────
+
+export type LibraryFile = {
+  file_id: string;
+  original_name: string;
+  file_size_bytes: number;
+  visibility_scope: "system" | "user";
+  owner_user_id: string;
+  folder_id: string | null;
+  source_channel: string;
+  lifecycle_status: "active" | "archived" | "deleted";
+  created_at: string;
+  doc_id: string | null;
+  parse_status: string | null;
+  index_status: string | null;
+  is_searchable: boolean;
+  graph_status: string | null;
+};
+
+export type LibraryFileListResponse = {
+  items: LibraryFile[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type LibraryFileQuery = {
+  scope?: "system" | "user";
+  folder_id?: string;
+  q?: string;
+  lifecycle_status?: string;
+  linked_skill_id?: string;
+  index_status?: string;
+  page?: number;
+  page_size?: number;
+};
+
+export type LibraryFolder = {
+  folder_id: string;
+  folder_name: string;
+  visibility_scope: "system" | "user";
+  owner_user_id: string;
+  parent_folder_id: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  file_count: number;
+};
+
+export type FileReferences = {
+  file_id: string;
+  skill_count: number;
+  chat_count: number;
+  review_count: number;
+};
+
+export async function listLibraryFiles(
+  query?: LibraryFileQuery
+): Promise<LibraryFileListResponse> {
+  return requestJson<LibraryFileListResponse>(
+    withQuery("/library/files", {
+      scope: query?.scope,
+      folder_id: query?.folder_id,
+      q: query?.q,
+      lifecycle_status: query?.lifecycle_status,
+      linked_skill_id: query?.linked_skill_id,
+      index_status: query?.index_status,
+      page: query?.page,
+      page_size: query?.page_size,
+    })
+  );
+}
+
+export async function getLibraryFile(fileId: string): Promise<LibraryFile> {
+  return requestJson<LibraryFile>(`/library/files/${fileId}`);
+}
+
+export async function patchLibraryFile(
+  fileId: string,
+  payload: {
+    display_name?: string;
+    folder_id?: string | null;
+    lifecycle_action?: "archive" | "restore";
+  }
+): Promise<LibraryFile> {
+  return requestJson<LibraryFile>(`/library/files/${fileId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLibraryFile(
+  fileId: string
+): Promise<{ file_id: string; lifecycle_status: string; deleted_at: string }> {
+  return requestJson(`/library/files/${fileId}`, { method: "DELETE" });
+}
+
+export async function getFileReferences(fileId: string): Promise<FileReferences> {
+  return requestJson<FileReferences>(`/library/files/${fileId}/references`);
+}
+
+export async function reprocessLibraryFile(fileId: string): Promise<{
+  file_id: string;
+  doc_id: string;
+  index_status: string;
+  parse_status: string;
+  is_searchable: boolean;
+}> {
+  return requestJson(`/library/files/${fileId}/reprocess`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function listLibraryFolders(
+  scope?: "system" | "user"
+): Promise<{ folders: LibraryFolder[] }> {
+  return requestJson<{ folders: LibraryFolder[] }>(
+    withQuery("/library/folders", { scope })
+  );
+}
+
+export async function createLibraryFolder(payload: {
+  folder_name: string;
+  parent_folder_id?: string;
+  visibility_scope?: "system" | "user";
+}): Promise<LibraryFolder> {
+  return requestJson<LibraryFolder>("/library/folders", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function renameLibraryFolder(
+  folderId: string,
+  folderName: string
+): Promise<LibraryFolder> {
+  return requestJson<LibraryFolder>(`/library/folders/${folderId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ folder_name: folderName }),
+  });
+}
+
+export async function deleteLibraryFolder(
+  folderId: string
+): Promise<{ folder_id: string; deleted: boolean }> {
+  return requestJson(`/library/folders/${folderId}`, { method: "DELETE" });
+}

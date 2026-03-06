@@ -1,0 +1,692 @@
+"""Tests for PR6: Library file & folder management APIs.
+
+Covers:
+- File list pagination, filter combos, visibility enforcement
+- Patch (rename, move, archive/restore)
+- Soft delete
+- References
+- Reprocess
+- Folder CRUD
+- Non-empty folder delete rejection
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.library_file_service import (
+    _visibility_where,
+    _check_write_permission,
+    list_library_files,
+    get_file_or_raise,
+    patch_library_file,
+    soft_delete_file,
+    get_file_references,
+    reprocess_file,
+)
+from app.services.library_folder_service import (
+    list_folders,
+    create_folder,
+    rename_folder,
+    delete_folder,
+)
+
+
+_FILE_SVC = "app.services.library_file_service"
+_FOLDER_SVC = "app.services.library_folder_service"
+
+
+def _mock_conn():
+    conn = MagicMock()
+    conn.commit = MagicMock()
+    return conn
+
+
+def _user_file(user_id="u1", **overrides):
+    """Build a file row owned by user_id for test mocks."""
+    base = {
+        "file_id": "f1", "lifecycle_status": "active",
+        "visibility_scope": "user", "owner_user_id": user_id,
+    }
+    base.update(overrides)
+    return base
+
+
+def _system_file(**overrides):
+    """Build a system-scope file row for test mocks."""
+    base = {
+        "file_id": "f1", "lifecycle_status": "active",
+        "visibility_scope": "system", "owner_user_id": "admin",
+    }
+    base.update(overrides)
+    return base
+
+
+# ─── Visibility WHERE builder ────────────────────────────────────────
+
+
+class TestVisibilityWhere(unittest.TestCase):
+    def test_regular_user(self):
+        sql, params = _visibility_where(user_id="u1")
+        self.assertIn("visibility_scope = 'system'", sql)
+        self.assertIn("owner_user_id = %s", sql)
+        # Regular user: legacy_default appears only in exclusion, not as a separate OR branch
+        self.assertNotIn("owner_user_id = 'legacy_default')", sql)
+        self.assertEqual(params, ["u1"])
+
+    def test_admin_includes_legacy(self):
+        sql, params = _visibility_where(user_id="admin1", is_admin=True)
+        self.assertIn("legacy_default", sql)
+        self.assertEqual(params, ["admin1"])
+
+    def test_custom_alias(self):
+        sql, _ = _visibility_where(user_id="u1", table_alias="x")
+        self.assertIn("x.visibility_scope", sql)
+
+
+# ─── File listing ────────────────────────────────────────────────────
+
+
+class TestListLibraryFiles(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_default_excludes_deleted(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        result = list_library_files(conn, user_id="u1")
+        sql_call = mock_one.call_args[0][1]
+        self.assertIn("lifecycle_status != 'deleted'", sql_call)
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(result["items"], [])
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_pagination(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 25}
+        mock_all.return_value = []
+
+        result = list_library_files(conn, user_id="u1", page=2, page_size=10)
+        self.assertEqual(result["page"], 2)
+        self.assertEqual(result["page_size"], 10)
+        self.assertEqual(result["total"], 25)
+        # Verify LIMIT and OFFSET params
+        data_params = mock_all.call_args[0][2]
+        self.assertIn(10, data_params)  # page_size
+        self.assertIn(10, data_params)  # offset
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_scope_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", scope="system")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("f.visibility_scope = %s", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_folder_filter_empty_string(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", folder_id="")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("folder_id IS NULL", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_search_query(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", q="report")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("ILIKE", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_lifecycle_status_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", lifecycle_status="archived")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("f.lifecycle_status = %s", sql)
+        self.assertNotIn("lifecycle_status != 'deleted'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_linked_skill_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", linked_skill_id="sk-1")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("skill_kb_bindings", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_index_status_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", index_status="success")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("kd.index_status = %s", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_result_shape(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 1}
+        mock_all.return_value = [{
+            "file_id": "f1", "original_name": "test.pdf",
+            "file_size_bytes": 1024, "visibility_scope": "user",
+            "owner_user_id": "u1", "folder_id": None,
+            "source_channel": "library_upload",
+            "lifecycle_status": "active", "created_at": "2026-01-01",
+            "doc_id": "d1", "parse_status": "success",
+            "index_status": "success", "is_searchable": True,
+            "graph_status": None,
+        }]
+
+        result = list_library_files(conn, user_id="u1")
+        item = result["items"][0]
+        self.assertEqual(item["file_id"], "f1")
+        self.assertTrue(item["is_searchable"])
+        self.assertIn("graph_status", item)
+
+
+# ─── Get file ────────────────────────────────────────────────────────
+
+
+class TestGetFileOrRaise(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_not_found_raises(self, mock_one):
+        mock_one.return_value = None
+        with self.assertRaises(ValueError) as ctx:
+            get_file_or_raise(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("FILE_NOT_FOUND", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_found_returns_dict(self, mock_one):
+        mock_one.return_value = {"file_id": "f1", "original_name": "test.pdf"}
+        result = get_file_or_raise(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertEqual(result["file_id"], "f1")
+
+
+# ─── Patch file ──────────────────────────────────────────────────────
+
+
+class TestPatchLibraryFile(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_rename(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _user_file(original_name="old.pdf"),
+            _user_file(original_name="new.pdf"),
+        ]
+        conn = _mock_conn()
+        result = patch_library_file(conn, file_id="f1", user_id="u1", display_name="new.pdf")
+        self.assertEqual(result["original_name"], "new.pdf")
+        mock_exec.assert_called_once()
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_archive(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _user_file(),
+            _user_file(lifecycle_status="archived"),
+        ]
+        conn = _mock_conn()
+        result = patch_library_file(conn, file_id="f1", user_id="u1", lifecycle_action="archive")
+        self.assertEqual(result["lifecycle_status"], "archived")
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_archive_non_active_raises(self, mock_one):
+        mock_one.return_value = _user_file(lifecycle_status="archived")
+        with self.assertRaises(ValueError) as ctx:
+            patch_library_file(_mock_conn(), file_id="f1", user_id="u1", lifecycle_action="archive")
+        self.assertIn("ONLY_ACTIVE_CAN_ARCHIVE", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_restore(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _user_file(lifecycle_status="archived"),
+            _user_file(),
+        ]
+        conn = _mock_conn()
+        result = patch_library_file(conn, file_id="f1", user_id="u1", lifecycle_action="restore")
+        self.assertEqual(result["lifecycle_status"], "active")
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_restore_non_archived_raises(self, mock_one):
+        mock_one.return_value = _user_file()
+        with self.assertRaises(ValueError) as ctx:
+            patch_library_file(_mock_conn(), file_id="f1", user_id="u1", lifecycle_action="restore")
+        self.assertIn("ONLY_ARCHIVED_CAN_RESTORE", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_no_changes_raises(self, mock_one):
+        mock_one.return_value = _user_file()
+        with self.assertRaises(ValueError) as ctx:
+            patch_library_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("NO_CHANGES", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_invalid_lifecycle_action(self, mock_one):
+        mock_one.return_value = _user_file()
+        with self.assertRaises(ValueError) as ctx:
+            patch_library_file(_mock_conn(), file_id="f1", user_id="u1", lifecycle_action="invalid")
+        self.assertIn("INVALID_LIFECYCLE_ACTION", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_move_to_folder(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _user_file(folder_id=None),
+            _user_file(folder_id="fold-1"),
+        ]
+        conn = _mock_conn()
+        result = patch_library_file(conn, file_id="f1", user_id="u1", folder_id="fold-1")
+        self.assertEqual(result["folder_id"], "fold-1")
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_unset_folder(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _user_file(folder_id="fold-1"),
+            _user_file(folder_id=None),
+        ]
+        conn = _mock_conn()
+        result = patch_library_file(conn, file_id="f1", user_id="u1", folder_id=None)
+        self.assertIsNone(result["folder_id"])
+
+
+# ─── Soft delete ─────────────────────────────────────────────────────
+
+
+class TestSoftDeleteFile(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_soft_delete(self, mock_one, mock_exec):
+        mock_one.return_value = _user_file()
+        conn = _mock_conn()
+        result = soft_delete_file(conn, file_id="f1", user_id="u1")
+        self.assertEqual(result["lifecycle_status"], "deleted")
+        self.assertIn("deleted_at", result)
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_already_deleted_raises(self, mock_one):
+        mock_one.return_value = _user_file(lifecycle_status="deleted")
+        with self.assertRaises(ValueError) as ctx:
+            soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("ALREADY_DELETED", str(ctx.exception))
+
+
+# ─── References ──────────────────────────────────────────────────────
+
+
+class TestGetFileReferences(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_references_counts(self, mock_one):
+        mock_one.side_effect = [
+            # get_file_or_raise
+            {"file_id": "f1", "lifecycle_status": "active"},
+            # skill count
+            {"cnt": 3},
+            # chat count
+            {"cnt": 1},
+            # review count
+            {"cnt": 2},
+        ]
+        conn = _mock_conn()
+        result = get_file_references(conn, file_id="f1", user_id="u1")
+        self.assertEqual(result["skill_count"], 3)
+        self.assertEqual(result["chat_count"], 1)
+        self.assertEqual(result["review_count"], 2)
+
+
+# ─── Reprocess ───────────────────────────────────────────────────────
+
+
+class TestReprocessFile(unittest.TestCase):
+    @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_existing_doc(self, mock_one, mock_exec, mock_enqueue):
+        mock_one.side_effect = [
+            # get_file_or_raise
+            {"file_id": "f1", "stored_path": "/path/to/file.pdf",
+             "lifecycle_status": "active", "original_name": "file.pdf",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "library_upload"},
+            # existing doc
+            {"doc_id": "d1"},
+        ]
+        conn = _mock_conn()
+
+        result = reprocess_file(conn, file_id="f1", user_id="u1")
+        self.assertEqual(result["doc_id"], "d1")
+        self.assertEqual(result["parse_status"], "pending")
+        mock_enqueue.assert_called_once()
+
+    @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_no_existing_doc(self, mock_one, mock_enqueue):
+        mock_one.side_effect = [
+            # get_file_or_raise
+            {"file_id": "f1", "stored_path": "/path/to/file.pdf",
+             "lifecycle_status": "active", "original_name": "file.pdf",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "library_upload"},
+            # no existing doc
+            None,
+        ]
+        mock_create = MagicMock(return_value={"doc_id": "d-new"})
+        conn = _mock_conn()
+
+        with patch.dict("sys.modules", {
+            "app.services.upload_service": MagicMock(
+                create_pending_kb_document=mock_create
+            ),
+        }):
+            result = reprocess_file(conn, file_id="f1", user_id="u1")
+        self.assertEqual(result["doc_id"], "d-new")
+        mock_create.assert_called_once()
+
+
+# ─── Folder CRUD ─────────────────────────────────────────────────────
+
+
+class TestListFolders(unittest.TestCase):
+    @patch(f"{_FOLDER_SVC}.fetch_all")
+    def test_list_returns_folders(self, mock_all):
+        mock_all.return_value = [
+            {"folder_id": "fold-1", "folder_name": "My Folder",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "parent_folder_id": None, "sort_order": 0,
+             "created_at": "2026-01-01", "updated_at": "2026-01-01",
+             "file_count": 3},
+        ]
+        result = list_folders(_mock_conn(), user_id="u1")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["file_count"], 3)
+
+    @patch(f"{_FOLDER_SVC}.fetch_all")
+    def test_list_excludes_deleted(self, mock_all):
+        mock_all.return_value = []
+        list_folders(_mock_conn(), user_id="u1")
+        sql = mock_all.call_args[0][1]
+        self.assertIn("deleted_at IS NULL", sql)
+
+    @patch(f"{_FOLDER_SVC}.fetch_all")
+    def test_scope_filter(self, mock_all):
+        mock_all.return_value = []
+        list_folders(_mock_conn(), user_id="u1", scope="system")
+        sql = mock_all.call_args[0][1]
+        self.assertIn("lf.visibility_scope = %s", sql)
+
+
+class TestCreateFolder(unittest.TestCase):
+    @patch(f"{_FOLDER_SVC}.execute")
+    def test_create_success(self, mock_exec):
+        conn = _mock_conn()
+        result = create_folder(conn, user_id="u1", folder_name="New Folder")
+        self.assertIn("folder_id", result)
+        self.assertEqual(result["folder_name"], "New Folder")
+        self.assertEqual(result["file_count"], 0)
+        mock_exec.assert_called_once()
+        conn.commit.assert_called_once()
+
+    def test_empty_name_raises(self):
+        with self.assertRaises(ValueError) as ctx:
+            create_folder(_mock_conn(), user_id="u1", folder_name="")
+        self.assertIn("FOLDER_NAME_REQUIRED", str(ctx.exception))
+
+    def test_whitespace_name_raises(self):
+        with self.assertRaises(ValueError) as ctx:
+            create_folder(_mock_conn(), user_id="u1", folder_name="   ")
+        self.assertIn("FOLDER_NAME_REQUIRED", str(ctx.exception))
+
+
+class TestRenameFolder(unittest.TestCase):
+    @patch(f"{_FOLDER_SVC}.execute")
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_rename_success(self, mock_one, mock_exec):
+        mock_one.return_value = {
+            "folder_id": "fold-1", "folder_name": "Old",
+            "visibility_scope": "user", "owner_user_id": "u1",
+        }
+        conn = _mock_conn()
+        result = rename_folder(conn, folder_id="fold-1", user_id="u1", new_name="New")
+        self.assertEqual(result["folder_name"], "New")
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_rename_not_found(self, mock_one):
+        mock_one.return_value = None
+        with self.assertRaises(ValueError) as ctx:
+            rename_folder(_mock_conn(), folder_id="fold-x", user_id="u1", new_name="New")
+        self.assertIn("FOLDER_NOT_FOUND", str(ctx.exception))
+
+    def test_rename_empty_name(self):
+        with self.assertRaises(ValueError) as ctx:
+            rename_folder(_mock_conn(), folder_id="fold-1", user_id="u1", new_name="")
+        self.assertIn("FOLDER_NAME_REQUIRED", str(ctx.exception))
+
+
+class TestDeleteFolder(unittest.TestCase):
+    @patch(f"{_FOLDER_SVC}.execute")
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_delete_empty_folder(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            # _get_folder_or_raise
+            {"folder_id": "fold-1", "folder_name": "Empty",
+             "visibility_scope": "user", "owner_user_id": "u1"},
+            # file count check
+            {"cnt": 0},
+            # child folder count check
+            {"cnt": 0},
+        ]
+        conn = _mock_conn()
+        result = delete_folder(conn, folder_id="fold-1", user_id="u1")
+        self.assertTrue(result["deleted"])
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_delete_non_empty_files_raises(self, mock_one):
+        mock_one.side_effect = [
+            {"folder_id": "fold-1", "folder_name": "Has Files",
+             "visibility_scope": "user", "owner_user_id": "u1"},
+            {"cnt": 3},
+        ]
+        with self.assertRaises(ValueError) as ctx:
+            delete_folder(_mock_conn(), folder_id="fold-1", user_id="u1")
+        self.assertIn("FOLDER_NOT_EMPTY", str(ctx.exception))
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_delete_with_child_folders_raises(self, mock_one):
+        mock_one.side_effect = [
+            {"folder_id": "fold-1", "folder_name": "Parent",
+             "visibility_scope": "user", "owner_user_id": "u1"},
+            # no files
+            {"cnt": 0},
+            # has child folders
+            {"cnt": 2},
+        ]
+        with self.assertRaises(ValueError) as ctx:
+            delete_folder(_mock_conn(), folder_id="fold-1", user_id="u1")
+        self.assertIn("FOLDER_NOT_EMPTY", str(ctx.exception))
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_delete_not_found(self, mock_one):
+        mock_one.return_value = None
+        with self.assertRaises(ValueError) as ctx:
+            delete_folder(_mock_conn(), folder_id="fold-x", user_id="u1")
+        self.assertIn("FOLDER_NOT_FOUND", str(ctx.exception))
+
+
+# ─── Visibility enforcement ──────────────────────────────────────────
+
+
+class TestVisibilityEnforcement(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_list_files_has_visibility(self, mock_one, mock_all):
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+        list_library_files(_mock_conn(), user_id="u1")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("visibility_scope = 'system'", sql)
+        self.assertIn("owner_user_id = %s", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_get_file_has_visibility(self, mock_one):
+        mock_one.return_value = None
+        try:
+            get_file_or_raise(_mock_conn(), file_id="f1", user_id="u1")
+        except ValueError:
+            pass
+        sql = mock_one.call_args[0][1]
+        self.assertIn("visibility_scope = 'system'", sql)
+
+    @patch(f"{_FOLDER_SVC}.fetch_all")
+    def test_list_folders_has_visibility(self, mock_all):
+        mock_all.return_value = []
+        list_folders(_mock_conn(), user_id="u1")
+        sql = mock_all.call_args[0][1]
+        self.assertIn("visibility_scope = 'system'", sql)
+
+
+# ─── Write authorization ─────────────────────────────────────────────
+
+
+class TestFileWritePermission(unittest.TestCase):
+    """P1: Write permission is separate from read visibility."""
+
+    def test_owner_can_write_own_file(self):
+        _check_write_permission(
+            _user_file(user_id="u1"), user_id="u1",
+        )  # no exception
+
+    def test_non_owner_blocked_from_user_file(self):
+        with self.assertRaises(ValueError) as ctx:
+            _check_write_permission(
+                _user_file(user_id="u1"), user_id="u2",
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    def test_non_admin_blocked_from_system_file(self):
+        with self.assertRaises(ValueError) as ctx:
+            _check_write_permission(
+                _system_file(), user_id="u1",
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    def test_admin_can_write_system_file(self):
+        _check_write_permission(
+            _system_file(), user_id="admin1", is_admin=True,
+        )  # no exception
+
+    def test_admin_can_write_any_user_file(self):
+        _check_write_permission(
+            _user_file(user_id="u1"), user_id="admin1", is_admin=True,
+        )  # no exception
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_patch_system_file_blocked_for_non_admin(self, mock_one):
+        mock_one.return_value = _system_file()
+        with self.assertRaises(ValueError) as ctx:
+            patch_library_file(
+                _mock_conn(), file_id="f1", user_id="u1",
+                display_name="new.pdf",
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_patch_system_file_allowed_for_admin(self, mock_one, mock_exec):
+        mock_one.side_effect = [
+            _system_file(),
+            _system_file(original_name="new.pdf"),
+        ]
+        result = patch_library_file(
+            _mock_conn(), file_id="f1", user_id="admin1", is_admin=True,
+            display_name="new.pdf",
+        )
+        self.assertEqual(result["original_name"], "new.pdf")
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_delete_system_file_blocked_for_non_admin(self, mock_one):
+        mock_one.return_value = _system_file()
+        with self.assertRaises(ValueError) as ctx:
+            soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_delete_other_user_file_blocked(self, mock_one):
+        mock_one.return_value = _user_file(user_id="u2")
+        with self.assertRaises(ValueError) as ctx:
+            soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+
+class TestFolderWritePermission(unittest.TestCase):
+    """P1: Folder write authorization."""
+
+    def test_create_system_folder_blocked_for_non_admin(self):
+        with self.assertRaises(ValueError) as ctx:
+            create_folder(
+                _mock_conn(), user_id="u1",
+                folder_name="Global", visibility_scope="system",
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    @patch(f"{_FOLDER_SVC}.execute")
+    def test_create_system_folder_allowed_for_admin(self, mock_exec):
+        result = create_folder(
+            _mock_conn(), user_id="admin1", is_admin=True,
+            folder_name="Global", visibility_scope="system",
+        )
+        self.assertEqual(result["visibility_scope"], "system")
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_rename_system_folder_blocked_for_non_admin(self, mock_one):
+        mock_one.return_value = {
+            "folder_id": "fold-1", "folder_name": "System Folder",
+            "visibility_scope": "system", "owner_user_id": "admin",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            rename_folder(
+                _mock_conn(), folder_id="fold-1", user_id="u1",
+                new_name="Renamed",
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+    @patch(f"{_FOLDER_SVC}.fetch_one")
+    def test_delete_other_user_folder_blocked(self, mock_one):
+        mock_one.return_value = {
+            "folder_id": "fold-1", "folder_name": "Someone Else",
+            "visibility_scope": "user", "owner_user_id": "u2",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            delete_folder(_mock_conn(), folder_id="fold-1", user_id="u1")
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
