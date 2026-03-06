@@ -1,0 +1,729 @@
+"""Tests for ingest_service — async ingest enqueue + trigraph gating."""
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.services.ingest_service import (
+    TRIGRAPH_ELIGIBLE_DOC_TYPES,
+    TRIGRAPH_MIN_CHUNKS,
+    enqueue_library_ingest,
+    extract_inline_context,
+    should_build_trigraph,
+    store_inline_context,
+)
+
+
+class TestShouldBuildTrigraph(unittest.TestCase):
+    """Tests for the trigraph eligibility check."""
+
+    def test_guideline_with_enough_chunks(self):
+        self.assertTrue(should_build_trigraph(doc_type="guideline", chunk_count=10))
+
+    def test_paper_with_enough_chunks(self):
+        self.assertTrue(should_build_trigraph(doc_type="paper", chunk_count=5))
+
+    def test_consensus_with_enough_chunks(self):
+        self.assertTrue(should_build_trigraph(doc_type="consensus", chunk_count=3))
+
+    def test_unknown_type_rejected(self):
+        self.assertFalse(should_build_trigraph(doc_type="unknown", chunk_count=100))
+
+    def test_empty_type_rejected(self):
+        self.assertFalse(should_build_trigraph(doc_type="", chunk_count=100))
+
+    def test_skill_bound_overrides_type(self):
+        self.assertTrue(
+            should_build_trigraph(doc_type="unknown", chunk_count=10, is_skill_bound=True)
+        )
+
+    def test_skill_bound_but_too_few_chunks(self):
+        self.assertFalse(
+            should_build_trigraph(doc_type="unknown", chunk_count=1, is_skill_bound=True)
+        )
+
+    def test_eligible_type_but_too_few_chunks(self):
+        self.assertFalse(
+            should_build_trigraph(doc_type="guideline", chunk_count=TRIGRAPH_MIN_CHUNKS - 1)
+        )
+
+    def test_exact_min_threshold(self):
+        self.assertTrue(
+            should_build_trigraph(doc_type="guideline", chunk_count=TRIGRAPH_MIN_CHUNKS)
+        )
+
+    def test_case_insensitive_doc_type(self):
+        self.assertTrue(should_build_trigraph(doc_type="Guideline", chunk_count=5))
+        self.assertTrue(should_build_trigraph(doc_type="PAPER", chunk_count=5))
+
+    def test_all_eligible_types_present(self):
+        self.assertEqual(TRIGRAPH_ELIGIBLE_DOC_TYPES, {"guideline", "paper", "consensus"})
+
+
+class TestEnqueueLibraryIngest(unittest.TestCase):
+    """Tests for enqueue_library_ingest."""
+
+    @patch("app.services.ingest_service._enqueue_arq_job")
+    def test_enqueue_success(self, mock_enqueue):
+        conn = MagicMock()
+        result = enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+
+        self.assertEqual(result, "queued")
+        # Should update index_status before enqueuing
+        conn.execute.assert_called()  # execute via the module-level import
+        conn.commit.assert_called_once()
+        mock_enqueue.assert_called_once_with("doc-1", "/tmp/test.pdf")
+
+    @patch("app.services.ingest_service._enqueue_arq_job", side_effect=ConnectionError("no redis"))
+    @patch("app.services.ingest_service.execute")
+    def test_fallback_to_sync_on_arq_failure(self, mock_execute, mock_enqueue):
+        conn = MagicMock()
+        with patch("app.services.kb_service._index_document_chunks", return_value=5) as mock_index:
+            result = enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+
+        self.assertEqual(result, "success")
+        mock_index.assert_called_once_with(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+        # commit called twice: once before enqueue attempt, once after sync fallback
+        self.assertEqual(conn.commit.call_count, 2)
+
+    @patch("app.services.ingest_service._enqueue_arq_job")
+    @patch("app.services.ingest_service.execute")
+    def test_updates_index_status_to_queued(self, mock_execute, mock_enqueue):
+        conn = MagicMock()
+        enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+
+        mock_execute.assert_called_once()
+        sql = mock_execute.call_args[0][1]
+        self.assertIn("index_status = 'queued'", sql)
+        self.assertIn("index_status = 'pending'", sql)
+
+
+class TestLibraryUploadTriggersIngest(unittest.TestCase):
+    """Integration test: library upload endpoint triggers ingest."""
+
+    @patch("app.api.v1.library.store_inline_context")
+    @patch("app.api.v1.library.extract_inline_context", return_value="fast path text")
+    @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
+    @patch("app.api.v1.library.build_upload_response", return_value=[{
+        "file_id": "f1", "original_name": "test.pdf", "visibility_scope": "user",
+        "folder_id": None, "source_channel": "library_upload",
+        "doc_id": "d1", "parse_status": "pending", "index_status": "queued",
+        "is_searchable": False,
+    }])
+    @patch("app.api.v1.library.create_pending_kb_document", return_value={
+        "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
+    })
+    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+        "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
+        "file_sha256": "abc", "file_size_bytes": 1000,
+        "visibility_scope": "user", "owner_user_id": "u1",
+        "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
+    }])
+    def test_upload_triggers_ingest(self, mock_save, mock_placeholder, mock_response, mock_ingest, mock_extract, mock_store):
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.api.deps import get_db, get_user_id
+
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_user_id] = lambda: "u1"
+
+        try:
+            client = TestClient(app)
+            import io
+            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+            resp = client.post("/api/v1/library/files/upload", files=files)
+
+            self.assertEqual(resp.status_code, 200)
+            mock_ingest.assert_called_once_with(
+                unittest.mock.ANY, doc_id="d1", stored_path="/tmp/test.pdf",
+            )
+        finally:
+            app.dependency_overrides.clear()
+
+
+class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
+    """Test that _index_document_chunks respects trigraph gating."""
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_trigraph_skipped_for_unknown_type(self, mock_parse, mock_index_chunks, mock_settings):
+        """Documents with doc_type='unknown' and no skill binding should skip trigraph."""
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=True)
+        mock_parse.return_value = ParseResult(
+            text="test content", pages=[{"page_no": 1, "text": "test"}],
+            total_pages=1, ocr_pages=0, parse_status="success_docling",
+        )
+
+        conn = MagicMock()
+        # doc_row: unknown type, no binding
+        conn_fetch_results = [
+            # fetch_one for doc_row
+            {
+                "doc_title": "test", "doc_version": "uploaded",
+                "visibility_scope": "user", "owner_user_id": "u1",
+                "source_file_id": "f1", "doc_type": "unknown",
+            },
+            # fetch_one for folder_id
+            {"folder_id": None},
+            # fetch_one for skill binding check
+            None,
+        ]
+
+        call_idx = {"i": 0}
+        original_fetch_one = None
+
+        def mock_fetch_one(conn_arg, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            if idx < len(conn_fetch_results):
+                return conn_fetch_results[idx]
+            return None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": "chunk1", "page_no": 1, "paragraph_id": "p1"},
+                    {"text": "chunk2", "page_no": 1, "paragraph_id": "p2"},
+                    {"text": "chunk3", "page_no": 1, "paragraph_id": "p3"},
+                    {"text": "chunk4", "page_no": 1, "paragraph_id": "p4"},
+                ]):
+                    _index_document_chunks(conn, doc_id="d1", stored_path="/tmp/test.pdf")
+
+                # Verify trigraph build was NOT called (no SAVEPOINT)
+                execute_calls = [str(c) for c in mock_exec.call_args_list]
+                savepoint_calls = [c for c in execute_calls if "trigraph_build" in c]
+                self.assertEqual(len(savepoint_calls), 0, "Trigraph should not be built for unknown doc_type")
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_trigraph_built_for_guideline(self, mock_parse, mock_index_chunks, mock_settings):
+        """Documents with doc_type='guideline' and enough chunks should build trigraph."""
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=True)
+        mock_parse.return_value = ParseResult(
+            text="test content", pages=[{"page_no": 1, "text": "test"}],
+            total_pages=1, ocr_pages=0, parse_status="success_docling",
+        )
+
+        conn = MagicMock()
+        conn_fetch_results = [
+            # doc_row: guideline type
+            {
+                "doc_title": "test", "doc_version": "uploaded",
+                "visibility_scope": "system", "owner_user_id": "system",
+                "source_file_id": "f1", "doc_type": "guideline",
+            },
+            # folder_id
+            {"folder_id": None},
+            # skill binding check (not bound, but type is eligible)
+            None,
+        ]
+
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(conn_arg, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            if idx < len(conn_fetch_results):
+                return conn_fetch_results[idx]
+            return None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": f"chunk{i}", "page_no": 1, "paragraph_id": f"p{i}"}
+                    for i in range(5)
+                ]):
+                    with patch("app.retrieval.linearrag.trigraph_builder.build_trigraph_for_document"):
+                        _index_document_chunks(conn, doc_id="d1", stored_path="/tmp/test.pdf")
+
+                execute_calls = [str(c) for c in mock_exec.call_args_list]
+                savepoint_calls = [c for c in execute_calls if "SAVEPOINT trigraph_build" in c]
+                self.assertTrue(len(savepoint_calls) > 0, "Trigraph should be built for guideline doc_type")
+
+
+class TestExtractInlineContext(unittest.TestCase):
+    """Tests for inline context extraction."""
+
+    def test_text_file_extraction(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.write("Hello world content")
+            f.flush()
+            path = f.name
+        try:
+            result = extract_inline_context(path)
+            self.assertEqual(result, "Hello world content")
+        finally:
+            os.unlink(path)
+
+    def test_truncation(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.write("x" * 10000)
+            f.flush()
+            path = f.name
+        try:
+            result = extract_inline_context(path, max_chars=100)
+            self.assertEqual(len(result), 100 + len("\n...[内容已截断]"))
+            self.assertTrue(result.endswith("[内容已截断]"))
+        finally:
+            os.unlink(path)
+
+    def test_nonexistent_file(self):
+        result = extract_inline_context("/nonexistent/path.pdf")
+        self.assertEqual(result, "")
+
+    def test_empty_file(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.flush()
+            path = f.name
+        try:
+            result = extract_inline_context(path)
+            self.assertEqual(result, "")
+        finally:
+            os.unlink(path)
+
+
+class TestStoreInlineContext(unittest.TestCase):
+    """Tests for storing inline context."""
+
+    @patch("app.services.ingest_service.execute")
+    def test_stores_to_files_table(self, mock_execute):
+        conn = MagicMock()
+        store_inline_context(conn, file_id="f1", inline_context="some text")
+        mock_execute.assert_called_once()
+        sql = mock_execute.call_args[0][1]
+        self.assertIn("UPDATE files SET inline_context", sql)
+
+
+class TestUploadFastPathFlow(unittest.TestCase):
+    """Test that upload triggers inline context extraction + storage."""
+
+    @patch("app.api.v1.library.store_inline_context")
+    @patch("app.api.v1.library.extract_inline_context", return_value="inline text")
+    @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
+    @patch("app.api.v1.library.build_upload_response", return_value=[])
+    @patch("app.api.v1.library.create_pending_kb_document", return_value={
+        "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
+    })
+    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+        "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
+        "file_sha256": "abc", "file_size_bytes": 1000,
+        "visibility_scope": "user", "owner_user_id": "u1",
+        "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
+    }])
+    def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.api.deps import get_db, get_user_id
+
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_user_id] = lambda: "u1"
+
+        try:
+            client = TestClient(app)
+            import io
+            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+            resp = client.post("/api/v1/library/files/upload", files=files)
+
+            self.assertEqual(resp.status_code, 200)
+            # Verify extract was called with stored_path
+            mock_extract.assert_called_once_with("/tmp/test.pdf")
+            # Verify store was called with file_id and extracted content
+            mock_store.assert_called_once_with(
+                unittest.mock.ANY, file_id="f1", inline_context="inline text",
+            )
+        finally:
+            app.dependency_overrides.clear()
+
+    @patch("app.api.v1.library.store_inline_context")
+    @patch("app.api.v1.library.extract_inline_context", return_value="")
+    @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
+    @patch("app.api.v1.library.build_upload_response", return_value=[])
+    @patch("app.api.v1.library.create_pending_kb_document", return_value={
+        "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
+    })
+    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+        "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
+        "file_sha256": "abc", "file_size_bytes": 1000,
+        "visibility_scope": "user", "owner_user_id": "u1",
+        "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
+    }])
+    def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.api.deps import get_db, get_user_id
+
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_user_id] = lambda: "u1"
+
+        try:
+            client = TestClient(app)
+            import io
+            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+            resp = client.post("/api/v1/library/files/upload", files=files)
+
+            self.assertEqual(resp.status_code, 200)
+            mock_extract.assert_called_once()
+            # store should NOT be called when extract returns empty
+            mock_store.assert_not_called()
+        finally:
+            app.dependency_overrides.clear()
+
+
+class TestGraphStatusWriteback(unittest.TestCase):
+    """Test that graph_status and graph_built_at are written back after ingest."""
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_graph_status_skipped_for_ineligible(self, mock_parse, mock_index_chunks, mock_settings):
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=True)
+        mock_parse.return_value = ParseResult(
+            text="test", pages=[{"page_no": 1, "text": "test"}],
+            total_pages=1, ocr_pages=0, parse_status="success",
+        )
+
+        conn_fetch_results = [
+            {"doc_title": "test", "doc_version": "uploaded",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_file_id": "f1", "doc_type": "unknown"},
+            {"folder_id": None},
+            None,  # not bound
+        ]
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(c, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(5)
+                ]):
+                    _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
+
+                # Find the final UPDATE call
+                final_update = None
+                for call in mock_exec.call_args_list:
+                    sql = str(call[0][1]) if len(call[0]) > 1 else ""
+                    if "graph_status" in sql:
+                        final_update = call
+                self.assertIsNotNone(final_update, "Should write graph_status in final UPDATE")
+                params = final_update[0][2]
+                # graph_status should be 'skipped' (ineligible doc_type, not bound)
+                self.assertIn("skipped", params)
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_graph_status_disabled_when_linearrag_off(self, mock_parse, mock_index_chunks, mock_settings):
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=False)
+        mock_parse.return_value = ParseResult(
+            text="test", pages=[{"page_no": 1, "text": "test"}],
+            total_pages=1, ocr_pages=0, parse_status="success",
+        )
+
+        conn_fetch_results = [
+            {"doc_title": "test", "doc_version": "uploaded",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_file_id": "f1", "doc_type": "guideline"},
+            {"folder_id": None},
+        ]
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(c, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(5)
+                ]):
+                    _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
+
+                final_update = None
+                for call in mock_exec.call_args_list:
+                    sql = str(call[0][1]) if len(call[0]) > 1 else ""
+                    if "graph_status" in sql:
+                        final_update = call
+                self.assertIsNotNone(final_update)
+                params = final_update[0][2]
+                self.assertIn("disabled", params)
+
+
+class TestChatFastPathConsumption(unittest.TestCase):
+    """Test that Chat _load_attachment_contents uses inline_context fast path
+    ONLY when the file is not yet searchable (ingest still in progress)."""
+
+    def test_inline_context_used_when_not_searchable(self):
+        """Before ingest completes, inline_context is the fast path."""
+        from app.api.v1.chat import _load_attachment_contents
+
+        mock_rows = [{
+            "file_id": "f1",
+            "original_name": "test.pdf",
+            "stored_path": "/tmp/nonexistent.pdf",
+            "inline_context": "pre-extracted text from library upload",
+            "is_searchable": False,
+        }]
+
+        conn = MagicMock()
+        with patch("app.api.v1.chat.fetch_all", return_value=mock_rows):
+            result = _load_attachment_contents(conn, ["f1"], user_id="u1")
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["content_truncated"], "pre-extracted text from library upload")
+
+    def test_inline_context_ignored_when_searchable(self):
+        """After ingest succeeds (is_searchable=true), inline_context must NOT be used
+        even if it still exists (defense-in-depth against cleanup failure)."""
+        from app.api.v1.chat import _load_attachment_contents
+
+        mock_rows = [{
+            "file_id": "f1",
+            "original_name": "test.pdf",
+            "stored_path": "/tmp/test.pdf",
+            "inline_context": "stale truncated text",
+            "is_searchable": True,
+        }]
+
+        conn = MagicMock()
+        with patch("app.api.v1.chat.fetch_all", return_value=mock_rows):
+            with patch("app.api.v1.chat._read_file_content", return_value="full disk content") as mock_read:
+                result = _load_attachment_contents(conn, ["f1"], user_id="u1")
+
+        self.assertEqual(result[0]["content_truncated"], "full disk content")
+        mock_read.assert_called_once_with("/tmp/test.pdf")
+
+    def test_fallback_to_disk_when_no_inline_context(self):
+        from app.api.v1.chat import _load_attachment_contents
+
+        mock_rows = [{
+            "file_id": "f1",
+            "original_name": "test.txt",
+            "stored_path": "/tmp/test.txt",
+            "inline_context": None,
+            "is_searchable": False,
+        }]
+
+        conn = MagicMock()
+        with patch("app.api.v1.chat.fetch_all", return_value=mock_rows):
+            with patch("app.api.v1.chat._read_file_content", return_value="disk content") as mock_read:
+                result = _load_attachment_contents(conn, ["f1"], user_id="u1")
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["content_truncated"], "disk content")
+        mock_read.assert_called_once_with("/tmp/test.txt")
+
+    def test_empty_string_inline_context_falls_back_to_disk(self):
+        """Empty string inline_context should be treated same as None."""
+        from app.api.v1.chat import _load_attachment_contents
+
+        mock_rows = [{
+            "file_id": "f1",
+            "original_name": "test.txt",
+            "stored_path": "/tmp/test.txt",
+            "inline_context": "",
+            "is_searchable": False,
+        }]
+
+        conn = MagicMock()
+        with patch("app.api.v1.chat.fetch_all", return_value=mock_rows):
+            with patch("app.api.v1.chat._read_file_content", return_value="disk") as mock_read:
+                result = _load_attachment_contents(conn, ["f1"], user_id="u1")
+
+        self.assertEqual(result[0]["content_truncated"], "disk")
+        mock_read.assert_called_once()
+
+
+class TestLegacyFilesEndpointNoIngest(unittest.TestCase):
+    """/files is used by review/sandbox — must NOT create kb_documents or enqueue ingest."""
+
+    @patch("app.api.v1.files.save_uploaded_files", return_value=[{
+        "file_id": "f1", "original_name": "case.pdf", "stored_path": "/tmp/case.pdf",
+        "file_sha256": "abc", "file_size_bytes": 1000,
+        "visibility_scope": "user", "owner_user_id": "u1",
+        "folder_id": None, "source_channel": "legacy", "lifecycle_status": "active",
+    }])
+    def test_legacy_upload_does_not_create_kb_doc(self, mock_save):
+        """Review/sandbox files should not enter the library ingest pipeline."""
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.api.deps import get_db, get_user_id
+
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_user_id] = lambda: "u1"
+
+        try:
+            client = TestClient(app)
+            import io
+            files = [("files", ("case.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
+            resp = client.post("/api/v1/files", files=files)
+
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()["data"]["file_ids"], ["f1"])
+
+            # Verify ingest-related modules are NOT imported by the endpoint
+            import app.api.v1.files as files_mod
+            source = open(files_mod.__file__).read()
+            self.assertNotIn("create_pending_kb_document", source)
+            self.assertNotIn("enqueue_library_ingest", source)
+        finally:
+            app.dependency_overrides.clear()
+
+
+class TestChatUsesLibraryUpload(unittest.TestCase):
+    """Chat uploads should go through /library/files/upload, not /files."""
+
+    @patch("app.api.v1.library.store_inline_context")
+    @patch("app.api.v1.library.extract_inline_context", return_value="chat fast text")
+    @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
+    @patch("app.api.v1.library.build_upload_response", return_value=[{
+        "file_id": "f1", "original_name": "doc.pdf", "visibility_scope": "user",
+        "folder_id": None, "source_channel": "library_upload",
+        "doc_id": "d1", "parse_status": "pending", "index_status": "queued",
+        "is_searchable": False,
+    }])
+    @patch("app.api.v1.library.create_pending_kb_document", return_value={
+        "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
+    })
+    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+        "file_id": "f1", "original_name": "doc.pdf", "stored_path": "/tmp/doc.pdf",
+        "file_sha256": "abc", "file_size_bytes": 1000,
+        "visibility_scope": "user", "owner_user_id": "u1",
+        "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
+    }])
+    def test_library_upload_has_full_pipeline(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+        """Library upload (used by chat) creates placeholder + ingest + inline_context."""
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.api.deps import get_db, get_user_id
+
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_user_id] = lambda: "u1"
+
+        try:
+            client = TestClient(app)
+            import io
+            files = [("files", ("doc.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
+            resp = client.post("/api/v1/library/files/upload", files=files)
+
+            self.assertEqual(resp.status_code, 200)
+            mock_extract.assert_called_once_with("/tmp/doc.pdf")
+            mock_store.assert_called_once()
+            mock_pending.assert_called_once()
+            mock_ingest.assert_called_once_with(
+                unittest.mock.ANY, doc_id="d1", stored_path="/tmp/doc.pdf",
+            )
+        finally:
+            app.dependency_overrides.clear()
+
+
+class TestInlineContextCleanupAfterIngest(unittest.TestCase):
+    """P2 fix: inline_context is cleared after successful ingest."""
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_inline_context_cleared_on_ingest_success(self, mock_parse, mock_idx, mock_settings):
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=False)
+        mock_parse.return_value = ParseResult(
+            text="content", pages=[{"page_no": 1, "text": "t"}],
+            total_pages=1, ocr_pages=0, parse_status="success",
+        )
+
+        conn_fetch_results = [
+            {"doc_title": "t", "doc_version": "uploaded",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_file_id": "f1", "doc_type": "unknown"},
+            {"folder_id": None},
+        ]
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(c, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(3)
+                ]):
+                    _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
+
+                # Find the inline_context cleanup call
+                cleanup_calls = [
+                    c for c in mock_exec.call_args_list
+                    if "inline_context" in str(c[0][1]) and "NULL" in str(c[0][1])
+                ]
+                self.assertEqual(len(cleanup_calls), 1, "Should clear inline_context after ingest")
+                # Verify it targets the correct file_id
+                params = cleanup_calls[0][0][2]
+                self.assertEqual(params, ("f1",))
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    def test_no_cleanup_when_no_source_file(self, mock_parse, mock_idx, mock_settings):
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=False)
+        mock_parse.return_value = ParseResult(
+            text="content", pages=[{"page_no": 1, "text": "t"}],
+            total_pages=1, ocr_pages=0, parse_status="success",
+        )
+
+        conn_fetch_results = [
+            {"doc_title": "t", "doc_version": "uploaded",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_file_id": None, "doc_type": "unknown"},
+            # No folder_id lookup since source_file_id is None
+        ]
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(c, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service.execute") as mock_exec:
+                with patch("app.services.kb_service._build_document_chunks", return_value=[
+                    {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(3)
+                ]):
+                    _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
+
+                cleanup_calls = [
+                    c for c in mock_exec.call_args_list
+                    if "inline_context" in str(c[0][1])
+                ]
+                self.assertEqual(len(cleanup_calls), 0, "Should NOT clear inline_context when no source_file_id")
+
+
+if __name__ == "__main__":
+    unittest.main()

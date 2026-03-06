@@ -2,6 +2,14 @@
 
 POST /api/v1/files — returns { file_ids: [...] } for backward compatibility.
 Internally delegates to upload_service.save_uploaded_files().
+
+This endpoint is used by review/sandbox flows for case file uploads.
+It does NOT create kb_documents or enqueue ingest — those files are
+transient case inputs, not library resources.
+
+Chat uploads should use POST /api/v1/library/files/upload instead,
+which provides fast-path inline_context + async ingest into the
+unified library pipeline.
 """
 from __future__ import annotations
 

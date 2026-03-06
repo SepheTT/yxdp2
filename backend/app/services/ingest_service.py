@@ -1,0 +1,158 @@
+"""Library ingest pipeline — enqueue async parse+index for uploaded files.
+
+Triggered after library upload creates a placeholder kb_document (PR3).
+Enqueues ARQ job to run the full parse→chunk→index→trigraph pipeline.
+Falls back to synchronous indexing if ARQ is unavailable.
+
+Also provides fast-path inline context extraction for immediate Chat use.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+from urllib.parse import urlparse
+
+from app.core.config import get_settings
+from app.core.database import execute
+
+logger = logging.getLogger(__name__)
+
+# Minimum chunk count required for trigraph building
+TRIGRAPH_MIN_CHUNKS = 3
+
+# doc_types eligible for trigraph building
+TRIGRAPH_ELIGIBLE_DOC_TYPES = {"guideline", "paper", "consensus"}
+
+
+def enqueue_library_ingest(
+    conn,
+    *,
+    doc_id: str,
+    stored_path: str,
+) -> str:
+    """Enqueue async ingest for a placeholder kb_document.
+
+    Updates index_status to 'queued', commits (so the ARQ worker can see the row),
+    then enqueues the job.  Falls back to synchronous indexing if ARQ fails.
+
+    Returns index_status: 'queued' or 'success'.
+    """
+    execute(
+        conn,
+        "UPDATE kb_documents SET index_status = 'queued' WHERE doc_id = %s AND index_status = 'pending'",
+        (doc_id,),
+    )
+    conn.commit()
+
+    try:
+        _enqueue_arq_job(doc_id, stored_path)
+        return "queued"
+    except Exception as exc:
+        logger.warning("ARQ enqueue failed for doc %s, falling back to sync: %s", doc_id, exc)
+        from app.services.kb_service import _index_document_chunks
+
+        _index_document_chunks(conn, doc_id=doc_id, stored_path=stored_path)
+        conn.commit()
+        return "success"
+
+
+def _enqueue_arq_job(doc_id: str, stored_path: str) -> None:
+    """Fire-and-forget enqueue of index_kb_document to ARQ."""
+    from arq import create_pool
+    from arq.connections import RedisSettings
+
+    settings = get_settings()
+    parsed_url = urlparse(settings.redis_url)
+    redis_settings = RedisSettings(
+        host=parsed_url.hostname or "127.0.0.1",
+        port=parsed_url.port or 6379,
+    )
+
+    async def _enqueue():
+        pool = await create_pool(redis_settings)
+        await pool.enqueue_job("index_kb_document", doc_id, stored_path)
+        await pool.close()
+
+    def _on_done(task):
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc:
+            logger.error("ARQ enqueue failed (fire-and-forget): %s", exc)
+
+    try:
+        loop = asyncio.get_running_loop()
+        task = loop.create_task(_enqueue())
+        task.add_done_callback(_on_done)
+    except RuntimeError:
+        asyncio.run(_enqueue())
+
+
+# ─── Fast-path inline context ────────────────────────────────────────
+
+# Max chars to extract for inline context (budget per file)
+INLINE_CONTEXT_MAX_CHARS = 8000
+
+
+def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_MAX_CHARS) -> str:
+    """Extract text from a file for immediate Chat inline context.
+
+    Lightweight extraction (no chunking, no indexing, no embedding).
+    For PDFs, uses pymupdf; for text-like files, reads directly.
+    Returns truncated text up to max_chars.
+    """
+    p = Path(stored_path)
+    if not p.exists():
+        return ""
+    suffix = p.suffix.lower()
+    text = ""
+    if suffix == ".pdf":
+        try:
+            import fitz  # pymupdf
+            doc = fitz.open(str(p))
+            pages = [page.get_text() for page in doc]
+            doc.close()
+            text = "\n".join(pages)
+        except Exception:
+            text = "[PDF 内容提取失败]"
+    else:
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            text = ""
+    if len(text) > max_chars:
+        text = text[:max_chars] + "\n...[内容已截断]"
+    return text
+
+
+def store_inline_context(conn, *, file_id: str, inline_context: str) -> None:
+    """Persist inline_context to the files table for fast Chat retrieval."""
+    execute(
+        conn,
+        "UPDATE files SET inline_context = %s WHERE file_id = %s",
+        (inline_context, file_id),
+    )
+
+
+# ─── Trigraph eligibility ────────────────────────────────────────────
+
+
+def should_build_trigraph(
+    *,
+    doc_type: str,
+    chunk_count: int,
+    is_skill_bound: bool = False,
+) -> bool:
+    """Determine whether a document qualifies for tri-graph building.
+
+    Conditions (all must be true):
+    1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES OR file is bound to a skill
+    2. chunk_count >= TRIGRAPH_MIN_CHUNKS
+    """
+    type_eligible = (doc_type or "").lower() in TRIGRAPH_ELIGIBLE_DOC_TYPES
+    if not (type_eligible or is_skill_bound):
+        return False
+    if chunk_count < TRIGRAPH_MIN_CHUNKS:
+        return False
+    return True

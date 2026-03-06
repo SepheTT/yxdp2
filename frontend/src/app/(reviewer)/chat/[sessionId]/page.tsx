@@ -22,7 +22,7 @@ import {
   listChatModels,
   updateChatSession,
   clearChatMessages,
-  uploadFiles,
+  uploadChatFiles,
   listSkills,
   type ChatModel,
   type ChatSession,
@@ -269,7 +269,7 @@ function ChatView({
 
       // Upload all files, then only update entries from THIS batch
       try {
-        const fileIds = await uploadFiles(files);
+        const fileIds = await uploadChatFiles(files);
         setAttachedFiles((prev) =>
           prev.map((af) => {
             if (af.batchId !== bid) return af;

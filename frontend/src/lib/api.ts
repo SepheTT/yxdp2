@@ -513,6 +513,16 @@ export async function uploadLibraryFiles(payload: {
   );
 }
 
+/**
+ * Upload files for chat use via the unified library pipeline.
+ * Returns file_ids (same shape as uploadFiles) but files enter the
+ * ingest pipeline and get inline_context for immediate Chat use.
+ */
+export async function uploadChatFiles(files: File[]): Promise<string[]> {
+  const result = await uploadLibraryFiles({ files });
+  return result.files.map((f) => f.file_id);
+}
+
 export async function createReview(payload: CreateReviewPayload): Promise<CreateReviewResult> {
   return requestJson<CreateReviewResult>("/reviews", {
     method: "POST",

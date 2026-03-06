@@ -143,7 +143,7 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
     doc_row = fetch_one(
         conn,
         """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
-                  visibility_scope, owner_user_id, source_file_id
+                  visibility_scope, owner_user_id, source_file_id, doc_type
            FROM kb_documents WHERE doc_id = %s""",
         (doc_id,),
     )
@@ -185,17 +185,43 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         folder_id=folder_id,
     )
 
-    # PR7: Build Tri-Graph if LinearRAG is enabled (SAVEPOINT-isolated)
+    # PR7: Build Tri-Graph if LinearRAG is enabled and document qualifies
+    graph_status = "skipped"
+    graph_built_at = None
     from app.core.config import get_settings
     if get_settings().feature_linearrag:
-        try:
-            execute(conn, "SAVEPOINT trigraph_build", ())
-            from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
-            build_trigraph_for_document(conn, doc_id=doc_id)
-            execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
-        except Exception as exc:
-            execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
-            logger.warning("Trigraph build failed for %s: %s", doc_id, exc)
+        from app.services.ingest_service import should_build_trigraph
+
+        doc_type = str((doc_row or {}).get("doc_type") or "unknown")
+        # Check if document is bound to any skill
+        bound_row = fetch_one(
+            conn,
+            "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s LIMIT 1",
+            (doc_id,),
+        )
+        is_skill_bound = bool(bound_row)
+
+        if should_build_trigraph(
+            doc_type=doc_type, chunk_count=len(chunks), is_skill_bound=is_skill_bound,
+        ):
+            try:
+                execute(conn, "SAVEPOINT trigraph_build", ())
+                from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
+                build_trigraph_for_document(conn, doc_id=doc_id)
+                execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
+                graph_status = "success"
+                graph_built_at = utc_now_iso()
+            except Exception as exc:
+                execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
+                graph_status = "failed"
+                logger.warning("Trigraph build failed for %s: %s", doc_id, exc)
+        else:
+            logger.debug(
+                "Skipping trigraph for %s: doc_type=%s, chunks=%d, bound=%s",
+                doc_id, doc_type, len(chunks), is_skill_bound,
+            )
+    else:
+        graph_status = "disabled"
 
     index_status = "success"
     # Decompose compound parse_status (e.g. 'success_docling_ocrmypdf')
@@ -211,6 +237,8 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
             ocr_pages = %s,
             parse_failed_pages = %s,
             index_status = %s,
+            graph_status = %s,
+            graph_built_at = %s,
             is_searchable = TRUE
         WHERE doc_id = %s
         """,
@@ -221,9 +249,21 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
             result.ocr_pages,
             0,
             index_status,
+            graph_status,
+            graph_built_at,
             doc_id,
         ),
     )
+
+    # Clear fast-path inline_context now that formal index is ready.
+    # inline_context is a temporary fallback for the upload→ingest window only.
+    if source_fid:
+        execute(
+            conn,
+            "UPDATE files SET inline_context = NULL WHERE file_id = %s",
+            (source_fid,),
+        )
+
     return len(chunks)
 
 

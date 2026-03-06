@@ -11,6 +11,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.api.deps import get_db, get_user_id
 from app.schemas.common import ok
+from app.services.ingest_service import (
+    enqueue_library_ingest,
+    extract_inline_context,
+    store_inline_context,
+)
 from app.services.upload_service import (
     build_upload_response,
     create_pending_kb_document,
@@ -42,9 +47,18 @@ def upload_library_files(
         folder_id=folder_id,
     )
 
-    # Create placeholder kb_documents so response shows real initial statuses
+    # Fast path: extract inline context immediately for Chat use
     for rec in file_records:
-        create_pending_kb_document(conn, file_record=rec)
+        inline_ctx = extract_inline_context(rec["stored_path"])
+        if inline_ctx:
+            store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
+
+    # Create placeholder kb_documents and enqueue async ingest
+    for rec in file_records:
+        doc_meta = create_pending_kb_document(conn, file_record=rec)
+        enqueue_library_ingest(
+            conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
+        )
 
     response_files = build_upload_response(conn, file_records)
     return ok({"files": response_files})

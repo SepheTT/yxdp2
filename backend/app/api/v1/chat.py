@@ -113,9 +113,11 @@ def _load_attachment_contents(
 ) -> list:
     """Load file metadata and content for given file_ids, with ownership check.
 
+    Fast path: If the file has a pre-extracted inline_context (from library upload),
+    use it directly — avoids re-reading from disk and pymupdf parsing.
+    Fallback: read content from stored_path on disk.
+
     Filters by uploaded_by=user_id so users cannot inject files they don't own.
-    NOTE: Currently all uploads/sessions use user_id="default" (no real auth).
-    When auth is added, pass the real user principal here and in upload_files().
 
     Returns list of dicts: [{file_id, filename, content_truncated}]
     """
@@ -123,11 +125,21 @@ def _load_attachment_contents(
         return []
     # Limit number of attachments
     file_ids = file_ids[:_CHAT_MAX_ATTACHMENTS]
-    # Fetch files with ownership check
+    # Fetch files with ownership check.
+    # inline_context is a temporary fast-path: only used when the file's
+    # kb_document is NOT yet searchable (i.e. ingest still in progress).
+    # Once is_searchable=true, we ignore inline_context and read from disk
+    # so that any stale/truncated fast-path text is never reused.
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
-        f"SELECT file_id, original_name, stored_path FROM files WHERE file_id IN ({placeholders}) AND uploaded_by = %s",
+        f"""SELECT f.file_id, f.original_name, f.stored_path, f.inline_context,
+                   EXISTS(
+                       SELECT 1 FROM kb_documents kd
+                       WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
+                   ) AS is_searchable
+            FROM files f
+            WHERE f.file_id IN ({placeholders}) AND f.uploaded_by = %s""",
         tuple(file_ids) + (user_id,),
     )
     # Build lookup preserving order
@@ -146,7 +158,13 @@ def _load_attachment_contents(
                 "content_truncated": f"[文件: {row['original_name']} — 内容过长已省略]",
             })
             continue
-        content = _read_file_content(row["stored_path"])
+        # Fast path: use inline_context ONLY when ingest is not yet done.
+        # Once the file has a searchable kb_document, always read from disk
+        # (the inline_context should have been cleared, but this is defense-in-depth).
+        if not row.get("is_searchable") and row.get("inline_context"):
+            content = row["inline_context"]
+        else:
+            content = _read_file_content(row["stored_path"])
         # Per-file truncation
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"

@@ -228,6 +228,7 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
             return_value=[{
                 "file_id": "f-new",
                 "original_name": "uploaded.pdf",
+                "stored_path": "/tmp/uploads/f-new.pdf",
                 "visibility_scope": "user",
                 "owner_user_id": "test-user",
                 "folder_id": None,
@@ -257,14 +258,31 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
                 "is_searchable": False,
             }],
         )
+        self.patcher_ingest = patch(
+            "app.api.v1.library.enqueue_library_ingest",
+            return_value="queued",
+        )
+        self.patcher_extract = patch(
+            "app.api.v1.library.extract_inline_context",
+            return_value="extracted text",
+        )
+        self.patcher_store = patch(
+            "app.api.v1.library.store_inline_context",
+        )
         self.mock_save = self.patcher_save.start()
         self.mock_pending = self.patcher_pending.start()
         self.mock_response = self.patcher_response.start()
+        self.mock_ingest = self.patcher_ingest.start()
+        self.mock_extract = self.patcher_extract.start()
+        self.mock_store = self.patcher_store.start()
 
     def tearDown(self):
         self.patcher_save.stop()
         self.patcher_pending.stop()
         self.patcher_response.stop()
+        self.patcher_ingest.stop()
+        self.patcher_extract.stop()
+        self.patcher_store.stop()
 
     def test_endpoint_returns_files_array(self):
         from fastapi.testclient import TestClient
@@ -314,13 +332,14 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
 
 
 class TestLegacyFilesEndpoint(unittest.TestCase):
-    """Test POST /api/v1/files still works as compat facade."""
+    """Test POST /api/v1/files — pure file save, no ingest."""
 
     def setUp(self):
         self.patcher_save = patch(
             "app.api.v1.files.save_uploaded_files",
             return_value=[
                 {"file_id": "f-legacy-1", "original_name": "a.pdf",
+                 "stored_path": "/tmp/uploads/f-legacy-1.pdf",
                  "visibility_scope": "user", "source_channel": "legacy"},
             ],
         )
@@ -573,6 +592,7 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
             return_value=[{
                 "file_id": "f-new",
                 "original_name": "uploaded.pdf",
+                "stored_path": "/tmp/uploads/f-new.pdf",
                 "visibility_scope": "user",
                 "owner_user_id": "test-user",
                 "folder_id": None,
@@ -602,14 +622,31 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
                 "is_searchable": False,
             }],
         )
+        self.patcher_ingest = patch(
+            "app.api.v1.library.enqueue_library_ingest",
+            return_value="queued",
+        )
+        self.patcher_extract = patch(
+            "app.api.v1.library.extract_inline_context",
+            return_value="extracted text",
+        )
+        self.patcher_store = patch(
+            "app.api.v1.library.store_inline_context",
+        )
         self.mock_save = self.patcher_save.start()
         self.mock_pending = self.patcher_pending.start()
         self.mock_response = self.patcher_response.start()
+        self.mock_ingest = self.patcher_ingest.start()
+        self.mock_extract = self.patcher_extract.start()
+        self.mock_store = self.patcher_store.start()
 
     def tearDown(self):
         self.patcher_save.stop()
         self.patcher_pending.stop()
         self.patcher_response.stop()
+        self.patcher_ingest.stop()
+        self.patcher_extract.stop()
+        self.patcher_store.stop()
 
     def test_response_has_real_statuses_not_null(self):
         from fastapi.testclient import TestClient

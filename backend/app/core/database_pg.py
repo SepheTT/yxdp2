@@ -52,6 +52,7 @@ files = Table(
     Column("folder_id", String),
     Column("source_channel", String, server_default="legacy"),
     Column("lifecycle_status", String, server_default="active"),
+    Column("inline_context", Text),
 )
 
 skills = Table(
@@ -720,6 +721,7 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:
             conn.execute(text(col_sql))
 
