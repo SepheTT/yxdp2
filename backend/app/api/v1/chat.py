@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_user_id
 
 from app.core.config import get_settings
-from app.core.database import fetch_all, get_conn
+from app.core.database import fetch_all, fetch_one, get_conn
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.chat_tools import CHAT_TOOLS, TOOL_EXECUTORS
 
@@ -108,28 +108,8 @@ def _read_file_content(stored_path: str) -> str:
         return ""
 
 
-def _load_attachment_contents(
-    conn, file_ids: List[str], user_id: str = "default"
-) -> list:
-    """Load file metadata and content for given file_ids, with ownership check.
-
-    Fast path: If the file has a pre-extracted inline_context (from library upload),
-    use it directly — avoids re-reading from disk and pymupdf parsing.
-    Fallback: read content from stored_path on disk.
-
-    Filters by uploaded_by=user_id so users cannot inject files they don't own.
-
-    Returns list of dicts: [{file_id, filename, content_truncated}]
-    """
-    if not file_ids:
-        return []
-    # Limit number of attachments
-    file_ids = file_ids[:_CHAT_MAX_ATTACHMENTS]
-    # Fetch files with ownership check.
-    # inline_context is a temporary fast-path: only used when the file's
-    # kb_document is NOT yet searchable (i.e. ingest still in progress).
-    # Once is_searchable=true, we ignore inline_context and read from disk
-    # so that any stale/truncated fast-path text is never reused.
+def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
+    """Fetch uploaded files with ownership check. Returns {file_id: row}."""
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
@@ -142,11 +122,80 @@ def _load_attachment_contents(
             WHERE f.file_id IN ({placeholders}) AND f.uploaded_by = %s""",
         tuple(file_ids) + (user_id,),
     )
-    # Build lookup preserving order
-    file_map = {r["file_id"]: r for r in rows}
+    return {r["file_id"]: r for r in rows}
 
+
+def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
+    """Fetch library files with visibility check. Returns {file_id: row}."""
+    placeholders = ",".join(["%s"] * len(file_ids))
+    rows = fetch_all(
+        conn,
+        f"""SELECT f.file_id, f.original_name, f.stored_path, f.inline_context,
+                   f.visibility_scope, f.owner_user_id,
+                   EXISTS(
+                       SELECT 1 FROM kb_documents kd
+                       WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
+                   ) AS is_searchable
+            FROM files f
+            WHERE f.file_id IN ({placeholders})
+              AND f.lifecycle_status = 'active'
+              AND (
+                  f.visibility_scope = 'system'
+                  OR (f.visibility_scope = 'user' AND f.owner_user_id = %s
+                      AND f.owner_user_id != 'legacy_default')
+              )""",
+        tuple(file_ids) + (user_id,),
+    )
+    return {r["file_id"]: r for r in rows}
+
+
+def _load_attachment_contents(
+    conn, file_ids: List[str], user_id: str = "default"
+) -> list:
+    """Load uploaded file contents with ownership check (legacy path).
+
+    Returns list of dicts: [{file_id, filename, content_truncated, origin}]
+    """
+    if not file_ids:
+        return []
+    file_ids = file_ids[:_CHAT_MAX_ATTACHMENTS]
+    file_map = _fetch_upload_rows(conn, file_ids, user_id)
+    return _materialize_snapshots(file_ids, file_map, origin="upload")
+
+
+def _load_referenced_file_contents(
+    conn, file_ids: List[str], user_id: str = "default",
+    *, files_remaining: int = _CHAT_MAX_ATTACHMENTS,
+    chars_used: int = 0,
+) -> list:
+    """Load library file contents with visibility check.
+
+    Accepts budget params so the caller can enforce a single global limit
+    across uploads + references.
+
+    Returns list of dicts: [{file_id, filename, content_truncated, origin}]
+    """
+    if not file_ids:
+        return []
+    file_ids = file_ids[:files_remaining]
+    file_map = _fetch_referenced_rows(conn, file_ids, user_id)
+    return _materialize_snapshots(
+        file_ids, file_map, origin="reference", chars_used=chars_used,
+    )
+
+
+def _materialize_snapshots(
+    file_ids: List[str],
+    file_map: dict,
+    origin: str,
+    chars_used: int = 0,
+) -> list:
+    """Build snapshot list from fetched rows with shared char budget.
+
+    Each snapshot carries an `origin` tag ("upload" or "reference").
+    """
     result = []
-    total_chars = 0
+    total_chars = chars_used
     for fid in file_ids:
         row = file_map.get(fid)
         if not row:
@@ -156,19 +205,15 @@ def _load_attachment_contents(
                 "file_id": fid,
                 "filename": row["original_name"],
                 "content_truncated": f"[文件: {row['original_name']} — 内容过长已省略]",
+                "origin": origin,
             })
             continue
-        # Fast path: use inline_context ONLY when ingest is not yet done.
-        # Once the file has a searchable kb_document, always read from disk
-        # (the inline_context should have been cleared, but this is defense-in-depth).
         if not row.get("is_searchable") and row.get("inline_context"):
             content = row["inline_context"]
         else:
             content = _read_file_content(row["stored_path"])
-        # Per-file truncation
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"
-        # Total budget check
         remaining = _CHAT_MAX_ATTACHMENT_CHARS - total_chars
         if len(content) > remaining:
             content = content[:remaining] + "\n...[内容已截断]"
@@ -177,6 +222,7 @@ def _load_attachment_contents(
             "file_id": fid,
             "filename": row["original_name"],
             "content_truncated": content,
+            "origin": origin,
         })
     return result
 
@@ -294,22 +340,43 @@ def api_clear_messages(session_id: str, after_seq: Optional[int] = None, user_id
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
     settings = get_settings()
 
-    # Load attachment contents if file_ids provided
-    attachment_snapshots: list = []
-    if req.file_ids:
-        with get_conn() as conn:
-            attachment_snapshots = _load_attachment_contents(conn, req.file_ids, user_id=user_id)
+    # Dedup: if a file_id appears in both fields, treat as new upload (file_ids wins)
+    upload_ids = req.file_ids or []
+    ref_ids = [fid for fid in (req.referenced_file_ids or []) if fid not in set(upload_ids)]
 
-    # Save user message (content = pure user text, attachments stored separately)
+    # Load both sources under a single global budget (5 files / 16k chars)
+    upload_snapshots: list = []
+    ref_snapshots: list = []
+    if upload_ids:
+        with get_conn() as conn:
+            upload_snapshots = _load_attachment_contents(conn, upload_ids, user_id=user_id)
+    if ref_ids:
+        files_remaining = _CHAT_MAX_ATTACHMENTS - len(upload_snapshots)
+        chars_used = sum(len(s.get("content_truncated", "")) for s in upload_snapshots)
+        if files_remaining > 0:
+            with get_conn() as conn:
+                ref_snapshots = _load_referenced_file_contents(
+                    conn, ref_ids, user_id=user_id,
+                    files_remaining=files_remaining, chars_used=chars_used,
+                )
+    # Combined for LLM context injection; origin tags preserved in each snapshot
+    all_snapshots = upload_snapshots + ref_snapshots
+
+    # Save user message — store upload and reference ids separately
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
         meta_kwargs = {}
-        if attachment_snapshots:
+        if upload_snapshots:
             meta_kwargs["attachment_ids_json"] = json.dumps(
-                [s["file_id"] for s in attachment_snapshots], ensure_ascii=False
+                [s["file_id"] for s in upload_snapshots], ensure_ascii=False
             )
+        if ref_snapshots:
+            meta_kwargs["referenced_ids_json"] = json.dumps(
+                [s["file_id"] for s in ref_snapshots], ensure_ascii=False
+            )
+        if all_snapshots:
             meta_kwargs["attachment_snapshot_json"] = json.dumps(
-                attachment_snapshots, ensure_ascii=False
+                all_snapshots, ensure_ascii=False
             )
         append_message(conn, session_id, "user", req.content, **meta_kwargs)
 
@@ -321,8 +388,8 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
     llm_messages = build_core_messages_for_llm(_SYSTEM_PROMPT, core_history, "")
 
     # Inject attachment content into the last user message in llm_messages
-    if attachment_snapshots and llm_messages:
-        attachment_block = _build_attachment_block(attachment_snapshots)
+    if all_snapshots and llm_messages:
+        attachment_block = _build_attachment_block(all_snapshots)
         # Find the last user message and append attachment block
         found = False
         for i in range(len(llm_messages) - 1, -1, -1):

@@ -20,6 +20,7 @@ class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
+    referenced_file_ids: Optional[List[str]] = None
 
 
 class ChatSessionResponse(BaseModel):

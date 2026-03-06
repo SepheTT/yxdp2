@@ -1253,6 +1253,13 @@ export type ApiChatMessage = {
   createdAt?: string;
 };
 
+/** Body for POST /chat/sessions/:id/messages */
+export type SendChatMessageBody = {
+  content: string;
+  file_ids?: string[];
+  referenced_file_ids?: string[];
+};
+
 export async function createChatSession(
   title?: string,
   modelName?: string
