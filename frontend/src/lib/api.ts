@@ -1419,12 +1419,15 @@ export async function listLibraryFiles(
       index_status: query?.index_status,
       page: query?.page,
       page_size: query?.page_size,
-    })
+    }),
+    { headers: adminHeaders() }
   );
 }
 
 export async function getLibraryFile(fileId: string): Promise<LibraryFile> {
-  return requestJson<LibraryFile>(`/library/files/${fileId}`);
+  return requestJson<LibraryFile>(`/library/files/${fileId}`, {
+    headers: adminHeaders(),
+  });
 }
 
 export async function patchLibraryFile(
@@ -1437,6 +1440,7 @@ export async function patchLibraryFile(
 ): Promise<LibraryFile> {
   return requestJson<LibraryFile>(`/library/files/${fileId}`, {
     method: "PATCH",
+    headers: adminHeaders(),
     body: JSON.stringify(payload),
   });
 }
@@ -1444,11 +1448,16 @@ export async function patchLibraryFile(
 export async function deleteLibraryFile(
   fileId: string
 ): Promise<{ file_id: string; lifecycle_status: string; deleted_at: string }> {
-  return requestJson(`/library/files/${fileId}`, { method: "DELETE" });
+  return requestJson(`/library/files/${fileId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
 }
 
 export async function getFileReferences(fileId: string): Promise<FileReferences> {
-  return requestJson<FileReferences>(`/library/files/${fileId}/references`);
+  return requestJson<FileReferences>(`/library/files/${fileId}/references`, {
+    headers: adminHeaders(),
+  });
 }
 
 export async function reprocessLibraryFile(fileId: string): Promise<{
@@ -1460,6 +1469,7 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
 }> {
   return requestJson(`/library/files/${fileId}/reprocess`, {
     method: "POST",
+    headers: adminHeaders(),
     body: JSON.stringify({}),
   });
 }
@@ -1468,7 +1478,8 @@ export async function listLibraryFolders(
   scope?: "system" | "user"
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
-    withQuery("/library/folders", { scope })
+    withQuery("/library/folders", { scope }),
+    { headers: adminHeaders() }
   );
 }
 
@@ -1479,6 +1490,7 @@ export async function createLibraryFolder(payload: {
 }): Promise<LibraryFolder> {
   return requestJson<LibraryFolder>("/library/folders", {
     method: "POST",
+    headers: adminHeaders(),
     body: JSON.stringify(payload),
   });
 }
@@ -1489,6 +1501,7 @@ export async function renameLibraryFolder(
 ): Promise<LibraryFolder> {
   return requestJson<LibraryFolder>(`/library/folders/${folderId}`, {
     method: "PATCH",
+    headers: adminHeaders(),
     body: JSON.stringify({ folder_name: folderName }),
   });
 }
@@ -1496,5 +1509,8 @@ export async function renameLibraryFolder(
 export async function deleteLibraryFolder(
   folderId: string
 ): Promise<{ folder_id: string; deleted: boolean }> {
-  return requestJson(`/library/folders/${folderId}`, { method: "DELETE" });
+  return requestJson(`/library/folders/${folderId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
 }

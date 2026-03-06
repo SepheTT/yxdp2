@@ -66,6 +66,17 @@ def _system_file(**overrides):
     return base
 
 
+# ─── Router import smoke test ────────────────────────────────────────
+
+
+class TestRouterImport(unittest.TestCase):
+    """Verify that the library router module loads without errors."""
+
+    def test_import_library_router(self):
+        import app.api.v1.library as lib_mod
+        self.assertTrue(hasattr(lib_mod, "router"))
+
+
 # ─── Visibility WHERE builder ────────────────────────────────────────
 
 

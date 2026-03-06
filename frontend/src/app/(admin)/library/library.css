@@ -1,0 +1,225 @@
+/* ─── Library Page Layout ─────────────────────────────────────────── */
+
+.library-page {
+  display: flex;
+  height: calc(100vh - 32px);
+  gap: 0;
+  background: var(--content-bg, #F5F5F0);
+  overflow: hidden;
+}
+
+/* Left sidebar — folder tree */
+.library-sidebar {
+  width: 220px;
+  min-width: 220px;
+  background: var(--surface, #fff);
+  border-right: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+  border-radius: var(--radius-sm, 8px) 0 0 var(--radius-sm, 8px);
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+/* Center — file table */
+.library-main {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface, #fff);
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* Right — detail panel */
+.library-detail {
+  width: 300px;
+  min-width: 300px;
+  background: var(--surface, #fff);
+  border-left: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+  border-radius: 0 var(--radius-sm, 8px) var(--radius-sm, 8px) 0;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+/* ─── Folder Tree ────────────────────────────────────────────────── */
+
+.folder-tree-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.folder-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+}
+
+.folder-tree-container .ant-tree {
+  flex: 1;
+  padding: 8px 4px;
+  background: transparent;
+}
+
+.folder-tree-create {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+}
+
+.folder-tree-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.folder-delete-btn {
+  opacity: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  font-size: 14px;
+  padding: 0 4px;
+  margin-left: auto;
+  line-height: 1;
+  transition: opacity 0.15s;
+}
+
+.folder-tree-label:hover .folder-delete-btn {
+  opacity: 1;
+}
+
+.folder-delete-btn:hover {
+  color: var(--danger, #c0392b);
+}
+
+/* ─── File Table ─────────────────────────────────────────────────── */
+
+.file-table-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.file-table-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.file-row-selected {
+  background: var(--accent-light, rgba(174, 86, 48, 0.08)) !important;
+}
+
+.file-row-selected td {
+  background: transparent !important;
+}
+
+/* ─── File Detail Panel ──────────────────────────────────────────── */
+
+.file-detail-panel {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.file-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.file-detail-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  word-break: break-all;
+  line-height: 1.4;
+}
+
+.file-detail-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  color: var(--text-tertiary);
+  padding: 0 4px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.file-detail-close:hover {
+  color: var(--text-primary);
+}
+
+.file-detail-desc .ant-descriptions-item-label {
+  color: var(--text-secondary, #6b6b65) !important;
+  font-size: 12px !important;
+}
+
+.file-detail-desc .ant-descriptions-item-content {
+  font-size: 13px !important;
+}
+
+.file-detail-section {
+  border-top: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+  padding-top: 12px;
+}
+
+.file-detail-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #6b6b65);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.file-detail-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-tertiary, #999);
+  font-size: 13px;
+}
+
+/* ─── Responsive ─────────────────────────────────────────────────── */
+
+@media (max-width: 1024px) {
+  .library-detail {
+    width: 260px;
+    min-width: 260px;
+  }
+}
+
+@media (max-width: 768px) {
+  .library-page {
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100vh - 32px);
+  }
+
+  .library-sidebar {
+    width: 100%;
+    min-width: 100%;
+    max-height: 200px;
+    border-right: none;
+    border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.06));
+    border-radius: var(--radius-sm, 8px) var(--radius-sm, 8px) 0 0;
+  }
+
+  .library-main {
+    flex: 1;
+    border-radius: 0;
+  }
+
+  .library-detail {
+    display: none;
+  }
+}
