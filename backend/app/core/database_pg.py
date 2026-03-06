@@ -46,6 +46,12 @@ files = Table(
     Column("file_size_bytes", Integer, nullable=False),
     Column("uploaded_by", String, server_default="default"),
     Column("created_at", String, nullable=False),
+    # Unified library columns (PR1-library)
+    Column("visibility_scope", String, server_default="user"),
+    Column("owner_user_id", String),
+    Column("folder_id", String),
+    Column("source_channel", String, server_default="legacy"),
+    Column("lifecycle_status", String, server_default="active"),
 )
 
 skills = Table(
@@ -104,6 +110,14 @@ kb_documents = Table(
     Column("parse_failed_pages", Integer),
     Column("quality_score", Float),
     Column("created_at", String, nullable=False),
+    # Unified library columns (PR1-library)
+    Column("visibility_scope", String, server_default="user"),
+    Column("owner_user_id", String),
+    Column("source_channel", String, server_default="legacy"),
+    Column("parse_sources_json", Text),
+    Column("graph_status", String, server_default="pending"),
+    Column("graph_built_at", String),
+    Column("is_searchable", Boolean, server_default="false"),
 )
 
 kb_chunks = Table(
@@ -412,6 +426,24 @@ chat_messages = Table(
 )
 
 
+# ─── Unified Library Tables ─────────────────────────────────────────
+
+library_folders = Table(
+    "library_folders",
+    metadata,
+    Column("folder_id", String, primary_key=True),
+    Column("visibility_scope", String, nullable=False, server_default="user"),
+    Column("owner_user_id", String),
+    Column("parent_folder_id", String),
+    Column("folder_name", String, nullable=False),
+    Column("sort_order", Integer, server_default="0"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Column("deleted_at", String),
+    Index("idx_library_folders_owner", "visibility_scope", "owner_user_id"),
+)
+
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
@@ -679,6 +711,80 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
         ]:
             conn.execute(text(col_sql))
+
+        # ── PR1-library: Unified library schema migrations ──────────────
+        # files: new columns for unified library
+        for col_sql in [
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
+        ]:
+            conn.execute(text(col_sql))
+
+        # kb_documents: new columns for unified library
+        for col_sql in [
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS parse_sources_json TEXT",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_status VARCHAR DEFAULT 'pending'",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_built_at VARCHAR",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN DEFAULT FALSE",
+        ]:
+            conn.execute(text(col_sql))
+
+        # kb_documents: unique index on source_file_id (partial — only non-NULL)
+        # NOTE: If duplicates exist, this will silently skip (IF NOT EXISTS).
+        # Run migrate_library_pr1.py first to dedup before this index can be created.
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_indexes
+                    WHERE indexname = 'uq_kb_documents_source_file'
+                ) THEN
+                    -- Only attempt if no duplicates remain
+                    IF (
+                        SELECT COUNT(*) FROM (
+                            SELECT source_file_id
+                            FROM kb_documents
+                            WHERE source_file_id IS NOT NULL
+                            GROUP BY source_file_id
+                            HAVING COUNT(*) > 1
+                        ) dupes
+                    ) = 0 THEN
+                        CREATE UNIQUE INDEX uq_kb_documents_source_file
+                        ON kb_documents(source_file_id)
+                        WHERE source_file_id IS NOT NULL;
+                    END IF;
+                END IF;
+            END $$;
+        """))
+
+        # files: indexes for library queries
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_files_owner_scope
+            ON files(visibility_scope, owner_user_id)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_files_lifecycle
+            ON files(lifecycle_status)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_files_folder
+            ON files(folder_id) WHERE folder_id IS NOT NULL
+        """))
+
+        # kb_documents: indexes for library queries
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_kb_docs_owner_scope
+            ON kb_documents(visibility_scope, owner_user_id)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_kb_docs_searchable
+            ON kb_documents(is_searchable)
+        """))
 
         conn.commit()
 

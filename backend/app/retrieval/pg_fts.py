@@ -71,11 +71,25 @@ def ensure_pg_schema() -> bool:
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tsv ON {table_name} USING GIN(chunk_tsv);
     """
 
+    # PR1-library: add unified library columns (idempotent)
+    library_cols_sql = f"""
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS visibility_scope TEXT DEFAULT 'user';
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS file_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS folder_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_status TEXT DEFAULT 'active';
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN DEFAULT FALSE;
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_owner_scope ON {table_name}(visibility_scope, owner_user_id);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_lifecycle ON {table_name}(lifecycle_status);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_file ON {table_name}(file_id) WHERE file_id IS NOT NULL;
+    """
+
     try:
         with _connect() as conn:
             conn.autocommit = True
             with conn.cursor() as cur:
                 cur.execute(schema_sql)
+                cur.execute(library_cols_sql)
         return True
     except Exception:
         return False
@@ -124,10 +138,12 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
     sql = f"""
     INSERT INTO {table_name} (
       chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
-      page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at
+      page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
+      visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
     ) VALUES (
       %(chunk_id)s, %(source_scope)s, %(run_id)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
-      %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(chunk_text)s), now(), now()
+      %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(chunk_text)s), now(), now(),
+      %(visibility_scope)s, %(owner_user_id)s, %(file_id)s, %(folder_id)s, %(lifecycle_status)s, %(is_searchable)s
     )
     ON CONFLICT(chunk_id) DO UPDATE SET
       source_scope = EXCLUDED.source_scope,
@@ -139,6 +155,12 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
       paragraph_id = EXCLUDED.paragraph_id,
       chunk_text = EXCLUDED.chunk_text,
       chunk_tsv = to_tsvector('simple', EXCLUDED.chunk_text),
+      visibility_scope = EXCLUDED.visibility_scope,
+      owner_user_id = EXCLUDED.owner_user_id,
+      file_id = EXCLUDED.file_id,
+      folder_id = EXCLUDED.folder_id,
+      lifecycle_status = EXCLUDED.lifecycle_status,
+      is_searchable = EXCLUDED.is_searchable,
       updated_at = now()
     """
 
@@ -160,6 +182,12 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
                 "page_no": int(item.get("page_no")) if item.get("page_no") is not None else None,
                 "paragraph_id": str(item.get("paragraph_id") or "").strip() or None,
                 "chunk_text": text[:6000],
+                "visibility_scope": str(item.get("visibility_scope") or "user"),
+                "owner_user_id": item.get("owner_user_id") or None,
+                "file_id": item.get("file_id") or None,
+                "folder_id": item.get("folder_id") or None,
+                "lifecycle_status": str(item.get("lifecycle_status") or "active"),
+                "is_searchable": bool(item.get("is_searchable", False)),
             }
         )
 

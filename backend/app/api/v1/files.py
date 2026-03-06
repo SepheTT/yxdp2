@@ -37,8 +37,10 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user
         execute(
             conn,
             """
-            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, uploaded_by, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
+                              uploaded_by, created_at,
+                              visibility_scope, owner_user_id, source_channel, lifecycle_status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 file_id,
@@ -48,6 +50,10 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user
                 len(content),
                 user_id,
                 utc_now_iso(),
+                "user",
+                user_id,
+                "legacy",
+                "active",
             ),
         )
         file_ids.append(file_id)

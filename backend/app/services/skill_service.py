@@ -399,8 +399,9 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tu
     execute(
         conn,
         """
-        INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at,
+                          visibility_scope, owner_user_id, source_channel, lifecycle_status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             file_id,
@@ -409,6 +410,10 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tu
             hashlib.sha256(raw).hexdigest(),
             len(raw),
             utc_now_iso(),
+            "system",
+            "system",
+            "system_seed",
+            "active",
         ),
     )
     return file_id, str(stored_path)

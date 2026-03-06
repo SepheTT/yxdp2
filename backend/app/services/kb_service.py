@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -13,6 +14,33 @@ from app.parsing.chunker import chunk_pages, chunk_text
 from app.parsing.docling_parser import ParseResult, parse_document
 from app.retrieval.pg_qdrant_stack import index_kb_chunks
 from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks_fts
+
+
+def _decompose_parse_status(compound: str) -> tuple[str, list[str]]:
+    """Decompose compound parse_status into (normalized_status, sources_list).
+
+    Examples:
+        'success_docling' -> ('success', ['docling'])
+        'success_docling_ocrmypdf' -> ('success', ['docling', 'ocrmypdf'])
+        'success_placeholder' -> ('success', [])
+        'success_paddle_ocr' -> ('success', ['paddleocr'])
+        'pending' -> ('pending', [])
+    """
+    if not compound:
+        return ("pending", [])
+    compound = compound.strip().lower()
+    if compound in ("pending", "running", "failed"):
+        return (compound, [])
+    if not compound.startswith("success"):
+        return (compound, [])
+    if compound == "success":
+        return ("success", [])
+    suffix = compound[len("success_"):]
+    if not suffix or suffix == "placeholder":
+        return ("success", [])
+    suffix = suffix.replace("paddle_ocr", "paddleocr")
+    sources = [s for s in suffix.split("_") if s]
+    return ("success", sources)
 
 
 def _fts_query(query: str) -> str:
@@ -38,6 +66,10 @@ def _replace_kb_chunk_rows(
     doc_title: str,
     doc_version: str,
     chunks: list[dict],
+    visibility_scope: str = "user",
+    owner_user_id: Optional[str] = None,
+    file_id: Optional[str] = None,
+    folder_id: Optional[str] = None,
 ) -> None:
     execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
 
@@ -75,6 +107,12 @@ def _replace_kb_chunk_rows(
                 "page_no": chunk.get("page_no"),
                 "paragraph_id": chunk.get("paragraph_id"),
                 "text": text,
+                "visibility_scope": visibility_scope,
+                "owner_user_id": owner_user_id,
+                "file_id": file_id,
+                "folder_id": folder_id,
+                "lifecycle_status": "active",
+                "is_searchable": True,
             }
         )
 
@@ -104,11 +142,23 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
 def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optional[ParseResult] = None) -> int:
     doc_row = fetch_one(
         conn,
-        "SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version FROM kb_documents WHERE doc_id = %s",
+        """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
+                  visibility_scope, owner_user_id, source_file_id
+           FROM kb_documents WHERE doc_id = %s""",
         (doc_id,),
     )
     doc_title = str((doc_row or {}).get("doc_title") or "unknown")
     doc_version = str((doc_row or {}).get("doc_version") or "uploaded")
+
+    # Resolve ownership for retrieval_chunks metadata
+    vis_scope = str((doc_row or {}).get("visibility_scope") or "user")
+    owner_uid = (doc_row or {}).get("owner_user_id")
+    source_fid = (doc_row or {}).get("source_file_id")
+    # Resolve folder_id from files table if available
+    folder_id = None
+    if source_fid:
+        file_row = fetch_one(conn, "SELECT folder_id FROM files WHERE file_id = %s", (source_fid,))
+        folder_id = (file_row or {}).get("folder_id")
 
     result = parsed or parse_document(Path(stored_path))
     chunks = _build_document_chunks(doc_id, result)
@@ -129,6 +179,10 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         doc_title=doc_title,
         doc_version=doc_version,
         chunks=chunks,
+        visibility_scope=vis_scope,
+        owner_user_id=owner_uid,
+        file_id=source_fid,
+        folder_id=folder_id,
     )
 
     # PR7: Build Tri-Graph if LinearRAG is enabled (SAVEPOINT-isolated)
@@ -144,19 +198,25 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
             logger.warning("Trigraph build failed for %s: %s", doc_id, exc)
 
     index_status = "success"
+    # Decompose compound parse_status (e.g. 'success_docling_ocrmypdf')
+    # into normalized parse_status + parse_sources_json
+    normalized_status, parse_sources = _decompose_parse_status(result.parse_status)
     execute(
         conn,
         """
         UPDATE kb_documents
         SET parse_status = %s,
+            parse_sources_json = %s,
             total_pages = %s,
             ocr_pages = %s,
             parse_failed_pages = %s,
-            index_status = %s
+            index_status = %s,
+            is_searchable = TRUE
         WHERE doc_id = %s
         """,
         (
-            result.parse_status,
+            normalized_status,
+            json.dumps(parse_sources),
             result.total_pages,
             result.ocr_pages,
             0,
@@ -176,7 +236,11 @@ def create_kb_document(
     version_label: Optional[str],
     effective_date: Optional[str],
 ) -> str:
-    file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = %s", (file_id,))
+    file_row = fetch_one(
+        conn,
+        "SELECT file_id, stored_path, visibility_scope, owner_user_id, source_channel FROM files WHERE file_id = %s",
+        (file_id,),
+    )
     if not file_row:
         raise ValueError("file_id not found")
 
@@ -189,8 +253,9 @@ def create_kb_document(
         INSERT INTO kb_documents(
           doc_id, doc_title, doc_type, version_label, effective_date,
           source_file_id, upload_status, parse_status, index_status,
-          total_pages, ocr_pages, parse_failed_pages, quality_score, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
+          visibility_scope, owner_user_id, source_channel, is_searchable
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             doc_id,
@@ -207,6 +272,10 @@ def create_kb_document(
             0,
             0.9,
             utc_now_iso(),
+            file_row.get("visibility_scope") or "user",
+            file_row.get("owner_user_id"),
+            file_row.get("source_channel") or "legacy",
+            False,
         ),
     )
     _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
@@ -229,7 +298,11 @@ def create_kb_document_async(
     The document is inserted with parse_status='pending' — the worker handles
     parse → chunk → index so the upload request returns immediately.
     """
-    file_row = fetch_one(conn, "SELECT file_id, stored_path FROM files WHERE file_id = %s", (file_id,))
+    file_row = fetch_one(
+        conn,
+        "SELECT file_id, stored_path, visibility_scope, owner_user_id, source_channel FROM files WHERE file_id = %s",
+        (file_id,),
+    )
     if not file_row:
         raise ValueError("file_id not found")
 
@@ -240,8 +313,9 @@ def create_kb_document_async(
         INSERT INTO kb_documents(
           doc_id, doc_title, doc_type, version_label, effective_date,
           source_file_id, upload_status, parse_status, index_status,
-          total_pages, ocr_pages, parse_failed_pages, quality_score, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
+          visibility_scope, owner_user_id, source_channel, is_searchable
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             doc_id,
@@ -258,6 +332,10 @@ def create_kb_document_async(
             0,
             0.0,
             utc_now_iso(),
+            file_row.get("visibility_scope") or "user",
+            file_row.get("owner_user_id"),
+            file_row.get("source_channel") or "legacy",
+            False,
         ),
     )
     conn.commit()
