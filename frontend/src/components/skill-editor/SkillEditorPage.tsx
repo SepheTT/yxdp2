@@ -23,6 +23,7 @@ import SchemaEditor from "./SchemaEditor";
 import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
+import FileBindingsPanel from "./FileBindingsPanel";
 import { Loader2 } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -226,11 +227,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <TabsTrigger value="prompt">Prompt</TabsTrigger>
                 <TabsTrigger value="fields">输入字段</TabsTrigger>
                 <TabsTrigger value="model">模型配置</TabsTrigger>
+                <TabsTrigger value="files">资料</TabsTrigger>
                 {isMedicalStrict && (
-                  <>
-                    <TabsTrigger value="rules">规则</TabsTrigger>
-                    <TabsTrigger value="kb">KB</TabsTrigger>
-                  </>
+                  <TabsTrigger value="rules">规则</TabsTrigger>
                 )}
               </TabsList>
 
@@ -351,30 +350,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 </TabsContent>
               )}
 
-              {/* KB Tab (medical only) */}
-              {isMedicalStrict && (
-                <TabsContent value="kb" className="mt-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-sm">
-                        知识库绑定
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <p className="text-sm text-zinc-500">
-                        KB 绑定管理请访问{" "}
-                        <a
-                          href={`/skills/${skillId}/edit`}
-                          className="text-blue-600 hover:underline"
-                        >
-                          经典编辑器
-                        </a>
-                        ，后续版本将集成到此处。
-                      </p>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              )}
+              {/* Files Tab — file bindings via facade */}
+              <TabsContent value="files" className="mt-4">
+                <FileBindingsPanel
+                  skillId={skillId}
+                  showToast={showToast}
+                />
+              </TabsContent>
             </Tabs>
           </div>
         </div>

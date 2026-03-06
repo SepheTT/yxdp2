@@ -1,0 +1,207 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { listLibraryFiles } from "@/lib/api";
+import type { LibraryFile } from "@/lib/api";
+import { Loader2, Search } from "lucide-react";
+
+type FileBindingPickerProps = {
+  open: boolean;
+  onClose: () => void;
+  onSelect: (file: LibraryFile) => void;
+  /** file_ids already bound — shown as disabled */
+  boundFileIds: Set<string>;
+};
+
+export default function FileBindingPicker({
+  open,
+  onClose,
+  onSelect,
+  boundFileIds,
+}: FileBindingPickerProps) {
+  const [files, setFiles] = useState<LibraryFile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+
+  const loadFiles = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await listLibraryFiles({
+        q: search || undefined,
+        lifecycle_status: "active",
+        page,
+        page_size: 20,
+      });
+      setFiles(res.items);
+      setTotal(res.total);
+    } catch (err) {
+      setFiles([]);
+      setTotal(0);
+      setLoadError(err instanceof Error ? err.message : "加载文件列表失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [search, page]);
+
+  useEffect(() => {
+    if (open) {
+      void loadFiles();
+    }
+  }, [open, loadFiles]);
+
+  // Reset on open
+  useEffect(() => {
+    if (open) {
+      setPage(1);
+      setSearch("");
+      setSearchInput("");
+    }
+  }, [open]);
+
+  function handleSearch() {
+    setPage(1);
+    setSearch(searchInput);
+  }
+
+  const totalPages = Math.ceil(total / 20);
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xl max-h-[80vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>选择资料文件</DialogTitle>
+        </DialogHeader>
+
+        {/* Search */}
+        <div className="flex gap-2 mt-1">
+          <div className="relative flex-1">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
+            <input
+              className="w-full rounded-md border border-zinc-200 pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+              placeholder="搜索文件名..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+            />
+          </div>
+          <Button size="sm" variant="outline" onClick={handleSearch}>
+            搜索
+          </Button>
+        </div>
+
+        {/* File list */}
+        <div className="flex-1 overflow-y-auto mt-2 -mx-1">
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
+            </div>
+          ) : loadError ? (
+            <div className="text-center py-12 space-y-2">
+              <p className="text-sm text-red-500">{loadError}</p>
+              <Button size="sm" variant="outline" onClick={() => void loadFiles()}>
+                重试
+              </Button>
+            </div>
+          ) : files.length === 0 ? (
+            <p className="text-center text-sm text-zinc-400 py-12">
+              {search ? "未找到匹配文件" : "暂无可用文件"}
+            </p>
+          ) : (
+            <div className="space-y-1 px-1">
+              {files.map((file) => {
+                const alreadyBound = boundFileIds.has(file.file_id);
+                const notReady = !file.is_searchable;
+                const disabled = alreadyBound || notReady;
+
+                return (
+                  <button
+                    key={file.file_id}
+                    className={`w-full text-left px-3 py-2.5 rounded-md text-sm transition-colors ${
+                      disabled
+                        ? "opacity-50 cursor-not-allowed bg-zinc-50"
+                        : "hover:bg-zinc-100 cursor-pointer"
+                    }`}
+                    disabled={disabled}
+                    onClick={() => onSelect(file)}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">
+                        {file.original_name}
+                      </span>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {file.visibility_scope === "system" ? (
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                            系统
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                            个人
+                          </Badge>
+                        )}
+                        {alreadyBound && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-green-600 border-green-300">
+                            已绑定
+                          </Badge>
+                        )}
+                        {notReady && !alreadyBound && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-600 border-amber-300">
+                            未就绪
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                    {notReady && !alreadyBound && (
+                      <p className="text-[11px] text-amber-500 mt-0.5">
+                        文件正在处理中，完成索引后可绑定
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between pt-2 border-t border-zinc-100 text-xs text-zinc-500">
+            <span>
+              共 {total} 个文件，第 {page}/{totalPages} 页
+            </span>
+            <div className="flex gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                上一页
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                下一页
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
