@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 
 from app.core.database import execute, fetch_all
+from app.retrieval.linearrag.drug_normalizer import get_canonical_for_entity
 from app.retrieval.linearrag.medical_ner import extract_entities
 
 
@@ -35,6 +36,8 @@ def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
     # 3. Extract entities from all chunks, deduplicate within document
     # Key: (lower(text), type) -> entity_id
     entity_map: dict[tuple[str, str], str] = {}
+    # Key -> canonical_name (DRUG only, None for others)
+    entity_canonical: dict[tuple[str, str], str | None] = {}
     # chunk_id -> list of entity keys
     chunk_entity_keys: dict[str, list[tuple[str, str]]] = {}
 
@@ -50,20 +53,22 @@ def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
             key = (ent.text.lower(), ent.type)
             if key not in entity_map:
                 entity_map[key] = str(uuid.uuid4())
+                entity_canonical[key] = get_canonical_for_entity(ent.text, ent.type)
             keys.append(key)
         chunk_entity_keys[chunk_id] = keys
 
     if not entity_map:
         return {"entities": 0, "contain_edges": 0, "mention_edges": 0}
 
-    # 4. Insert entities
+    # 4. Insert entities (with canonical_name for DRUG entities)
     now_iso = _utc_now()
     for (ent_text, ent_type), entity_id in entity_map.items():
+        canonical = entity_canonical.get((ent_text, ent_type))
         execute(
             conn,
-            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, created_at)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (entity_id, ent_text, ent_type, doc_id, now_iso),
+            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, canonical_name, created_at)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (entity_id, ent_text, ent_type, doc_id, canonical, now_iso),
         )
 
     # 5. Build contain edges: chunk <-> entity

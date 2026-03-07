@@ -334,6 +334,7 @@ trigraph_entities = Table(
     Column("entity_text", Text, nullable=False),
     Column("entity_type", Text, nullable=False),
     Column("doc_id", Text, nullable=False),
+    Column("canonical_name", Text, nullable=True),  # PR13: DRUG canonical form
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_entities_doc", "doc_id"),
 )
@@ -653,6 +654,15 @@ def init_pg_tables() -> None:
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_type_source
             ON trigraph_edges(doc_id, edge_type, source_id)
+        """))
+
+        # PR13: DRUG canonical_name column + index
+        conn.execute(text("""
+            ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS canonical_name TEXT
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_tg_entities_canonical
+            ON trigraph_entities(doc_id, canonical_name) WHERE canonical_name IS NOT NULL
         """))
 
         # MCP: dedup im_user_bindings before adding UNIQUE constraint

@@ -10,6 +10,7 @@ from typing import Any
 
 from app.core.database import fetch_all
 from app.retrieval.linearrag import BACKFILL_EMPTY_SENTINEL
+from app.retrieval.linearrag.drug_normalizer import extract_drug_aliases_from_query, normalize_query_drug_terms
 from app.retrieval.linearrag.medical_ner import extract_entities
 
 logger = logging.getLogger(__name__)
@@ -35,9 +36,22 @@ def activate_entities(
     if not query or not query.strip() or not doc_ids:
         return {}, None
 
-    # Step 1: NER on query
+    # Step 1: NER on query + DRUG canonicalization
     query_entities = extract_entities(query)
     query_terms = list({ent.text.lower() for ent in query_entities})
+    # Add canonical DRUG names for NER-extracted entities
+    canonical_terms = normalize_query_drug_terms(query_entities)
+    for ct in canonical_terms:
+        ct_lower = ct.lower()
+        if ct_lower not in set(query_terms):
+            query_terms.append(ct_lower)
+    # Alias-map fallback: scan raw query for drug aliases NER missed
+    # (e.g. brand names 诺欣妥, 格华止, English names aspirin)
+    alias_canonical = extract_drug_aliases_from_query(query)
+    for ac in alias_canonical:
+        ac_lower = ac.lower()
+        if ac_lower not in set(query_terms):
+            query_terms.append(ac_lower)
     if not query_terms:
         # Use raw query tokens as fallback
         query_terms = [query.strip().lower()]
@@ -45,15 +59,16 @@ def activate_entities(
     # Build doc_ids placeholder
     placeholders = ",".join(["%s"] * len(doc_ids))
 
-    # Step 2: Exact match
+    # Step 2: Exact match (on entity_text AND canonical_name)
     activated: dict[str, float] = {}
     for term in query_terms:
         rows = fetch_all(
             conn,
             f"""SELECT entity_id, entity_text, entity_type
                 FROM trigraph_entities
-                WHERE doc_id IN ({placeholders}) AND lower(entity_text) = %s""",
-            (*doc_ids, term),
+                WHERE doc_id IN ({placeholders})
+                  AND (lower(entity_text) = %s OR lower(canonical_name) = %s)""",
+            (*doc_ids, term, term),
         )
         for row in rows:
             eid = str(row["entity_id"])
@@ -67,8 +82,9 @@ def activate_entities(
                 conn,
                 f"""SELECT entity_id, entity_text, entity_type
                     FROM trigraph_entities
-                    WHERE doc_id IN ({placeholders}) AND lower(entity_text) LIKE %s""",
-                (*doc_ids, like_pattern),
+                    WHERE doc_id IN ({placeholders})
+                      AND (lower(entity_text) LIKE %s OR lower(canonical_name) LIKE %s)""",
+                (*doc_ids, like_pattern, like_pattern),
             )
             for row in rows:
                 eid = str(row["entity_id"])

@@ -18,6 +18,10 @@ def _mock_conn_cm(conn: MagicMock | None = None) -> MagicMock:
     return ctx
 
 
+# PR13: Query that passes the router gate (has DRUG entity + relation keyword)
+_ROUTER_PASSTHROUGH_QUERY = "阿司匹林的禁忌"
+
+
 class TestRuleBasedNER(unittest.TestCase):
     """T-L1: _rule_based_ner extracts drugs/diseases/lab items."""
 
@@ -238,7 +242,7 @@ class TestFallbackScenarios(unittest.TestCase):
 
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
-            hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "no_activated_entities")
             mock_hybrid.assert_called_once()
 
@@ -249,7 +253,7 @@ class TestFallbackScenarios(unittest.TestCase):
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[]):
-            hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "empty_passages")
             mock_hybrid.assert_called_once()
 
@@ -259,7 +263,7 @@ class TestFallbackScenarios(unittest.TestCase):
 
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
-            hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_error")
             mock_hybrid.assert_called_once()
 
@@ -364,7 +368,7 @@ class TestOutputFieldCompatibility(unittest.TestCase):
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[mock_hit]):
-            hits, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertIsNone(meta["fallback_reason"])
             self.assertEqual(len(hits), 1)
             for field in self.REQUIRED_FIELDS:
@@ -448,7 +452,7 @@ class TestWithMetaAllReasons(unittest.TestCase):
 
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
-            _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            _, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "no_activated_entities")
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
@@ -457,7 +461,7 @@ class TestWithMetaAllReasons(unittest.TestCase):
 
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, "timeout")):
-            _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            _, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_timeout")
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
@@ -466,7 +470,7 @@ class TestWithMetaAllReasons(unittest.TestCase):
 
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
-            _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            _, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_error")
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
@@ -476,7 +480,7 @@ class TestWithMetaAllReasons(unittest.TestCase):
         with patch("app.core.database.get_conn", return_value=_mock_conn_cm()), \
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({"e1": 1.0}, None)), \
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[]):
-            _, meta = search_kb_linearrag_with_meta(query="test", doc_ids=["d1"])
+            _, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "empty_passages")
 
 

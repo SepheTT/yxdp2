@@ -1,0 +1,302 @@
+# DRUG alias -> canonical (Chinese generic name) mapping.
+# Format: alias|canonical
+# One mapping per line. Lines starting with # are comments.
+# Canonical form is always the Chinese generic name (INN Chinese).
+#
+# Sources: National Essential Drug List + common brand names + English INN names.
+
+# --- Aspirin ---
+aspirin|阿司匹林
+拜阿司匹灵|阿司匹林
+阿司匹林片|阿司匹林
+阿司匹林肠溶片|阿司匹林
+阿斯匹林|阿司匹林
+乙酰水杨酸|阿司匹林
+
+# --- Clopidogrel ---
+clopidogrel|氯吡格雷
+波立维|氯吡格雷
+泰嘉|氯吡格雷
+帅信|氯吡格雷
+硫酸氢氯吡格雷|氯吡格雷
+
+# --- Ticagrelor ---
+ticagrelor|替格瑞洛
+倍林达|替格瑞洛
+
+# --- Warfarin ---
+warfarin|华法林
+华法林钠|华法林
+
+# --- Rivaroxaban ---
+rivaroxaban|利伐沙班
+拜瑞妥|利伐沙班
+
+# --- Dabigatran ---
+dabigatran|达比加群
+泰毕全|达比加群
+达比加群酯|达比加群
+
+# --- Apixaban ---
+apixaban|阿哌沙班
+艾乐妥|阿哌沙班
+
+# --- Heparin ---
+heparin|肝素
+普通肝素|肝素
+肝素钠|肝素
+肝素钙|肝素
+
+# --- Enoxaparin ---
+enoxaparin|依诺肝素
+克赛|依诺肝素
+依诺肝素钠|依诺肝素
+
+# --- Atorvastatin ---
+atorvastatin|阿托伐他汀
+立普妥|阿托伐他汀
+阿乐|阿托伐他汀
+尤佳|阿托伐他汀
+阿托伐他汀钙|阿托伐他汀
+
+# --- Rosuvastatin ---
+rosuvastatin|瑞舒伐他汀
+可定|瑞舒伐他汀
+瑞旨|瑞舒伐他汀
+瑞舒伐他汀钙|瑞舒伐他汀
+
+# --- Simvastatin ---
+simvastatin|辛伐他汀
+舒降之|辛伐他汀
+
+# --- Pravastatin ---
+pravastatin|普伐他汀
+
+# --- Fluvastatin ---
+fluvastatin|氟伐他汀
+来适可|氟伐他汀
+
+# --- Ezetimibe ---
+ezetimibe|依折麦布
+益适纯|依折麦布
+
+# --- Amlodipine ---
+amlodipine|氨氯地平
+络活喜|氨氯地平
+氨氯地平片|氨氯地平
+苯磺酸氨氯地平|氨氯地平
+
+# --- Nifedipine ---
+nifedipine|硝苯地平
+拜新同|硝苯地平
+
+# --- Felodipine ---
+felodipine|非洛地平
+波依定|非洛地平
+
+# --- Metoprolol ---
+metoprolol|美托洛尔
+倍他乐克|美托洛尔
+琥珀酸美托洛尔|美托洛尔
+酒石酸美托洛尔|美托洛尔
+
+# --- Bisoprolol ---
+bisoprolol|比索洛尔
+康忻|比索洛尔
+
+# --- Carvedilol ---
+carvedilol|卡维地洛
+达利全|卡维地洛
+
+# --- Atenolol ---
+atenolol|阿替洛尔
+
+# --- Propranolol ---
+propranolol|普萘洛尔
+心得安|普萘洛尔
+
+# --- Valsartan ---
+valsartan|缬沙坦
+代文|缬沙坦
+
+# --- Irbesartan ---
+irbesartan|厄贝沙坦
+安博维|厄贝沙坦
+
+# --- Losartan ---
+losartan|氯沙坦
+科素亚|氯沙坦
+氯沙坦钾|氯沙坦
+
+# --- Candesartan ---
+candesartan|坎地沙坦
+必洛斯|坎地沙坦
+
+# --- Telmisartan ---
+telmisartan|替米沙坦
+美卡素|替米沙坦
+
+# --- Sacubitril/Valsartan ---
+sacubitril|沙库巴曲缬沙坦
+诺欣妥|沙库巴曲缬沙坦
+
+# --- ACE inhibitors ---
+captopril|卡托普利
+开博通|卡托普利
+enalapril|依那普利
+benazepril|贝那普利
+洛汀新|贝那普利
+perindopril|培哚普利
+雅施达|培哚普利
+ramipril|雷米普利
+
+# --- Diuretics ---
+furosemide|呋塞米
+速尿|呋塞米
+hydrochlorothiazide|氢氯噻嗪
+spironolactone|螺内酯
+安体舒通|螺内酯
+eplerenone|依普利酮
+
+# --- Cardiac ---
+digoxin|地高辛
+amiodarone|胺碘酮
+可达龙|胺碘酮
+nitroglycerin|硝酸甘油
+
+# --- Antidiabetics ---
+metformin|二甲双胍
+格华止|二甲双胍
+盐酸二甲双胍|二甲双胍
+glimepiride|格列美脲
+亚莫利|格列美脲
+gliclazide|格列齐特
+达美康|格列齐特
+sitagliptin|西格列汀
+捷诺维|西格列汀
+dapagliflozin|达格列净
+安达唐|达格列净
+empagliflozin|恩格列净
+欧唐静|恩格列净
+liraglutide|利拉鲁肽
+诺和力|利拉鲁肽
+semaglutide|司美格鲁肽
+诺和泰|司美格鲁肽
+acarbose|阿卡波糖
+拜唐苹|阿卡波糖
+insulin|胰岛素
+诺和灵|胰岛素
+诺和锐|门冬胰岛素
+来得时|甘精胰岛素
+glargine|甘精胰岛素
+insulin glargine|甘精胰岛素
+insulin aspart|门冬胰岛素
+
+# --- PPI / GI ---
+omeprazole|奥美拉唑
+洛赛克|奥美拉唑
+lansoprazole|兰索拉唑
+pantoprazole|泮托拉唑
+rabeprazole|雷贝拉唑
+esomeprazole|艾司奥美拉唑
+耐信|艾司奥美拉唑
+nexium|艾司奥美拉唑
+famotidine|法莫替丁
+domperidone|多潘立酮
+吗丁啉|多潘立酮
+mosapride|莫沙必利
+
+# --- Antibiotics ---
+amoxicillin|阿莫西林
+阿莫仙|阿莫西林
+ceftriaxone|头孢曲松
+罗氏芬|头孢曲松
+azithromycin|阿奇霉素
+希舒美|阿奇霉素
+levofloxacin|左氧氟沙星
+可乐必妥|左氧氟沙星
+moxifloxacin|莫西沙星
+拜复乐|莫西沙星
+vancomycin|万古霉素
+稳可信|万古霉素
+linezolid|利奈唑胺
+斯沃|利奈唑胺
+metronidazole|甲硝唑
+meropenem|美罗培南
+imipenem|亚胺培南
+泰能|亚胺培南
+
+# --- NSAIDs / Analgesics ---
+ibuprofen|布洛芬
+芬必得|布洛芬
+acetaminophen|对乙酰氨基酚
+paracetamol|对乙酰氨基酚
+泰诺林|对乙酰氨基酚
+diclofenac|双氯芬酸
+扶他林|双氯芬酸
+celecoxib|塞来昔布
+西乐葆|塞来昔布
+indomethacin|吲哚美辛
+morphine|吗啡
+fentanyl|芬太尼
+tramadol|曲马多
+
+# --- Corticosteroids ---
+prednisone|泼尼松
+prednisolone|泼尼松龙
+methylprednisolone|甲泼尼龙
+美卓乐|甲泼尼龙
+dexamethasone|地塞米松
+
+# --- Immunosuppressants ---
+tacrolimus|他克莫司
+普乐可复|他克莫司
+cyclosporine|环孢素
+methotrexate|甲氨蝶呤
+hydroxychloroquine|羟氯喹
+纷乐|羟氯喹
+
+# --- CNS ---
+fluoxetine|氟西汀
+百忧解|氟西汀
+sertraline|舍曲林
+左洛复|舍曲林
+paroxetine|帕罗西汀
+赛乐特|帕罗西汀
+venlafaxine|文拉法辛
+怡诺思|文拉法辛
+mirtazapine|米氮平
+瑞美隆|米氮平
+olanzapine|奥氮平
+再普乐|奥氮平
+risperidone|利培酮
+维思通|利培酮
+quetiapine|喹硫平
+思瑞康|喹硫平
+valproic acid|丙戊酸
+valproate|丙戊酸
+丙戊酸钠|丙戊酸
+德巴金|丙戊酸
+carbamazepine|卡马西平
+levetiracetam|左乙拉西坦
+开浦兰|左乙拉西坦
+gabapentin|加巴喷丁
+pregabalin|普瑞巴林
+乐瑞卡|普瑞巴林
+zolpidem|唑吡坦
+思诺思|唑吡坦
+donepezil|多奈哌齐
+安理申|多奈哌齐
+
+# --- Other ---
+allopurinol|别嘌醇
+febuxostat|非布司他
+colchicine|秋水仙碱
+sildenafil|西地那非
+万艾可|西地那非
+tamsulosin|坦索罗辛
+哈乐|坦索罗辛
+finasteride|非那雄胺
+保列治|非那雄胺
+fluconazole|氟康唑
+大扶康|氟康唑

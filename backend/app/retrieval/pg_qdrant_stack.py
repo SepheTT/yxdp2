@@ -154,13 +154,23 @@ def search_kb_linearrag_with_meta(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """LinearRAG KB retrieval with metadata. Self-managed connection.
 
-    Returns: (hits, meta) where meta = {"fallback_reason": str | None}
+    Returns: (hits, meta) where meta = {"fallback_reason": str | None, "router_decision": ...}
     """
     from app.retrieval.linearrag.entity_activation import activate_entities
+    from app.retrieval.linearrag.medical_ner import extract_entities
     from app.retrieval.linearrag.passage_retrieval import retrieve_passages
+    from app.retrieval.linearrag.query_router import should_use_linearrag
 
     if not doc_ids:
         return [], {"fallback_reason": "no_doc_ids"}
+
+    # Query router gate: only activate LinearRAG for pharma-relation queries
+    query_entities = extract_entities(query)
+    router_decision = should_use_linearrag(query, query_entities)
+    if not router_decision.use_linearrag:
+        return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {
+            "fallback_reason": f"router_rejected:{router_decision.reason}",
+        }
 
     from app.core.database import get_conn
 
