@@ -20,6 +20,7 @@ import type {
 import {
   deleteLibraryFile,
   getFileReferences,
+  getUserId,
   listLibraryFolders,
   patchLibraryFile,
   reprocessLibraryFile,
@@ -187,6 +188,15 @@ export default function FileDetailPanel({
         </Descriptions.Item>
         <Descriptions.Item label="所有者">{file.owner_user_id}</Descriptions.Item>
         <Descriptions.Item label="文件夹">{folderName}</Descriptions.Item>
+        <Descriptions.Item label="文档类型">
+          {file.doc_type === "paper" ? (
+            <Tag color="purple">医疗文献</Tag>
+          ) : file.doc_type ? (
+            <Tag>{file.doc_type}</Tag>
+          ) : (
+            "-"
+          )}
+        </Descriptions.Item>
         <Descriptions.Item label="生命周期">
           <Tag color={statusColor(file.lifecycle_status)}>{file.lifecycle_status}</Tag>
         </Descriptions.Item>
@@ -221,8 +231,8 @@ export default function FileDetailPanel({
         )}
       </div>
 
-      {/* Actions */}
-      <div className="file-detail-section">
+      {/* Actions — only shown for writable files (system=admin, user=owner) */}
+      {(file.visibility_scope === "system" || file.owner_user_id === getUserId()) && <div className="file-detail-section">
         <div className="file-detail-section-title">操作</div>
         <Space direction="vertical" size={8} style={{ width: "100%" }}>
           {/* Rename */}
@@ -267,7 +277,20 @@ export default function FileDetailPanel({
                 onChange={(v) => setTargetFolder(v ?? null)}
                 options={[
                   { label: "根目录", value: null as unknown as string },
-                  ...folders.map((f) => ({ label: f.folder_name, value: f.folder_id })),
+                  ...folders
+                    .filter((f) => f.visibility_scope === file.visibility_scope)
+                    .filter((f) => f.visibility_scope !== "user" || f.owner_user_id === getUserId())
+                    .map((f) => {
+                      // Build path label: parent / name
+                      const parts: string[] = [f.folder_name];
+                      let pid = f.parent_folder_id;
+                      while (pid) {
+                        const parent = folders.find((p) => p.folder_id === pid);
+                        if (parent) { parts.unshift(parent.folder_name); pid = parent.parent_folder_id; }
+                        else break;
+                      }
+                      return { label: parts.join(" / "), value: f.folder_id };
+                    }),
                 ]}
               />
               <Button
@@ -345,7 +368,7 @@ export default function FileDetailPanel({
             </Popconfirm>
           )}
         </Space>
-      </div>
+      </div>}
     </div>
   );
 }

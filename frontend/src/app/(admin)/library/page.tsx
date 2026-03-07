@@ -1,18 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Drawer } from "antd";
+import { Button, Drawer } from "antd";
+import { UploadOutlined } from "@ant-design/icons";
 import FolderTree from "@/components/library/FolderTree";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
+import UploadDialog from "@/components/library/UploadDialog";
 import type { LibraryFile } from "@/lib/api";
+import { getUserId } from "@/lib/api";
 import "./library.css";
 
 export default function LibraryPage() {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [selectedScope, setSelectedScope] = useState<string | null>(null);
+  const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
   const [selectedFile, setSelectedFile] = useState<LibraryFile | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   // Mobile breakpoint detection via proper effect + listener
   const [isMobile, setIsMobile] = useState(false);
@@ -26,9 +31,10 @@ export default function LibraryPage() {
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
-  function handleFolderSelect(folderId: string | null, scope: string | null) {
+  function handleFolderSelect(folderId: string | null, scope: string | null, ownerUserId?: string) {
     setSelectedFolderId(folderId);
     setSelectedScope(scope);
+    setSelectedFolderOwner(ownerUserId);
     setSelectedFile(null);
   }
 
@@ -38,10 +44,20 @@ export default function LibraryPage() {
 
   function handleFileChanged() {
     setRefreshKey((k) => k + 1);
-    // Re-select the same file to refresh its data
-    // The file will be refreshed from the table
     setSelectedFile(null);
   }
+
+  // Upload is enabled when a scope or folder is selected,
+  // but not for foreign personal folders (user scope where owner != current user)
+  const currentUserId = getUserId();
+  const isForeignUserFolder = !!selectedFolderId
+    && selectedScope === "user"
+    && selectedFolderOwner !== undefined
+    && selectedFolderOwner !== currentUserId;
+  const canUpload = (selectedScope === "system" || selectedScope === "user" || !!selectedFolderId)
+    && !isForeignUserFolder;
+  const uploadScope: "system" | "user" =
+    selectedScope === "system" ? "system" : "user";
 
   const detailPanel = selectedFile ? (
     <FileDetailPanel
@@ -69,6 +85,17 @@ export default function LibraryPage() {
 
       {/* Center: File table */}
       <main className="library-main">
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+          <Button
+            type="primary"
+            icon={<UploadOutlined />}
+            disabled={!canUpload}
+            onClick={() => setUploadOpen(true)}
+            title={canUpload ? "上传文件" : "请先选择系统文件或个人文件"}
+          >
+            上传
+          </Button>
+        </div>
         <FileTable
           folderId={selectedFolderId}
           scope={selectedScope}
@@ -99,6 +126,17 @@ export default function LibraryPage() {
       ) : (
         <aside className="library-detail">{detailPanel}</aside>
       )}
+
+      {/* Upload dialog */}
+      <UploadDialog
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onUploadComplete={() => {
+          setRefreshKey((k) => k + 1);
+        }}
+        targetScope={uploadScope}
+        targetFolderId={selectedFolderId}
+      />
     </div>
   );
 }

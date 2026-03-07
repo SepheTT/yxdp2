@@ -55,6 +55,7 @@ export default function FileTable({
   const [searchText, setSearchText] = useState("");
   const [lifecycleFilter, setLifecycleFilter] = useState<string | undefined>(undefined);
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
+  const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
   const [messageApi, contextHolder] = message.useMessage();
 
   const loadFiles = useCallback(async () => {
@@ -79,6 +80,9 @@ export default function FileTable({
       if (indexFilter) {
         query.index_status = indexFilter;
       }
+      if (docTypeFilter) {
+        query.doc_type = docTypeFilter;
+      }
       const res = await listLibraryFiles(query);
       setFiles(res.items);
       setTotal(res.total);
@@ -87,7 +91,7 @@ export default function FileTable({
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, folderId, scope, searchText, lifecycleFilter, indexFilter, messageApi, refreshKey]);
+  }, [page, pageSize, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, messageApi, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -96,7 +100,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [folderId, scope, searchText, lifecycleFilter, indexFilter]);
+  }, [folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter]);
 
   const columns: ColumnsType<LibraryFile> = useMemo(
     () => [
@@ -113,6 +117,17 @@ export default function FileTable({
             )}
           </span>
         ),
+      },
+      {
+        title: "类型",
+        dataIndex: "doc_type",
+        key: "doc_type",
+        width: 80,
+        render: (v: string | null) => {
+          if (v === "paper") return <Tag color="purple" style={{ fontSize: 11 }}>医疗文献</Tag>;
+          if (v === "other") return <Tag style={{ fontSize: 11 }}>通用</Tag>;
+          return <Tag style={{ fontSize: 11 }}>{v || "-"}</Tag>;
+        },
       },
       {
         title: "大小",
@@ -184,6 +199,18 @@ export default function FileTable({
             { label: "成功", value: "success" },
             { label: "待处理", value: "pending" },
             { label: "失败", value: "failed" },
+          ]}
+        />
+        <Select
+          size="small"
+          placeholder="文档类型"
+          allowClear
+          value={docTypeFilter}
+          onChange={(v) => setDocTypeFilter(v)}
+          style={{ width: 110 }}
+          options={[
+            { label: "通用", value: "other" },
+            { label: "医疗文献", value: "paper" },
           ]}
         />
         <Button size="small" onClick={() => void loadFiles()}>

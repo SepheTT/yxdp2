@@ -696,6 +696,9 @@ def init_pg_tables() -> None:
             END $$;
         """))
 
+        # NOTE: Library upload unification block (folder dedup + unique indexes)
+        # moved after PR1 column migrations below — requires files.folder_id etc.
+
         # SKILL.md unification: extra_meta_json for author/license
         conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS extra_meta_json TEXT"))
 
@@ -735,6 +738,126 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:
             conn.execute(text(col_sql))
+
+        # File dedup indexes (split by scope) — must run AFTER columns above exist
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_files_dedup_system
+            ON files(file_sha256, lifecycle_status)
+            WHERE visibility_scope = 'system'
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_files_dedup_user
+            ON files(file_sha256, owner_user_id, lifecycle_status)
+            WHERE visibility_scope = 'user'
+        """))
+
+        # ── Library upload unification: folder dedup + unique indexes ──
+        # (Moved here — requires files.folder_id and library_folders columns from above)
+        # Normalize system folder owner_user_id to 'system' (was admin user_id)
+        conn.execute(text("""
+            UPDATE library_folders
+            SET owner_user_id = 'system'
+            WHERE visibility_scope = 'system'
+              AND owner_user_id IS DISTINCT FROM 'system'
+              AND deleted_at IS NULL
+        """))
+
+        # Preflight: deduplicate existing folders (bottom-up iterative)
+        conn.execute(text("""
+            DO $$
+            DECLARE
+                merged_count INT := 1;
+            BEGIN
+                WHILE merged_count > 0 LOOP
+                    -- System scope dedup
+                    WITH dupes AS (
+                        SELECT folder_id, folder_name, COALESCE(parent_folder_id, '') AS pkey,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY COALESCE(parent_folder_id, ''), folder_name
+                                   ORDER BY created_at, folder_id
+                               ) AS rn
+                        FROM library_folders
+                        WHERE visibility_scope = 'system' AND deleted_at IS NULL
+                    ),
+                    keepers AS (
+                        SELECT pkey, folder_name, folder_id AS keep_id
+                        FROM dupes WHERE rn = 1
+                    ),
+                    losers AS (
+                        SELECT d.folder_id AS lose_id, k.keep_id
+                        FROM dupes d
+                        JOIN keepers k ON d.pkey = k.pkey AND d.folder_name = k.folder_name
+                        WHERE d.rn > 1
+                    ),
+                    repoint_files AS (
+                        UPDATE files SET folder_id = l.keep_id
+                        FROM losers l WHERE files.folder_id = l.lose_id
+                    ),
+                    repoint_children AS (
+                        UPDATE library_folders SET parent_folder_id = l.keep_id
+                        FROM losers l WHERE library_folders.parent_folder_id = l.lose_id
+                    ),
+                    soft_delete AS (
+                        UPDATE library_folders SET deleted_at = now()::text
+                        FROM losers l WHERE library_folders.folder_id = l.lose_id
+                        RETURNING 1
+                    )
+                    SELECT COUNT(*) INTO merged_count FROM soft_delete;
+
+                    -- User scope dedup
+                    IF merged_count = 0 THEN
+                        WITH dupes AS (
+                            SELECT folder_id, folder_name, owner_user_id,
+                                   COALESCE(parent_folder_id, '') AS pkey,
+                                   ROW_NUMBER() OVER (
+                                       PARTITION BY COALESCE(parent_folder_id, ''), folder_name, owner_user_id
+                                       ORDER BY created_at, folder_id
+                                   ) AS rn
+                            FROM library_folders
+                            WHERE visibility_scope = 'user' AND deleted_at IS NULL
+                        ),
+                        keepers AS (
+                            SELECT pkey, folder_name, owner_user_id, folder_id AS keep_id
+                            FROM dupes WHERE rn = 1
+                        ),
+                        losers AS (
+                            SELECT d.folder_id AS lose_id, k.keep_id
+                            FROM dupes d
+                            JOIN keepers k ON d.pkey = k.pkey
+                                AND d.folder_name = k.folder_name
+                                AND d.owner_user_id = k.owner_user_id
+                            WHERE d.rn > 1
+                        ),
+                        repoint_files AS (
+                            UPDATE files SET folder_id = l.keep_id
+                            FROM losers l WHERE files.folder_id = l.lose_id
+                        ),
+                        repoint_children AS (
+                            UPDATE library_folders SET parent_folder_id = l.keep_id
+                            FROM losers l WHERE library_folders.parent_folder_id = l.lose_id
+                        ),
+                        soft_delete AS (
+                            UPDATE library_folders SET deleted_at = now()::text
+                            FROM losers l WHERE library_folders.folder_id = l.lose_id
+                            RETURNING 1
+                        )
+                        SELECT COUNT(*) INTO merged_count FROM soft_delete;
+                    END IF;
+                END LOOP;
+            END $$;
+        """))
+
+        # Folder unique indexes (split by scope)
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_folders_system
+            ON library_folders(COALESCE(parent_folder_id, ''), folder_name)
+            WHERE visibility_scope = 'system' AND deleted_at IS NULL
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_folders_user
+            ON library_folders(COALESCE(parent_folder_id, ''), folder_name, owner_user_id)
+            WHERE visibility_scope = 'user' AND deleted_at IS NULL
+        """))
 
         # kb_documents: new columns for unified library
         for col_sql in [

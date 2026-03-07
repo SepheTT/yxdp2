@@ -40,6 +40,61 @@ def _extract_docx_text(path: Path) -> str:
     return _clean_text(html.unescape(" ".join(words)))
 
 
+def _extract_xlsx_text(path: Path) -> str:
+    """Extract text from .xlsx using openpyxl (read-only, data-only)."""
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    except Exception:
+        return ""
+    parts: list[str] = []
+    try:
+        for ws in wb.worksheets:
+            parts.append(f"# {ws.title}")
+            for row in ws.iter_rows(values_only=True):
+                cells = [str(c) if c is not None else "" for c in row]
+                if any(cells):
+                    parts.append("\t".join(cells))
+    finally:
+        wb.close()
+    return _clean_text("\n".join(parts))
+
+
+def _extract_xls_text(path: Path) -> str:
+    """Extract text from .xls using xlrd."""
+    try:
+        import xlrd
+        wb = xlrd.open_workbook(str(path))
+    except Exception:
+        return ""
+    parts: list[str] = []
+    for sheet in wb.sheets():
+        parts.append(f"# {sheet.name}")
+        for rx in range(sheet.nrows):
+            cells = [str(sheet.cell_value(rx, cx)) for cx in range(sheet.ncols)]
+            if any(cells):
+                parts.append("\t".join(cells))
+    return _clean_text("\n".join(parts))
+
+
+def _extract_csv_text(path: Path, delimiter: str = ",") -> str:
+    """Extract text from CSV/TSV using stdlib csv."""
+    import csv as csv_mod
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ""
+    parts: list[str] = []
+    try:
+        reader = csv_mod.reader(content.splitlines(), delimiter=delimiter)
+        for row in reader:
+            if any(row):
+                parts.append("\t".join(row))
+    except Exception:
+        return content  # fallback to raw text
+    return _clean_text("\n".join(parts))
+
+
 def _extract_text_with_textutil(path: Path) -> str:
     """
     macOS fallback for Word/RTF documents.
@@ -390,7 +445,13 @@ def parse_document(path: Path) -> ParseResult:
             parse_status="success_paddle_ocr" if text else "success_placeholder",
         )
 
-    if suffix in {".docx", ".doc", ".rtf"}:
+    if suffix == ".xlsx":
+        text = _extract_xlsx_text(path)
+    elif suffix == ".xls":
+        text = _extract_xls_text(path)
+    elif suffix in {".csv", ".tsv"}:
+        text = _extract_csv_text(path, delimiter="\t" if suffix == ".tsv" else ",")
+    elif suffix in {".docx", ".doc", ".rtf"}:
         if docling_result and docling_result.text:
             return docling_result
         text = _extract_docx_text(path) if suffix == ".docx" else ""

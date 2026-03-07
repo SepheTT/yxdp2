@@ -7,6 +7,7 @@ import {
   LibraryFolder,
   createLibraryFolder,
   deleteLibraryFolder,
+  getUserId,
   listLibraryFolders,
   renameLibraryFolder,
 } from "@/lib/api";
@@ -14,7 +15,7 @@ import {
 type FolderTreeProps = {
   selectedFolderId: string | null;
   selectedScope: string | null;
-  onSelect: (folderId: string | null, scope: string | null) => void;
+  onSelect: (folderId: string | null, scope: string | null, ownerUserId?: string) => void;
   refreshKey?: number;
 };
 
@@ -48,12 +49,35 @@ export default function FolderTree({
     }
   }
 
+  // Folder creation requires a writable scope context
+  const currentUserId = getUserId();
+  const selectedFolder = selectedFolderId ? folders.find((f) => f.folder_id === selectedFolderId) : null;
+  const isForeignUserFolder = selectedFolder?.visibility_scope === "user"
+    && selectedFolder.owner_user_id !== currentUserId;
+  const canCreateFolder = (selectedScope === "system" || selectedScope === "user" || !!selectedFolderId)
+    && !isForeignUserFolder;
+
   async function handleCreate() {
     const name = newFolderName.trim();
-    if (!name) return;
+    if (!name || !canCreateFolder) return;
     setCreating(true);
     try {
-      await createLibraryFolder({ folder_name: name });
+      const payload: Parameters<typeof createLibraryFolder>[0] = { folder_name: name };
+      // Inherit scope and parent from current selection
+      if (selectedScope === "system" || selectedScope === "user") {
+        payload.visibility_scope = selectedScope;
+      }
+      if (selectedFolderId) {
+        payload.parent_folder_id = selectedFolderId;
+        // Also inherit scope from the selected folder if scope wasn't set by virtual node
+        if (!payload.visibility_scope) {
+          const parentFolder = folders.find((f) => f.folder_id === selectedFolderId);
+          if (parentFolder) {
+            payload.visibility_scope = parentFolder.visibility_scope;
+          }
+        }
+      }
+      await createLibraryFolder(payload);
       setNewFolderName("");
       messageApi.success("文件夹已创建");
       await loadFolders();
@@ -107,10 +131,14 @@ export default function FolderTree({
     selectedKeys.push("all");
   }
 
-  function buildFolderNodes(parentId: string | null): DataNode[] {
+  function buildFolderNodes(parentId: string | null, scopeFilter?: "system" | "user"): DataNode[] {
     return folders
       .filter((f) => f.parent_folder_id === parentId)
-      .map((f) => ({
+      .filter((f) => !scopeFilter || f.visibility_scope === scopeFilter)
+      .map((f) => {
+        // Folder is writable if system (admin page) or user-owned by current user
+        const isWritable = f.visibility_scope === "system" || f.owner_user_id === currentUserId;
+        return {
         key: `folder:${f.folder_id}`,
         title: editingId === f.folder_id ? (
           <span onClick={(e) => e.stopPropagation()}>
@@ -127,16 +155,17 @@ export default function FolderTree({
         ) : (
           <span
             className="folder-tree-label"
-            onDoubleClick={(e) => {
+            onDoubleClick={isWritable ? (e) => {
               e.stopPropagation();
               setEditingId(f.folder_id);
               setEditName(f.folder_name);
-            }}
+            } : undefined}
           >
             <span>{f.folder_name}</span>
             <span style={{ color: "var(--text-tertiary)", fontSize: 12, marginLeft: 4 }}>
               ({f.file_count})
             </span>
+            {isWritable && (
             <Popconfirm
               title="确定删除此文件夹？"
               description="空文件夹才能删除"
@@ -156,18 +185,22 @@ export default function FolderTree({
                 ×
               </button>
             </Popconfirm>
+            )}
           </span>
         ),
         children: buildFolderNodes(f.folder_id),
         isLeaf: folders.filter((c) => c.parent_folder_id === f.folder_id).length === 0,
-      }));
+      };
+      });
   }
+
+  const systemChildren = buildFolderNodes(null, "system");
+  const userChildren = buildFolderNodes(null, "user");
 
   const treeData: DataNode[] = [
     { key: "all", title: "全部文件", isLeaf: true },
-    { key: "scope:system", title: "系统文件", isLeaf: true },
-    { key: "scope:user", title: "个人文件", isLeaf: true },
-    ...buildFolderNodes(null),
+    { key: "scope:system", title: "系统文件", children: systemChildren, isLeaf: systemChildren.length === 0 },
+    { key: "scope:user", title: "个人文件", children: userChildren, isLeaf: userChildren.length === 0 },
   ];
 
   function handleTreeSelect(keys: React.Key[]) {
@@ -180,7 +213,9 @@ export default function FolderTree({
     } else if (key === "scope:user") {
       onSelect(null, "user");
     } else if (key.startsWith("folder:")) {
-      onSelect(key.replace("folder:", ""), null);
+      const fid = key.replace("folder:", "");
+      const folder = folders.find((f) => f.folder_id === fid);
+      onSelect(fid, folder?.visibility_scope ?? null, folder?.owner_user_id);
     }
   }
 
@@ -219,7 +254,8 @@ export default function FolderTree({
         <Space.Compact style={{ width: "100%" }}>
           <Input
             size="small"
-            placeholder="新文件夹"
+            placeholder={canCreateFolder ? "新文件夹" : "先选择范围"}
+            disabled={!canCreateFolder}
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
             onPressEnter={() => void handleCreate()}
@@ -228,6 +264,7 @@ export default function FolderTree({
             size="small"
             type="primary"
             loading={creating}
+            disabled={!canCreateFolder}
             onClick={() => void handleCreate()}
           >
             +

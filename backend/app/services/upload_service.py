@@ -4,11 +4,17 @@ Shared by:
 - POST /api/v1/library/files/upload  (new canonical entry)
 - POST /api/v1/files                 (legacy compat facade)
 - POST /api/v1/kb/documents          (KB compat, adds doc_type etc.)
+
+Streaming upload: writes to .part temp files, computes SHA256 on-the-fly,
+then atomic-renames to final path. Supports SHA256 dedup via skip_dedup flag.
 """
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -16,7 +22,28 @@ from fastapi import UploadFile
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, utc_now_iso
-from app.core.storage import get_storage
+
+logger = logging.getLogger(__name__)
+
+# Stream chunk size for upload processing
+UPLOAD_CHUNK_SIZE = 64 * 1024  # 64KB
+# Max file size enforced at backend (100MB)
+MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
+
+# Allowed file extensions for library upload
+ALLOWED_EXTENSIONS = {
+    ".pdf", ".doc", ".docx", ".rtf", ".txt", ".md",
+    ".csv", ".tsv", ".xlsx", ".xls",
+    ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
+}
+
+
+@dataclass
+class UploadBatchResult:
+    """Structured return type for save_uploaded_files()."""
+    uploaded: list[dict[str, Any]] = field(default_factory=list)
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+    failed: list[dict[str, Any]] = field(default_factory=list)
 
 
 def save_uploaded_files(
@@ -28,80 +55,244 @@ def save_uploaded_files(
     visibility_scope: str = "user",
     owner_user_id: Optional[str] = None,
     folder_id: Optional[str] = None,
-) -> list[dict[str, Any]]:
-    """Persist uploaded files to storage and database.
+    skip_dedup: bool = False,
+    check_extension: bool = False,
+    relative_paths: Optional[list[Optional[str]]] = None,
+) -> UploadBatchResult:
+    """Persist uploaded files to storage and database via streaming upload.
 
     Args:
-        owner_user_id: Override the owner. Defaults to user_id if not set.
-                       Use 'system' for system-scoped uploads (e.g. KB admin).
+        skip_dedup: If True, skip files whose SHA256 already exists in the same scope.
+                    If False (default), always mint new file rows.
+        check_extension: If True, reject files with unsupported extensions.
+                         If False (default), accept all files (legacy compat).
 
-    Returns a list of file metadata dicts (one per non-empty file).
+    When skip_dedup=False, this function uses all-or-nothing semantics:
+    any single file failure raises an exception (caller should handle rollback).
+
+    Returns UploadBatchResult with uploaded/skipped/failed lists.
     """
     effective_owner = owner_user_id or user_id
     settings = get_settings()
-    results: list[dict[str, Any]] = []
+    result = UploadBatchResult()
 
-    for file in files:
-        content = file.file.read()
-        if not content:
-            continue
+    # Track SHA256 seen in this batch (for intra-batch dedup when skip_dedup=True)
+    batch_seen_sha256: set[str] = set()
+    # Track finalized file paths for rollback cleanup when skip_dedup=False
+    finalized_paths: list[Path] = []
 
+    for idx, file in enumerate(files):
+        original_name = file.filename or "uploaded.pdf"
+        suffix = Path(original_name).suffix.lower() or ".pdf"
+        rel_path = relative_paths[idx] if relative_paths and idx < len(relative_paths) else None
+
+        # Extension check (only when explicitly requested)
+        if check_extension and suffix not in ALLOWED_EXTENSIONS:
+            if skip_dedup:
+                result.skipped.append({
+                    "original_name": original_name,
+                    "relative_path": rel_path,
+                    "reason": "skipped_unsupported",
+                })
+                continue
+            else:
+                _cleanup_finalized(finalized_paths)
+                raise ValueError(f"UNSUPPORTED_EXTENSION:{original_name}")
+
+        # Stream to .part temp file, computing SHA256 and size on the fly
         file_id = str(uuid.uuid4())
-        suffix = Path(file.filename or "uploaded.pdf").suffix or ".pdf"
-        name = f"{file_id}{suffix}"
-        target = settings.uploads_dir / name
-        get_storage().save(str(target), content)
+        part_name = f".upload_{file_id}{suffix}.part"
+        part_path = settings.uploads_dir / part_name
+        final_name = f"{file_id}{suffix}"
+        final_path = settings.uploads_dir / final_name
 
-        original_name = file.filename or name
-        sha256 = hashlib.sha256(content).hexdigest()
-        size = len(content)
+        sha256_hash = hashlib.sha256()
+        total_size = 0
+
+        try:
+            settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+            with open(part_path, "wb") as f:
+                while True:
+                    chunk = file.file.read(UPLOAD_CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    total_size += len(chunk)
+                    if total_size > MAX_FILE_SIZE_BYTES:
+                        raise ValueError(f"FILE_TOO_LARGE:{original_name}")
+                    sha256_hash.update(chunk)
+                    f.write(chunk)
+        except Exception:
+            # Clean up .part file on any error
+            if part_path.exists():
+                try:
+                    part_path.unlink()
+                except OSError:
+                    pass
+            # Also clean up prior finalized files if atomic batch (skip_dedup=False)
+            if not skip_dedup:
+                _cleanup_finalized(finalized_paths)
+            raise
+
+        sha256 = sha256_hash.hexdigest()
+
+        # Skip empty files
+        if total_size == 0:
+            _cleanup_file(part_path)
+            if skip_dedup:
+                result.skipped.append({
+                    "original_name": original_name,
+                    "relative_path": rel_path,
+                    "reason": "skipped_empty",
+                })
+                continue
+            else:
+                _cleanup_finalized(finalized_paths)
+                raise ValueError(f"EMPTY_FILE:{original_name}")
+
+        # Dedup check (only when skip_dedup=True)
+        if skip_dedup:
+            # Intra-batch dedup
+            if sha256 in batch_seen_sha256:
+                _cleanup_file(part_path)
+                result.skipped.append({
+                    "original_name": original_name,
+                    "relative_path": rel_path,
+                    "reason": "skipped_duplicate",
+                })
+                continue
+
+            # DB-level dedup within same scope
+            existing = _find_existing_file(conn, sha256=sha256,
+                                           visibility_scope=visibility_scope,
+                                           owner_user_id=effective_owner)
+            if existing:
+                _cleanup_file(part_path)
+                result.skipped.append({
+                    "original_name": original_name,
+                    "relative_path": rel_path,
+                    "reason": "skipped_duplicate",
+                    "existing_file_id": existing["file_id"],
+                })
+                continue
+
+        batch_seen_sha256.add(sha256)
+
+        # Atomic rename .part -> final
+        try:
+            os.replace(str(part_path), str(final_path))
+        except OSError:
+            _cleanup_file(part_path)
+            if skip_dedup:
+                result.failed.append({
+                    "original_name": original_name,
+                    "relative_path": rel_path,
+                    "reason": "storage_write_failed",
+                })
+                continue
+            else:
+                _cleanup_finalized(finalized_paths)
+                raise
+
+        finalized_paths.append(final_path)
+
+        # DB insert
         now = utc_now_iso()
+        try:
+            execute(
+                conn,
+                """
+                INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
+                                  uploaded_by, created_at,
+                                  visibility_scope, owner_user_id, folder_id,
+                                  source_channel, lifecycle_status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    file_id,
+                    original_name,
+                    str(final_path),
+                    sha256,
+                    total_size,
+                    user_id,
+                    now,
+                    visibility_scope,
+                    effective_owner,
+                    folder_id,
+                    source_channel,
+                    "active",
+                ),
+            )
+        except Exception:
+            # Clean up ALL finalized files (this one + prior) for atomic rollback
+            _cleanup_finalized(finalized_paths)
+            raise
 
-        execute(
-            conn,
-            """
-            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
-                              uploaded_by, created_at,
-                              visibility_scope, owner_user_id, folder_id,
-                              source_channel, lifecycle_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                file_id,
-                original_name,
-                str(target),
-                sha256,
-                size,
-                user_id,
-                now,
-                visibility_scope,
-                effective_owner,
-                folder_id,
-                source_channel,
-                "active",
-            ),
-        )
-
-        results.append({
+        file_record = {
             "file_id": file_id,
             "original_name": original_name,
-            "stored_path": str(target),
+            "stored_path": str(final_path),
             "file_sha256": sha256,
-            "file_size_bytes": size,
+            "file_size_bytes": total_size,
             "visibility_scope": visibility_scope,
             "owner_user_id": effective_owner,
             "folder_id": folder_id,
             "source_channel": source_channel,
             "lifecycle_status": "active",
-        })
+        }
+        result.uploaded.append(file_record)
 
-    return results
+    return result
+
+
+def _find_existing_file(
+    conn,
+    *,
+    sha256: str,
+    visibility_scope: str,
+    owner_user_id: str,
+) -> Optional[dict[str, Any]]:
+    """Check if an active file with same SHA256 exists in the same scope."""
+    if visibility_scope == "system":
+        row = fetch_one(
+            conn,
+            """SELECT file_id FROM files
+               WHERE file_sha256 = %s AND visibility_scope = 'system'
+                 AND lifecycle_status = 'active'
+               LIMIT 1""",
+            (sha256,),
+        )
+    else:
+        row = fetch_one(
+            conn,
+            """SELECT file_id FROM files
+               WHERE file_sha256 = %s AND visibility_scope = 'user'
+                 AND owner_user_id = %s AND lifecycle_status = 'active'
+               LIMIT 1""",
+            (sha256, owner_user_id),
+        )
+    return dict(row) if row else None
+
+
+def _cleanup_file(path: Path) -> None:
+    """Best-effort file cleanup."""
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _cleanup_finalized(paths: list[Path]) -> None:
+    """Best-effort cleanup of all finalized files from a failed atomic batch."""
+    for p in paths:
+        _cleanup_file(p)
 
 
 def create_pending_kb_document(
     conn,
     *,
     file_record: dict[str, Any],
+    doc_type: str = "other",
 ) -> dict[str, Any]:
     """Create a placeholder kb_documents row for a newly uploaded file.
 
@@ -124,7 +315,7 @@ def create_pending_kb_document(
         (
             doc_id,
             file_record["original_name"],
-            "unknown",
+            doc_type,
             file_id,
             "uploaded",
             "pending",
@@ -143,6 +334,7 @@ def create_pending_kb_document(
 
     return {
         "doc_id": doc_id,
+        "doc_type": doc_type,
         "parse_status": "pending",
         "index_status": "pending",
         "is_searchable": False,
@@ -166,7 +358,7 @@ def build_upload_response(
         # Check if a kb_document was created for this file
         doc_row = fetch_one(
             conn,
-            """SELECT doc_id, parse_status, index_status, is_searchable
+            """SELECT doc_id, doc_type, parse_status, index_status, is_searchable
                FROM kb_documents WHERE source_file_id = %s""",
             (file_id,),
         )
@@ -178,6 +370,7 @@ def build_upload_response(
             "folder_id": rec.get("folder_id"),
             "source_channel": rec["source_channel"],
             "doc_id": doc_row["doc_id"] if doc_row else None,
+            "doc_type": doc_row["doc_type"] if doc_row else None,
             "parse_status": doc_row["parse_status"] if doc_row else None,
             "index_status": doc_row["index_status"] if doc_row else None,
             "is_searchable": bool(doc_row["is_searchable"]) if doc_row else False,
@@ -185,3 +378,71 @@ def build_upload_response(
         response.append(entry)
 
     return response
+
+
+def cleanup_stale_uploads() -> None:
+    """Clean up stale .part temp files and finalized orphans from interrupted uploads.
+
+    Called at startup. Removes:
+    1. .part files older than 1 hour (interrupted streaming uploads)
+    2. Finalized files (UUID-named) older than 1 hour that have no matching files row
+       (interrupted transactions after os.replace but before commit)
+    """
+    settings = get_settings()
+    uploads_dir = settings.uploads_dir
+    if not uploads_dir.exists():
+        return
+    import re
+    import time
+    cutoff = time.time() - 3600
+
+    # Phase 1: stale .part files
+    for p in uploads_dir.glob(".upload_*.part"):
+        try:
+            if p.stat().st_mtime < cutoff:
+                p.unlink()
+                logger.info("Cleaned up stale upload temp file: %s", p.name)
+        except OSError:
+            pass
+
+    # Phase 2: finalized orphans (UUID-named files with no DB row)
+    uuid_pattern = re.compile(
+        r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w+$"
+    )
+    candidates = []
+    for p in uploads_dir.iterdir():
+        if not p.is_file():
+            continue
+        if not uuid_pattern.match(p.name):
+            continue
+        try:
+            if p.stat().st_mtime < cutoff:
+                candidates.append(p)
+        except OSError:
+            pass
+
+    if not candidates:
+        return
+
+    # Batch check which stored_paths exist in the DB
+    from app.core.database import fetch_all, get_conn
+    try:
+        with get_conn() as conn:
+            path_strs = [str(p) for p in candidates]
+            # Use ANY() for efficient batch lookup
+            rows = fetch_all(
+                conn,
+                "SELECT stored_path FROM files WHERE stored_path = ANY(%s)",
+                (path_strs,),
+            )
+            known_paths = {r["stored_path"] for r in rows}
+
+        for p in candidates:
+            if str(p) not in known_paths:
+                try:
+                    p.unlink()
+                    logger.info("Cleaned up orphaned upload file: %s", p.name)
+                except OSError:
+                    pass
+    except Exception:
+        logger.exception("Failed to clean up orphaned upload files")

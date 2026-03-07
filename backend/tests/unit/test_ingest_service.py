@@ -12,6 +12,11 @@ from app.services.ingest_service import (
     should_build_trigraph,
     store_inline_context,
 )
+from app.services.upload_service import UploadBatchResult
+
+
+def _mock_batch_result(records: list[dict]) -> UploadBatchResult:
+    return UploadBatchResult(uploaded=records, skipped=[], failed=[])
 
 
 class TestShouldBuildTrigraph(unittest.TestCase):
@@ -113,12 +118,12 @@ class TestLibraryUploadTriggersIngest(unittest.TestCase):
     @patch("app.api.v1.library.create_pending_kb_document", return_value={
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
-    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+    @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
         "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
-    }])
+    }]))
     def test_upload_triggers_ingest(self, mock_save, mock_placeholder, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
@@ -315,12 +320,12 @@ class TestUploadFastPathFlow(unittest.TestCase):
     @patch("app.api.v1.library.create_pending_kb_document", return_value={
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
-    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+    @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
         "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
-    }])
+    }]))
     def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
@@ -352,12 +357,12 @@ class TestUploadFastPathFlow(unittest.TestCase):
     @patch("app.api.v1.library.create_pending_kb_document", return_value={
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
-    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+    @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
         "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
-    }])
+    }]))
     def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
@@ -559,12 +564,12 @@ class TestChatFastPathConsumption(unittest.TestCase):
 class TestLegacyFilesEndpointNoIngest(unittest.TestCase):
     """/files is used by review/sandbox — must NOT create kb_documents or enqueue ingest."""
 
-    @patch("app.api.v1.files.save_uploaded_files", return_value=[{
+    @patch("app.api.v1.files.save_uploaded_files", return_value=_mock_batch_result([{
         "file_id": "f1", "original_name": "case.pdf", "stored_path": "/tmp/case.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "legacy", "lifecycle_status": "active",
-    }])
+    }]))
     def test_legacy_upload_does_not_create_kb_doc(self, mock_save):
         """Review/sandbox files should not enter the library ingest pipeline."""
         from fastapi.testclient import TestClient
@@ -607,12 +612,12 @@ class TestChatUsesLibraryUpload(unittest.TestCase):
     @patch("app.api.v1.library.create_pending_kb_document", return_value={
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
-    @patch("app.api.v1.library.save_uploaded_files", return_value=[{
+    @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
         "file_id": "f1", "original_name": "doc.pdf", "stored_path": "/tmp/doc.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
-    }])
+    }]))
     def test_library_upload_has_full_pipeline(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
         """Library upload (used by chat) creates placeholder + ingest + inline_context."""
         from fastapi.testclient import TestClient

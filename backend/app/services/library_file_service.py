@@ -55,6 +55,7 @@ def list_library_files(
     lifecycle_status: Optional[str] = None,
     linked_skill_id: Optional[str] = None,
     index_status: Optional[str] = None,
+    doc_type: Optional[str] = None,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -90,6 +91,10 @@ def list_library_files(
         where_clauses.append("kd.index_status = %s")
         params.append(index_status)
 
+    if doc_type:
+        where_clauses.append("kd.doc_type = %s")
+        params.append(doc_type)
+
     if linked_skill_id:
         where_clauses.append("""
             EXISTS (
@@ -121,7 +126,7 @@ def list_library_files(
                f.file_size_bytes, f.visibility_scope, f.owner_user_id,
                f.folder_id, f.source_channel, f.lifecycle_status,
                f.created_at,
-               kd.doc_id, kd.parse_status, kd.index_status,
+               kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
                kd.is_searchable, kd.graph_status
         FROM files f
         LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
@@ -144,6 +149,7 @@ def list_library_files(
             "lifecycle_status": r["lifecycle_status"],
             "created_at": r["created_at"],
             "doc_id": r.get("doc_id"),
+            "doc_type": r.get("doc_type"),
             "parse_status": r.get("parse_status"),
             "index_status": r.get("index_status"),
             "is_searchable": bool(r.get("is_searchable")),
@@ -172,7 +178,7 @@ def get_file_or_raise(
     vis_sql, vis_params = _visibility_where(user_id=user_id, is_admin=is_admin)
     row = fetch_one(
         conn,
-        f"""SELECT f.*, kd.doc_id, kd.parse_status, kd.index_status,
+        f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
                    kd.is_searchable, kd.graph_status
             FROM files f
             LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
@@ -204,7 +210,8 @@ def _check_write_permission(
         if not is_admin:
             raise ValueError("PERMISSION_DENIED")
     else:
-        if owner != user_id and not is_admin:
+        # No admin bypass — user files are writable only by their owner
+        if owner != user_id:
             raise ValueError("PERMISSION_DENIED")
 
 
@@ -237,6 +244,26 @@ def patch_library_file(
         params.append(display_name)
 
     if folder_id is not ...:
+        if folder_id is not None:
+            # Validate target folder: exists, scope matches, caller has write access
+            target_folder = fetch_one(
+                conn,
+                """SELECT folder_id, visibility_scope, owner_user_id
+                   FROM library_folders
+                   WHERE folder_id = %s AND deleted_at IS NULL""",
+                (folder_id,),
+            )
+            if not target_folder:
+                raise ValueError("FOLDER_NOT_FOUND")
+            file_scope = row.get("visibility_scope", "user")
+            if target_folder["visibility_scope"] != file_scope:
+                raise ValueError("FOLDER_SCOPE_MISMATCH")
+            if target_folder["visibility_scope"] == "system" and not is_admin:
+                raise ValueError("PERMISSION_DENIED")
+            # No admin bypass for user folders — files stay in the operator's own tree
+            if (target_folder["visibility_scope"] == "user"
+                    and target_folder["owner_user_id"] != user_id):
+                raise ValueError("PERMISSION_DENIED")
         sets.append("folder_id = %s")
         params.append(folder_id)
 

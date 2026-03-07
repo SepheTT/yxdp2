@@ -490,15 +490,54 @@ export type LibraryFileUploadResult = {
   folder_id: string | null;
   source_channel: string;
   doc_id: string | null;
+  doc_type: string | null;
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
 };
 
+export type UploadSkippedItem = {
+  original_name: string;
+  relative_path: string | null;
+  reason: string;
+  existing_file_id?: string;
+};
+
+export type UploadFailedItem = {
+  original_name: string;
+  relative_path: string | null;
+  reason: string;
+};
+
+export type UploadSummary = {
+  received: number;
+  uploaded: number;
+  skipped_duplicate: number;
+  skipped_unsupported: number;
+  skipped_empty: number;
+  failed: number;
+};
+
+export type LibraryUploadResponse = {
+  summary: UploadSummary;
+  files: LibraryFileUploadResult[];
+  skipped: UploadSkippedItem[];
+  failed: UploadFailedItem[];
+};
+
+/** Combined admin + user headers for library API calls. */
+function libraryHeaders(): Record<string, string> {
+  return { ...adminHeaders(), ...userHeaders() };
+}
+
 export async function uploadLibraryFiles(payload: {
   files: File[];
   folder_id?: string;
-}): Promise<{ files: LibraryFileUploadResult[] }> {
+  visibility_scope?: string;
+  doc_type?: string;
+  skip_dedup?: boolean;
+  relative_paths?: string[];
+}): Promise<LibraryUploadResponse> {
   const formData = new FormData();
   for (const file of payload.files) {
     formData.append("files", file);
@@ -506,21 +545,46 @@ export async function uploadLibraryFiles(payload: {
   if (payload.folder_id) {
     formData.append("folder_id", payload.folder_id);
   }
-  return requestFormData<{ files: LibraryFileUploadResult[] }>(
+  if (payload.visibility_scope) {
+    formData.append("visibility_scope", payload.visibility_scope);
+  }
+  if (payload.doc_type) {
+    formData.append("doc_type", payload.doc_type);
+  }
+  if (payload.skip_dedup !== undefined) {
+    formData.append("skip_dedup", String(payload.skip_dedup));
+  }
+  if (payload.relative_paths) {
+    for (const rp of payload.relative_paths) {
+      formData.append("relative_paths[]", rp);
+    }
+  }
+  return requestFormData<LibraryUploadResponse>(
     "/library/files/upload",
     formData,
-    userHeaders()
+    libraryHeaders()
   );
 }
 
 /**
  * Upload files for chat use via the unified library pipeline.
- * Returns file_ids (same shape as uploadFiles) but files enter the
- * ingest pipeline and get inline_context for immediate Chat use.
+ * Uploads one file at a time with skip_dedup=false for atomic semantics.
+ * Returns input-aligned array: file_id at success positions, null at failure positions.
  */
-export async function uploadChatFiles(files: File[]): Promise<string[]> {
-  const result = await uploadLibraryFiles({ files });
-  return result.files.map((f) => f.file_id);
+export async function uploadChatFiles(files: File[]): Promise<(string | null)[]> {
+  const results: (string | null)[] = [];
+  for (const file of files) {
+    try {
+      const result = await uploadLibraryFiles({
+        files: [file],
+        skip_dedup: false,
+      });
+      results.push(result.files.length > 0 ? result.files[0].file_id : null);
+    } catch {
+      results.push(null);
+    }
+  }
+  return results;
 }
 
 export async function createReview(payload: CreateReviewPayload): Promise<CreateReviewResult> {
@@ -1370,6 +1434,7 @@ export type LibraryFile = {
   lifecycle_status: "active" | "archived" | "deleted";
   created_at: string;
   doc_id: string | null;
+  doc_type: string | null;
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
@@ -1390,6 +1455,7 @@ export type LibraryFileQuery = {
   lifecycle_status?: string;
   linked_skill_id?: string;
   index_status?: string;
+  doc_type?: string;
   page?: number;
   page_size?: number;
 };
@@ -1424,10 +1490,11 @@ export async function listLibraryFiles(
       lifecycle_status: query?.lifecycle_status,
       linked_skill_id: query?.linked_skill_id,
       index_status: query?.index_status,
+      doc_type: query?.doc_type,
       page: query?.page,
       page_size: query?.page_size,
     }),
-    { headers: adminHeaders() }
+    { headers: libraryHeaders() }
   );
 }
 
@@ -1448,7 +1515,7 @@ export async function listLibraryFilesForChat(
 
 export async function getLibraryFile(fileId: string): Promise<LibraryFile> {
   return requestJson<LibraryFile>(`/library/files/${fileId}`, {
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
   });
 }
 
@@ -1462,7 +1529,7 @@ export async function patchLibraryFile(
 ): Promise<LibraryFile> {
   return requestJson<LibraryFile>(`/library/files/${fileId}`, {
     method: "PATCH",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
 }
@@ -1472,13 +1539,13 @@ export async function deleteLibraryFile(
 ): Promise<{ file_id: string; lifecycle_status: string; deleted_at: string }> {
   return requestJson(`/library/files/${fileId}`, {
     method: "DELETE",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
   });
 }
 
 export async function getFileReferences(fileId: string): Promise<FileReferences> {
   return requestJson<FileReferences>(`/library/files/${fileId}/references`, {
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
   });
 }
 
@@ -1491,7 +1558,7 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
 }> {
   return requestJson(`/library/files/${fileId}/reprocess`, {
     method: "POST",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
     body: JSON.stringify({}),
   });
 }
@@ -1501,7 +1568,7 @@ export async function listLibraryFolders(
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
     withQuery("/library/folders", { scope }),
-    { headers: adminHeaders() }
+    { headers: libraryHeaders() }
   );
 }
 
@@ -1512,7 +1579,7 @@ export async function createLibraryFolder(payload: {
 }): Promise<LibraryFolder> {
   return requestJson<LibraryFolder>("/library/folders", {
     method: "POST",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
 }
@@ -1523,7 +1590,7 @@ export async function renameLibraryFolder(
 ): Promise<LibraryFolder> {
   return requestJson<LibraryFolder>(`/library/folders/${folderId}`, {
     method: "PATCH",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
     body: JSON.stringify({ folder_name: folderName }),
   });
 }
@@ -1533,7 +1600,7 @@ export async function deleteLibraryFolder(
 ): Promise<{ folder_id: string; deleted: boolean }> {
   return requestJson(`/library/folders/${folderId}`, {
     method: "DELETE",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
   });
 }
 
@@ -1557,7 +1624,7 @@ export async function listFileBindings(
 ): Promise<FileBinding[]> {
   return requestJson<FileBinding[]>(
     `/library/skills/${skillId}/file-bindings`,
-    { headers: adminHeaders() }
+    { headers: libraryHeaders() }
   );
 }
 
@@ -1574,7 +1641,7 @@ export async function createFileBinding(
     `/library/skills/${skillId}/file-bindings`,
     {
       method: "POST",
-      headers: adminHeaders(),
+      headers: libraryHeaders(),
       body: JSON.stringify(payload),
     }
   );
@@ -1586,6 +1653,6 @@ export async function deleteFileBinding(
 ): Promise<{ binding_id: string }> {
   return requestJson(`/library/skills/${skillId}/file-bindings/${bindingId}`, {
     method: "DELETE",
-    headers: adminHeaders(),
+    headers: libraryHeaders(),
   });
 }

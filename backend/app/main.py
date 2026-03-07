@@ -101,6 +101,8 @@ async def startup() -> None:
         ensure_seed_data(conn)
         ensure_kb_chunk_index(conn, force=False)
         conn.commit()
+    from app.services.upload_service import cleanup_stale_uploads
+    cleanup_stale_uploads()
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
 

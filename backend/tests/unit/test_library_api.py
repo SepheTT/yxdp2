@@ -310,8 +310,9 @@ class TestPatchLibraryFile(unittest.TestCase):
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_move_to_folder(self, mock_one, mock_exec):
         mock_one.side_effect = [
-            _user_file(folder_id=None),
-            _user_file(folder_id="fold-1"),
+            _user_file(folder_id=None),                     # get_file_or_raise
+            {"folder_id": "fold-1", "visibility_scope": "user", "owner_user_id": "u1"},  # folder validation
+            _user_file(folder_id="fold-1"),                 # get_file_or_raise (reload)
         ]
         conn = _mock_conn()
         result = patch_library_file(conn, file_id="f1", user_id="u1", folder_id="fold-1")
@@ -613,10 +614,12 @@ class TestFileWritePermission(unittest.TestCase):
             _system_file(), user_id="admin1", is_admin=True,
         )  # no exception
 
-    def test_admin_can_write_any_user_file(self):
-        _check_write_permission(
-            _user_file(user_id="u1"), user_id="admin1", is_admin=True,
-        )  # no exception
+    def test_admin_cannot_write_other_user_file(self):
+        with self.assertRaises(ValueError) as ctx:
+            _check_write_permission(
+                _user_file(user_id="u1"), user_id="admin1", is_admin=True,
+            )
+        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
 
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_patch_system_file_blocked_for_non_admin(self, mock_one):

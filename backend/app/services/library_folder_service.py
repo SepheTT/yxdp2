@@ -77,7 +77,8 @@ def _check_folder_write_permission(
         if not is_admin:
             raise ValueError("PERMISSION_DENIED")
     else:
-        if owner != user_id and not is_admin:
+        # No admin bypass — user folders are writable only by their owner
+        if owner != user_id:
             raise ValueError("PERMISSION_DENIED")
 
 
@@ -96,6 +97,25 @@ def create_folder(
     if visibility_scope == "system" and not is_admin:
         raise ValueError("PERMISSION_DENIED")
 
+    # Validate parent folder if specified
+    if parent_folder_id:
+        parent = fetch_one(conn, """
+            SELECT folder_id, visibility_scope, owner_user_id
+            FROM library_folders
+            WHERE folder_id = %s AND deleted_at IS NULL
+        """, (parent_folder_id,))
+        if not parent:
+            raise ValueError("PARENT_FOLDER_NOT_FOUND")
+        if parent["visibility_scope"] != visibility_scope:
+            raise ValueError("PARENT_FOLDER_SCOPE_MISMATCH")
+        # Write access: system requires admin (already checked above), user requires ownership
+        # No admin bypass for user folders — subfolders stay in the operator's own tree
+        if parent["visibility_scope"] == "user" and parent["owner_user_id"] != user_id:
+            raise ValueError("PERMISSION_DENIED")
+
+    # System scope folders use fixed owner to avoid admin-identity variance
+    effective_owner = "system" if visibility_scope == "system" else user_id
+
     folder_id = str(uuid.uuid4())
     now = utc_now_iso()
     execute(conn, """
@@ -103,7 +123,7 @@ def create_folder(
             (folder_id, visibility_scope, owner_user_id, parent_folder_id,
              folder_name, sort_order, created_at, updated_at)
         VALUES (%s, %s, %s, %s, %s, 0, %s, %s)
-    """, (folder_id, visibility_scope, user_id, parent_folder_id,
+    """, (folder_id, visibility_scope, effective_owner, parent_folder_id,
           folder_name.strip(), now, now))
     conn.commit()
 
@@ -111,7 +131,98 @@ def create_folder(
         "folder_id": folder_id,
         "folder_name": folder_name.strip(),
         "visibility_scope": visibility_scope,
-        "owner_user_id": user_id,
+        "owner_user_id": effective_owner,
+        "parent_folder_id": parent_folder_id,
+        "sort_order": 0,
+        "created_at": now,
+        "updated_at": now,
+        "file_count": 0,
+    }
+
+
+def get_or_create_folder(
+    conn,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    folder_name: str,
+    parent_folder_id: Optional[str] = None,
+    visibility_scope: str = "user",
+) -> dict[str, Any]:
+    """Get existing folder or create if not found. Uses INSERT ON CONFLICT for concurrency safety."""
+    if not folder_name or not folder_name.strip():
+        raise ValueError("FOLDER_NAME_REQUIRED")
+
+    if visibility_scope == "system" and not is_admin:
+        raise ValueError("PERMISSION_DENIED")
+
+    name = folder_name.strip()
+    effective_owner = "system" if visibility_scope == "system" else user_id
+    parent_key = parent_folder_id or ""
+
+    # Try to find existing active folder first
+    if visibility_scope == "system":
+        existing = fetch_one(conn, """
+            SELECT * FROM library_folders
+            WHERE COALESCE(parent_folder_id, '') = %s
+              AND folder_name = %s
+              AND visibility_scope = 'system'
+              AND deleted_at IS NULL
+        """, (parent_key, name))
+    else:
+        existing = fetch_one(conn, """
+            SELECT * FROM library_folders
+            WHERE COALESCE(parent_folder_id, '') = %s
+              AND folder_name = %s
+              AND owner_user_id = %s
+              AND visibility_scope = 'user'
+              AND deleted_at IS NULL
+        """, (parent_key, name, effective_owner))
+
+    if existing:
+        return dict(existing)
+
+    # Create new folder — use savepoint so conflict only rolls back this INSERT
+    folder_id = str(uuid.uuid4())
+    now = utc_now_iso()
+    try:
+        with conn.transaction():
+            execute(conn, """
+                INSERT INTO library_folders
+                    (folder_id, visibility_scope, owner_user_id, parent_folder_id,
+                     folder_name, sort_order, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, 0, %s, %s)
+            """, (folder_id, visibility_scope, effective_owner, parent_folder_id,
+                  name, now, now))
+    except Exception:
+        # Savepoint rolled back — only the INSERT above is undone, not the outer tx.
+        # Re-fetch: concurrent insert won the race.
+        if visibility_scope == "system":
+            existing = fetch_one(conn, """
+                SELECT * FROM library_folders
+                WHERE COALESCE(parent_folder_id, '') = %s
+                  AND folder_name = %s
+                  AND visibility_scope = 'system'
+                  AND deleted_at IS NULL
+            """, (parent_key, name))
+        else:
+            existing = fetch_one(conn, """
+                SELECT * FROM library_folders
+                WHERE COALESCE(parent_folder_id, '') = %s
+                  AND folder_name = %s
+                  AND owner_user_id = %s
+                  AND visibility_scope = 'user'
+                  AND deleted_at IS NULL
+            """, (parent_key, name, effective_owner))
+        if existing:
+            return dict(existing)
+        raise ValueError("FOLDER_CREATE_FAILED")
+
+    return {
+        "folder_id": folder_id,
+        "folder_name": name,
+        "visibility_scope": visibility_scope,
+        "owner_user_id": effective_owner,
         "parent_folder_id": parent_folder_id,
         "sort_order": 0,
         "created_at": now,

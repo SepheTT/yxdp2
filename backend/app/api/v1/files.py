@@ -27,11 +27,11 @@ def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
-    file_records = save_uploaded_files(
+    result = save_uploaded_files(
         conn,
         files=files,
         user_id=user_id,
         source_channel="legacy",
     )
 
-    return ok({"file_ids": [r["file_id"] for r in file_records]})
+    return ok({"file_ids": [r["file_id"] for r in result.uploaded]})

@@ -52,7 +52,7 @@ def upload_kb_documents(
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
-    file_records = save_uploaded_files(
+    upload_result = save_uploaded_files(
         conn,
         files=files,
         user_id=user_id,
@@ -63,7 +63,7 @@ def upload_kb_documents(
 
     doc_ids: list[str] = []
     index_statuses: list[str] = []
-    for rec in file_records:
+    for rec in upload_result.uploaded:
         doc_id, index_status = create_kb_document_async(
             conn,
             file_id=rec["file_id"],

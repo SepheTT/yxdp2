@@ -116,6 +116,44 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
             text = "\n".join(pages)
         except Exception:
             text = "[PDF 内容提取失败]"
+    elif suffix == ".xlsx":
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(str(p), read_only=True, data_only=True)
+            parts: list[str] = []
+            for ws in wb.worksheets:
+                parts.append(f"# {ws.title}")
+                for row in ws.iter_rows(values_only=True):
+                    cells = [str(c) if c is not None else "" for c in row]
+                    if any(cells):
+                        parts.append("\t".join(cells))
+            wb.close()
+            text = "\n".join(parts)
+        except Exception:
+            text = ""
+    elif suffix == ".xls":
+        try:
+            import xlrd
+            wb = xlrd.open_workbook(str(p))
+            parts_xls: list[str] = []
+            for sheet in wb.sheets():
+                parts_xls.append(f"# {sheet.name}")
+                for rx in range(sheet.nrows):
+                    cells = [str(sheet.cell_value(rx, cx)) for cx in range(sheet.ncols)]
+                    if any(cells):
+                        parts_xls.append("\t".join(cells))
+            text = "\n".join(parts_xls)
+        except Exception:
+            text = ""
+    elif suffix in {".csv", ".tsv"}:
+        import csv as csv_mod
+        try:
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            delimiter = "\t" if suffix == ".tsv" else ","
+            reader = csv_mod.reader(raw.splitlines(), delimiter=delimiter)
+            text = "\n".join("\t".join(row) for row in reader if any(row))
+        except Exception:
+            text = ""
     else:
         try:
             text = p.read_text(encoding="utf-8", errors="replace")

@@ -29,6 +29,12 @@ def _make_empty_upload_file(filename: str = "empty.pdf") -> UploadFile:
     return UploadFile(filename=filename, file=io.BytesIO(b""))
 
 
+def _mock_batch_result(records: list[dict]):
+    """Create a mock UploadBatchResult from a list of file records."""
+    from app.services.upload_service import UploadBatchResult
+    return UploadBatchResult(uploaded=records, skipped=[], failed=[])
+
+
 class TestSaveUploadedFiles(unittest.TestCase):
     """Test upload_service.save_uploaded_files."""
 
@@ -40,34 +46,28 @@ class TestSaveUploadedFiles(unittest.TestCase):
             "app.services.upload_service.execute",
             side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
         )
-        self.patcher_storage = patch(
-            "app.services.upload_service.get_storage",
-            return_value=MagicMock(save=MagicMock(return_value="/stored/path")),
-        )
         self.patcher_settings = patch(
             "app.services.upload_service.get_settings",
             return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
         )
 
         self.patcher_execute.start()
-        self.patcher_storage.start()
         self.patcher_settings.start()
 
     def tearDown(self):
         self.patcher_execute.stop()
-        self.patcher_storage.stop()
         self.patcher_settings.stop()
 
     def test_single_file_returns_metadata(self):
         from app.services.upload_service import save_uploaded_files
 
         files = [_make_upload_file("report.pdf", b"hello")]
-        results = save_uploaded_files(
+        result = save_uploaded_files(
             self.conn, files=files, user_id="alice", source_channel="library_upload",
         )
 
-        self.assertEqual(len(results), 1)
-        rec = results[0]
+        self.assertEqual(len(result.uploaded), 1)
+        rec = result.uploaded[0]
         self.assertEqual(rec["original_name"], "report.pdf")
         self.assertEqual(rec["visibility_scope"], "user")
         self.assertEqual(rec["owner_user_id"], "alice")
@@ -77,48 +77,65 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertIsNotNone(rec["file_sha256"])
         self.assertEqual(rec["file_size_bytes"], 5)
 
-    def test_empty_file_skipped(self):
+    def test_empty_file_skipped_default(self):
+        """Without skip_dedup, empty file raises ValueError."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_empty_upload_file()]
+        # Default skip_dedup=False — empty file should raise
+        # But in the new code, empty files are only skipped when skip_dedup=True
+        # With skip_dedup=False, they raise ValueError
+        with self.assertRaises(ValueError):
+            save_uploaded_files(
+                self.conn, files=files, user_id="alice", source_channel="legacy",
+            )
+
+    def test_empty_file_skipped_with_dedup(self):
+        """With skip_dedup=True, empty file is skipped."""
         from app.services.upload_service import save_uploaded_files
 
         files = [_make_empty_upload_file(), _make_upload_file("valid.pdf")]
-        results = save_uploaded_files(
+        result = save_uploaded_files(
             self.conn, files=files, user_id="alice", source_channel="legacy",
+            skip_dedup=True,
         )
 
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["original_name"], "valid.pdf")
+        self.assertEqual(len(result.uploaded), 1)
+        self.assertEqual(result.uploaded[0]["original_name"], "valid.pdf")
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(result.skipped[0]["reason"], "skipped_empty")
 
     def test_multiple_files(self):
         from app.services.upload_service import save_uploaded_files
 
-        files = [_make_upload_file(f"file{i}.pdf") for i in range(3)]
-        results = save_uploaded_files(
+        files = [_make_upload_file(f"file{i}.pdf", f"content{i}".encode()) for i in range(3)]
+        result = save_uploaded_files(
             self.conn, files=files, user_id="bob", source_channel="library_upload",
         )
 
-        self.assertEqual(len(results), 3)
-        file_ids = [r["file_id"] for r in results]
+        self.assertEqual(len(result.uploaded), 3)
+        file_ids = [r["file_id"] for r in result.uploaded]
         self.assertEqual(len(set(file_ids)), 3)  # all unique
 
     def test_source_channel_preserved(self):
         from app.services.upload_service import save_uploaded_files
 
         for channel in ["legacy", "library_upload", "kb_upload"]:
-            files = [_make_upload_file()]
-            results = save_uploaded_files(
+            files = [_make_upload_file(content=f"ch_{channel}".encode())]
+            result = save_uploaded_files(
                 self.conn, files=files, user_id="alice", source_channel=channel,
             )
-            self.assertEqual(results[0]["source_channel"], channel)
+            self.assertEqual(result.uploaded[0]["source_channel"], channel)
 
     def test_folder_id_passed_through(self):
         from app.services.upload_service import save_uploaded_files
 
         files = [_make_upload_file()]
-        results = save_uploaded_files(
+        result = save_uploaded_files(
             self.conn, files=files, user_id="alice",
             source_channel="library_upload", folder_id="folder-123",
         )
-        self.assertEqual(results[0]["folder_id"], "folder-123")
+        self.assertEqual(result.uploaded[0]["folder_id"], "folder-123")
 
     def test_db_insert_called(self):
         from app.services.upload_service import save_uploaded_files
@@ -131,6 +148,61 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertIn("INSERT INTO files", sql)
         self.assertIn("visibility_scope", sql)
         self.assertIn("source_channel", sql)
+
+    def test_skip_dedup_skips_same_sha256(self):
+        """With skip_dedup=True, duplicate SHA256 files are skipped."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [
+            _make_upload_file("a.pdf", b"same content"),
+            _make_upload_file("b.pdf", b"same content"),
+        ]
+        result = save_uploaded_files(
+            self.conn, files=files, user_id="alice",
+            source_channel="library_upload", skip_dedup=True,
+        )
+        self.assertEqual(len(result.uploaded), 1)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(result.skipped[0]["reason"], "skipped_duplicate")
+
+    def test_no_dedup_mints_new_ids_for_same_content(self):
+        """Without skip_dedup, same content gets separate file_ids."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [
+            _make_upload_file("a.pdf", b"same content"),
+            _make_upload_file("b.pdf", b"same content"),
+        ]
+        result = save_uploaded_files(
+            self.conn, files=files, user_id="alice",
+            source_channel="library_upload", skip_dedup=False,
+        )
+        self.assertEqual(len(result.uploaded), 2)
+        self.assertNotEqual(result.uploaded[0]["file_id"], result.uploaded[1]["file_id"])
+
+    def test_extension_check_rejects_unsupported(self):
+        """With check_extension=True, unsupported extensions are rejected."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file("script.py", b"print('hi')")]
+        result = save_uploaded_files(
+            self.conn, files=files, user_id="alice",
+            source_channel="library_upload", skip_dedup=True, check_extension=True,
+        )
+        self.assertEqual(len(result.uploaded), 0)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(result.skipped[0]["reason"], "skipped_unsupported")
+
+    def test_extension_check_raises_without_dedup(self):
+        """With check_extension=True and skip_dedup=False, unsupported raises."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file("script.py", b"print('hi')")]
+        with self.assertRaises(ValueError):
+            save_uploaded_files(
+                self.conn, files=files, user_id="alice",
+                source_channel="library_upload", skip_dedup=False, check_extension=True,
+            )
 
 
 class TestBuildUploadResponse(unittest.TestCase):
@@ -172,6 +244,7 @@ class TestBuildUploadResponse(unittest.TestCase):
 
         self.mock_fetch.return_value = {
             "doc_id": "d1",
+            "doc_type": "other",
             "parse_status": "success",
             "index_status": "success",
             "is_searchable": True,
@@ -213,7 +286,7 @@ class TestBuildUploadResponse(unittest.TestCase):
 
         required_fields = [
             "file_id", "original_name", "visibility_scope", "folder_id",
-            "source_channel", "doc_id", "parse_status", "index_status", "is_searchable",
+            "source_channel", "doc_id", "doc_type", "parse_status", "index_status", "is_searchable",
         ]
         for field in required_fields:
             self.assertIn(field, entry, f"Missing required field: {field}")
@@ -225,7 +298,7 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
     def setUp(self):
         self.patcher_save = patch(
             "app.api.v1.library.save_uploaded_files",
-            return_value=[{
+            return_value=_mock_batch_result([{
                 "file_id": "f-new",
                 "original_name": "uploaded.pdf",
                 "stored_path": "/tmp/uploads/f-new.pdf",
@@ -233,12 +306,13 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
                 "owner_user_id": "test-user",
                 "folder_id": None,
                 "source_channel": "library_upload",
-            }],
+            }]),
         )
         self.patcher_pending = patch(
             "app.api.v1.library.create_pending_kb_document",
             return_value={
                 "doc_id": "d-new",
+                "doc_type": "other",
                 "parse_status": "pending",
                 "index_status": "pending",
                 "is_searchable": False,
@@ -253,6 +327,7 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
                 "folder_id": None,
                 "source_channel": "library_upload",
                 "doc_id": "d-new",
+                "doc_type": "other",
                 "parse_status": "pending",
                 "index_status": "pending",
                 "is_searchable": False,
@@ -309,6 +384,9 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.assertTrue(body["success"])
         self.assertIn("files", body["data"])
         self.assertEqual(len(body["data"]["files"]), 1)
+        self.assertIn("summary", body["data"])
+        self.assertIn("skipped", body["data"])
+        self.assertIn("failed", body["data"])
 
         entry = body["data"]["files"][0]
         self.assertEqual(entry["file_id"], "f-new")
@@ -330,6 +408,27 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         resp = client.post("/library/files/upload")
         self.assertEqual(resp.status_code, 422)
 
+    def test_system_scope_requires_admin(self):
+        """System scope upload without admin token should fail."""
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
+            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+            data={"visibility_scope": "system"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
 
 class TestLegacyFilesEndpoint(unittest.TestCase):
     """Test POST /api/v1/files — pure file save, no ingest."""
@@ -337,11 +436,11 @@ class TestLegacyFilesEndpoint(unittest.TestCase):
     def setUp(self):
         self.patcher_save = patch(
             "app.api.v1.files.save_uploaded_files",
-            return_value=[
+            return_value=_mock_batch_result([
                 {"file_id": "f-legacy-1", "original_name": "a.pdf",
                  "stored_path": "/tmp/uploads/f-legacy-1.pdf",
                  "visibility_scope": "user", "source_channel": "legacy"},
-            ],
+            ]),
         )
         self.mock_save = self.patcher_save.start()
 
@@ -399,10 +498,10 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
     def setUp(self):
         self.patcher_save = patch(
             "app.api.v1.kb.save_uploaded_files",
-            return_value=[
+            return_value=_mock_batch_result([
                 {"file_id": "f-kb-1", "original_name": "guideline.pdf",
                  "visibility_scope": "user", "source_channel": "kb_upload"},
-            ],
+            ]),
         )
         self.patcher_async = patch(
             "app.api.v1.kb.create_kb_document_async",
@@ -549,6 +648,24 @@ class TestCreatePendingKbDocument(unittest.TestCase):
         self.assertEqual(result["index_status"], "pending")
         self.assertFalse(result["is_searchable"])
 
+    def test_doc_type_passthrough(self):
+        """doc_type parameter should be passed through to kb_documents."""
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "owner_user_id": "alice",
+            "source_channel": "library_upload",
+        }
+        result = create_pending_kb_document(MagicMock(), file_record=rec, doc_type="paper")
+
+        self.assertEqual(result["doc_type"], "paper")
+        # Verify the SQL params include "paper" as doc_type
+        params = self.execute_calls[0][1]
+        self.assertIn("paper", params)
+
     def test_inserts_into_kb_documents(self):
         from app.services.upload_service import create_pending_kb_document
 
@@ -589,7 +706,7 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
     def setUp(self):
         self.patcher_save = patch(
             "app.api.v1.library.save_uploaded_files",
-            return_value=[{
+            return_value=_mock_batch_result([{
                 "file_id": "f-new",
                 "original_name": "uploaded.pdf",
                 "stored_path": "/tmp/uploads/f-new.pdf",
@@ -597,12 +714,13 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
                 "owner_user_id": "test-user",
                 "folder_id": None,
                 "source_channel": "library_upload",
-            }],
+            }]),
         )
         self.patcher_pending = patch(
             "app.api.v1.library.create_pending_kb_document",
             return_value={
                 "doc_id": "d-pending",
+                "doc_type": "other",
                 "parse_status": "pending",
                 "index_status": "pending",
                 "is_searchable": False,
@@ -617,6 +735,7 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
                 "folder_id": None,
                 "source_channel": "library_upload",
                 "doc_id": "d-pending",
+                "doc_type": "other",
                 "parse_status": "pending",
                 "index_status": "pending",
                 "is_searchable": False,
@@ -703,42 +822,65 @@ class TestOwnerUserIdOverride(unittest.TestCase):
             "app.services.upload_service.execute",
             side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
         )
-        self.patcher_storage = patch(
-            "app.services.upload_service.get_storage",
-            return_value=MagicMock(save=MagicMock(return_value="/stored/path")),
-        )
         self.patcher_settings = patch(
             "app.services.upload_service.get_settings",
             return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
         )
         self.patcher_execute.start()
-        self.patcher_storage.start()
         self.patcher_settings.start()
 
     def tearDown(self):
         self.patcher_execute.stop()
-        self.patcher_storage.stop()
         self.patcher_settings.stop()
 
     def test_default_owner_is_user_id(self):
         from app.services.upload_service import save_uploaded_files
 
         files = [_make_upload_file()]
-        results = save_uploaded_files(
+        result = save_uploaded_files(
             MagicMock(), files=files, user_id="alice", source_channel="legacy",
         )
-        self.assertEqual(results[0]["owner_user_id"], "alice")
+        self.assertEqual(result.uploaded[0]["owner_user_id"], "alice")
 
     def test_override_owner_to_system(self):
         from app.services.upload_service import save_uploaded_files
 
         files = [_make_upload_file()]
-        results = save_uploaded_files(
+        result = save_uploaded_files(
             MagicMock(), files=files, user_id="admin-user",
             source_channel="kb_upload", visibility_scope="system", owner_user_id="system",
         )
-        self.assertEqual(results[0]["owner_user_id"], "system")
-        self.assertEqual(results[0]["visibility_scope"], "system")
+        self.assertEqual(result.uploaded[0]["owner_user_id"], "system")
+        self.assertEqual(result.uploaded[0]["visibility_scope"], "system")
+
+
+class TestPathValidation(unittest.TestCase):
+    """Test relative_path validation in library upload."""
+
+    def test_rejects_absolute_path(self):
+        from app.api.v1.library import _validate_relative_path
+        with self.assertRaises(ValueError):
+            _validate_relative_path("/etc/passwd")
+
+    def test_rejects_parent_traversal(self):
+        from app.api.v1.library import _validate_relative_path
+        with self.assertRaises(ValueError):
+            _validate_relative_path("foo/../../../etc/passwd")
+
+    def test_rejects_null_bytes(self):
+        from app.api.v1.library import _validate_relative_path
+        with self.assertRaises(ValueError):
+            _validate_relative_path("foo\x00bar")
+
+    def test_accepts_simple_relative(self):
+        from app.api.v1.library import _validate_relative_path
+        result = _validate_relative_path("subdir/file.pdf")
+        self.assertEqual(result, "subdir/file.pdf")
+
+    def test_accepts_plain_filename(self):
+        from app.api.v1.library import _validate_relative_path
+        result = _validate_relative_path("report.pdf")
+        self.assertEqual(result, "report.pdf")
 
 
 if __name__ == "__main__":
