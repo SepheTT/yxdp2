@@ -1,0 +1,110 @@
+{"id": 1, "text": "患者长期口服阿司匹林100mg qd抗血小板治疗。", "entities": [{"text": "阿司匹林", "type": "DRUG", "start": 6, "end": 10}]}
+{"id": 2, "text": "氯吡格雷75mg联合阿司匹林双联抗血小板方案。", "entities": [{"text": "氯吡格雷", "type": "DRUG", "start": 0, "end": 4}, {"text": "阿司匹林", "type": "DRUG", "start": 9, "end": 13}]}
+{"id": 3, "text": "替格瑞洛90mg bid替代氯吡格雷。", "entities": [{"text": "替格瑞洛", "type": "DRUG", "start": 0, "end": 4}, {"text": "氯吡格雷", "type": "DRUG", "start": 12, "end": 16}]}
+{"id": 4, "text": "华法林抗凝治疗，目标INR 2.0-3.0。", "entities": [{"text": "华法林", "type": "DRUG", "start": 0, "end": 3}, {"text": "INR", "type": "LAB", "start": 10, "end": 13}]}
+{"id": 5, "text": "利伐沙班20mg qd替代华法林抗凝。", "entities": [{"text": "利伐沙班", "type": "DRUG", "start": 0, "end": 4}, {"text": "华法林", "type": "DRUG", "start": 10, "end": 13}]}
+{"id": 6, "text": "达比加群150mg bid用于非瓣膜性房颤抗凝。", "entities": [{"text": "达比加群", "type": "DRUG", "start": 0, "end": 4}, {"text": "房颤", "type": "DISEASE", "start": 14, "end": 16}]}
+{"id": 7, "text": "阿托伐他汀20mg qn调脂治疗。", "entities": [{"text": "阿托伐他汀", "type": "DRUG", "start": 0, "end": 5}]}
+{"id": 8, "text": "瑞舒伐他汀10mg qn降低LDL-C。", "entities": [{"text": "瑞舒伐他汀", "type": "DRUG", "start": 0, "end": 5}, {"text": "LDL-C", "type": "LAB", "start": 13, "end": 18}]}
+{"id": 9, "text": "氨氯地平5mg qd联合缬沙坦80mg降压。", "entities": [{"text": "氨氯地平", "type": "DRUG", "start": 0, "end": 4}, {"text": "缬沙坦", "type": "DRUG", "start": 10, "end": 13}]}
+{"id": 10, "text": "美托洛尔缓释片47.5mg qd控制心率。", "entities": [{"text": "美托洛尔", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 11, "text": "二甲双胍500mg tid为2型糖尿病一线用药。", "entities": [{"text": "二甲双胍", "type": "DRUG", "start": 0, "end": 4}, {"text": "2型糖尿病", "type": "DISEASE", "start": 13, "end": 18}]}
+{"id": 12, "text": "恩格列净10mg qd联合二甲双胍降糖。", "entities": [{"text": "恩格列净", "type": "DRUG", "start": 0, "end": 4}, {"text": "二甲双胍", "type": "DRUG", "start": 10, "end": 14}]}
+{"id": 13, "text": "司美格鲁肽每周一次皮下注射。", "entities": [{"text": "司美格鲁肽", "type": "DRUG", "start": 0, "end": 5}]}
+{"id": 14, "text": "甘精胰岛素睡前皮下注射16U。", "entities": [{"text": "甘精胰岛素", "type": "DRUG", "start": 0, "end": 5}]}
+{"id": 15, "text": "奥美拉唑40mg ivgtt bid抑酸护胃。", "entities": [{"text": "奥美拉唑", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 16, "text": "头孢曲松2g ivgtt qd经验性抗感染。", "entities": [{"text": "头孢曲松", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 17, "text": "万古霉素1g ivgtt q12h覆盖MRSA。", "entities": [{"text": "万古霉素", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 18, "text": "左氧氟沙星500mg ivgtt qd。", "entities": [{"text": "左氧氟沙星", "type": "DRUG", "start": 0, "end": 5}]}
+{"id": 19, "text": "甲硝唑500mg ivgtt tid覆盖厌氧菌。", "entities": [{"text": "甲硝唑", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 20, "text": "泼尼松30mg qd口服，逐渐减量。", "entities": [{"text": "泼尼松", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 21, "text": "甲泼尼龙40mg ivgtt qd抗炎。", "entities": [{"text": "甲泼尼龙", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 22, "text": "他克莫司2mg bid免疫抑制。", "entities": [{"text": "他克莫司", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 23, "text": "甲氨蝶呤10mg每周一次口服。", "entities": [{"text": "甲氨蝶呤", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 24, "text": "布洛芬400mg tid缓解关节疼痛。", "entities": [{"text": "布洛芬", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 25, "text": "呋塞米20mg iv推注利尿。", "entities": [{"text": "呋塞米", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 26, "text": "螺内酯20mg bid拮抗醛固酮。", "entities": [{"text": "螺内酯", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 27, "text": "地高辛0.125mg qd控制心室率。", "entities": [{"text": "地高辛", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 28, "text": "胺碘酮150mg iv负荷后300mg泵注。", "entities": [{"text": "胺碘酮", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 29, "text": "硝酸甘油5mg加入50ml NS微量泵入。", "entities": [{"text": "硝酸甘油", "type": "DRUG", "start": 0, "end": 4}]}
+{"id": 30, "text": "别嘌醇300mg qd降尿酸。", "entities": [{"text": "别嘌醇", "type": "DRUG", "start": 0, "end": 3}]}
+{"id": 31, "text": "患者诊断冠心病，不稳定型心绞痛。", "entities": [{"text": "冠心病", "type": "DISEASE", "start": 4, "end": 7}, {"text": "不稳定型心绞痛", "type": "DISEASE", "start": 8, "end": 15}]}
+{"id": 32, "text": "急性ST段抬高型心肌梗死，行急诊PCI。", "entities": [{"text": "ST段抬高型心肌梗死", "type": "DISEASE", "start": 2, "end": 12}, {"text": "PCI", "type": "PROCEDURE", "start": 16, "end": 19}]}
+{"id": 33, "text": "慢性心力衰竭急性加重，NYHA IV级。", "entities": [{"text": "慢性心力衰竭", "type": "DISEASE", "start": 0, "end": 6}]}
+{"id": 34, "text": "高血压3级，合并2型糖尿病。", "entities": [{"text": "高血压", "type": "DISEASE", "start": 0, "end": 3}, {"text": "2型糖尿病", "type": "DISEASE", "start": 8, "end": 13}]}
+{"id": 35, "text": "心房颤动伴快速心室率。", "entities": [{"text": "心房颤动", "type": "DISEASE", "start": 0, "end": 4}]}
+{"id": 36, "text": "肺栓塞高危，行溶栓治疗。", "entities": [{"text": "肺栓塞", "type": "DISEASE", "start": 0, "end": 3}]}
+{"id": 37, "text": "深静脉血栓形成，左下肢。", "entities": [{"text": "深静脉血栓形成", "type": "DISEASE", "start": 0, "end": 7}]}
+{"id": 38, "text": "缺血性脑卒中，发病6小时内。", "entities": [{"text": "缺血性脑卒中", "type": "DISEASE", "start": 0, "end": 6}]}
+{"id": 39, "text": "慢性阻塞性肺疾病急性加重。", "entities": [{"text": "慢性阻塞性肺疾病", "type": "DISEASE", "start": 0, "end": 8}]}
+{"id": 40, "text": "社区获得性肺炎，重症。", "entities": [{"text": "社区获得性肺炎", "type": "DISEASE", "start": 0, "end": 7}]}
+{"id": 41, "text": "支气管哮喘急性发作。", "entities": [{"text": "支气管哮喘", "type": "DISEASE", "start": 0, "end": 5}]}
+{"id": 42, "text": "糖尿病肾病IV期，eGFR 25ml/min。", "entities": [{"text": "糖尿病肾病", "type": "DISEASE", "start": 0, "end": 5}, {"text": "eGFR", "type": "LAB", "start": 9, "end": 13}]}
+{"id": 43, "text": "慢性肾脏病5期，规律血液透析。", "entities": [{"text": "慢性肾脏病", "type": "DISEASE", "start": 0, "end": 5}]}
+{"id": 44, "text": "药物性肝损伤，ALT升高至正常10倍。", "entities": [{"text": "药物性肝损伤", "type": "DISEASE", "start": 0, "end": 6}, {"text": "ALT", "type": "LAB", "start": 7, "end": 10}]}
+{"id": 45, "text": "肝硬化失代偿期，Child-Pugh C级。", "entities": [{"text": "肝硬化", "type": "DISEASE", "start": 0, "end": 3}]}
+{"id": 46, "text": "消化性溃疡出血，行内镜止血。", "entities": [{"text": "消化性溃疡", "type": "DISEASE", "start": 0, "end": 5}]}
+{"id": 47, "text": "帕金森病中期，行走困难加重。", "entities": [{"text": "帕金森病", "type": "DISEASE", "start": 0, "end": 4}]}
+{"id": 48, "text": "阿尔茨海默病轻度认知障碍。", "entities": [{"text": "阿尔茨海默病", "type": "DISEASE", "start": 0, "end": 6}]}
+{"id": 49, "text": "类风湿关节炎活动期，DAS28评分高。", "entities": [{"text": "类风湿关节炎", "type": "DISEASE", "start": 0, "end": 6}]}
+{"id": 50, "text": "系统性红斑狼疮合并狼疮性肾炎。", "entities": [{"text": "系统性红斑狼疮", "type": "DISEASE", "start": 0, "end": 7}, {"text": "狼疮性肾炎", "type": "DISEASE", "start": 9, "end": 14}]}
+{"id": 51, "text": "痛风急性发作，血尿酸580umol/L。", "entities": [{"text": "痛风", "type": "DISEASE", "start": 0, "end": 2}]}
+{"id": 52, "text": "高尿酸血症合并慢性肾脏病。", "entities": [{"text": "高尿酸血症", "type": "DISEASE", "start": 0, "end": 5}, {"text": "慢性肾脏病", "type": "DISEASE", "start": 7, "end": 12}]}
+{"id": 53, "text": "抑郁症中度发作，伴失眠。", "entities": [{"text": "抑郁症", "type": "DISEASE", "start": 0, "end": 3}, {"text": "失眠", "type": "DISEASE", "start": 9, "end": 11}]}
+{"id": 54, "text": "癫痫持续状态，急诊处理。", "entities": [{"text": "癫痫", "type": "DISEASE", "start": 0, "end": 2}]}
+{"id": 55, "text": "败血症伴感染性休克，需升压药物。", "entities": [{"text": "败血症", "type": "DISEASE", "start": 0, "end": 3}, {"text": "感染性休克", "type": "DISEASE", "start": 4, "end": 9}]}
+{"id": 56, "text": "血常规WBC 15.2×10^9/L，CRP 86mg/L。", "entities": [{"text": "WBC", "type": "LAB", "start": 3, "end": 6}, {"text": "CRP", "type": "LAB", "start": 18, "end": 21}]}
+{"id": 57, "text": "肝功能ALT 256U/L，AST 198U/L。", "entities": [{"text": "ALT", "type": "LAB", "start": 3, "end": 6}, {"text": "AST", "type": "LAB", "start": 14, "end": 17}]}
+{"id": 58, "text": "肾功能Cr 342umol/L，eGFR 15ml/min。", "entities": [{"text": "Cr", "type": "LAB", "start": 3, "end": 5}, {"text": "eGFR", "type": "LAB", "start": 17, "end": 21}]}
+{"id": 59, "text": "凝血功能PT 18.5s，INR 1.8。", "entities": [{"text": "PT", "type": "LAB", "start": 4, "end": 6}, {"text": "INR", "type": "LAB", "start": 13, "end": 16}]}
+{"id": 60, "text": "血红蛋白68g/L，考虑缺铁性贫血。", "entities": [{"text": "血红蛋白", "type": "LAB", "start": 0, "end": 4}, {"text": "缺铁性贫血", "type": "DISEASE", "start": 12, "end": 17}]}
+{"id": 61, "text": "HbA1c 8.9%，空腹血糖12.3mmol/L。", "entities": [{"text": "HbA1c", "type": "LAB", "start": 0, "end": 5}]}
+{"id": 62, "text": "血小板PLT 45×10^9/L，有出血风险。", "entities": [{"text": "PLT", "type": "LAB", "start": 3, "end": 6}]}
+{"id": 63, "text": "血钾K 5.8mmol/L，心电图示T波高尖。", "entities": [{"text": "K", "type": "LAB", "start": 2, "end": 3}]}
+{"id": 64, "text": "降钙素原PCT 8.5ng/ml，考虑细菌感染。", "entities": [{"text": "PCT", "type": "LAB", "start": 4, "end": 7}]}
+{"id": 65, "text": "血脂TC 6.8mmol/L，TG 3.2mmol/L。", "entities": [{"text": "TC", "type": "LAB", "start": 2, "end": 4}, {"text": "TG", "type": "LAB", "start": 16, "end": 18}]}
+{"id": 66, "text": "冠状动脉造影术示三支病变。", "entities": [{"text": "冠状动脉造影", "type": "PROCEDURE", "start": 0, "end": 6}]}
+{"id": 67, "text": "行经皮冠状动脉介入治疗，植入支架2枚。", "entities": [{"text": "PCI", "type": "PROCEDURE"}]}
+{"id": 68, "text": "急诊行CABG冠状动脉旁路移植术。", "entities": [{"text": "CABG", "type": "PROCEDURE", "start": 3, "end": 7}]}
+{"id": 69, "text": "头颅CT平扫排除脑出血。", "entities": [{"text": "CT", "type": "PROCEDURE", "start": 2, "end": 4}, {"text": "脑出血", "type": "DISEASE", "start": 7, "end": 10}]}
+{"id": 70, "text": "行心脏MRI检查评估心肌活性。", "entities": [{"text": "MRI", "type": "PROCEDURE", "start": 2, "end": 5}]}
+{"id": 71, "text": "规律血液透析每周3次。", "entities": [{"text": "血液透析", "type": "PROCEDURE"}]}
+{"id": 72, "text": "心电图ECG示房颤伴快速心室率。", "entities": [{"text": "ECG", "type": "PROCEDURE", "start": 3, "end": 6}, {"text": "房颤", "type": "DISEASE", "start": 7, "end": 9}]}
+{"id": 73, "text": "高血压患者口服氨氯地平5mg qd，血压控制不佳，加用缬沙坦80mg。", "entities": [{"text": "高血压", "type": "DISEASE", "start": 0, "end": 3}, {"text": "氨氯地平", "type": "DRUG", "start": 7, "end": 11}, {"text": "缬沙坦", "type": "DRUG", "start": 23, "end": 26}]}
+{"id": 74, "text": "冠心病患者阿司匹林联合氯吡格雷双抗，术后12个月改为单抗。", "entities": [{"text": "冠心病", "type": "DISEASE", "start": 0, "end": 3}, {"text": "阿司匹林", "type": "DRUG", "start": 5, "end": 9}, {"text": "氯吡格雷", "type": "DRUG", "start": 11, "end": 15}]}
+{"id": 75, "text": "2型糖尿病合并慢性肾脏病3期，二甲双胍减量至500mg bid。", "entities": [{"text": "2型糖尿病", "type": "DISEASE", "start": 0, "end": 5}, {"text": "慢性肾脏病", "type": "DISEASE", "start": 7, "end": 12}, {"text": "二甲双胍", "type": "DRUG", "start": 15, "end": 19}]}
+{"id": 76, "text": "心房颤动患者CHA2DS2-VASc评分4分，口服利伐沙班20mg qd抗凝。", "entities": [{"text": "心房颤动", "type": "DISEASE", "start": 0, "end": 4}, {"text": "利伐沙班", "type": "DRUG", "start": 20, "end": 24}]}
+{"id": 77, "text": "慢性心力衰竭标准四联用药：沙库巴曲缬沙坦、美托洛尔、螺内酯、达格列净。", "entities": [{"text": "慢性心力衰竭", "type": "DISEASE", "start": 0, "end": 6}, {"text": "沙库巴曲缬沙坦", "type": "DRUG", "start": 14, "end": 21}, {"text": "美托洛尔", "type": "DRUG", "start": 22, "end": 26}, {"text": "螺内酯", "type": "DRUG", "start": 27, "end": 30}, {"text": "达格列净", "type": "DRUG", "start": 31, "end": 35}]}
+{"id": 78, "text": "急性心肌梗死PCI术后，给予替格瑞洛联合阿司匹林12个月。", "entities": [{"text": "急性心肌梗死", "type": "DISEASE", "start": 0, "end": 6}, {"text": "PCI", "type": "PROCEDURE", "start": 6, "end": 9}, {"text": "替格瑞洛", "type": "DRUG", "start": 14, "end": 18}, {"text": "阿司匹林", "type": "DRUG", "start": 20, "end": 24}]}
+{"id": 79, "text": "社区获得性肺炎，入院后头孢曲松联合阿奇霉素覆盖非典型病原体。", "entities": [{"text": "社区获得性肺炎", "type": "DISEASE", "start": 0, "end": 7}, {"text": "头孢曲松", "type": "DRUG", "start": 12, "end": 16}, {"text": "阿奇霉素", "type": "DRUG", "start": 18, "end": 22}]}
+{"id": 80, "text": "类风湿关节炎活动期，甲氨蝶呤联合羟氯喹治疗。", "entities": [{"text": "类风湿关节炎", "type": "DISEASE", "start": 0, "end": 6}, {"text": "甲氨蝶呤", "type": "DRUG", "start": 10, "end": 14}, {"text": "羟氯喹", "type": "DRUG", "start": 16, "end": 19}]}
+{"id": 81, "text": "肝功能不全患者需调整他克莫司剂量，监测血药浓度。", "entities": [{"text": "肝功能不全", "type": "DISEASE", "start": 0, "end": 5}, {"text": "他克莫司", "type": "DRUG", "start": 10, "end": 14}]}
+{"id": 82, "text": "患者WBC 1.8×10^9/L，PLT 35×10^9/L，考虑化疗后骨髓抑制。", "entities": [{"text": "WBC", "type": "LAB", "start": 2, "end": 5}, {"text": "PLT", "type": "LAB", "start": 17, "end": 20}]}
+{"id": 83, "text": "高血压合并高脂血症，予氨氯地平降压，阿托伐他汀调脂。", "entities": [{"text": "高血压", "type": "DISEASE", "start": 0, "end": 3}, {"text": "高脂血症", "type": "DISEASE", "start": 5, "end": 9}, {"text": "氨氯地平", "type": "DRUG", "start": 11, "end": 15}, {"text": "阿托伐他汀", "type": "DRUG", "start": 19, "end": 24}]}
+{"id": 84, "text": "痛风急性发作予秋水仙碱0.5mg q2h，最大1.5mg/d。", "entities": [{"text": "痛风", "type": "DISEASE", "start": 0, "end": 2}, {"text": "秋水仙碱", "type": "DRUG", "start": 7, "end": 11}]}
+{"id": 85, "text": "癫痫患者长期丙戊酸钠缓释片控制发作。", "entities": [{"text": "癫痫", "type": "DISEASE", "start": 0, "end": 2}, {"text": "丙戊酸钠", "type": "DRUG", "start": 6, "end": 10}]}
+{"id": 86, "text": "抑郁症患者口服艾司西酞普兰10mg qd。", "entities": [{"text": "抑郁症", "type": "DISEASE", "start": 0, "end": 3}, {"text": "艾司西酞普兰", "type": "DRUG", "start": 7, "end": 13}]}
+{"id": 87, "text": "肾功能不全eGFR 28ml/min，万古霉素需根据血药浓度调整剂量。", "entities": [{"text": "肾功能不全", "type": "DISEASE", "start": 0, "end": 5}, {"text": "eGFR", "type": "LAB", "start": 5, "end": 9}, {"text": "万古霉素", "type": "DRUG", "start": 19, "end": 23}]}
+{"id": 88, "text": "高血压危象患者硝酸甘油微量泵入控制血压。", "entities": [{"text": "高血压危象", "type": "DISEASE", "start": 0, "end": 5}, {"text": "硝酸甘油", "type": "DRUG", "start": 7, "end": 11}]}
+{"id": 89, "text": "拜阿司匹灵100mg qd抗血小板治疗。", "entities": [{"text": "拜阿司匹灵", "type": "DRUG", "start": 0, "end": 5, "canonical": "阿司匹林"}]}
+{"id": 90, "text": "波立维75mg qd替代原方案。", "entities": [{"text": "波立维", "type": "DRUG", "start": 0, "end": 3, "canonical": "氯吡格雷"}]}
+{"id": 91, "text": "立普妥20mg qn调脂。", "entities": [{"text": "立普妥", "type": "DRUG", "start": 0, "end": 3, "canonical": "阿托伐他汀"}]}
+{"id": 92, "text": "络活喜5mg qd降压效果好。", "entities": [{"text": "络活喜", "type": "DRUG", "start": 0, "end": 3, "canonical": "氨氯地平"}]}
+{"id": 93, "text": "倍他乐克缓释片47.5mg qd控制心率。", "entities": [{"text": "倍他乐克", "type": "DRUG", "start": 0, "end": 4, "canonical": "美托洛尔"}]}
+{"id": 94, "text": "诺欣妥100mg bid改善心衰预后。", "entities": [{"text": "诺欣妥", "type": "DRUG", "start": 0, "end": 3, "canonical": "沙库巴曲缬沙坦"}]}
+{"id": 95, "text": "格华止500mg tid控制血糖。", "entities": [{"text": "格华止", "type": "DRUG", "start": 0, "end": 3, "canonical": "二甲双胍"}]}
+{"id": 96, "text": "耐信40mg ivgtt bid抑酸。", "entities": [{"text": "耐信", "type": "DRUG", "start": 0, "end": 2, "canonical": "艾司奥美拉唑"}]}
+{"id": 97, "text": "可乐必妥500mg ivgtt qd抗感染。", "entities": [{"text": "可乐必妥", "type": "DRUG", "start": 0, "end": 4, "canonical": "左氧氟沙星"}]}
+{"id": 98, "text": "西乐葆200mg bid缓解关节疼痛。", "entities": [{"text": "西乐葆", "type": "DRUG", "start": 0, "end": 3, "canonical": "塞来昔布"}]}
+{"id": 99, "text": "思诺思10mg qn助眠。", "entities": [{"text": "思诺思", "type": "DRUG", "start": 0, "end": 3, "canonical": "唑吡坦"}]}
+{"id": 100, "text": "再普乐5mg qn控制精神症状。", "entities": [{"text": "再普乐", "type": "DRUG", "start": 0, "end": 3, "canonical": "奥氮平"}]}
+{"id": 101, "text": "患者既往有冠心病、高血压、2型糖尿病病史，长期服用阿司匹林、阿托伐他汀、美托洛尔、二甲双胍。", "entities": [{"text": "冠心病", "type": "DISEASE", "start": 5, "end": 8}, {"text": "高血压", "type": "DISEASE", "start": 9, "end": 12}, {"text": "2型糖尿病", "type": "DISEASE", "start": 13, "end": 18}, {"text": "阿司匹林", "type": "DRUG", "start": 24, "end": 28}, {"text": "阿托伐他汀", "type": "DRUG", "start": 29, "end": 34}, {"text": "美托洛尔", "type": "DRUG", "start": 35, "end": 39}, {"text": "二甲双胍", "type": "DRUG", "start": 40, "end": 44}]}
+{"id": 102, "text": "入院检查：WBC 12.5×10^9/L，HGB 95g/L，Cr 186umol/L，ALT 45U/L，HbA1c 7.8%。", "entities": [{"text": "WBC", "type": "LAB", "start": 5, "end": 8}, {"text": "HGB", "type": "LAB", "start": 19, "end": 22}, {"text": "Cr", "type": "LAB", "start": 29, "end": 31}, {"text": "ALT", "type": "LAB", "start": 42, "end": 45}, {"text": "HbA1c", "type": "LAB", "start": 52, "end": 57}]}
+{"id": 103, "text": "代文80mg qd联合氢氯噻嗪12.5mg降压。", "entities": [{"text": "代文", "type": "DRUG", "start": 0, "end": 2, "canonical": "缬沙坦"}, {"text": "氢氯噻嗪", "type": "DRUG", "start": 8, "end": 12}]}
+{"id": 104, "text": "拜瑞妥20mg qd抗凝治疗深静脉血栓。", "entities": [{"text": "拜瑞妥", "type": "DRUG", "start": 0, "end": 3, "canonical": "利伐沙班"}, {"text": "深静脉血栓", "type": "DISEASE", "start": 13, "end": 18}]}
+{"id": 105, "text": "安达唐10mg qd联用利拉鲁肽降糖方案。", "entities": [{"text": "安达唐", "type": "DRUG", "start": 0, "end": 3, "canonical": "达格列净"}, {"text": "利拉鲁肽", "type": "DRUG", "start": 10, "end": 14}]}
+{"id": 106, "text": "高血压合并糖尿病肾病，ACEi是首选方案。", "entities": [{"text": "高血压", "type": "DISEASE", "start": 0, "end": 3}, {"text": "糖尿病肾病", "type": "DISEASE", "start": 5, "end": 10}]}
+{"id": 107, "text": "急性肾损伤患者需停用二甲双胍和恩格列净。", "entities": [{"text": "急性肾损伤", "type": "DISEASE", "start": 0, "end": 5}, {"text": "二甲双胍", "type": "DRUG", "start": 10, "end": 14}, {"text": "恩格列净", "type": "DRUG", "start": 15, "end": 19}]}
+{"id": 108, "text": "低钾血症补钾：氯化钾缓释片1g tid口服。", "entities": [{"text": "低钾血症", "type": "DISEASE", "start": 0, "end": 4}, {"text": "氯化钾", "type": "DRUG", "start": 7, "end": 10}]}
+{"id": 109, "text": "骨质疏松予碳酸钙联合骨化三醇补充。", "entities": [{"text": "骨质疏松", "type": "DISEASE", "start": 0, "end": 4}, {"text": "碳酸钙", "type": "DRUG", "start": 5, "end": 8}, {"text": "骨化三醇", "type": "DRUG", "start": 10, "end": 14}]}
+{"id": 110, "text": "急性呼吸窘迫综合征行气管插管机械通气。", "entities": [{"text": "急性呼吸窘迫综合征", "type": "DISEASE", "start": 0, "end": 9}]}

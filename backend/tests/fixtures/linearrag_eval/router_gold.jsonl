@@ -1,0 +1,30 @@
+{"id": 1, "query": "阿司匹林的禁忌症有哪些", "expected_route": true, "category": "drug_ner+keyword", "note": "NER-detectable drug + relation keyword"}
+{"id": 2, "query": "华法林与阿司匹林的药物相互作用", "expected_route": true, "category": "drug_ner+keyword", "note": "two NER drugs + relation keyword"}
+{"id": 3, "query": "氯吡格雷的不良反应", "expected_route": true, "category": "drug_ner+keyword", "note": "NER drug + relation keyword"}
+{"id": 4, "query": "美托洛尔联合用药注意事项", "expected_route": true, "category": "drug_ner+keyword", "note": "NER drug + relation keyword"}
+{"id": 5, "query": "他汀类药物的副作用", "expected_route": false, "category": "generic_class", "note": "drug class name, not specific entity"}
+{"id": 6, "query": "高血压的适应症用药", "expected_route": true, "category": "disease+keyword", "note": "disease entity + relation keyword"}
+{"id": 7, "query": "糖尿病患者的用药禁忌", "expected_route": true, "category": "disease+keyword", "note": "disease entity + relation keyword"}
+{"id": 8, "query": "肝功能不全时氨氯地平的剂量调整", "expected_route": true, "category": "drug_ner+keyword", "note": "NER drug + relation keyword (肝功能+剂量调整)"}
+{"id": 9, "query": "肾功能不全患者阿托伐他汀的减量方案", "expected_route": true, "category": "drug_ner+keyword", "note": "NER drug + keyword (肾功能+减量)"}
+{"id": 10, "query": "阿司匹林肠溶片怎么吃", "expected_route": false, "category": "no_keyword", "note": "drug present but no relation keyword"}
+{"id": 11, "query": "诺欣妥的禁忌", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + relation keyword, tests PR13 router alias fallback"}
+{"id": 12, "query": "格华止的不良反应有哪些", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + relation keyword"}
+{"id": 13, "query": "拜瑞妥联合用药", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + relation keyword"}
+{"id": 14, "query": "波立维与阿司匹林的相互作用", "expected_route": true, "category": "alias_only+keyword", "note": "alias brand + NER drug + relation keyword"}
+{"id": 15, "query": "倍他乐克的副作用", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + relation keyword"}
+{"id": 16, "query": "立普妥与氯吡格雷配伍", "expected_route": true, "category": "alias_only+keyword", "note": "alias brand + NER drug + relation keyword"}
+{"id": 17, "query": "泰毕全的药代动力学", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + keyword"}
+{"id": 18, "query": "艾乐妥的适应证", "expected_route": true, "category": "alias_only+keyword", "note": "alias-only brand name + keyword"}
+{"id": 19, "query": "诺欣妥100mg怎么服用", "expected_route": false, "category": "alias_no_keyword", "note": "alias brand but no relation keyword - should NOT route"}
+{"id": 20, "query": "今天天气怎么样", "expected_route": false, "category": "irrelevant", "note": "completely irrelevant query"}
+{"id": 21, "query": "什么是临床试验", "expected_route": false, "category": "irrelevant", "note": "medical but no drug/disease/keyword"}
+{"id": 22, "query": "为什么要吃药", "expected_route": false, "category": "generic", "note": "too generic, no specific entity"}
+{"id": 23, "query": "高血压怎么治疗", "expected_route": false, "category": "disease_no_keyword", "note": "disease present but no relation keyword"}
+{"id": 24, "query": "阿司匹林和氯吡格雷合用的禁忌", "expected_route": true, "category": "drug_ner+keyword", "note": "two NER drugs + 合用 + 禁忌"}
+{"id": 25, "query": "冠心病联用阿司匹林的不良反应", "expected_route": true, "category": "disease+drug+keyword", "note": "disease + NER drug + relation keywords"}
+{"id": 26, "query": "心力衰竭的药物不良反应", "expected_route": true, "category": "disease+keyword", "note": "disease + relation keyword"}
+{"id": 27, "query": "利伐沙班的肝肾功能影响", "expected_route": true, "category": "drug_ner+keyword", "note": "NER drug + keyword"}
+{"id": 28, "query": "关系", "expected_route": false, "category": "keyword_only", "note": "keyword alone, no entity - should NOT route (removed from keywords in PR13)"}
+{"id": 29, "query": "为什么", "expected_route": false, "category": "keyword_only", "note": "too generic, not a relation keyword"}
+{"id": 30, "query": "络活喜联合缬沙坦的禁忌症", "expected_route": true, "category": "alias+drug+keyword", "note": "alias brand + NER drug + keyword"}
