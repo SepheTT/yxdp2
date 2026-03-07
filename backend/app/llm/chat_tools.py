@@ -181,7 +181,10 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
 
 
 def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
-    """List published review skills with runnable flag."""
+    """List published review skills with runnable flag.
+
+    Filters out deep_agent versions with runtime_status=failed.
+    """
     keyword = args.get("keyword", "")
     user_id = (context or {}).get("user_id", "system")
 
@@ -192,20 +195,29 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         with get_conn() as conn:
             rows = list_skills(conn, status="published", keyword=keyword or None)
 
-        # Check which skills are actually runnable (general_flexible + installed + has published version)
+        # Check which skills are actually runnable
+        # deep_agent versions require runtime_status='ready'
         with get_conn() as conn:
             runnable_rows = fetch_all(conn, """
-                SELECT DISTINCT s.skill_id FROM skills s
+                SELECT DISTINCT s.skill_id, sv.runtime_mode, sv.runtime_status
+                FROM skills s
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                JOIN LATERAL (
+                    SELECT runtime_mode, runtime_status
+                    FROM skill_versions
+                    WHERE skill_id = s.skill_id AND is_published = 1
+                    ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
+                ) sv ON true
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND si.user_id IN ('system', %s) AND si.status = 'active'
-                  AND EXISTS (
-                      SELECT 1 FROM skill_versions sv
-                      WHERE sv.skill_id = s.skill_id AND sv.is_published = 1
-                  )
             """, (user_id,))
-        runnable_ids = {r["skill_id"] for r in runnable_rows}
+        runnable_ids = set()
+        for r in runnable_rows:
+            rm = r.get("runtime_mode") or "default"
+            if rm == "deep_agent" and r.get("runtime_status") != "ready":
+                continue
+            runnable_ids.add(r["skill_id"])
 
     except Exception as exc:
         logger.exception("list_skills failed")
@@ -246,15 +258,21 @@ def _detect_output_format(text: str) -> str:
 
 
 def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
-    """Execute a general_flexible skill and return the LLM output."""
+    """Execute a general_flexible skill with mandatory audit record.
+
+    Supports both default (prompt) and deep_agent runtime modes.
+    Always creates a general_runs record for audit.
+    """
     skill_name = args.get("skill_name", "")
     input_text = args.get("input_text", "")
     user_id = (context or {}).get("user_id", "system")
+    is_admin = (context or {}).get("is_admin", False)
+    safe_mode = (context or {}).get("safe_mode", False)
 
     if not input_text.strip():
         return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
 
-    from app.core.database import fetch_all, fetch_one, get_conn
+    from app.core.database import fetch_one, get_conn
 
     with get_conn() as conn:
         # 1. Find matching skill
@@ -298,36 +316,68 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 ensure_ascii=False,
             )
 
-    # 3. Build prompt + call LLM (outside DB connection)
-    from app.services.general_task_service import (
-        build_system_prompt, call_llm_raw, extract_model_config,
-    )
-    system_prompt = build_system_prompt(version)
-    mc = extract_model_config(version)
+        # 3. Check deep_agent runtime_status
+        runtime_mode = version.get("runtime_mode") or "default"
+        if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+            return json.dumps(
+                {"error": f"技能 {row['skill_name']} 运行时未就绪（runtime_status={version.get('runtime_status')})"},
+                ensure_ascii=False,
+            )
 
-    try:
-        output = call_llm_raw(
-            system_prompt, input_text,
-            model=mc.get("model", ""),
-            temperature=mc.get("temperature"),
-            max_tokens=mc.get("max_tokens"),
-        )
-    except Exception as exc:
-        return json.dumps(
-            {"error": f"技能执行失败: {str(exc)[:200]}"},
-            ensure_ascii=False,
-        )
+        # 4. Execute with audit via run_skill_sync
+        from app.services.general_task_service import run_skill_sync
 
-    # 4. Truncate output
+        try:
+            result = run_skill_sync(
+                conn,
+                skill_id=row["skill_id"],
+                version=version,
+                input_text=input_text,
+                user_id=user_id,
+                is_admin=is_admin,
+                safe_mode=safe_mode,
+            )
+        except ValueError as exc:
+            error_code = str(exc)
+            if error_code == "DEEP_AGENT_DISABLED":
+                return json.dumps({
+                    "error": "deep_agent_disabled",
+                    "message": "该技能需要代码执行能力，当前处于安全模式，无法运行。请关闭安全模式后重试。",
+                }, ensure_ascii=False)
+            if error_code == "NO_BOUND_FILES":
+                return json.dumps({
+                    "error": "no_bound_files",
+                    "message": "该技能未绑定任何文件，无法执行",
+                }, ensure_ascii=False)
+            return json.dumps(
+                {"error": f"技能执行失败: {error_code}"},
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            return json.dumps(
+                {"error": f"技能执行失败: {str(exc)[:200]}"},
+                ensure_ascii=False,
+            )
+
+    output = result.get("output", "")
+
+    # Truncate output
     MAX_OUTPUT = 16000
     if len(output) > MAX_OUTPUT:
         output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
 
-    return json.dumps({
+    response: Dict[str, Any] = {
         "skill_name": row["skill_name"],
         "output": output,
         "output_format": _detect_output_format(output),
-    }, ensure_ascii=False)
+        "runtime_mode": result.get("runtime_mode", "default"),
+    }
+    if result.get("artifacts"):
+        response["artifacts"] = result["artifacts"]
+    if result.get("warnings"):
+        response["warnings"] = result["warnings"]
+
+    return json.dumps(response, ensure_ascii=False)
 
 
 # ─── Registry ──────────────────────────────────────────────────────

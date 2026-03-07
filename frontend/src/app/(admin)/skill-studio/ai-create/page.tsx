@@ -27,6 +27,64 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 
+type StudioToolInvocationPayload = {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  state: string;
+  result?: unknown;
+};
+
+type StudioRequestMessage = {
+  role: "user" | "assistant";
+  content: string;
+  parts: Array<
+    | { type: "text"; text: string }
+    | { type: "tool-invocation"; toolInvocation: StudioToolInvocationPayload }
+  >;
+};
+
+function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
+  return messages.flatMap((message) => {
+    if (message.role !== "user" && message.role !== "assistant") {
+      return [];
+    }
+
+    const parts: StudioRequestMessage["parts"] = [];
+    if (Array.isArray(message.parts)) {
+      for (const part of message.parts) {
+        if (part.type === "text") {
+          parts.push({ type: "text", text: part.text });
+          continue;
+        }
+        if (part.type === "tool-invocation" && "toolInvocation" in part) {
+          const inv = part.toolInvocation;
+          const resultPayload =
+            "result" in inv && inv.result !== undefined
+              ? { result: inv.result }
+              : {};
+          parts.push({
+            type: "tool-invocation",
+            toolInvocation: {
+              toolCallId: inv.toolCallId,
+              toolName: inv.toolName,
+              args: (inv.args ?? {}) as Record<string, unknown>,
+              state: inv.state,
+              ...resultPayload,
+            },
+          });
+        }
+      }
+    }
+
+    return [{
+      role: message.role,
+      content: message.content ?? "",
+      parts,
+    }];
+  });
+}
+
 export default function AICreatePage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -51,12 +109,8 @@ export default function AICreatePage() {
       "X-User-Id": getUserId(),
     },
     experimental_prepareRequestBody: ({ messages: msgs }) => {
-      const normalized = msgs.map((m) => ({
-        role: m.role as "user" | "assistant",
-        content: m.content,
-      }));
       return {
-        messages: normalized,
+        messages: normalizeStudioMessages(msgs),
         ...(creationToken ? { creation_token: creationToken } : {}),
       };
     },
@@ -318,6 +372,10 @@ function ToolResultCard({
     }
   }, [inv.toolName]);
 
+  const warnings = Array.isArray(parsedResult?.warnings)
+    ? parsedResult.warnings.filter((w: unknown): w is string => typeof w === "string")
+    : [];
+
   return (
     <div className="mt-2 space-y-2">
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -419,6 +477,13 @@ function ToolResultCard({
               </Badge>
             )}
           </div>
+          {warnings.length > 0 && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-700 space-y-1">
+              {warnings.map((warning: string, index: number) => (
+                <div key={index}>⚠ {warning}</div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -437,6 +502,13 @@ function ToolResultCard({
             <p className="text-xs text-zinc-500">
               {parsedResult.activation_hint}
             </p>
+          )}
+          {warnings.length > 0 && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-700 space-y-1">
+              {warnings.map((warning: string, index: number) => (
+                <div key={index}>⚠ {warning}</div>
+              ))}
+            </div>
           )}
           <Button
             size="sm"

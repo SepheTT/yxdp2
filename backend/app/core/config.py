@@ -88,6 +88,10 @@ class Settings:
     chat_max_tool_rounds: int
     chat_stream_timeout_seconds: int
     chat_available_models: str
+    # Deep Agents sandbox
+    sandbox_image: str
+    sandbox_staged_dir: str
+    sandbox_timeout_seconds: int
     # Auth
     auth_user_tokens: str  # format: "user1:token1,user2:token2"
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
@@ -245,6 +249,9 @@ def get_settings() -> Settings:
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
+        sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
+        sandbox_staged_dir=os.getenv("SANDBOX_STAGED_DIR", str(storage_root / "sandbox_staged")),
+        sandbox_timeout_seconds=int(os.getenv("SANDBOX_TIMEOUT_SECONDS", "120")),
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )

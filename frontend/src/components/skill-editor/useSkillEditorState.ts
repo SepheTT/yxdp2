@@ -1,6 +1,6 @@
 import { useReducer } from "react";
 import type { SkillVersion } from "@/lib/api";
-import type { EditorDraft, FieldSchema, ModelConfig, RuleTemplate } from "./types";
+import type { AgentPolicy, EditorDraft, FieldSchema, ModelConfig, RuleTemplate } from "./types";
 
 // ─── Actions ─────────────────────────────────────────────────────────
 
@@ -15,7 +15,10 @@ type Action =
   | { type: "SET_RISK_MAPPING"; payload: Record<string, unknown>[] }
   | { type: "LOAD_FROM_VERSION"; payload: SkillVersion }
   | { type: "SET_CLINICAL_INTENT"; payload: string }
-  | { type: "SET_CONTRAINDICATION"; payload: string };
+  | { type: "SET_CONTRAINDICATION"; payload: string }
+  | { type: "SET_RUNTIME_MODE"; payload: "default" | "deep_agent" }
+  | { type: "SET_AGENT_POLICY_TEXT"; payload: string }
+  | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null };
 
 // ─── Default State ───────────────────────────────────────────────────
 
@@ -24,6 +27,20 @@ const DEFAULT_MODEL_CONFIG: ModelConfig = {
   temperature: 0.7,
   max_tokens: 4096,
 };
+
+const DEFAULT_AGENT_POLICY_TEMPLATE: AgentPolicy = {
+  sandbox_image: "skill-runtime:latest",
+  allow_code_execution: true,
+  allowed_paths: ["/input", "/work", "/output"],
+  max_steps: 20,
+  timeout_seconds: 300,
+};
+
+const DEFAULT_AGENT_POLICY_TEXT = JSON.stringify(
+  DEFAULT_AGENT_POLICY_TEMPLATE,
+  null,
+  2
+);
 
 function createInitialDraft(): EditorDraft {
   return {
@@ -34,6 +51,9 @@ function createInitialDraft(): EditorDraft {
     contraindication_notes: "",
     rule_templates: [],
     risk_mapping_rules: [],
+    runtime_mode: "default",
+    agent_policy: null,
+    agent_policy_text: DEFAULT_AGENT_POLICY_TEXT,
   };
 }
 
@@ -90,6 +110,18 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     risk_mapping_rules = version.risk_mapping_rules;
   }
 
+  // Parse agent_policy from agent_policy_json
+  let agent_policy: AgentPolicy | null = null;
+  if (version.agent_policy_json) {
+    try {
+      agent_policy = typeof version.agent_policy_json === "string"
+        ? JSON.parse(version.agent_policy_json)
+        : version.agent_policy_json;
+    } catch {
+      // invalid JSON — leave null
+    }
+  }
+
   return {
     prompt_template,
     input_schema,
@@ -98,11 +130,18 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     contraindication_notes: version.contraindication_notes ?? "",
     rule_templates,
     risk_mapping_rules,
+    runtime_mode: (version.runtime_mode as "default" | "deep_agent") ?? "default",
+    agent_policy,
+    agent_policy_text: JSON.stringify(
+      agent_policy ?? DEFAULT_AGENT_POLICY_TEMPLATE,
+      null,
+      2
+    ),
   };
 }
 
 export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown> {
-  return {
+  const payload: Record<string, unknown> = {
     logic_notes: draft.prompt_template,
     clinical_intent: draft.clinical_intent || undefined,
     contraindication_notes: draft.contraindication_notes || undefined,
@@ -121,6 +160,23 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
     rule_templates: draft.rule_templates ?? [],
     risk_mapping_rules: draft.risk_mapping_rules ?? [],
   };
+
+  if (draft.runtime_mode) {
+    payload.runtime_mode = draft.runtime_mode;
+  }
+  if (draft.runtime_mode === "deep_agent") {
+    const rawPolicy = draft.agent_policy_text?.trim() ?? "";
+    if (!rawPolicy) {
+      throw new Error("Agent Policy JSON 不能为空");
+    }
+    try {
+      payload.agent_policy = JSON.parse(rawPolicy);
+    } catch {
+      throw new Error("Agent Policy JSON 格式无效");
+    }
+  }
+
+  return payload;
 }
 
 // ─── Reducer ─────────────────────────────────────────────────────────
@@ -174,6 +230,15 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_CONTRAINDICATION":
       return { ...state, contraindication_notes: action.payload };
+
+    case "SET_RUNTIME_MODE":
+      return { ...state, runtime_mode: action.payload };
+
+    case "SET_AGENT_POLICY_TEXT":
+      return { ...state, agent_policy_text: action.payload };
+
+    case "SET_AGENT_POLICY":
+      return { ...state, agent_policy: action.payload };
 
     default:
       return state;

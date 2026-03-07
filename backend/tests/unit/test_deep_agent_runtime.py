@@ -1,0 +1,948 @@
+"""Tests for Deep Agents + llm-sandbox runtime.
+
+Covers:
+- medical_strict no regression
+- general_flexible/default no regression
+- deep_agent runtime dispatch, safe_mode, bound files, audit
+- runtime_status filtering in list/match/run
+- preflight and revalidate
+- Sandbox staging and cleanup
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch, call
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.core.database import dumps_json
+
+# Patch targets: patch where the name is looked up, not where it's defined.
+_SKILL_SVC = "app.services.skill_service"
+_SVC = "app.services.general_task_service"
+_AGENT_SVC = "app.services.general_agent_runtime_service"
+# For chat_tools (uses get_conn from app.core.database directly)
+_DB = "app.core.database"
+
+
+def _mock_conn():
+    """Create a mock DB connection."""
+    conn = MagicMock()
+    conn.commit = MagicMock()
+    return conn
+
+
+# ─── 1. medical_strict no regression ────────────────────────────────
+
+
+class TestMedicalStrictNoRegression(unittest.TestCase):
+    """medical_strict skills cannot use deep_agent runtime_mode."""
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_create_version_deep_agent_on_medical_strict_rejected(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.return_value = {
+            "skill_id": "sk-med",
+            "execution_profile": "medical_strict",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            create_skill_version(
+                _mock_conn(), "sk-med",
+                {"runtime_mode": "deep_agent", "version_label": "v1"},
+            )
+        self.assertIn("medical_strict", str(ctx.exception))
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_create_version_default_on_medical_strict_ok(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.return_value = {
+            "skill_id": "sk-med",
+            "execution_profile": "medical_strict",
+        }
+
+        # Should not raise
+        vid = create_skill_version(
+            _mock_conn(), "sk-med",
+            {"runtime_mode": "default", "version_label": "v1"},
+        )
+        self.assertTrue(vid)
+
+
+# ─── 2. general_flexible/default no regression ──────────────────────
+
+
+class TestGeneralDefaultNoRegression(unittest.TestCase):
+    """general_flexible + runtime_mode=default follows existing prompt path."""
+
+    def setUp(self):
+        self._orig = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        if self._orig is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    @patch(f"{_SVC}.execute")
+    def test_run_skill_sync_default_creates_audit(self, mock_exec):
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are helpful.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+        }
+
+        result = run_skill_sync(
+            conn, skill_id="sk-1", version=version,
+            input_text="hello", user_id="u1",
+        )
+        self.assertIn("output", result)
+        self.assertEqual(result["runtime_mode"], "default")
+        # Verify audit record was created (INSERT + UPDATE)
+        insert_calls = [c for c in mock_exec.call_args_list if "INSERT INTO general_runs" in str(c)]
+        self.assertEqual(len(insert_calls), 1)
+        update_calls = [c for c in mock_exec.call_args_list if "UPDATE general_runs" in str(c)]
+        self.assertTrue(len(update_calls) >= 1)
+
+
+# ─── 3. runtime_status=failed blocks list/match/run ─────────────────
+
+
+class TestRuntimeStatusFiltering(unittest.TestCase):
+    """deep_agent versions with runtime_status=failed are excluded."""
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_list_general_skills_filters_failed(self, mock_fetch):
+        from app.services.general_task_service import list_general_skills
+
+        mock_fetch.return_value = [
+            {
+                "skill_id": "sk-ok", "skill_name": "ok-skill",
+                "updated_at": "2026-01-01", "clinical_intent": None,
+                "runtime_mode": "default", "runtime_status": None,
+                "display_name": None, "display_description": None, "tags": None,
+            },
+            {
+                "skill_id": "sk-fail", "skill_name": "fail-skill",
+                "updated_at": "2026-01-01", "clinical_intent": None,
+                "runtime_mode": "deep_agent", "runtime_status": "failed",
+                "display_name": None, "display_description": None, "tags": None,
+            },
+            {
+                "skill_id": "sk-ready", "skill_name": "ready-skill",
+                "updated_at": "2026-01-01", "clinical_intent": None,
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "display_name": None, "display_description": None, "tags": None,
+            },
+        ]
+
+        result = list_general_skills(MagicMock())
+        ids = [i["skill_id"] for i in result["items"]]
+        self.assertIn("sk-ok", ids)
+        self.assertIn("sk-ready", ids)
+        self.assertNotIn("sk-fail", ids)
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_general_skill_filters_failed(self, mock_fetch):
+        from app.services.general_task_service import _resolve_general_skill
+
+        mock_fetch.return_value = [
+            {
+                "skill_id": "sk-fail", "skill_name": "fail-skill",
+                "updated_at": "2026-01-01", "clinical_intent": None,
+                "runtime_mode": "deep_agent", "runtime_status": "failed",
+                "display_name": None, "display_description": None, "tags": None,
+            },
+        ]
+
+        skill_id, method = _resolve_general_skill(MagicMock(), "test")
+        self.assertIsNone(skill_id)
+
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_rejects_runtime_not_ready(self, mock_exec, mock_fetch):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            # Gate 1: skill exists
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            # Gate 4: installed
+            {"install_id": "i1"},
+            # Gate 5: published version
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "failed",
+                "is_published": 1,
+            },
+        ]
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(_mock_conn(), {"skill_id": "sk-1", "input_text": "test"})
+        self.assertIn("RUNTIME_NOT_READY", str(ctx.exception))
+
+
+# ─── 4. safe_mode=true → deep_agent_disabled ─────────────────────────
+
+
+class TestSafeMode(unittest.TestCase):
+
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_safe_mode_deep_agent_rejected(self, mock_exec, mock_fetch):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            {"install_id": "i1"},
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "is_published": 1,
+            },
+        ]
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(
+                _mock_conn(),
+                {"skill_id": "sk-1", "input_text": "test", "safe_mode": True},
+            )
+        self.assertIn("DEEP_AGENT_DISABLED", str(ctx.exception))
+
+    @patch(f"{_SVC}.execute")
+    def test_run_skill_sync_safe_mode_deep_agent_rejected(self, mock_exec):
+        from app.services.general_task_service import run_skill_sync
+
+        version = {
+            "skill_version_id": "sv-1", "skill_id": "sk-1",
+            "runtime_mode": "deep_agent", "runtime_status": "ready",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            run_skill_sync(
+                _mock_conn(), skill_id="sk-1", version=version,
+                input_text="test", safe_mode=True,
+            )
+        self.assertIn("DEEP_AGENT_DISABLED", str(ctx.exception))
+
+    def test_safe_mode_default_runs_normally(self):
+        """safe_mode=true with runtime_mode=default should work."""
+        os.environ["LLM_MOCK_MODE"] = "true"
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+        try:
+            from app.services.general_task_service import run_skill_sync
+
+            conn = _mock_conn()
+            version = {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "default",
+                "logic_notes": "test prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+            }
+
+            with patch(f"{_SVC}.execute"):
+                result = run_skill_sync(
+                    conn, skill_id="sk-1", version=version,
+                    input_text="test", safe_mode=True,
+                )
+            self.assertIn("output", result)
+        finally:
+            os.environ.pop("LLM_MOCK_MODE", None)
+            get_settings.cache_clear()
+
+
+# ─── 5. no_bound_files error ─────────────────────────────────────────
+
+
+class TestNoBoundFiles(unittest.TestCase):
+
+    @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_no_bound_files(self, mock_exec, mock_fetch, mock_resolve):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            {"install_id": "i1"},
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "is_published": 1,
+            },
+        ]
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(
+                _mock_conn(),
+                {"skill_id": "sk-1", "input_text": "test"},
+            )
+        self.assertIn("NO_BOUND_FILES", str(ctx.exception))
+
+    @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
+    @patch(f"{_SVC}.execute")
+    def test_run_skill_sync_no_bound_files(self, mock_exec, mock_resolve):
+        from app.services.general_task_service import run_skill_sync
+
+        version = {
+            "skill_version_id": "sv-1", "skill_id": "sk-1",
+            "runtime_mode": "deep_agent", "runtime_status": "ready",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            run_skill_sync(
+                _mock_conn(), skill_id="sk-1", version=version,
+                input_text="test",
+            )
+        self.assertIn("NO_BOUND_FILES", str(ctx.exception))
+
+
+# ─── 6. Audit record persistence ──────────────────────────────────────
+
+
+class TestAuditRecords(unittest.TestCase):
+
+    def setUp(self):
+        self._orig = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        if self._orig is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    @patch(f"{_SVC}.execute")
+    def test_sync_run_records_user_id_and_caller_is_admin(self, mock_exec):
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1", "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "logic_notes": "prompt",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+        }
+
+        run_skill_sync(
+            conn, skill_id="sk-1", version=version,
+            input_text="test", user_id="admin-user", is_admin=True,
+        )
+
+        # Check INSERT call
+        insert_calls = [c for c in mock_exec.call_args_list if "INSERT INTO general_runs" in str(c)]
+        self.assertEqual(len(insert_calls), 1)
+        insert_params = insert_calls[0][0][2]  # args tuple
+        # user_id should be 'admin-user'
+        self.assertIn("admin-user", insert_params)
+        # caller_is_admin should be 1
+        self.assertIn(1, insert_params)
+
+
+# ─── 7. Bound files snapshot ──────────────────────────────────────────
+
+
+class TestBoundFilesSnapshot(unittest.TestCase):
+
+    def test_freeze_bound_files_snapshot(self):
+        from app.services.general_agent_runtime_service import freeze_bound_files_snapshot
+
+        files = [
+            {"file_id": "f1", "stored_path": "/a/b.pdf", "file_sha256": "abc123", "original_name": "test.pdf"},
+            {"file_id": "f2", "stored_path": "/a/c.xlsx", "file_sha256": "def456", "original_name": "data.xlsx"},
+        ]
+        snapshot = freeze_bound_files_snapshot(files)
+        parsed = json.loads(snapshot)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]["file_id"], "f1")
+        self.assertEqual(parsed[0]["stored_path"], "/a/b.pdf")
+        self.assertEqual(parsed[0]["file_sha256"], "abc123")
+        # original_name should NOT be in snapshot (only immutable fields)
+        self.assertNotIn("original_name", parsed[0])
+
+    @patch(f"{_AGENT_SVC}.fetch_all")
+    @patch("app.services.library_access_service.resolve_readable_doc_ids_for_skill", return_value=["doc-1"])
+    def test_resolve_bound_files(self, mock_readable, mock_fetch):
+        from app.services.general_agent_runtime_service import resolve_bound_files
+
+        mock_fetch.return_value = [
+            {"file_id": "f1", "stored_path": "/uploads/f1.pdf", "file_sha256": "abc", "original_name": "test.pdf"},
+        ]
+        files = resolve_bound_files(MagicMock(), "sk-1", user_id="u1", is_admin=False)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0]["file_id"], "f1")
+        # Verify caller visibility was checked
+        mock_readable.assert_called_once_with(
+            unittest.mock.ANY, user_id="u1", is_admin=False, skill_id="sk-1",
+        )
+
+    @patch("app.services.library_access_service.resolve_readable_doc_ids_for_skill", return_value=[])
+    def test_resolve_bound_files_no_readable_docs(self, mock_readable):
+        """Caller without access to any bound docs gets empty list."""
+        from app.services.general_agent_runtime_service import resolve_bound_files
+
+        files = resolve_bound_files(MagicMock(), "sk-1", user_id="restricted-user")
+        self.assertEqual(files, [])
+
+
+# ─── 8. Host staged directory management ─────────────────────────────
+
+
+class TestStagedDirManagement(unittest.TestCase):
+
+    def test_stage_input_files(self):
+        from app.services.general_agent_runtime_service import stage_input_files, cleanup_staged_dir
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            # Create a fake source file
+            src_file = Path(tmpdir) / "source.txt"
+            src_file.write_text("hello")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                bound_files = [
+                    {"file_id": "f1", "stored_path": str(src_file), "file_sha256": "abc", "original_name": "input.txt"},
+                ]
+                input_dir = stage_input_files("run-123", bound_files)
+                self.assertTrue(input_dir.exists())
+                staged_files = list(input_dir.iterdir())
+                self.assertEqual(len(staged_files), 1)
+                self.assertEqual(staged_files[0].read_text(), "hello")
+
+                # Cleanup
+                cleanup_staged_dir("run-123")
+                self.assertFalse((Path(tmpdir) / "staged" / "run-123").exists())
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_stage_input_files_path_traversal_blocked(self):
+        """original_name with path traversal is stripped to basename."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "source.txt"
+            src_file.write_text("safe content")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                bound_files = [
+                    {"file_id": "f1", "stored_path": str(src_file), "file_sha256": "abc",
+                     "original_name": "../../etc/evil.txt"},
+                ]
+                input_dir = stage_input_files("run-traversal", bound_files)
+
+                # File should be inside input_dir, not escaped
+                staged_files = list(input_dir.iterdir())
+                self.assertEqual(len(staged_files), 1)
+                # Name should be just "evil.txt", not "../../etc/evil.txt"
+                self.assertEqual(staged_files[0].name, "evil.txt")
+                # Should be strictly inside the staged input dir
+                self.assertTrue(staged_files[0].resolve().is_relative_to(input_dir.resolve()))
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_janitor_cleans_old_dirs(self):
+        from app.services.general_agent_runtime_service import janitor_cleanup_stale
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            staged_root = Path(tmpdir) / "staged"
+            staged_root.mkdir()
+
+            # Create an old dir (modify mtime to be 3 hours ago)
+            old_dir = staged_root / "old-run"
+            old_dir.mkdir()
+            old_time = time.time() - 3 * 3600
+            os.utime(str(old_dir), (old_time, old_time))
+
+            # Create a recent dir
+            new_dir = staged_root / "new-run"
+            new_dir.mkdir()
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=staged_root):
+                removed = janitor_cleanup_stale(max_age_hours=2)
+
+            self.assertEqual(removed, 1)
+            self.assertFalse(old_dir.exists())
+            self.assertTrue(new_dir.exists())
+        finally:
+            shutil.rmtree(tmpdir)
+
+
+    def test_persist_artifacts_moves_files(self):
+        """Artifacts are moved from staged output to persistent storage."""
+        from app.services.general_agent_runtime_service import _persist_artifacts
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            staged_output = Path(tmpdir) / "staged" / "run-1" / "output"
+            staged_output.mkdir(parents=True)
+            persist_root = Path(tmpdir) / "persistent" / "artifacts"
+
+            # Create a fake artifact in staged output
+            (staged_output / "report.csv").write_text("a,b,c")
+
+            artifacts = [{"name": "report.csv", "path": "report.csv", "size_bytes": 5}]
+
+            with patch(f"{_AGENT_SVC}._get_artifacts_dir", return_value=persist_root):
+                updated = _persist_artifacts("run-1", staged_output, artifacts)
+
+            # File moved to persistent location
+            self.assertEqual(len(updated), 1)
+            self.assertIn("stored_path", updated[0])
+            persist_path = Path(updated[0]["stored_path"])
+            self.assertTrue(persist_path.exists())
+            self.assertEqual(persist_path.read_text(), "a,b,c")
+
+            # Original no longer exists
+            self.assertFalse((staged_output / "report.csv").exists())
+        finally:
+            shutil.rmtree(tmpdir)
+
+
+# ─── 9. Preflight and revalidate ─────────────────────────────────────
+
+
+class TestPreflight(unittest.TestCase):
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_image_not_found(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=1)
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "nonexistent:latest",
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "failed")
+        self.assertIn("not found", error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_missing_policy_fields(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "agent_policy_json": json.dumps({"allow_code_execution": True}),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "failed")
+        self.assertIn("missing fields", error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_success(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "ready")
+        self.assertIsNone(error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_no_policy(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        version = {"agent_policy_json": None}
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "failed")
+        self.assertIn("required", error)
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_revalidate_success(self, mock_exec, mock_subprocess, mock_fetch):
+        from app.services.skill_service import revalidate_version
+
+        mock_fetch.return_value = {
+            "skill_version_id": "vid-1",
+            "skill_id": "sk-1",
+            "runtime_mode": "deep_agent",
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+        }
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        result = revalidate_version(MagicMock(), "sk-1", "vid-1")
+        self.assertEqual(result["runtime_status"], "ready")
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    def test_revalidate_not_deep_agent_rejected(self, mock_fetch):
+        from app.services.skill_service import revalidate_version
+
+        mock_fetch.return_value = {
+            "skill_version_id": "vid-1",
+            "runtime_mode": "default",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            revalidate_version(MagicMock(), "sk-1", "vid-1")
+        self.assertIn("deep_agent", str(ctx.exception))
+
+
+# ─── 10. Runnable judgment in chat list_review_skills ──────────────────
+
+
+class TestChatListSkillsRunnable(unittest.TestCase):
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_deep_agent_failed_not_runnable(self, mock_list, mock_fetch_all, mock_get_conn):
+        from app.llm.chat_tools import execute_list_skills
+
+        cm = MagicMock()
+        cm.__enter__ = MagicMock(return_value=MagicMock())
+        cm.__exit__ = MagicMock(return_value=False)
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "sk-1", "skill_name": "Agent Skill", "skill_code": "AG01",
+             "skill_category": "general", "applicable_review_type": "general",
+             "execution_profile": "general_flexible"},
+        ]
+        mock_fetch_all.return_value = [
+            {"skill_id": "sk-1", "runtime_mode": "deep_agent", "runtime_status": "failed"},
+        ]
+
+        result = json.loads(execute_list_skills({"keyword": ""}))
+        sk = result["skills"][0]
+        self.assertFalse(sk["runnable"])
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_deep_agent_ready_is_runnable(self, mock_list, mock_fetch_all, mock_get_conn):
+        from app.llm.chat_tools import execute_list_skills
+
+        cm = MagicMock()
+        cm.__enter__ = MagicMock(return_value=MagicMock())
+        cm.__exit__ = MagicMock(return_value=False)
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "sk-1", "skill_name": "Agent Skill", "skill_code": "AG01",
+             "skill_category": "general", "applicable_review_type": "general",
+             "execution_profile": "general_flexible"},
+        ]
+        mock_fetch_all.return_value = [
+            {"skill_id": "sk-1", "runtime_mode": "deep_agent", "runtime_status": "ready"},
+        ]
+
+        result = json.loads(execute_list_skills({"keyword": ""}))
+        sk = result["skills"][0]
+        self.assertTrue(sk["runnable"])
+
+
+# ─── 11. Schema validation ──────────────────────────────────────────
+
+
+class TestSchemaValidation(unittest.TestCase):
+
+    def test_create_skill_version_request_accepts_runtime_mode(self):
+        from app.schemas.skills import CreateSkillVersionRequest
+
+        req = CreateSkillVersionRequest(
+            version_label="v1",
+            runtime_mode="deep_agent",
+            agent_policy={"allow_code_execution": True, "max_steps": 12, "sandbox_image": "test:latest"},
+        )
+        self.assertEqual(req.runtime_mode, "deep_agent")
+        self.assertIsNotNone(req.agent_policy)
+
+    def test_create_skill_version_request_default_runtime_mode(self):
+        from app.schemas.skills import CreateSkillVersionRequest
+
+        req = CreateSkillVersionRequest(version_label="v1")
+        self.assertEqual(req.runtime_mode, "default")
+        self.assertIsNone(req.agent_policy)
+
+    def test_create_skill_request_has_no_runtime_mode(self):
+        from app.schemas.skills import CreateSkillRequest
+
+        req = CreateSkillRequest(
+            skill_name="test",
+            skill_code="test",
+            skill_category="general",
+            applicable_review_type="general",
+        )
+        self.assertFalse(hasattr(req, "runtime_mode"))
+
+    def test_general_task_request_has_safe_mode(self):
+        from app.schemas.general_tasks import GeneralTaskRequest
+
+        req = GeneralTaskRequest(input_text="test", safe_mode=True)
+        self.assertTrue(req.safe_mode)
+
+    def test_general_task_detail_response_has_runtime_fields(self):
+        from app.schemas.general_tasks import GeneralTaskDetailResponse
+
+        resp = GeneralTaskDetailResponse(
+            run_id="r1",
+            skill_id="sk-1",
+            status="success",
+            runtime_mode="deep_agent",
+            created_at="2026-01-01",
+        )
+        self.assertEqual(resp.runtime_mode, "deep_agent")
+        self.assertEqual(resp.artifacts, [])
+        self.assertEqual(resp.warnings, [])
+
+
+# ─── 12. Version runnable check ──────────────────────────────────────
+
+
+class TestVersionRunnable(unittest.TestCase):
+
+    def test_default_version_always_runnable(self):
+        from app.services.general_task_service import _is_version_runnable
+
+        self.assertTrue(_is_version_runnable({"runtime_mode": "default"}))
+        self.assertTrue(_is_version_runnable({"runtime_mode": None}))
+        self.assertTrue(_is_version_runnable({}))
+
+    def test_deep_agent_ready_is_runnable(self):
+        from app.services.general_task_service import _is_version_runnable
+
+        self.assertTrue(_is_version_runnable({
+            "runtime_mode": "deep_agent",
+            "runtime_status": "ready",
+        }))
+
+    def test_deep_agent_failed_not_runnable(self):
+        from app.services.general_task_service import _is_version_runnable
+
+        self.assertFalse(_is_version_runnable({
+            "runtime_mode": "deep_agent",
+            "runtime_status": "failed",
+        }))
+
+    def test_deep_agent_null_status_not_runnable(self):
+        from app.services.general_task_service import _is_version_runnable
+
+        self.assertFalse(_is_version_runnable({
+            "runtime_mode": "deep_agent",
+            "runtime_status": None,
+        }))
+
+
+# ─── 13. Create version with runtime_mode ────────────────────────────
+
+
+class TestCreateVersionRuntimeMode(unittest.TestCase):
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_invalid_runtime_mode_rejected(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.return_value = {
+            "skill_id": "sk-1",
+            "execution_profile": "general_flexible",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            create_skill_version(
+                _mock_conn(), "sk-1",
+                {"runtime_mode": "invalid_mode", "version_label": "v1"},
+            )
+        self.assertIn("invalid runtime_mode", str(ctx.exception))
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_deep_agent_version_created(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.return_value = {
+            "skill_id": "sk-1",
+            "execution_profile": "general_flexible",
+        }
+
+        vid = create_skill_version(
+            _mock_conn(), "sk-1",
+            {
+                "runtime_mode": "deep_agent",
+                "version_label": "v1",
+                "agent_policy": {"allow_code_execution": True, "max_steps": 12, "sandbox_image": "test:latest"},
+            },
+        )
+        self.assertTrue(vid)
+
+        # Verify INSERT includes runtime_mode and agent_policy_json
+        insert_call = mock_exec.call_args
+        insert_sql = insert_call[0][1]
+        self.assertIn("runtime_mode", insert_sql)
+        self.assertIn("agent_policy_json", insert_sql)
+
+
+# ─── 14. Warnings persistence ─────────────────────────────────────────
+
+
+class TestWarningsPersistence(unittest.TestCase):
+
+    def setUp(self):
+        self._orig = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        if self._orig is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = self._orig
+        from app.core.config import get_settings
+        get_settings.cache_clear()
+
+    @patch(f"{_SVC}.execute")
+    def test_sync_run_persists_warnings(self, mock_exec):
+        """Warnings from execution result are stored in UPDATE SQL."""
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1", "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "logic_notes": "prompt",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+        }
+
+        run_skill_sync(conn, skill_id="sk-1", version=version, input_text="test")
+
+        # The UPDATE call should include warnings_json
+        update_calls = [c for c in mock_exec.call_args_list if "UPDATE general_runs" in str(c)]
+        self.assertTrue(len(update_calls) >= 1)
+        update_sql = update_calls[0][0][1]
+        self.assertIn("warnings_json", update_sql)
+
+    def test_get_general_task_reads_warnings(self):
+        """get_general_task() parses warnings_json from DB row."""
+        from app.services.general_task_service import get_general_task
+
+        mock_conn = MagicMock()
+        with patch(f"{_SVC}.fetch_one") as mock_fetch:
+            mock_fetch.return_value = {
+                "run_id": "r1", "skill_id": "sk-1", "user_id": "u1",
+                "status": "success",
+                "engine_profile": "general_flexible", "runtime_mode": "deep_agent",
+                "output": "result", "error_text": None, "error_stage": None,
+                "output_artifacts_json": None,
+                "warnings_json": json.dumps(["Step 2: command failed (exit=1)"]),
+                "started_at": None, "ended_at": None, "duration_ms": None,
+                "created_at": "2026-01-01",
+            }
+            result = get_general_task(mock_conn, "r1")
+
+        self.assertEqual(result["warnings"], ["Step 2: command failed (exit=1)"])
+
+    def test_get_general_task_empty_warnings(self):
+        """get_general_task() returns [] when warnings_json is null."""
+        from app.services.general_task_service import get_general_task
+
+        mock_conn = MagicMock()
+        with patch(f"{_SVC}.fetch_one") as mock_fetch:
+            mock_fetch.return_value = {
+                "run_id": "r1", "skill_id": "sk-1", "user_id": "u1",
+                "status": "success",
+                "engine_profile": "general_flexible", "runtime_mode": "default",
+                "output": "result", "error_text": None, "error_stage": None,
+                "output_artifacts_json": None, "warnings_json": None,
+                "started_at": None, "ended_at": None, "duration_ms": None,
+                "created_at": "2026-01-01",
+            }
+            result = get_general_task(mock_conn, "r1")
+
+        self.assertEqual(result["warnings"], [])
+
+
+# ─── 15. Caller identity propagation ─────────────────────────────────
+
+
+class TestCallerIdentityPropagation(unittest.TestCase):
+    """Verify resolve_bound_files receives caller context."""
+
+    @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[
+        {"file_id": "f1", "stored_path": "/a.pdf", "file_sha256": "abc"},
+    ])
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_passes_user_to_resolve(self, mock_exec, mock_fetch, mock_resolve):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            {"install_id": "i1"},
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "is_published": 1,
+            },
+        ]
+
+        create_general_task(
+            _mock_conn(),
+            {"skill_id": "sk-1", "input_text": "test"},
+            user_id="caller-u1",
+            is_admin=True,
+        )
+
+        # Verify resolve_bound_files was called with caller context
+        mock_resolve.assert_called_once_with(
+            unittest.mock.ANY, "sk-1", user_id="caller-u1", is_admin=True,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

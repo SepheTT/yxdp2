@@ -16,6 +16,9 @@ class CreateSkillRequest(BaseModel):
     execution_profile: ExecutionProfile = "medical_strict"
 
 
+RuntimeMode = Literal["default", "deep_agent"]
+
+
 class CreateSkillVersionRequest(BaseModel):
     version_label: Optional[str] = None
     clinical_intent: Optional[str] = None
@@ -25,6 +28,8 @@ class CreateSkillVersionRequest(BaseModel):
     output_schema: dict = Field(default_factory=dict)
     rule_templates: list[dict] = Field(default_factory=list)
     risk_mapping_rules: list[dict] = Field(default_factory=list)
+    runtime_mode: RuntimeMode = "default"
+    agent_policy: Optional[dict] = None
 
 
 class CompileSkillRequest(BaseModel):

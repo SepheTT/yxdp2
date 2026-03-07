@@ -612,8 +612,19 @@ def create_skill(conn, payload: dict) -> str:
 
 
 def create_skill_version(conn, skill_id: str, payload: dict) -> str:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
+    skill_row = fetch_one(conn, "SELECT skill_id, execution_profile FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill_row:
         raise ValueError("skill not found")
+
+    # Enforce: medical_strict cannot use deep_agent
+    runtime_mode = payload.get("runtime_mode", "default")
+    if runtime_mode not in ("default", "deep_agent"):
+        raise ValueError("invalid runtime_mode: must be 'default' or 'deep_agent'")
+    if runtime_mode == "deep_agent" and skill_row.get("execution_profile") == "medical_strict":
+        raise ValueError("medical_strict skills cannot use runtime_mode=deep_agent")
+
+    agent_policy = payload.get("agent_policy")
+    agent_policy_json = dumps_json(agent_policy) if agent_policy else None
 
     version_id = str(uuid.uuid4())
     version_label = payload.get("version_label") or f"draft-{utc_now_iso()}"
@@ -625,8 +636,9 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
-          validation_result, validation_messages_json, is_published, release_note, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          validation_result, validation_messages_json, is_published, release_note,
+          runtime_mode, agent_policy_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -644,6 +656,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(["not compiled"]),
             0,
             None,
+            runtime_mode,
+            agent_policy_json,
             utc_now_iso(),
         ),
     )
@@ -751,6 +765,12 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
         overrides.get("version_label")
         or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
     )
+    runtime_mode = overrides.get("runtime_mode", "default")
+    if runtime_mode not in ("default", "deep_agent"):
+        runtime_mode = "default"
+    agent_policy = overrides.get("agent_policy")
+    agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+
     execute(
         conn,
         """
@@ -759,27 +779,29 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          pack_format, skill_md_path, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          pack_format, skill_md_path, runtime_mode, agent_policy_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
             skill_id,
             version_label,
             overrides.get("clinical_intent") or overrides.get("description", ""),
-            full_content,                                              # logic_notes = full content (no truncation)
-            None,                                                      # no contraindication notes
-            dumps_json({"source": "skill_md"}),                        # input_schema
-            dumps_json({}),                                            # output_schema
-            dumps_json([]),                                            # empty rules
-            dumps_json([]),                                            # empty risk mapping
-            dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
-            "pass",                                                    # general skill passes validation
-            dumps_json([]),
-            1,                                                             # auto-publish (no compilation/sandbox needed)
+            full_content,
             None,
-            "skill_md",                                                # pack_format
-            stored_path,                                               # skill_md_path
+            dumps_json({"source": "skill_md"}),
+            dumps_json({}),
+            dumps_json([]),
+            dumps_json([]),
+            dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
+            "pass",
+            dumps_json([]),
+            1,
+            None,
+            "skill_md",
+            stored_path,
+            runtime_mode,
+            agent_policy_json,
             utc_now_iso(),
         ),
     )
@@ -1018,11 +1040,89 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     return {"validation_result": result, "validation_messages": messages}
 
 
+def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str, Optional[str]]:
+    """Run preflight checks for a deep_agent version. Returns (status, error_text)."""
+    import json as _json
+    from app.core.config import get_settings
+
+    errors: list[str] = []
+
+    # 1. Check sandbox image
+    settings = get_settings()
+    policy_raw = version.get("agent_policy_json")
+    policy = {}
+    if policy_raw:
+        try:
+            policy = _json.loads(policy_raw) if isinstance(policy_raw, str) else policy_raw
+        except (ValueError, TypeError):
+            errors.append("agent_policy_json is not valid JSON")
+            policy = {}
+
+    image = policy.get("sandbox_image") or settings.sandbox_image
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["docker", "image", "inspect", image],
+            capture_output=True, timeout=15,
+        )
+        if result.returncode != 0:
+            errors.append(f"sandbox image '{image}' not found locally")
+    except FileNotFoundError:
+        errors.append("docker command not available")
+    except Exception as exc:
+        errors.append(f"docker inspect failed: {exc}")
+
+    # 2. Validate agent_policy_json structure
+    if not policy_raw:
+        errors.append("agent_policy_json is required for deep_agent mode")
+    elif policy:
+        required_fields = {"allow_code_execution", "max_steps", "sandbox_image"}
+        missing = required_fields - set(policy.keys())
+        if missing:
+            errors.append(f"agent_policy_json missing fields: {', '.join(sorted(missing))}")
+        max_steps = policy.get("max_steps")
+        if isinstance(max_steps, (int, float)) and max_steps <= 0:
+            errors.append("agent_policy_json.max_steps must be > 0")
+
+    if errors:
+        error_text = "; ".join(errors)
+        execute(
+            conn,
+            "UPDATE skill_versions SET runtime_status = 'failed', runtime_error_text = %s WHERE skill_version_id = %s",
+            (error_text, version_id),
+        )
+        return "failed", error_text
+
+    execute(
+        conn,
+        "UPDATE skill_versions SET runtime_status = 'ready', runtime_error_text = NULL WHERE skill_version_id = %s",
+        (version_id,),
+    )
+    return "ready", None
+
+
+def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
+    """Re-run deep_agent preflight for a published version."""
+    version = fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        (skill_id, version_id),
+    )
+    if not version:
+        raise ValueError("version not found")
+    if (version.get("runtime_mode") or "default") != "deep_agent":
+        raise ValueError("revalidate is only for deep_agent versions")
+
+    status, error_text = _run_deep_agent_preflight(conn, version_id, version)
+    return {"runtime_status": status, "runtime_error_text": error_text}
+
+
 def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> list[str]:
     version = fetch_one(
         conn,
         """
-        SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json
+        SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json,
+               runtime_mode, agent_policy_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
@@ -1106,6 +1206,14 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     )
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 
+    # Deep agent preflight: run on publish for deep_agent versions
+    runtime_mode = (version.get("runtime_mode") or "default")
+    preflight_error = None
+    if runtime_mode == "deep_agent":
+        pf_status, pf_error = _run_deep_agent_preflight(conn, version_id, version)
+        if pf_status == "failed":
+            preflight_error = pf_error
+
     # Check KB bindings and return warnings
     warnings: list[str] = []
     binding_count = fetch_one(
@@ -1115,6 +1223,8 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     )
     if not binding_count or int(binding_count.get("cnt", 0)) == 0:
         warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
+    if preflight_error:
+        warnings.append(f"deep_agent preflight 失败: {preflight_error}")
     return warnings
 
 

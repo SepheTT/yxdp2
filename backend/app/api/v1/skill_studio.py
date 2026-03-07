@@ -39,7 +39,12 @@ from app.llm.data_stream_format import (
     format_tool_call_streaming_start,
     format_tool_result,
 )
-from app.schemas.skill_studio import StudioAICreateRequest
+from app.schemas.skill_studio import (
+    StudioAICreateRequest,
+    StudioMessage,
+    StudioTextPart,
+    StudioToolInvocationPart,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +86,8 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 如果用户描述比较模糊，主动追问细节\n"
     "- prompt_template 使用 {{field_name}} 表示变量\n"
     "- input_fields 中每个字段包含 name、label、type（text/textarea/select）、required\n"
+    "- 如果技能需要代码执行、文件产出或沙箱操作，可使用 runtime_mode=deep_agent\n"
+    "- deep_agent 的 agent_policy 至少要包含 sandbox_image、allow_code_execution、max_steps\n"
     "- 一次对话只创建一个技能\n"
     "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n"
 )
@@ -197,6 +204,15 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                         "type": "string",
                         "description": "适用的审查类型，默认 general_task",
                     },
+                    "runtime_mode": {
+                        "type": "string",
+                        "enum": ["default", "deep_agent"],
+                        "description": "运行模式；需要代码执行或沙箱时使用 deep_agent",
+                    },
+                    "agent_policy": {
+                        "type": "object",
+                        "description": "deep_agent 运行策略，至少包含 sandbox_image、allow_code_execution、max_steps",
+                    },
                 },
                 "required": ["skill_name", "prompt_template"],
             },
@@ -263,6 +279,15 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     "clinical_intent": {
                         "type": "string",
                         "description": "新的技能用途说明（可选）",
+                    },
+                    "runtime_mode": {
+                        "type": "string",
+                        "enum": ["default", "deep_agent"],
+                        "description": "新的运行模式（可选，不传则保留原有）",
+                    },
+                    "agent_policy": {
+                        "type": "object",
+                        "description": "新的 deep_agent 运行策略（可选，不传则保留原有）",
                     },
                 },
             },
@@ -413,6 +438,81 @@ def _normalize_model_config(raw: dict) -> dict:
     }
 
 
+def _tool_result_to_content(result: Any) -> str:
+    if result is None:
+        return ""
+    if isinstance(result, str):
+        return result
+    return json.dumps(result, ensure_ascii=False)
+
+
+def _build_llm_messages(messages: list[StudioMessage]) -> list[dict[str, Any]]:
+    """Rebuild OpenAI-compatible chat history from UI messages + tool results."""
+    llm_messages: list[dict[str, Any]] = []
+
+    for message in messages:
+        if message.role == "user":
+            text = "".join(
+                part.text for part in message.parts if isinstance(part, StudioTextPart)
+            ) or message.content
+            if text:
+                llm_messages.append({"role": "user", "content": text})
+            continue
+
+        if not message.parts:
+            if message.content:
+                llm_messages.append({"role": "assistant", "content": message.content})
+            continue
+
+        pending_text: list[str] = []
+        replayed_parts = False
+        for part in message.parts:
+            if isinstance(part, StudioTextPart):
+                replayed_parts = True
+                pending_text.append(part.text)
+                continue
+            if not isinstance(part, StudioToolInvocationPart):
+                continue
+
+            replayed_parts = True
+            if pending_text:
+                llm_messages.append({
+                    "role": "assistant",
+                    "content": "".join(pending_text),
+                })
+                pending_text = []
+
+            inv = part.toolInvocation
+            llm_messages.append({
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": inv.toolCallId,
+                    "type": "function",
+                    "function": {
+                        "name": inv.toolName,
+                        "arguments": json.dumps(inv.args or {}, ensure_ascii=False),
+                    },
+                }],
+            })
+            if inv.state == "result":
+                llm_messages.append({
+                    "role": "tool",
+                    "tool_call_id": inv.toolCallId,
+                    "content": _tool_result_to_content(inv.result),
+                })
+
+        if pending_text:
+            llm_messages.append({
+                "role": "assistant",
+                "content": "".join(pending_text),
+            })
+        elif not replayed_parts and message.content:
+            llm_messages.append({"role": "assistant", "content": message.content})
+
+    return llm_messages
+
+
 def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     """Pure computation: format a preview summary, no DB writes."""
     skill_name = args.get("skill_name", "").strip()
@@ -476,6 +576,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
 
     max_retries = 5
     skill_id = version_id = None
+    warnings: list[str] = []
     for attempt in range(max_retries):
         skill_code = _generate_skill_code(skill_name)
         try:
@@ -487,7 +588,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     "applicable_review_type": applicable_review_type,
                     "execution_profile": "general_flexible",
                 })
-                version_id = create_skill_version(conn, skill_id, {
+                version_payload: Dict[str, Any] = {
                     "clinical_intent": clinical_intent,
                     "logic_notes": prompt_template,
                     "input_schema": {
@@ -500,8 +601,14 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     },
                     "rule_templates": [],
                     "risk_mapping_rules": [],
-                })
-                publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
+                }
+                # Pass through runtime config if provided
+                if "runtime_mode" in args:
+                    version_payload["runtime_mode"] = args["runtime_mode"]
+                if "agent_policy" in args:
+                    version_payload["agent_policy"] = args["agent_policy"]
+                version_id = create_skill_version(conn, skill_id, version_payload)
+                warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
                 now = utc_now_iso()
                 listing_id = uuid.uuid4().hex
                 execute(
@@ -557,6 +664,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             "creation_token": creation_token,
             "editor_url": f"/skill-studio/prompt/{skill_id}",
             "activation_hint": "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。",
+            "warnings": warnings,
         },
         ensure_ascii=False,
     )
@@ -644,6 +752,16 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
 
         version_label = f"ai-revision-{utc_now_iso()}"
 
+        # Preserve runtime config from latest version
+        existing_runtime_mode = latest.get("runtime_mode") or "default"
+        existing_agent_policy = json.loads(latest.get("agent_policy_json") or "null")
+        new_runtime_mode = args.get("runtime_mode") or existing_runtime_mode
+        new_agent_policy = (
+            args["agent_policy"]
+            if "agent_policy" in args
+            else (None if new_runtime_mode == "default" else existing_agent_policy)
+        )
+
         version_id = create_skill_version(conn, skill_id, {
             "version_label": version_label,
             "clinical_intent": new_intent,
@@ -652,14 +770,17 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             "output_schema": existing_output_schema,
             "rule_templates": json.loads(latest.get("rule_templates_json") or "[]"),
             "risk_mapping_rules": json.loads(latest.get("risk_mapping_rules_json") or "[]"),
+            "runtime_mode": new_runtime_mode,
+            "agent_policy": new_agent_policy,
         })
-        publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
+        warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
         conn.commit()
 
     return json.dumps({
         "ok": True,
         "version_id": version_id,
         "version_label": version_label,
+        "warnings": warnings,
     }, ensure_ascii=False)
 
 
@@ -683,9 +804,8 @@ async def api_studio_ai_create(
 
     llm_messages: List[Dict[str, Any]] = [
         {"role": "system", "content": _STUDIO_SYSTEM_PROMPT},
+        *_build_llm_messages(req.messages),
     ]
-    for msg in req.messages:
-        llm_messages.append({"role": msg.role, "content": msg.content})
 
     tool_timeout = settings.llm_timeout_seconds + 10
     tool_context: Dict[str, Any] = {"user_id": user_id}

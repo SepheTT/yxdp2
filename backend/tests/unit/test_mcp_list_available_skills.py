@@ -44,7 +44,7 @@ class TestListGeneralSkills(unittest.TestCase):
         self.assertEqual(result["total"], 1)
         self.assertEqual(len(result["items"]), 1)
         item = result["items"][0]
-        self.assertEqual(set(item.keys()), {"skill_id", "skill_name", "display_name", "description", "tags"})
+        self.assertEqual(set(item.keys()), {"skill_id", "skill_name", "display_name", "description", "tags", "runtime_mode"})
 
     @patch("app.services.general_task_service.fetch_all")
     def test_empty_returns_empty(self, mock_fetch):

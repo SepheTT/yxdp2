@@ -75,8 +75,12 @@ export default function GeneralTasksPage(): JSX.Element {
       setTaskDetail({
         run_id: result.run_id,
         skill_id: selectedSkillId,
+        user_id: "",
         status: result.status,
         engine_profile: result.engine_profile,
+        runtime_mode: result.runtime_mode,
+        artifacts: [],
+        warnings: [],
         created_at: new Date().toISOString(),
       });
 
@@ -166,6 +170,9 @@ export default function GeneralTasksPage(): JSX.Element {
               <Tag color={STATUS_COLORS[taskDetail.status] ?? "default"}>
                 {taskDetail.status}
               </Tag>
+              {taskDetail.runtime_mode === "deep_agent" && (
+                <Tag color="purple">Deep Agent</Tag>
+              )}
               {(taskDetail.status === "queued" ||
                 taskDetail.status === "running") && (
                 <span style={{ color: "#999", fontSize: 12, marginLeft: 8 }}>
@@ -177,6 +184,16 @@ export default function GeneralTasksPage(): JSX.Element {
               <div>
                 <strong>耗时: </strong>
                 {(taskDetail.duration_ms / 1000).toFixed(1)}s
+              </div>
+            )}
+            {taskDetail.warnings.length > 0 && (
+              <div>
+                <strong>警告: </strong>
+                <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
+                  {taskDetail.warnings.map((w, i) => (
+                    <li key={i} style={{ color: "#d48806" }}>{w}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {taskDetail.output && (
@@ -196,9 +213,24 @@ export default function GeneralTasksPage(): JSX.Element {
                 </pre>
               </div>
             )}
+            {taskDetail.artifacts.length > 0 && (
+              <div>
+                <strong>产出文件: </strong>
+                <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
+                  {taskDetail.artifacts.map((a, i) => (
+                    <li key={i}>
+                      {a.name}{" "}
+                      <span style={{ color: "#999", fontSize: 12 }}>
+                        ({(a.size_bytes / 1024).toFixed(1)} KB)
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {taskDetail.error && (
               <div>
-                <strong>错误: </strong>
+                <strong>错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}: </strong>
                 <pre
                   style={{
                     background: "#fff2f0",
@@ -210,6 +242,16 @@ export default function GeneralTasksPage(): JSX.Element {
                 >
                   {taskDetail.error}
                 </pre>
+              </div>
+            )}
+            {taskDetail.trace && (
+              <div>
+                <strong>执行轨迹: </strong>
+                <span style={{ color: "#999", fontSize: 12 }}>
+                  {taskDetail.trace.total_llm_calls} 次 LLM 调用,{" "}
+                  {taskDetail.trace.steps.length} 步代码执行,{" "}
+                  {(taskDetail.trace.total_duration_ms / 1000).toFixed(1)}s
+                </span>
               </div>
             )}
           </Space>

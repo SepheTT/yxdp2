@@ -225,6 +225,10 @@ export type SkillVersion = {
   is_published: boolean;
   release_note?: string | null;
   created_at: string;
+  runtime_mode?: string | null;
+  runtime_status?: string | null;
+  runtime_error_text?: string | null;
+  agent_policy_json?: string | null;
 };
 
 export type CreateSkillPayload = {
@@ -244,6 +248,8 @@ export type CreateSkillVersionPayload = {
   output_schema?: Record<string, unknown>;
   rule_templates?: Record<string, unknown>[];
   risk_mapping_rules?: Record<string, unknown>[];
+  runtime_mode?: string;
+  agent_policy?: Record<string, unknown> | null;
 };
 
 export type ImportMarkdownSkillOptions = {
@@ -745,8 +751,8 @@ export async function publishSkillVersion(
   skillId: string,
   versionId: string,
   releaseNote?: string
-): Promise<{ skill_id: string; version_id: string; status: string }> {
-  return requestJson<{ skill_id: string; version_id: string; status: string }>(`/skills/${skillId}/publish`, {
+): Promise<{ skill_id: string; version_id: string; status: string; warnings?: string[] }> {
+  return requestJson<{ skill_id: string; version_id: string; status: string; warnings?: string[] }>(`/skills/${skillId}/publish`, {
     method: "POST",
     body: JSON.stringify({ version_id: versionId, release_note: releaseNote })
   });
@@ -760,6 +766,16 @@ export async function updateSkillMeta(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export async function revalidateSkillVersion(
+  skillId: string,
+  versionId: string
+): Promise<{ runtime_status: string; runtime_error_text?: string }> {
+  return requestJson<{ runtime_status: string; runtime_error_text?: string }>(
+    `/skills/${skillId}/versions/${versionId}/revalidate`,
+    { method: "PUT" }
+  );
 }
 
 export async function rollbackSkillVersion(
@@ -1158,15 +1174,41 @@ export type GeneralTaskCreate = {
   run_id: string;
   status: "queued";
   engine_profile: "general_flexible";
+  runtime_mode: "default" | "deep_agent";
+};
+
+export type GeneralTaskArtifact = {
+  name: string;
+  path: string;
+  size_bytes: number;
+};
+
+export type GeneralTaskTrace = {
+  steps: Array<{
+    step: number;
+    tool: string;
+    command_summary: string;
+    exit_code: number;
+    duration_ms: number;
+    timestamp: string;
+  }>;
+  total_llm_calls: number;
+  total_duration_ms: number;
 };
 
 export type GeneralTaskDetail = {
   run_id: string;
   skill_id: string;
+  user_id: string;
   status: "queued" | "running" | "success" | "failed";
   engine_profile: "general_flexible";
+  runtime_mode: "default" | "deep_agent";
   output?: string | null;
   error?: string | null;
+  error_stage?: string | null;
+  artifacts: GeneralTaskArtifact[];
+  warnings: string[];
+  trace?: GeneralTaskTrace | null;
   started_at?: string | null;
   ended_at?: string | null;
   duration_ms?: number | null;
@@ -1178,6 +1220,7 @@ export async function createGeneralTask(payload: {
   input_text: string;
   input_files?: string[];
   options?: Record<string, unknown>;
+  safe_mode?: boolean;
 }): Promise<GeneralTaskCreate> {
   return requestJson<GeneralTaskCreate>("/general-tasks", {
     method: "POST",

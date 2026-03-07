@@ -425,7 +425,11 @@ def register_tools(mcp: FastMCP) -> None:
             payload["skill_id"] = skill_id
 
         try:
-            return create_general_task(conn, payload)
+            return create_general_task(
+                conn, payload,
+                user_id=identity.platform_user_id or identity.im_user_id,
+                is_admin=(identity.role == "admin"),
+            )
         except ValueError as e:
             raise _map_service_error(e)
 
@@ -444,4 +448,5 @@ def register_tools(mcp: FastMCP) -> None:
     ) -> dict:
         from app.services.general_task_service import list_general_skills
 
-        return list_general_skills(conn, query=query, limit=limit, offset=offset)
+        caller_user_id = identity.platform_user_id or identity.im_user_id or "system"
+        return list_general_skills(conn, query=query, limit=limit, offset=offset, user_id=caller_user_id)

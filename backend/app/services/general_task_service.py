@@ -1,6 +1,10 @@
 """General Engine task service — independent execution path for general_flexible skills.
 
 Completely isolated from the medical review pipeline. Writes to `general_runs` table only.
+
+Supports two runtime modes:
+- default: prompt-based LLM call (existing behavior)
+- deep_agent: Deep Agents + llm-sandbox execution
 """
 from __future__ import annotations
 
@@ -50,14 +54,27 @@ def _sanitize_text(text: str, max_len: int) -> str:
     return cleaned
 
 
+# ─── Version runnable check ──────────────────────────────────────────
+
+def _is_version_runnable(version: dict) -> bool:
+    """Check if a skill version is runnable.
+
+    For deep_agent versions: runtime_status must be 'ready'.
+    For default versions: always runnable (if published).
+    """
+    runtime_mode = version.get("runtime_mode") or "default"
+    if runtime_mode == "deep_agent":
+        return version.get("runtime_status") == "ready"
+    return True
+
+
 # ─── Public API ──────────────────────────────────────────────────────
 
 
-def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIMIT, offset: int = 0) -> dict:
+def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIMIT, offset: int = 0, user_id: str = "system") -> dict:
     """Return general_flexible + published + installed skills with sanitized metadata.
 
-    Supports optional keyword filtering and offset/limit pagination.
-    Returns {"items": [...], "total": int, "offset": int, "limit": int}.
+    Filters out skills whose published version has runtime_status=failed (deep_agent only).
     """
     limit = max(1, min(limit, _MAX_LIMIT))
     offset = max(0, offset)
@@ -65,12 +82,13 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
     candidates = fetch_all(conn, """
         SELECT DISTINCT ON (s.skill_id)
                s.skill_id, s.skill_name, s.updated_at,
-               sv.clinical_intent,
+               sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
         JOIN skill_installs si ON si.installed_skill_id = s.skill_id
         JOIN LATERAL (
-            SELECT clinical_intent FROM skill_versions
+            SELECT clinical_intent, runtime_mode, runtime_status
+            FROM skill_versions
             WHERE skill_id = s.skill_id AND is_published = 1
             ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
         ) sv ON true
@@ -78,9 +96,16 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id = 'system' AND si.status = 'active'
+          AND si.user_id IN ('system', %s) AND si.status = 'active'
         ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
-    """, ())
+    """, (user_id,))
+
+    # Filter out deep_agent versions with runtime_status != ready
+    candidates = [
+        c for c in candidates
+        if (c.get("runtime_mode") or "default") != "deep_agent"
+        or c.get("runtime_status") == "ready"
+    ]
 
     # Optional keyword filtering
     if query and query.strip():
@@ -104,25 +129,30 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ),
             "description": _sanitize_text(raw_desc, _MAX_DESCRIPTION),
             "tags": safe_tags,
+            "runtime_mode": c.get("runtime_mode") or "default",
         })
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
-def create_general_task(conn: Any, payload: dict) -> dict:
+def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is_admin: bool = False) -> dict:
     """Validate, persist queued run, and submit background execution.
 
-    Validation chain (5 gates):
+    Validation chain (5 gates + runtime checks):
     1. skill exists
     2. execution_profile == "general_flexible"
     3. skill is published
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
+    6. runtime_status check (deep_agent must be ready)
+    7. safe_mode check (deep_agent + safe_mode → reject)
+    8. bound files check (deep_agent must have bound files)
     """
     skill_id = payload.get("skill_id")
     skill_match_method = "explicit"
+    safe_mode = payload.get("safe_mode", False)
 
     if not skill_id:
-        skill_id, skill_match_method = _resolve_general_skill(conn, input_text=payload.get("input_text", ""))
+        skill_id, skill_match_method = _resolve_general_skill(conn, input_text=payload.get("input_text", ""), user_id=user_id)
         if not skill_id:
             raise ValueError("NO_MATCHING_SKILL")
 
@@ -139,11 +169,11 @@ def create_general_task(conn: Any, payload: dict) -> dict:
     if skill.get("status") != "published":
         raise ValueError("skill is not published")
 
-    # Gate 4: installed
+    # Gate 4: installed (check both system-wide and caller's own installs)
     install = fetch_one(
         conn,
-        "SELECT install_id FROM skill_installs WHERE installed_skill_id = %s AND user_id = 'system' AND status = 'active'",
-        (skill_id,),
+        "SELECT install_id FROM skill_installs WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'",
+        (skill_id, user_id),
     )
     if not install:
         raise ValueError("skill not installed")
@@ -156,6 +186,28 @@ def create_general_task(conn: Any, payload: dict) -> dict:
     )
     if not version:
         raise ValueError("skill has no published version")
+
+    runtime_mode = version.get("runtime_mode") or "default"
+
+    # Gate 6: runtime_status check
+    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+        raise ValueError("RUNTIME_NOT_READY")
+
+    # Gate 7: safe_mode check
+    if runtime_mode == "deep_agent" and safe_mode:
+        raise ValueError("DEEP_AGENT_DISABLED")
+
+    # Resolve bound files for deep_agent
+    bound_files_snapshot = None
+    if runtime_mode == "deep_agent":
+        from app.services.general_agent_runtime_service import (
+            freeze_bound_files_snapshot,
+            resolve_bound_files,
+        )
+        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        if not bound_files:
+            raise ValueError("NO_BOUND_FILES")
+        bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
     # Persist queued run
     now = utc_now_iso()
@@ -176,17 +228,22 @@ def create_general_task(conn: Any, payload: dict) -> dict:
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
-            skill_snapshot_json, status, created_at)
-           VALUES (%s, %s, %s, 'system', 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s)""",
+            skill_snapshot_json, status, runtime_mode,
+            bound_files_snapshot_json, caller_is_admin, created_at)
+           VALUES (%s, %s, %s, %s, 'general_flexible',
+                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
             version.get("skill_version_id"),
+            user_id,
             payload.get("input_text", ""),
             dumps_json(payload.get("input_files", [])),
             dumps_json(task_options),
             dumps_json(skill_snapshot),
+            runtime_mode,
+            bound_files_snapshot,
+            1 if is_admin else 0,
             now,
         ),
     )
@@ -213,7 +270,141 @@ def create_general_task(conn: Any, payload: dict) -> dict:
         "run_id": run_id,
         "status": "queued",
         "engine_profile": "general_flexible",
+        "runtime_mode": runtime_mode,
     }
+
+
+def run_skill_sync(
+    conn: Any,
+    *,
+    skill_id: str,
+    version: dict,
+    input_text: str,
+    user_id: str = "system",
+    is_admin: bool = False,
+    safe_mode: bool = False,
+) -> dict:
+    """Synchronous skill execution with mandatory audit record.
+
+    Used by chat tools (run_skill). Always creates a general_runs record.
+    Returns dict with output, runtime_mode, artifacts, warnings.
+    """
+    runtime_mode = version.get("runtime_mode") or "default"
+
+    # Runtime checks
+    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+        raise ValueError("RUNTIME_NOT_READY")
+    if runtime_mode == "deep_agent" and safe_mode:
+        raise ValueError("DEEP_AGENT_DISABLED")
+
+    # Create audit record (status=running)
+    now = utc_now_iso()
+    run_id = str(uuid.uuid4())
+
+    bound_files_snapshot = None
+    if runtime_mode == "deep_agent":
+        from app.services.general_agent_runtime_service import (
+            freeze_bound_files_snapshot,
+            resolve_bound_files,
+        )
+        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        if not bound_files:
+            raise ValueError("NO_BOUND_FILES")
+        bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
+
+    skill_snapshot = {
+        "skill_id": skill_id,
+        "skill_version_id": version.get("skill_version_id"),
+    }
+
+    execute(
+        conn,
+        """INSERT INTO general_runs
+           (run_id, skill_id, skill_version_id, user_id, engine_profile,
+            input_text, skill_snapshot_json, status, runtime_mode,
+            bound_files_snapshot_json, caller_is_admin, started_at, created_at)
+           VALUES (%s, %s, %s, %s, 'general_flexible',
+                   %s, %s, 'running', %s, %s, %s, %s, %s)""",
+        (
+            run_id,
+            skill_id,
+            version.get("skill_version_id"),
+            user_id,
+            input_text[:2000],
+            dumps_json(skill_snapshot),
+            runtime_mode,
+            bound_files_snapshot,
+            1 if is_admin else 0,
+            now,
+            now,
+        ),
+    )
+    conn.commit()
+
+    start_ts = time.monotonic()
+    try:
+        if runtime_mode == "deep_agent":
+            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot)
+        else:
+            result = _execute_default(version, input_text)
+
+        duration_ms = int((time.monotonic() - start_ts) * 1000)
+        ended_at = utc_now_iso()
+
+        warnings = result.get("warnings", [])
+
+        execute(
+            conn,
+            """UPDATE general_runs
+               SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
+                   agent_trace_json = %s, output_artifacts_json = %s,
+                   sandbox_session_id = %s, warnings_json = %s
+               WHERE run_id = %s""",
+            (
+                result.get("output", "")[:32000],
+                ended_at,
+                duration_ms,
+                dumps_json(result.get("trace")),
+                dumps_json(result.get("artifacts")),
+                result.get("sandbox_session_id"),
+                dumps_json(warnings) if warnings else None,
+                run_id,
+            ),
+        )
+        conn.commit()
+
+        return {
+            "output": result.get("output", ""),
+            "runtime_mode": runtime_mode,
+            "artifacts": _sanitize_artifacts(result.get("artifacts", [])),
+            "warnings": warnings,
+            "run_id": run_id,
+        }
+
+    except Exception as exc:
+        duration_ms = int((time.monotonic() - start_ts) * 1000)
+        error_text = str(exc)[:500]
+        try:
+            execute(
+                conn,
+                """UPDATE general_runs
+                   SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
+                       error_stage = %s
+                   WHERE run_id = %s""",
+                (error_text, utc_now_iso(), duration_ms, "execution", run_id),
+            )
+            conn.commit()
+        except Exception:
+            logger.exception("Failed to record sync run failure for %s", run_id)
+        raise
+
+
+def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
+    """Strip internal stored_path from artifacts before returning to clients."""
+    return [
+        {k: v for k, v in art.items() if k != "stored_path"}
+        for art in artifacts
+    ]
 
 
 def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
@@ -221,13 +412,41 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     row = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id = %s", (run_id,))
     if not row:
         return None
+
+    artifacts = []
+    if row.get("output_artifacts_json"):
+        try:
+            artifacts = _json.loads(row["output_artifacts_json"])
+        except (ValueError, TypeError):
+            pass
+
+    warnings = []
+    if row.get("warnings_json"):
+        try:
+            warnings = _json.loads(row["warnings_json"])
+        except (ValueError, TypeError):
+            pass
+
+    trace = None
+    if row.get("agent_trace_json"):
+        try:
+            trace = _json.loads(row["agent_trace_json"])
+        except (ValueError, TypeError):
+            pass
+
     return {
         "run_id": row["run_id"],
         "skill_id": row["skill_id"],
+        "user_id": row.get("user_id", "system"),
         "status": row["status"],
         "engine_profile": row.get("engine_profile", "general_flexible"),
+        "runtime_mode": row.get("runtime_mode", "default"),
         "output": row.get("output"),
         "error": row.get("error_text"),
+        "error_stage": row.get("error_stage"),
+        "artifacts": _sanitize_artifacts(artifacts),
+        "warnings": warnings,
+        "trace": trace,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
@@ -237,6 +456,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
 
 def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "system") -> tuple[Optional[str], str]:
     """Auto-match: find the best general_flexible + published + installed skill.
+
+    Filters out deep_agent versions with runtime_status != ready.
 
     Decision flow:
     - 0 candidates → (None, "auto")
@@ -248,12 +469,13 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
     candidates = fetch_all(conn, """
         SELECT DISTINCT ON (s.skill_id)
                s.skill_id, s.skill_name, s.updated_at,
-               sv.clinical_intent,
+               sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
         JOIN skill_installs si ON si.installed_skill_id = s.skill_id
         JOIN LATERAL (
-            SELECT clinical_intent FROM skill_versions
+            SELECT clinical_intent, runtime_mode, runtime_status
+            FROM skill_versions
             WHERE skill_id = s.skill_id AND is_published = 1
             ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
         ) sv ON true
@@ -264,6 +486,13 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
           AND si.user_id IN ('system', %s) AND si.status = 'active'
         ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
     """, (user_id,))
+
+    # Filter out deep_agent versions with runtime_status != ready
+    candidates = [
+        c for c in candidates
+        if (c.get("runtime_mode") or "default") != "deep_agent"
+        or c.get("runtime_status") == "ready"
+    ]
 
     if not candidates:
         return None, "auto"
@@ -321,11 +550,7 @@ def _parse_tags(raw) -> list[str]:
 
 
 def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
-    """按 input_text 与 skill 元数据的关键词重叠度排序。
-
-    始终为每个候选写入 _score（含 0.0 兜底），确保上层读取不会 KeyError。
-    排序规则：score 降序，同分按 updated_at 降序。
-    """
+    """按 input_text 与 skill 元数据的关键词重叠度排序。"""
     query_tokens = _tokenize(query)
 
     for c in candidates:
@@ -343,9 +568,61 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
         ])
         c["_score"] = _bm25_score(query_tokens, _tokenize(doc))
 
-    # 排序：score 降序，同分按 updated_at 降序
     candidates.sort(key=lambda x: (x["_score"], x.get("updated_at", "")), reverse=True)
     return candidates
+
+
+# ─── Execution dispatch ──────────────────────────────────────────────
+
+
+def _execute_default(version: dict, input_text: str) -> dict:
+    """Execute default prompt-based LLM call."""
+    system_prompt = _build_system_prompt(version)
+    mc = _extract_model_config(version)
+    output = _call_llm_raw(
+        system_prompt, input_text,
+        model=mc.get("model", ""),
+        temperature=mc.get("temperature"),
+        max_tokens=mc.get("max_tokens"),
+    )
+    return {"output": output, "artifacts": [], "warnings": []}
+
+
+def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str]) -> dict:
+    """Execute deep agent run using bound files snapshot."""
+    import json as json_mod
+    from app.services.general_agent_runtime_service import run_deep_agent
+
+    # Parse agent policy
+    policy_raw = version.get("agent_policy_json")
+    policy = {}
+    if policy_raw:
+        try:
+            policy = json_mod.loads(policy_raw) if isinstance(policy_raw, str) else policy_raw
+        except (ValueError, TypeError):
+            policy = {}
+
+    # Parse bound files from snapshot
+    bound_files = []
+    if bound_files_snapshot_json:
+        try:
+            bound_files = json_mod.loads(bound_files_snapshot_json)
+        except (ValueError, TypeError):
+            pass
+
+    system_prompt = _build_system_prompt(version)
+
+    return run_deep_agent(
+        run_id=run_id,
+        system_prompt=system_prompt,
+        user_input=input_text,
+        bound_files=bound_files,
+        agent_policy=policy,
+        version_meta={
+            "skill_version_id": version.get("skill_version_id"),
+            "skill_id": version.get("skill_id"),
+        },
+    )
 
 
 # ─── Background execution ───────────────────────────────────────────
@@ -363,24 +640,40 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             )
             conn.commit()
 
-            system_prompt = _build_system_prompt(version)
+            runtime_mode = version.get("runtime_mode") or "default"
             user_message = payload.get("input_text", "")
-
-            mc = _extract_model_config(version)
             start_ts = time.monotonic()
-            output = _call_llm_raw(
-                system_prompt, user_message,
-                model=mc.get("model", ""),
-                temperature=mc.get("temperature"),
-                max_tokens=mc.get("max_tokens"),
-            )
-            duration_ms = int((time.monotonic() - start_ts) * 1000)
 
+            if runtime_mode == "deep_agent":
+                # Load bound files snapshot from DB (frozen at queue time)
+                run_row = fetch_one(conn, "SELECT bound_files_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
+                snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
+                result = _execute_deep_agent(run_id, version, user_message, snapshot)
+            else:
+                result = _execute_default(version, user_message)
+
+            duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
+
+            warnings = result.get("warnings", [])
+
             execute(
                 conn,
-                "UPDATE general_runs SET status = 'success', output = %s, ended_at = %s, duration_ms = %s WHERE run_id = %s",
-                (output, ended_at, duration_ms, run_id),
+                """UPDATE general_runs
+                   SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
+                       agent_trace_json = %s, output_artifacts_json = %s,
+                       sandbox_session_id = %s, warnings_json = %s
+                   WHERE run_id = %s""",
+                (
+                    result.get("output", "")[:32000],
+                    ended_at,
+                    duration_ms,
+                    dumps_json(result.get("trace")),
+                    dumps_json(result.get("artifacts")),
+                    result.get("sandbox_session_id"),
+                    dumps_json(warnings) if warnings else None,
+                    run_id,
+                ),
             )
             conn.commit()
     except Exception as exc:
@@ -389,8 +682,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             with get_conn() as err_conn:
                 execute(
                     err_conn,
-                    "UPDATE general_runs SET status = 'failed', error_text = %s, ended_at = %s WHERE run_id = %s",
-                    (str(exc)[:500], utc_now_iso(), run_id),
+                    """UPDATE general_runs
+                       SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s
+                       WHERE run_id = %s""",
+                    (str(exc)[:500], utc_now_iso(), "execution", run_id),
                 )
                 err_conn.commit()
         except Exception:

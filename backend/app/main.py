@@ -103,6 +103,8 @@ async def startup() -> None:
         conn.commit()
     from app.services.upload_service import cleanup_stale_uploads
     cleanup_stale_uploads()
+    from app.services.general_agent_runtime_service import janitor_cleanup_stale
+    janitor_cleanup_stale()
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
 

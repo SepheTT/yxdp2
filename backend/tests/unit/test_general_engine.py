@@ -14,13 +14,17 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
+_TEST_USER_ID = "test-user"
+
+
 class _GeneralTestBase(unittest.TestCase):
-    """Shared setup: TestClient + mock DB + feature flag on."""
+    """Shared setup: TestClient + mock DB + feature flag on + auth override."""
 
     def setUp(self):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = MagicMock()
         app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+        app.dependency_overrides[self._get_user_id_dep()] = lambda: _TEST_USER_ID
 
     def tearDown(self):
         app.dependency_overrides.clear()
@@ -29,6 +33,11 @@ class _GeneralTestBase(unittest.TestCase):
     def _get_db_dep():
         from app.api.deps import get_db
         return get_db
+
+    @staticmethod
+    def _get_user_id_dep():
+        from app.api.deps import get_user_id
+        return get_user_id
 
 
 # ─── API Tests ───────────────────────────────────────────────────────
@@ -136,6 +145,7 @@ class TestGetTask(_GeneralTestBase):
         mock_get.return_value = {
             "run_id": "run-1",
             "skill_id": "sk-1",
+            "user_id": _TEST_USER_ID,
             "status": "success",
             "engine_profile": "general_flexible",
             "output": "result text",

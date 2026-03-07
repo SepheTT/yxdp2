@@ -28,6 +28,7 @@ from app.services.skill_service import (
     list_skills,
     list_skill_versions,
     publish_version,
+    revalidate_version,
     rollback_skill,
     validate_version,
 )
@@ -194,6 +195,15 @@ def get_kb_recommendations(skill_id: str, conn=Depends(get_db)):
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(recommendations)
+
+
+@router.put("/{skill_id}/versions/{version_id}/revalidate")
+def revalidate_skill_version(skill_id: str, version_id: str, conn=Depends(get_db)):
+    try:
+        result = revalidate_version(conn, skill_id, version_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
 
 
 @router.post("/{skill_id}/rollback")

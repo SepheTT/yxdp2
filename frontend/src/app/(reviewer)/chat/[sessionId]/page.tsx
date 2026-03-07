@@ -651,6 +651,21 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   ) : (
                     <p className="text-zinc-500">HTML 文档，共 {parsedResult.output.length} 字符</p>
                   )}
+                  {parsedResult.warnings?.length > 0 && (
+                    <div className="text-amber-600 text-[11px]">
+                      {parsedResult.warnings.map((w: string, i: number) => (
+                        <div key={i}>⚠ {w}</div>
+                      ))}
+                    </div>
+                  )}
+                  {parsedResult.artifacts?.length > 0 && (
+                    <div className="text-zinc-500 text-[11px]">
+                      <span className="font-medium">产出文件: </span>
+                      {parsedResult.artifacts.map((a: { name: string; size_bytes: number }, i: number) => (
+                        <span key={i}>{i > 0 ? ", " : ""}{a.name} ({(a.size_bytes / 1024).toFixed(1)}KB)</span>
+                      ))}
+                    </div>
+                  )}
                   {onOpenArtifact && (
                     <button
                       className="text-xs text-blue-600 hover:text-blue-800 underline"

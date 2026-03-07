@@ -137,6 +137,7 @@ export default function PromptNewPage() {
                 <TabsTrigger value="prompt">Prompt</TabsTrigger>
                 <TabsTrigger value="fields">输入字段</TabsTrigger>
                 <TabsTrigger value="model">模型配置</TabsTrigger>
+                <TabsTrigger value="runtime">运行时</TabsTrigger>
               </TabsList>
 
               <TabsContent value="prompt" className="mt-4">
@@ -185,6 +186,61 @@ export default function PromptNewPage() {
                     dispatch({ type: "SET_MODEL_CONFIG", payload: config })
                   }
                 />
+              </TabsContent>
+
+              <TabsContent value="runtime" className="mt-4">
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">运行模式</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-zinc-500">
+                        Runtime Mode
+                      </label>
+                      <select
+                        className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                        value={draft.runtime_mode ?? "default"}
+                        onChange={(e) =>
+                          dispatch({
+                            type: "SET_RUNTIME_MODE",
+                            payload: e.target.value as "default" | "deep_agent",
+                          })
+                        }
+                      >
+                        <option value="default">Default（纯 LLM）</option>
+                        <option value="deep_agent">Deep Agent（沙箱执行）</option>
+                      </select>
+                    </div>
+                    {draft.runtime_mode === "deep_agent" && (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-zinc-500">
+                          Agent Policy (JSON)
+                        </label>
+                        <textarea
+                          className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                          rows={6}
+                          placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                          value={draft.agent_policy_text ?? ""}
+                          onChange={(e) =>
+                            dispatch({
+                              type: "SET_AGENT_POLICY_TEXT",
+                              payload: e.target.value,
+                            })
+                          }
+                          onBlur={(e) => {
+                            try {
+                              const parsed = JSON.parse(e.target.value);
+                              dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                            } catch {
+                              // invalid JSON — user can fix and re-blur
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </TabsContent>
             </Tabs>
           </div>

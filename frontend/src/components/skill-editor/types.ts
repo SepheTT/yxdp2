@@ -28,6 +28,13 @@ export type RuleTemplate = {
   source_anchor?: Record<string, unknown>;
 };
 
+export type AgentPolicy = {
+  allowed_paths?: string[];
+  max_steps?: number;
+  timeout_seconds?: number;
+  [key: string]: unknown;
+};
+
 export type EditorDraft = {
   prompt_template: string;
   input_schema: FieldSchema[];
@@ -36,4 +43,7 @@ export type EditorDraft = {
   contraindication_notes?: string;
   rule_templates?: RuleTemplate[];
   risk_mapping_rules?: Record<string, unknown>[];
+  runtime_mode?: "default" | "deep_agent";
+  agent_policy?: AgentPolicy | null;
+  agent_policy_text?: string;
 };

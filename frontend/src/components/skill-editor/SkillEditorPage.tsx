@@ -10,6 +10,7 @@ import {
   createSkillVersion,
   publishSkillVersion,
   updateSkillMeta,
+  revalidateSkillVersion,
 } from "@/lib/api";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import {
@@ -42,6 +43,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [revalidating, setRevalidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
@@ -141,13 +143,39 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     if (!selectedVersionId) return;
     setPublishing(true);
     try {
-      await publishSkillVersion(skillId, selectedVersionId);
-      showToast("success", "发布成功");
+      const result = await publishSkillVersion(skillId, selectedVersionId);
+      const warnings = result.warnings ?? [];
+      if (warnings.length > 0) {
+        showToast("error", `发布成功，但有警告: ${warnings.join("; ")}`);
+      } else {
+        showToast("success", "发布成功");
+      }
       await loadData(selectedVersionId);
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "发布失败");
     } finally {
       setPublishing(false);
+    }
+  }, [selectedVersionId, skillId, showToast, loadData]);
+
+  // ─── Revalidate Runtime ───────────────────────────────────────────
+
+  const handleRevalidate = useCallback(async () => {
+    if (!selectedVersionId) return;
+    setRevalidating(true);
+    try {
+      const result = await revalidateSkillVersion(skillId, selectedVersionId);
+      showToast(
+        result.runtime_status === "ready" ? "success" : "error",
+        result.runtime_status === "ready"
+          ? "运行时验证通过"
+          : `运行时验证失败: ${result.runtime_error_text || "unknown"}`
+      );
+      await loadData(selectedVersionId);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "验证失败");
+    } finally {
+      setRevalidating(false);
     }
   }, [selectedVersionId, skillId, showToast, loadData]);
 
@@ -159,6 +187,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }));
 
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
+  const isGeneralFlexible = skill?.execution_profile === "general_flexible";
+  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
 
   // ─── Loading / Error States ──────────────────────────────────────
 
@@ -228,6 +258,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <TabsTrigger value="fields">输入字段</TabsTrigger>
                 <TabsTrigger value="model">模型配置</TabsTrigger>
                 <TabsTrigger value="files">资料</TabsTrigger>
+                {isGeneralFlexible && (
+                  <TabsTrigger value="runtime">运行时</TabsTrigger>
+                )}
                 {isMedicalStrict && (
                   <TabsTrigger value="rules">规则</TabsTrigger>
                 )}
@@ -285,6 +318,105 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   }
                 />
               </TabsContent>
+
+              {/* Runtime Tab (general_flexible only) */}
+              {isGeneralFlexible && (
+                <TabsContent value="runtime" className="mt-4">
+                  <Card>
+                    <CardHeader className="py-3">
+                      <CardTitle className="text-sm">运行模式</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-zinc-500">
+                          Runtime Mode
+                        </label>
+                        <select
+                          className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                          value={draft.runtime_mode ?? "default"}
+                          onChange={(e) =>
+                            dispatch({
+                              type: "SET_RUNTIME_MODE",
+                              payload: e.target.value as "default" | "deep_agent",
+                            })
+                          }
+                        >
+                          <option value="default">Default（纯 LLM）</option>
+                          <option value="deep_agent">Deep Agent（沙箱执行）</option>
+                        </select>
+                      </div>
+
+                      {draft.runtime_mode === "deep_agent" && (
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-medium text-zinc-500">
+                            Agent Policy (JSON)
+                          </label>
+                        <textarea
+                            className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                            rows={6}
+                            placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                            value={draft.agent_policy_text ?? ""}
+                            onChange={(e) =>
+                              dispatch({
+                                type: "SET_AGENT_POLICY_TEXT",
+                                payload: e.target.value,
+                              })
+                            }
+                            onBlur={(e) => {
+                              try {
+                                const parsed = JSON.parse(e.target.value);
+                                dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                              } catch {
+                                // invalid JSON — user can fix and re-blur
+                              }
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {/* Runtime status display for current version */}
+                      {selectedVersion && (
+                        <div className="rounded-md border border-zinc-200 p-3 space-y-2">
+                          <div className="text-xs font-medium text-zinc-500">
+                            当前版本运行时状态
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm">
+                              模式: <code className="bg-zinc-100 px-1 rounded">{selectedVersion.runtime_mode ?? "default"}</code>
+                            </span>
+                            {selectedVersion.runtime_mode === "deep_agent" && (
+                              <span className={`text-xs px-2 py-0.5 rounded-full ${
+                                selectedVersion.runtime_status === "ready"
+                                  ? "bg-green-100 text-green-700"
+                                  : selectedVersion.runtime_status === "failed"
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-yellow-100 text-yellow-700"
+                              }`}>
+                                {selectedVersion.runtime_status ?? "pending"}
+                              </span>
+                            )}
+                          </div>
+                          {selectedVersion.runtime_error_text && (
+                            <pre className="text-xs bg-red-50 text-red-700 p-2 rounded whitespace-pre-wrap">
+                              {selectedVersion.runtime_error_text}
+                            </pre>
+                          )}
+                          {selectedVersion.runtime_mode === "deep_agent" &&
+                            selectedVersion.runtime_status !== "ready" && (
+                              <button
+                                className="text-xs px-3 py-1.5 rounded bg-zinc-800 text-white hover:bg-zinc-700 disabled:opacity-50"
+                                disabled={revalidating}
+                                onClick={handleRevalidate}
+                              >
+                                {revalidating ? "验证中..." : "重新验证运行时"}
+                              </button>
+                            )}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
 
               {/* Rules Tab (medical only) */}
               {isMedicalStrict && (
