@@ -161,7 +161,34 @@ function ChatView({
   useEffect(() => {
     // Mark hydrated after initial render cycle completes
     hydratedRef.current = true;
-  }, []);
+
+    // Auto-open artifact for the LAST run_skill result in history
+    if (!messages?.length) return;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (!msg.parts) continue;
+      for (let j = (msg.parts as Array<{ type: string }>).length - 1; j >= 0; j--) {
+        const part = (msg.parts as Array<Record<string, unknown>>)[j];
+        if (part.type !== "tool-invocation") continue;
+        const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
+        if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
+        try {
+          const parsed = JSON.parse(typeof inv.result === "string" ? inv.result : JSON.stringify(inv.result));
+          if (parsed?.output && ["html", "markdown"].includes(parsed.output_format)) {
+            autoOpenedRef.current.add(inv.toolCallId);
+            openArtifact({
+              id: `skill-${inv.toolCallId}`,
+              type: parsed.output_format === "html" ? "html" : "markdown",
+              code: parsed.output,
+              language: parsed.output_format,
+              title: parsed.skill_name || "技能输出",
+            });
+            return; // found the last one, stop
+          }
+        } catch { /* ignore */ }
+      }
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
