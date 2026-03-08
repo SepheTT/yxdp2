@@ -146,6 +146,8 @@ export default function AICreatePage() {
   }, [messages]);
 
   // Check data parts for error events
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const dataLen = data?.length ?? 0;
   useEffect(() => {
     if (!data || data.length === 0) return;
     const last = data[data.length - 1] as unknown;
@@ -154,10 +156,11 @@ export default function AICreatePage() {
         (d: Record<string, unknown>) => d?.type === "error"
       );
       if (errPart && typeof errPart === "object" && "message" in errPart) {
-        setStreamError(String((errPart as { message: string }).message));
+        const msg = String((errPart as { message: string }).message);
+        setStreamError((prev) => (prev === msg ? prev : msg));
       }
     }
-  }, [data]);
+  }, [dataLen]);
 
   // Auto-scroll
   useEffect(() => {

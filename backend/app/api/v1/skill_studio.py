@@ -82,14 +82,49 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 用 update_skill_prompt 更新 prompt，再用 test_skill_prompt 验证\n"
     "- 可多轮迭代，直到用户满意\n\n"
     "## 注意事项\n"
+    "- 技能主题不限，用户可以创建任何领域的技能（翻译、写作、编程、数据分析、医学等），不要拒绝或限制非医学类需求\n"
     "- 用中文交流\n"
     "- 如果用户描述比较模糊，主动追问细节\n"
     "- prompt_template 使用 {{field_name}} 表示变量\n"
     "- input_fields 中每个字段包含 name、label、type（text/textarea/select）、required\n"
-    "- 如果技能需要代码执行、文件产出或沙箱操作，可使用 runtime_mode=deep_agent\n"
+    "- 如果技能需要代码执行、文件处理或沙箱操作，可使用 runtime_mode=deep_agent\n"
     "- deep_agent 的 agent_policy 至少要包含 sandbox_image、allow_code_execution、max_steps\n"
     "- 一次对话只创建一个技能\n"
-    "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n"
+    "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n\n"
+    "## deep_agent 技能的 prompt 编写规范（非常重要）\n\n"
+    "当 runtime_mode=deep_agent 时，prompt_template 必须遵循以下规范：\n\n"
+    "### 1. 沙箱环境约束（必须写入 prompt）\n"
+    "- 沙箱无网络，不能 pip install，只能用 Python 标准库（csv, os, json, re, math, collections 等）\n"
+    "- 绑定文件挂载在 /input 目录（只读），工作目录 /work，输出目录 /output\n"
+    "- sandbox_image 固定使用 python:3.11-slim\n\n"
+    "### 2. 必须包含完整可执行脚本模板\n"
+    "不要让 LLM 自己从零写代码（LLM 可能用 pandas 等不可用的库、可能编造数据）。\n"
+    "prompt 中必须包含一个完整的 Python 脚本，LLM 执行时只需修改变量值。\n\n"
+    "示例结构：\n"
+    "```\n"
+    "直接执行以下脚本，只修改 QUERY 变量的值：\n"
+    "\n"
+    "```python\n"
+    "import csv, os, json\n"
+    "QUERY = \"<用户的搜索关键词>\"\n"
+    "# ... 完整的文件读取、处理、输出逻辑 ...\n"
+    "```\n"
+    "```\n\n"
+    "### 3. 脚本模板编写要点\n"
+    "- 文件读取：用 csv.DictReader（CSV）或 open()（文本），多编码回退（utf-8-sig, utf-8, gb18030, gbk）\n"
+    "- 不要预设列名/字段名：先读表头，对所有列做匹配\n"
+    "- 结果必须用 print(json.dumps(...)) 输出到 stdout，不要只写文件（deep_agent 靠 stdout 获取数据）\n"
+    "- 脚本必须完整可运行，不能有占位符或伪代码\n"
+    "- 脚本中的用户输入变量用自然语言占位符如 QUERY = \"<用户的搜索关键词>\"，"
+    "禁止使用 {{变量名}} 语法（那是 prompt 模板语法，deep_agent 不做变量替换）\n\n"
+    "### 4. 防幻觉规则（必须写入 prompt）\n"
+    "- 禁止在文件读取失败时编造、虚构或使用示例数据\n"
+    "- 读取失败必须如实报告错误原因\n\n"
+    "### 5. agent_policy 标准配置\n"
+    "```json\n"
+    "{\"sandbox_image\": \"python:3.11-slim\", \"allow_code_execution\": true, "
+    "\"allowed_paths\": [\"/input\", \"/work\", \"/output\"], \"max_steps\": 10, \"timeout_seconds\": 120}\n"
+    "```\n"
 )
 
 # ─── Tool definitions ──────────────────────────────────────────────
@@ -829,6 +864,7 @@ async def api_studio_ai_create(
                 async for event in stream_chat_completion(
                     llm_messages,
                     tools=STUDIO_TOOLS,
+                    max_tokens=8000,
                 ):
                     if event.type == "text":
                         full_text.append(event.data)

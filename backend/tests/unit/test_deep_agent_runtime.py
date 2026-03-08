@@ -388,8 +388,7 @@ class TestBoundFilesSnapshot(unittest.TestCase):
         self.assertEqual(parsed[0]["file_id"], "f1")
         self.assertEqual(parsed[0]["stored_path"], "/a/b.pdf")
         self.assertEqual(parsed[0]["file_sha256"], "abc123")
-        # original_name should NOT be in snapshot (only immutable fields)
-        self.assertNotIn("original_name", parsed[0])
+        self.assertEqual(parsed[0]["original_name"], "test.pdf")
 
     @patch(f"{_AGENT_SVC}.fetch_all")
     @patch("app.services.library_access_service.resolve_readable_doc_ids_for_skill", return_value=["doc-1"])
@@ -498,6 +497,47 @@ class TestStagedDirManagement(unittest.TestCase):
             self.assertTrue(new_dir.exists())
         finally:
             shutil.rmtree(tmpdir)
+
+
+class TestDeepAgentDispatchMetadata(unittest.TestCase):
+
+    @patch("app.services.general_agent_runtime_service.run_deep_agent")
+    def test_execute_deep_agent_passes_bundle_root_and_model_config(self, mock_run):
+        from app.services.general_task_service import _execute_deep_agent
+
+        mock_run.return_value = {"output": "ok", "artifacts": [], "warnings": []}
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "bundle_root_path": "/bundle/skill",
+            "logic_notes": "system",
+            "agent_policy_json": json.dumps({
+                "sandbox_image": "python:3.11-slim",
+                "allow_code_execution": True,
+                "max_steps": 8,
+            }),
+            "output_schema_json": json.dumps({
+                "source": "prompt_editor",
+                "model_config": {
+                    "model": "qwen-test",
+                    "temperature": 0.2,
+                    "max_tokens": 2048,
+                },
+            }),
+        }
+        snapshot = json.dumps([{
+            "file_id": "f1",
+            "stored_path": "/tmp/input.csv",
+            "file_sha256": "abc",
+            "original_name": "contacts.csv",
+        }])
+
+        _execute_deep_agent("run-1", version, "query", snapshot)
+
+        kwargs = mock_run.call_args.kwargs
+        self.assertEqual(kwargs["version_meta"]["bundle_root_path"], "/bundle/skill")
+        self.assertEqual(kwargs["llm_config"]["model"], "qwen-test")
+        self.assertEqual(kwargs["bound_files"][0]["original_name"], "contacts.csv")
 
 
     def test_persist_artifacts_moves_files(self):
@@ -864,8 +904,7 @@ class TestWarningsPersistence(unittest.TestCase):
         # The UPDATE call should include warnings_json
         update_calls = [c for c in mock_exec.call_args_list if "UPDATE general_runs" in str(c)]
         self.assertTrue(len(update_calls) >= 1)
-        update_sql = update_calls[0][0][1]
-        self.assertIn("warnings_json", update_sql)
+        self.assertTrue(any("warnings_json" in c[0][1] for c in update_calls))
 
     def test_get_general_task_reads_warnings(self):
         """get_general_task() parses warnings_json from DB row."""

@@ -633,6 +633,7 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
             pass
 
     system_prompt = _build_system_prompt(version)
+    llm_config = _extract_model_config(version)
 
     return run_deep_agent(
         run_id=run_id,
@@ -643,7 +644,9 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
         version_meta={
             "skill_version_id": version.get("skill_version_id"),
             "skill_id": version.get("skill_id"),
+            "bundle_root_path": version.get("bundle_root_path"),
         },
+        llm_config=llm_config,
     )
 
 

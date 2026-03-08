@@ -2,20 +2,46 @@
 
 Provides a reusable service that answers: "which doc_ids can this user read?"
 
-Visibility rules (based on visibility_scope + owner_user_id):
+Visibility rules (based on kb_documents.visibility_scope + owner_user_id):
 - system: visible to all authenticated users
 - user + owner_user_id=<uid>: visible only to the owning user
 - user + owner_user_id='legacy_default': visible only to administrators
 
 Additional filters applied:
-- lifecycle_status = 'active'  (archived/deleted docs excluded)
-- is_searchable = true         (only fully indexed docs)
+- backing file lifecycle_status = 'active' when source_file_id is present
+- is_searchable = true (only fully indexed docs)
 """
 from __future__ import annotations
 
-from typing import Optional
-
 from app.core.database import fetch_all
+
+
+def _build_visibility_clause(*, user_id: str, is_admin: bool, table_alias: str = "d") -> tuple[str, list]:
+    """Build the document visibility clause and its SQL params."""
+    visibility_parts = [
+        f"{table_alias}.visibility_scope = 'system'",
+        (
+            f"({table_alias}.visibility_scope = 'user' "
+            f"AND {table_alias}.owner_user_id = %s "
+            f"AND {table_alias}.owner_user_id != 'legacy_default')"
+        ),
+    ]
+    params: list = [user_id]
+
+    if is_admin:
+        visibility_parts.append(
+            f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'legacy_default')"
+        )
+
+    return f"({' OR '.join(visibility_parts)})", params
+
+
+def _build_active_backing_file_clause(*, doc_alias: str = "d", file_alias: str = "f") -> str:
+    """Restrict file-backed docs to active files while allowing legacy docs without files."""
+    return (
+        f"({doc_alias}.source_file_id IS NULL OR "
+        f"({file_alias}.file_id IS NOT NULL AND {file_alias}.lifecycle_status = 'active'))"
+    )
 
 
 def resolve_readable_doc_ids(
@@ -34,28 +60,19 @@ def resolve_readable_doc_ids(
     Returns:
         List of readable doc_id strings.
     """
+    visibility_sql, params = _build_visibility_clause(
+        user_id=user_id, is_admin=is_admin, table_alias="d"
+    )
     clauses = [
-        "lifecycle_status = 'active'",
-        "is_searchable = TRUE",
+        _build_active_backing_file_clause(doc_alias="d", file_alias="f"),
+        "d.is_searchable = TRUE",
+        visibility_sql,
     ]
-
-    # owner_user_id='legacy_default' docs have visibility_scope='user'
-    # but should only be visible to admins, not to the pseudo-user 'legacy_default'.
-    visibility_parts = [
-        "visibility_scope = 'system'",
-        "(visibility_scope = 'user' AND owner_user_id = %s AND owner_user_id != 'legacy_default')",
-    ]
-    params: list = [user_id]
-
-    if is_admin:
-        visibility_parts.append(
-            "(visibility_scope = 'user' AND owner_user_id = 'legacy_default')"
-        )
-
-    clauses.append(f"({' OR '.join(visibility_parts)})")
 
     sql = (
-        "SELECT doc_id FROM kb_documents WHERE "
+        "SELECT d.doc_id FROM kb_documents d "
+        "LEFT JOIN files f ON f.file_id = d.source_file_id "
+        "WHERE "
         + " AND ".join(clauses)
     )
 
@@ -98,28 +115,21 @@ def check_user_can_read_doc(
     doc_id: str,
 ) -> bool:
     """Check whether a specific doc is readable by the user."""
+    visibility_sql, visibility_params = _build_visibility_clause(
+        user_id=user_id, is_admin=is_admin, table_alias="d"
+    )
     clauses = [
-        "doc_id = %s",
-        "lifecycle_status = 'active'",
-        "is_searchable = TRUE",
+        "d.doc_id = %s",
+        _build_active_backing_file_clause(doc_alias="d", file_alias="f"),
+        "d.is_searchable = TRUE",
+        visibility_sql,
     ]
-    params: list = [doc_id]
-
-    visibility_parts = [
-        "visibility_scope = 'system'",
-        "(visibility_scope = 'user' AND owner_user_id = %s AND owner_user_id != 'legacy_default')",
-    ]
-    params.append(user_id)
-
-    if is_admin:
-        visibility_parts.append(
-            "(visibility_scope = 'user' AND owner_user_id = 'legacy_default')"
-        )
-
-    clauses.append(f"({' OR '.join(visibility_parts)})")
+    params: list = [doc_id, *visibility_params]
 
     sql = (
-        "SELECT 1 FROM kb_documents WHERE "
+        "SELECT 1 FROM kb_documents d "
+        "LEFT JOIN files f ON f.file_id = d.source_file_id "
+        "WHERE "
         + " AND ".join(clauses)
         + " LIMIT 1"
     )

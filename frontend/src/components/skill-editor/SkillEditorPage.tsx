@@ -522,6 +522,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   promptTemplate={draft.prompt_template}
                   inputs={previewValues}
                   modelConfig={draft.model_config}
+                  skillId={skillId}
+                  skillVersionId={selectedVersionId}
+                  runtimeMode={draft.runtime_mode ?? "default"}
+                  agentPolicyText={draft.agent_policy_text}
+                  runtimeStatus={selectedVersion?.runtime_status}
+                  runtimeErrorText={selectedVersion?.runtime_error_text}
                 />
               </CardContent>
             </Card>

@@ -49,8 +49,9 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "list_review_skills",
             "description": (
-                "列出系统中已发布的药学审查技能/方法。"
-                "当用户询问系统能做什么审查或有哪些技能时使用。"
+                "列出系统中已安装的技能。"
+                "技能涵盖各种领域（通讯录、翻译、写作、数据分析、药学审查等）。"
+                "当用户的请求可能匹配某个已安装技能时，先调用此工具查看可用技能列表。"
                 "返回结果中 runnable=true 的技能可以用 run_skill 工具执行。"
             ),
             "parameters": {

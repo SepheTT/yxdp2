@@ -55,6 +55,7 @@ def freeze_bound_files_snapshot(files: list[dict]) -> str:
             "file_id": f["file_id"],
             "stored_path": f["stored_path"],
             "file_sha256": f["file_sha256"],
+            "original_name": f.get("original_name"),
         }
         for f in files
     ]
@@ -166,6 +167,7 @@ def run_deep_agent(
     bound_files: list[dict],
     agent_policy: dict,
     version_meta: dict,
+    llm_config: Optional[dict] = None,
 ) -> dict:
     """Execute a deep agent run in sandbox.
 
@@ -237,9 +239,17 @@ def run_deep_agent(
                 step_start = time.monotonic()
 
                 # Call LLM for next action
+                llm_kwargs = {}
+                if llm_config:
+                    llm_kwargs = {
+                        "model": llm_config.get("model", "") or "",
+                        "temperature": llm_config.get("temperature"),
+                        "max_tokens": llm_config.get("max_tokens"),
+                    }
                 llm_response = call_llm_raw(
                     instructions if step_idx == 0 else "继续执行。如果已完成，请输出最终结果。",
-                    user_input if step_idx == 0 else f"上一步结果:\n{output_text[-2000:]}",
+                    user_input if step_idx == 0 else f"上一步结果:\n{output_text[-16000:]}",
+                    **llm_kwargs,
                 )
 
                 # Check if LLM wants to execute code
@@ -271,7 +281,7 @@ def run_deep_agent(
                         warnings.append(f"Step {step_idx + 1}: command failed (exit={exit_code})")
                         output_text += f"\n[Step {step_idx + 1} error: {stderr[:500]}]"
                     else:
-                        output_text = stdout[:8000] if stdout else llm_response
+                        output_text = stdout[:32000] if stdout else llm_response
                 else:
                     # No code block - LLM is providing final answer
                     output_text = llm_response
