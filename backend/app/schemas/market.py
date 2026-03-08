@@ -26,3 +26,16 @@ class UpdateListingRequest(BaseModel):
 
 class InstallSkillRequest(BaseModel):
     pin_version: bool = False
+    version_id: Optional[str] = None
+
+
+class SwitchVersionRequest(BaseModel):
+    version_id: str
+
+
+class RefreshListingRequest(BaseModel):
+    runtime_mode: Optional[str] = None
+
+
+class PublishListingRequest(BaseModel):
+    version_id: Optional[str] = None

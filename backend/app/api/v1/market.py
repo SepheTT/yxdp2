@@ -6,16 +6,24 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, get_user_id, require_admin
 from app.core.config import get_settings
 from app.schemas.common import ok
 from app.schemas.github_import import GitHubImportRequest
-from app.schemas.market import CreateListingRequest, InstallSkillRequest, UpdateListingRequest
+from app.schemas.market import (
+    CreateListingRequest,
+    InstallSkillRequest,
+    PublishListingRequest,
+    RefreshListingRequest,
+    SwitchVersionRequest,
+    UpdateListingRequest,
+)
 from app.services.github_import_service import (
     get_sources,
     import_skill_from_github,
     list_skills_in_source,
     preview_skill,
+    refresh_from_source,
 )
 from app.services.market_service import (
     create_listing,
@@ -23,6 +31,7 @@ from app.services.market_service import (
     install_skill,
     list_installs,
     list_listings,
+    switch_version,
     uninstall_skill,
     update_listing,
 )
@@ -54,7 +63,6 @@ def _is_valid_admin_token(token: Optional[str]) -> bool:
 
 
 # ─── Admin endpoints ─────────────────────────────────────────────────
-# Feature flag dependency runs BEFORE require_admin, so flag-off → 404 (not 403).
 
 
 @router.post("/listings", dependencies=[Depends(_require_feature_flag)])
@@ -135,10 +143,120 @@ def import_from_github(
             source_id=payload.source_id,
             skill_path=payload.skill_path,
             pin_ref=payload.pin_ref,
+            runtime_mode=payload.runtime_mode,
+            auto_publish=payload.auto_publish,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
+
+
+# ─── Governance endpoints (admin-only) ──────────────────────────────
+
+
+@router.post("/listings/{listing_id}/publish", dependencies=[Depends(_require_feature_flag)])
+def publish_listing_endpoint(
+    listing_id: str,
+    payload: PublishListingRequest = PublishListingRequest(),
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Publish a listing (promote skill+version+listing → published)."""
+    try:
+        from app.services.skill_service import publish_listing
+        result = publish_listing(conn, listing_id, version_id=payload.version_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/listings/{listing_id}/unpublish", dependencies=[Depends(_require_feature_flag)])
+def unpublish_listing_endpoint(
+    listing_id: str,
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Unpublish a listing (set status to draft)."""
+    try:
+        from app.services.skill_service import unpublish_listing
+        result = unpublish_listing(conn, listing_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/listings/{listing_id}/refresh", dependencies=[Depends(_require_feature_flag)])
+def refresh_listing_endpoint(
+    listing_id: str,
+    payload: RefreshListingRequest = RefreshListingRequest(),
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Refresh a listing from its GitHub source, creating a new version."""
+    try:
+        result = refresh_from_source(conn, listing_id, runtime_mode=payload.runtime_mode)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/listings/{listing_id}/revalidate", dependencies=[Depends(_require_feature_flag)])
+def revalidate_listing_endpoint(
+    listing_id: str,
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Re-run deep_agent preflight on a listing's latest version."""
+    try:
+        from app.services.skill_service import revalidate_version
+        listing = get_listing(conn, listing_id)
+        if not listing:
+            raise ValueError(f"listing not found: {listing_id}")
+        vid = listing.get("latest_imported_version_id") or listing.get("version_id")
+        if not vid:
+            raise ValueError("no version to revalidate")
+        result = revalidate_version(conn, listing["skill_id"], vid)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.get("/listings/{listing_id}/compatibility-report", dependencies=[Depends(_require_feature_flag)])
+def get_compatibility_report(
+    listing_id: str,
+    _role: str = Depends(require_admin),
+    conn=Depends(get_db),
+):
+    """Get the compatibility report for a listing's latest version."""
+    import json
+    listing = get_listing(conn, listing_id)
+    if not listing:
+        raise HTTPException(status_code=404, detail="listing not found")
+    vid = listing.get("latest_imported_version_id") or listing.get("version_id")
+    if not vid:
+        raise HTTPException(status_code=404, detail="no version found")
+
+    from app.core.database import fetch_one as _fetch_one
+    version = _fetch_one(
+        conn,
+        "SELECT compatibility_status, compatibility_report_json FROM skill_versions WHERE skill_version_id = %s",
+        (vid,),
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="version not found")
+
+    report = {}
+    if version.get("compatibility_report_json"):
+        try:
+            report = json.loads(version["compatibility_report_json"])
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+    return ok({
+        "version_id": vid,
+        "compatibility_status": version.get("compatibility_status"),
+        "report": report,
+    })
 
 
 # ─── User endpoints ──────────────────────────────────────────────────
@@ -173,19 +291,44 @@ def get_listing_detail(listing_id: str, conn=Depends(get_db)):
 def install_skill_endpoint(
     listing_id: str,
     payload: InstallSkillRequest,
+    user_id: str = Depends(get_user_id),
     conn=Depends(get_db),
 ):
     try:
-        result = install_skill(conn, listing_id, pin_version=payload.pin_version)
+        result = install_skill(
+            conn, listing_id,
+            user_id=user_id,
+            pin_version=payload.pin_version,
+            version_id=payload.version_id,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.put("/installs/{install_id}/switch-version", dependencies=[Depends(_require_feature_flag)])
+def switch_version_endpoint(
+    install_id: str,
+    payload: SwitchVersionRequest,
+    user_id: str = Depends(get_user_id),
+    conn=Depends(get_db),
+):
+    """Switch an installed skill to a different version."""
+    try:
+        result = switch_version(conn, install_id, payload.version_id, user_id=user_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
 
 
 @router.delete("/installs/{install_id}", dependencies=[Depends(_require_feature_flag)])
-def uninstall_skill_endpoint(install_id: str, conn=Depends(get_db)):
+def uninstall_skill_endpoint(
+    install_id: str,
+    user_id: str = Depends(get_user_id),
+    conn=Depends(get_db),
+):
     try:
-        result = uninstall_skill(conn, install_id)
+        result = uninstall_skill(conn, install_id, user_id=user_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
@@ -194,7 +337,8 @@ def uninstall_skill_endpoint(install_id: str, conn=Depends(get_db)):
 @router.get("/installs", dependencies=[Depends(_require_feature_flag)])
 def list_user_installs(
     status: Optional[str] = Query(None),
+    user_id: str = Depends(get_user_id),
     conn=Depends(get_db),
 ):
-    rows = list_installs(conn, "system", status=status)
+    rows = list_installs(conn, user_id, status=status)
     return ok(rows)

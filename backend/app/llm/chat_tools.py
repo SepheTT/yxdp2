@@ -198,20 +198,27 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         # Check which skills are actually runnable
         # deep_agent versions require runtime_status='ready'
         with get_conn() as conn:
+            # Use DISTINCT ON with user-over-system ordering to match
+            # the same install precedence used by execute_run_skill.
+            # pin_version=true → use installed_version_id; otherwise → latest published
             runnable_rows = fetch_all(conn, """
-                SELECT DISTINCT s.skill_id, sv.runtime_mode, sv.runtime_status
+                SELECT DISTINCT ON (s.skill_id)
+                       s.skill_id, sv.runtime_mode, sv.runtime_status
                 FROM skills s
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
-                JOIN LATERAL (
-                    SELECT runtime_mode, runtime_status
-                    FROM skill_versions
-                    WHERE skill_id = s.skill_id AND is_published = 1
-                    ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
-                ) sv ON true
+                JOIN skill_versions sv
+                    ON sv.skill_version_id = COALESCE(
+                        CASE WHEN si.pin_version THEN si.installed_version_id END,
+                        (SELECT skill_version_id FROM skill_versions
+                         WHERE skill_id = s.skill_id AND is_published = 1
+                         ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
+                    )
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND si.user_id IN ('system', %s) AND si.status = 'active'
-            """, (user_id,))
+                  AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+                ORDER BY s.skill_id, (si.user_id = %s) DESC
+            """, (user_id, user_id))
         runnable_ids = set()
         for r in runnable_rows:
             rm = r.get("runtime_mode") or "default"
@@ -305,11 +312,22 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 ensure_ascii=False,
             )
 
-        # 2. Load published version
-        version = fetch_one(conn,
-            "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
-            "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-            (row["skill_id"],))
+        # 2. Load version (pin_version=true → pinned, otherwise latest published)
+        _install = fetch_one(conn,
+            """SELECT installed_version_id, pin_version FROM skill_installs
+               WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'
+               ORDER BY (user_id = %s) DESC LIMIT 1""",
+            (row["skill_id"], user_id, user_id))
+        _pinned_vid = (_install.get("installed_version_id") if _install and _install.get("pin_version") else None)
+        if _pinned_vid:
+            version = fetch_one(conn,
+                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+                (_pinned_vid,))
+        else:
+            version = fetch_one(conn,
+                "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
+                "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+                (row["skill_id"],))
         if not version:
             return json.dumps(
                 {"error": f"技能 {row['skill_name']} 没有已发布版本"},

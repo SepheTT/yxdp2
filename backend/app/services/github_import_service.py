@@ -1,7 +1,7 @@
-"""GitHub skill import service (PR6).
+"""GitHub skill import service (PR6 + external-skill-import).
 
 Handles: source config parsing, GitHub API calls, frontmatter parsing,
-and the full import pipeline (download → parse → create_skill → create_listing).
+bundle detection, compatibility scanning, and the full import pipeline.
 """
 from __future__ import annotations
 
@@ -9,26 +9,90 @@ import base64
 import json
 import logging
 import re
+import shutil
+import uuid
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
 import httpx
 import yaml
 
 from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
 from app.schemas.github_import import (
     GitHubImportResult,
     GitHubPreviewResponse,
     GitHubSkillEntry,
     GitHubSourceConfig,
 )
-from app.services.market_service import create_listing
-from app.services.skill_service import create_skill_from_markdown
+from app.services.compatibility_scanner import (
+    MAX_BUNDLE_TOTAL_BYTES,
+    MAX_SINGLE_FILE_BYTES,
+    CompatibilityReport,
+    scan_bundle,
+    validate_runtime_override,
+)
 
 logger = logging.getLogger(__name__)
 
 _GITHUB_API = "https://api.github.com"
-_MAX_FILE_SIZE = 50 * 1024  # 50 KB
+_MAX_FILE_SIZE = 50 * 1024  # 50 KB for SKILL.md
 _ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
+
+# Bundle directories that make a skill a "bundle"
+_BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
+
+# ─── Agent policy defaults (server-locked) ──────────────────────────
+
+IMPORT_POLICY_DEFAULTS = {
+    "sandbox_image": "skill-runtime:latest",
+    "allowed_paths": ["/input", "/work", "/output", "/skill"],
+    "allow_code_execution": True,  # placeholder, computed per-skill
+}
+
+IMPORT_POLICY_OVERRIDABLE = {
+    "max_steps": (int, 20, 1, 50),
+    "timeout_seconds": (int, 300, 60, 600),
+}
+
+
+def _build_agent_policy(
+    *,
+    has_scripts: bool,
+    runtime_mode: str,
+    frontmatter_policy: Optional[dict] = None,
+    base_policy: Optional[dict] = None,
+) -> dict:
+    """Build agent policy with server-locked defaults + whitelisted overrides."""
+    policy = dict(IMPORT_POLICY_DEFAULTS)
+
+    # allow_code_execution: locked based on runtime_mode and has_scripts
+    if runtime_mode == "deep_agent":
+        policy["allow_code_execution"] = True
+    else:
+        policy["allow_code_execution"] = has_scripts
+
+    # Start with defaults for overridable fields
+    for key, (typ, default, mn, mx) in IMPORT_POLICY_OVERRIDABLE.items():
+        policy[key] = default
+
+    # Inherit from base_policy (refresh scenario)
+    if base_policy:
+        for key, (typ, default, mn, mx) in IMPORT_POLICY_OVERRIDABLE.items():
+            if key in base_policy and isinstance(base_policy[key], typ):
+                policy[key] = max(mn, min(mx, base_policy[key]))
+
+    # Merge from frontmatter (only whitelisted fields, clamped)
+    if frontmatter_policy and isinstance(frontmatter_policy, dict):
+        for key, (typ, default, mn, mx) in IMPORT_POLICY_OVERRIDABLE.items():
+            if key in frontmatter_policy:
+                val = frontmatter_policy[key]
+                if isinstance(val, typ):
+                    policy[key] = max(mn, min(mx, val))
+
+    return policy
 
 
 # ─── Source config ──────────────────────────────────────────────────
@@ -81,6 +145,98 @@ def _get_source(source_id: str) -> GitHubSourceConfig:
     return sources[source_id]
 
 
+def _load_listing_extra_meta(listing: dict[str, Any]) -> dict[str, Any]:
+    """Parse listing extra_meta_json into a dict."""
+    raw = loads_json(listing.get("extra_meta_json"), {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _merge_source_meta(extra_meta: dict[str, Any], cfg: GitHubSourceConfig, skill_path: str) -> dict[str, Any]:
+    """Persist enough source identity to refresh the same source definition later."""
+    merged = dict(extra_meta)
+    merged.update(
+        {
+            "github_source_id": cfg.source_id,
+            "github_source_branch": cfg.branch,
+            "github_source_prefix": cfg.path.strip("/"),
+            "github_skill_path": skill_path,
+        }
+    )
+    return merged
+
+
+def _resolve_listing_source_cfg(
+    listing: dict[str, Any],
+    *,
+    sources: Optional[dict[str, GitHubSourceConfig]] = None,
+) -> tuple[Optional[GitHubSourceConfig], str, str]:
+    """Resolve the source config for a listing and return (cfg, branch, prefix).
+
+    The branch/prefix snapshot stored on the listing takes precedence so refreshes
+    keep following the source definition the listing was imported from.
+    """
+    source_repo = str(listing.get("source_repo") or "")
+    source_path = str(listing.get("source_path") or "")
+    extra_meta = _load_listing_extra_meta(listing)
+    sources = sources or _parse_sources()
+
+    source_id = str(extra_meta.get("github_source_id") or "").strip()
+    stored_branch = str(extra_meta.get("github_source_branch") or "").strip()
+    stored_prefix = str(extra_meta.get("github_source_prefix") or "").strip("/")
+
+    cfg = sources.get(source_id) if source_id else None
+    if cfg:
+        cfg_repo = f"{cfg.owner}/{cfg.repo}"
+        if cfg_repo != source_repo:
+            raise ValueError(
+                f"listing source metadata is inconsistent: expected {source_repo}, got {cfg_repo}"
+            )
+
+    branch = stored_branch or (cfg.branch if cfg else "")
+    prefix = stored_prefix or (cfg.path.strip("/") if cfg else "")
+
+    if branch:
+        return cfg, branch, prefix
+
+    candidates = [
+        candidate
+        for candidate in sources.values()
+        if f"{candidate.owner}/{candidate.repo}" == source_repo
+    ]
+    if not candidates:
+        raise ValueError(f"github source config not found for repo: {source_repo}")
+    if len(candidates) == 1:
+        only = candidates[0]
+        return only, only.branch, prefix or only.path.strip("/")
+
+    prefix_matches = [
+        candidate for candidate in candidates
+        if candidate.path.strip("/") == prefix
+        or (candidate.path.strip("/") and source_path.startswith(candidate.path.strip("/") + "/"))
+    ]
+    if len(prefix_matches) == 1:
+        only = prefix_matches[0]
+        return only, only.branch, prefix or only.path.strip("/")
+
+    raise ValueError(
+        "listing source configuration is ambiguous; re-import or backfill github_source_id"
+    )
+
+
+def _resolve_listing_skill_path(listing: dict[str, Any], prefix: str) -> str:
+    """Recover the relative skill_path for refreshes from old and new listing rows."""
+    extra_meta = _load_listing_extra_meta(listing)
+    stored_skill_path = str(extra_meta.get("github_skill_path") or "").strip().strip("/")
+    if stored_skill_path:
+        return stored_skill_path
+
+    source_path = str(listing.get("source_path") or "").strip().strip("/")
+    normalized_prefix = prefix.strip("/")
+    if normalized_prefix and source_path.startswith(normalized_prefix + "/"):
+        return source_path[len(normalized_prefix) + 1 :]
+    return source_path
+
+
 # ─── Path validation ────────────────────────────────────────────────
 
 
@@ -129,6 +285,86 @@ def _resolve_branch_sha(owner: str, repo: str, branch: str) -> str:
     return data["object"]["sha"]
 
 
+# ─── Bundle detection helpers ───────────────────────────────────────
+
+
+def _get_skill_dir_tree(
+    owner: str, repo: str, ref: str, prefix: str, skill_path: str
+) -> list[dict]:
+    """Get tree entries for a skill directory, relative to skill_path.
+
+    Excludes files that belong to nested child skill directories
+    (subdirectories containing their own SKILL.md).
+    """
+    full_prefix = f"{prefix}/{skill_path}" if prefix else skill_path
+    url = f"{_GITHUB_API}/repos/{owner}/{repo}/git/trees/{ref}?recursive=1"
+    data = _github_get(url)
+    tree = data.get("tree", [])
+
+    # First pass: find nested child skill roots (subdirs with their own SKILL.md)
+    child_roots: list[str] = []
+    for item in tree:
+        path = item.get("path", "")
+        if not path.startswith(full_prefix + "/"):
+            continue
+        rel_path = path[len(full_prefix) + 1:]
+        # A nested SKILL.md at depth > 0 marks a child skill boundary
+        if rel_path.endswith("/SKILL.md") or (rel_path == "SKILL.md"):
+            if "/" in rel_path:  # only nested, not the root SKILL.md itself
+                child_dir = rel_path.rsplit("/SKILL.md", 1)[0]
+                child_roots.append(child_dir + "/")
+
+    # Second pass: collect entries excluding child skill subtrees
+    entries = []
+    for item in tree:
+        path = item.get("path", "")
+        if not path.startswith(full_prefix + "/"):
+            continue
+        rel_path = path[len(full_prefix) + 1:]
+        # Skip files inside child skill directories
+        if any(rel_path.startswith(cr) for cr in child_roots):
+            continue
+        entries.append({
+            "path": rel_path,
+            "type": item.get("type", "blob"),
+            "size": item.get("size", 0),
+            "full_path": path,
+            "sha": item.get("sha", ""),
+        })
+    return entries
+
+
+def _detect_bundle(tree_entries: list[dict]) -> dict[str, Any]:
+    """Detect bundle characteristics from tree entries."""
+    has_scripts = False
+    has_references = False
+    has_assets = False
+    file_count = 0
+
+    for entry in tree_entries:
+        if entry.get("type") != "blob":
+            continue
+        file_count += 1
+        path = entry.get("path", "")
+        parts = path.split("/")
+        top_dir = parts[0] if len(parts) > 1 else ""
+        if top_dir == "scripts":
+            has_scripts = True
+        elif top_dir == "references":
+            has_references = True
+        elif top_dir == "assets":
+            has_assets = True
+
+    is_bundle = has_scripts or has_references or has_assets
+    return {
+        "is_bundle": is_bundle,
+        "has_scripts": has_scripts,
+        "has_references": has_references,
+        "has_assets": has_assets,
+        "file_count": file_count,
+    }
+
+
 # ─── List skills ────────────────────────────────────────────────────
 
 
@@ -143,16 +379,19 @@ def list_skills_in_source(source_id: str) -> list[dict[str, Any]]:
     tree = data.get("tree", [])
 
     prefix = cfg.path.strip("/")
-    entries: list[dict[str, Any]] = []
+
+    # Build a map of skill directories and their files
+    skill_dirs: dict[str, list[dict]] = {}
     for item in tree:
-        if item.get("type") != "blob":
-            continue
         path: str = item.get("path", "")
-        if not path.endswith("/SKILL.md") and not path.endswith("/skill.md"):
+        if not path.endswith("/SKILL.md"):
+            # Track files for bundle detection
+            if prefix and not path.startswith(prefix + "/"):
+                continue
             continue
+
         if prefix and not path.startswith(prefix + "/"):
             continue
-        # skill_path = directory containing SKILL.md, relative to source path
         skill_dir = path.rsplit("/", 1)[0]
         if prefix:
             skill_path = skill_dir[len(prefix) + 1:]
@@ -160,9 +399,33 @@ def list_skills_in_source(source_id: str) -> list[dict[str, Any]]:
             skill_path = skill_dir
         if not skill_path:
             continue
+        skill_dirs[skill_path] = []
+
+    # Collect files for each skill directory
+    for item in tree:
+        if item.get("type") != "blob":
+            continue
+        path = item.get("path", "")
+        for sp in skill_dirs:
+            dir_path = f"{prefix}/{sp}" if prefix else sp
+            if path.startswith(dir_path + "/"):
+                rel = path[len(dir_path) + 1:]
+                skill_dirs[sp].append({
+                    "path": rel,
+                    "type": "blob",
+                    "size": item.get("size", 0),
+                })
+
+    entries: list[dict[str, Any]] = []
+    for skill_path, files in skill_dirs.items():
         name = skill_path.rsplit("/", 1)[-1]
+        bundle_info = _detect_bundle(files)
         entries.append(
-            GitHubSkillEntry(skill_path=skill_path, name=name).model_dump()
+            GitHubSkillEntry(
+                skill_path=skill_path,
+                name=name,
+                **bundle_info,
+            ).model_dump()
         )
 
     return entries
@@ -182,6 +445,27 @@ def _download_skill_md(owner: str, repo: str, ref: str, full_path: str) -> str:
     return base64.b64decode(content_b64).decode("utf-8")
 
 
+def _download_file_raw(
+    owner: str, repo: str, ref: str, full_path: str, *, blob_sha: str = ""
+) -> bytes:
+    """Download a single file as raw bytes.
+
+    For files > 1 MB the Contents API returns empty content, so we fall back
+    to the Git Blob API when ``blob_sha`` is provided.
+    """
+    if blob_sha:
+        # Blob API supports files up to 100 MB and always returns content
+        url = f"{_GITHUB_API}/repos/{owner}/{repo}/git/blobs/{blob_sha}"
+        data = _github_get(url)
+        content_b64 = data.get("content", "")
+        return base64.b64decode(content_b64)
+
+    url = f"{_GITHUB_API}/repos/{owner}/{repo}/contents/{full_path}?ref={ref}"
+    data = _github_get(url)
+    content_b64 = data.get("content", "")
+    return base64.b64decode(content_b64)
+
+
 def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     """Parse YAML frontmatter from markdown. Returns (meta, body)."""
     match = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)", raw, re.DOTALL)
@@ -199,43 +483,102 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
 
 
 def _validate_frontmatter(meta: dict[str, Any]) -> None:
-    """Validate required frontmatter fields.
-
-    Only name + description are required (standard SKILL.md format).
-    execution_profile is validated only when explicitly declared.
-    """
+    """Validate required frontmatter fields."""
     if not meta.get("name"):
         raise ValueError("frontmatter missing required field: name")
     if not meta.get("description"):
         raise ValueError("frontmatter missing required field: description")
 
-    # Determine effective profile using same logic as skillmd_parser._infer_profile:
-    # 1. Explicit execution_profile / pharma-profile
-    # 2. Any pharma-* field or review_type → implicit medical_strict
-    # 3. Otherwise → general_flexible (no further validation needed)
     explicit_ep = meta.get("execution_profile") or meta.get("pharma-profile")
     if explicit_ep is not None:
         ep = str(explicit_ep).strip()
         if ep not in _ALLOWED_EXECUTION_PROFILES:
             raise ValueError("frontmatter invalid execution_profile: must be medical_strict or general_flexible")
     else:
-        # Implicit inference: pharma-* fields or review_type → medical_strict
         has_pharma = any(str(k).startswith("pharma-") for k in meta)
         has_review_type = bool(meta.get("review_type"))
         ep = "medical_strict" if (has_pharma or has_review_type) else None
 
-    # When effective profile is medical_strict, review_type is mandatory
     if ep == "medical_strict":
         rt = meta.get("review_type") or meta.get("pharma-review-type") or ""
         if not rt:
             raise ValueError("frontmatter missing required field: review_type (required for medical_strict)")
 
 
+def _infer_execution_profile(meta: dict[str, Any]) -> str:
+    """Infer execution_profile from frontmatter."""
+    explicit_ep = meta.get("execution_profile") or meta.get("pharma-profile")
+    if explicit_ep:
+        return str(explicit_ep).strip()
+    has_pharma = any(str(k).startswith("pharma-") for k in meta)
+    has_review_type = bool(meta.get("review_type"))
+    return "medical_strict" if (has_pharma or has_review_type) else "general_flexible"
+
+
+# ─── Bundle download ────────────────────────────────────────────────
+
+
+def _download_bundle_files(
+    owner: str,
+    repo: str,
+    ref: str,
+    tree_entries: list[dict],
+    dest_dir: Path,
+) -> list[dict]:
+    """Download bundle files to dest_dir, preserving directory structure.
+
+    Returns file manifest [{path, size}].
+    """
+    manifest = []
+    total_size = 0
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    for entry in tree_entries:
+        if entry.get("type") != "blob":
+            continue
+        rel_path = entry.get("path", "")
+        size = entry.get("size", 0)
+        full_path = entry.get("full_path", "")
+
+        # Path traversal protection
+        pp = PurePosixPath(rel_path)
+        if pp.is_absolute():
+            raise ValueError(f"absolute path in bundle: {rel_path}")
+        if ".." in pp.parts:
+            raise ValueError(f"path traversal in bundle: {rel_path}")
+        resolved = (dest_dir / rel_path).resolve()
+        if not str(resolved).startswith(str(dest_dir.resolve())):
+            raise ValueError(f"path escapes bundle dir: {rel_path}")
+
+        # Size checks
+        if size > MAX_SINGLE_FILE_BYTES:
+            raise ValueError(f"file '{rel_path}' exceeds 10 MB limit ({size / 1024 / 1024:.1f} MB)")
+        total_size += size
+        if total_size > MAX_BUNDLE_TOTAL_BYTES:
+            raise ValueError(f"bundle total exceeds 50 MB limit ({total_size / 1024 / 1024:.1f} MB)")
+
+        # Download — use blob API for files > 1 MB (Contents API limit)
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        blob_sha = entry.get("sha", "") if size > 1_000_000 else ""
+        content = _download_file_raw(owner, repo, ref, full_path, blob_sha=blob_sha)
+        resolved.write_bytes(content)
+        manifest.append({"path": rel_path, "size": len(content)})
+
+    return manifest
+
+
+def _get_storage_root() -> Path:
+    """Get bundle storage root directory."""
+    settings = get_settings()
+    root = Path(getattr(settings, "storage_root", "storage"))
+    return root / "bundles"
+
+
 # ─── Preview ────────────────────────────────────────────────────────
 
 
 def preview_skill(source_id: str, skill_path: str) -> dict[str, Any]:
-    """Preview a SKILL.md: frontmatter + body excerpt + resolved_ref."""
+    """Preview a SKILL.md: frontmatter + body excerpt + compatibility preview."""
     skill_path = _validate_skill_path(skill_path)
     cfg = _get_source(source_id)
     resolved_ref = _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
@@ -245,16 +588,38 @@ def preview_skill(source_id: str, skill_path: str) -> dict[str, Any]:
     content = _download_skill_md(cfg.owner, cfg.repo, resolved_ref, full_path)
     meta, body = _parse_frontmatter(content)
 
+    # Get directory tree for bundle detection
+    tree_entries = _get_skill_dir_tree(cfg.owner, cfg.repo, resolved_ref, prefix, skill_path)
+    bundle_info = _detect_bundle(tree_entries)
+
+    # Tree-only compatibility scan (no script contents)
+    compat_report = scan_bundle(content, tree_entries, script_contents={})
+
+    bundle_summary = None
+    if bundle_info["is_bundle"]:
+        bundle_summary = {
+            "file_count": bundle_info["file_count"],
+            "has_scripts": bundle_info["has_scripts"],
+            "has_references": bundle_info["has_references"],
+            "has_assets": bundle_info["has_assets"],
+        }
+
     return GitHubPreviewResponse(
         skill_path=skill_path,
         resolved_ref=resolved_ref,
         frontmatter=meta,
         body_preview=body[:500],
         raw_size=len(content),
+        is_bundle=bundle_info["is_bundle"],
+        compatibility_preview={
+            "preliminary": True,
+            **asdict(compat_report),
+        },
+        bundle_summary=bundle_summary,
     ).model_dump()
 
 
-# ─── Import ─────────────────────────────────────────────────────────
+# ─── Import (rewritten for bundle support) ──────────────────────────
 
 
 def import_skill_from_github(
@@ -263,64 +628,633 @@ def import_skill_from_github(
     source_id: str,
     skill_path: str,
     pin_ref: Optional[str] = None,
+    runtime_mode: Optional[str] = None,
+    auto_publish: bool = True,
 ) -> dict[str, Any]:
-    """Full import pipeline: download → parse → create skill → create listing."""
+    """Full import pipeline with bundle support.
+
+    Three-phase flow:
+    - Phase A: Network I/O + validation (no DB transaction)
+    - Phase B: Short DB transaction (always draft state)
+    - Phase C: Post-commit operations (finalize, preflight, auto_publish)
+    """
     skill_path = _validate_skill_path(skill_path)
     cfg = _get_source(source_id)
 
-    # Resolve ref
-    resolved_ref = pin_ref or _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
+    # ── Phase A: Pre-checks + Download ──────────────────────────────
 
-    # Download
+    # A1: Check for existing listing (duplicate detection)
+    source_repo = f"{cfg.owner}/{cfg.repo}"
     prefix = cfg.path.strip("/")
+    qualified_path = f"{prefix}/{skill_path}" if prefix else skill_path
+    existing = fetch_one(
+        conn,
+        """SELECT listing_id, source_path, extra_meta_json FROM skill_market_listings
+           WHERE source_type = 'github' AND source_repo = %s AND source_path = %s""",
+        (source_repo, qualified_path),
+    )
+    if existing:
+        existing_meta = _load_listing_extra_meta(existing)
+        existing_source_id = str(existing_meta.get("github_source_id") or "").strip()
+        if existing_source_id and existing_source_id != cfg.source_id:
+            raise ValueError(
+                "github source already imported under a different source configuration"
+            )
+        if not existing_source_id:
+            ambiguous_configs = [
+                candidate
+                for candidate in _parse_sources().values()
+                if f"{candidate.owner}/{candidate.repo}" == source_repo
+                and candidate.path.strip("/") == prefix
+            ]
+            if len(ambiguous_configs) > 1:
+                raise ValueError(
+                    "existing github listing is ambiguous across multiple source configs"
+                )
+        # Existing listing → delegate to refresh (preserve pin_ref and auto_publish)
+        refresh_result = refresh_from_source(
+            conn, existing["listing_id"],
+            runtime_mode=runtime_mode,
+            pin_ref=pin_ref,
+        )
+        auto_publish_failed = False
+        auto_publish_failure_reason = None
+        # Honor auto_publish on refresh if the caller requested it
+        if auto_publish and not refresh_result.get("auto_publish_failed"):
+            try:
+                from app.services.skill_service import publish_listing
+                publish_listing(conn, existing["listing_id"], version_id=refresh_result.get("version_id"))
+                conn.commit()
+            except Exception as exc:
+                logger.warning("auto_publish on refresh failed: %s", exc)
+                conn.rollback()
+                auto_publish_failed = True
+                auto_publish_failure_reason = str(exc)
+        else:
+            auto_publish_failed = refresh_result.get("auto_publish_failed", False)
+            auto_publish_failure_reason = refresh_result.get("auto_publish_failure_reason")
+        # Re-read listing to get skill_id
+        listing_row = fetch_one(conn,
+            "SELECT skill_id FROM skill_market_listings WHERE listing_id = %s",
+            (existing["listing_id"],))
+        return GitHubImportResult(
+            skill_id=listing_row["skill_id"] if listing_row else "",
+            version_id=refresh_result.get("version_id", ""),
+            listing_id=existing["listing_id"],
+            source_repo=source_repo,
+            source_path=qualified_path,
+            source_ref=refresh_result.get("source_ref", ""),
+            compatibility_status=refresh_result.get("compatibility_status", ""),
+            suggested_runtime_mode=refresh_result.get("suggested_runtime_mode", "default"),
+            runtime_mode=refresh_result.get("runtime_mode", "default"),
+            pack_format=refresh_result.get("pack_format", "markdown_skill"),
+            is_bundle=refresh_result.get("is_bundle", False),
+            auto_publish_failed=auto_publish_failed,
+            auto_publish_failure_reason=auto_publish_failure_reason,
+            post_commit_error=refresh_result.get("post_commit_error"),
+        ).model_dump()
+
+    # A2: Pre-generate IDs
+    skill_id = str(uuid.uuid4())
+    version_id = str(uuid.uuid4())
+    listing_id = str(uuid.uuid4())
+
+    # A3: Resolve ref + download SKILL.md + get tree
+    resolved_ref = pin_ref or _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
     full_path = f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
     content = _download_skill_md(cfg.owner, cfg.repo, resolved_ref, full_path)
-
-    # Parse frontmatter
     meta, body = _parse_frontmatter(content)
     _validate_frontmatter(meta)
 
-    # Minimal overrides — profile inference handled by skillmd_parser in create_skill_from_markdown
-    overrides: dict[str, Any] = {
-        "skill_name": str(meta["name"]).strip()[:120],
-    }
+    # A4: Check execution profile
+    ep = _infer_execution_profile(meta)
+    if ep == "medical_strict":
+        raise ValueError("medical_strict skills cannot be imported from external sources")
 
-    # Create skill + version via markdown pipeline (frontmatter detection + profile routing)
-    skill_result = create_skill_from_markdown(
-        conn,
-        file_name=f"{skill_path.replace('/', '_')}_SKILL.md",
-        markdown_text=content,
-        overrides=overrides,
+    # A5: Get tree and detect bundle
+    tree_entries = _get_skill_dir_tree(cfg.owner, cfg.repo, resolved_ref, prefix, skill_path)
+    bundle_info = _detect_bundle(tree_entries)
+    is_bundle = bundle_info["is_bundle"]
+    has_scripts = bundle_info["has_scripts"]
+
+    # A6: Download script contents for content-aware scan
+    script_contents: dict[str, str] = {}
+    if has_scripts:
+        for entry in tree_entries:
+            if entry.get("type") != "blob":
+                continue
+            rel = entry.get("path", "")
+            if rel.startswith("scripts/") and rel.endswith(".py"):
+                sha = entry.get("sha", "") if entry.get("size", 0) > 1_000_000 else ""
+                raw = _download_file_raw(cfg.owner, cfg.repo, resolved_ref, entry["full_path"], blob_sha=sha)
+                script_contents[rel] = raw.decode("utf-8", errors="replace")
+
+    # A7: Compatibility scan
+    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents)
+    if compat_report.status == "incompatible":
+        raise ValueError(
+            f"skill is incompatible: {'; '.join(compat_report.notes)}"
+        )
+
+    # A8: Runtime mode resolution
+    effective_mode = validate_runtime_override(compat_report.suggested_runtime_mode, runtime_mode)
+
+    # A9: Download bundle files to .tmp
+    tmp_dir: Optional[Path] = None
+    if is_bundle:
+        storage_root = _get_storage_root()
+        tmp_dir = storage_root / ".tmp" / version_id
+        _download_bundle_files(cfg.owner, cfg.repo, resolved_ref, tree_entries, tmp_dir)
+
+    # Build agent policy
+    frontmatter_policy = meta.get("agent_policy")
+    agent_policy = _build_agent_policy(
+        has_scripts=has_scripts,
+        runtime_mode=effective_mode,
+        frontmatter_policy=frontmatter_policy,
     )
 
-    # Create listing with source traceability
-    source_repo = f"{cfg.owner}/{cfg.repo}"
-    import json as _json
-    extra_meta: dict[str, str] = {}
+    pack_format = "agent_skill_bundle" if is_bundle else "skill_md"
+    skill_name = str(meta["name"]).strip()[:120]
+    skill_code = _generate_skill_code(skill_name, skill_path)
+    version_label = f"import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+
+    extra_meta: dict[str, Any] = {}
     if meta.get("author"):
         extra_meta["author"] = str(meta["author"])
     if meta.get("license"):
         extra_meta["license"] = str(meta["license"])
+    extra_meta = _merge_source_meta(extra_meta, cfg, skill_path)
 
-    listing_result = create_listing(conn, {
-        "skill_id": skill_result["skill_id"],
-        "version_id": skill_result["version_id"],
-        "source_type": "github",
-        "trust_level": "untrusted",
-        "source_repo": source_repo,
-        "source_path": skill_path,
-        "source_ref": resolved_ref,
-        "display_name": str(meta.get("name", skill_path)),
-        "display_description": str(meta.get("description", "")),
-        "tags": meta.get("tags", []) if isinstance(meta.get("tags"), list) else [],
-        "extra_meta_json": _json.dumps(extra_meta, ensure_ascii=False) if extra_meta else None,
-    })
+    # ── Phase B: DB Write (short transaction, always draft) ─────────
+    now = utc_now_iso()
+
+    try:
+        # B1: INSERT skill
+        execute(
+            conn,
+            """INSERT INTO skills
+               (skill_id, skill_name, skill_code, skill_category,
+                applicable_review_type, status, execution_profile,
+                created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s)""",
+            (
+                skill_id, skill_name, skill_code,
+                str(meta.get("category", "general")),
+                str(meta.get("review_type", "general")),
+                now, now,
+            ),
+        )
+
+        # B2: Save SKILL.md for export round-trip
+        settings = get_settings()
+        md_file_id = str(uuid.uuid4())
+        md_stored_path = settings.uploads_dir / f"{md_file_id}.md"
+        from app.core.storage import get_storage
+        get_storage().save(str(md_stored_path), content.encode("utf-8"))
+        skill_md_path = str(md_stored_path)
+
+        # B3: INSERT skill_version
+        bundle_root = str(tmp_dir) if tmp_dir else None
+        bundle_status = "staging" if is_bundle else None
+        runtime_status = "pending" if effective_mode == "deep_agent" else None
+
+        execute(
+            conn,
+            """INSERT INTO skill_versions
+               (skill_version_id, skill_id, version_label, clinical_intent,
+                logic_notes, contraindication_notes,
+                input_schema_json, output_schema_json,
+                rule_templates_json, risk_mapping_rules_json,
+                compiled_dsl_json, validation_result, validation_messages_json,
+                is_published, release_note,
+                pack_format, skill_md_path,
+                runtime_mode, agent_policy_json, runtime_status,
+                bundle_root_path, source_ref,
+                compatibility_status, compatibility_report_json,
+                origin_listing_id, bundle_status,
+                created_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                version_id, skill_id, version_label,
+                str(meta.get("description", "")),
+                content,  # logic_notes = full SKILL.md content
+                None,
+                dumps_json({"source": "skill_md"}),
+                dumps_json({}),
+                dumps_json([]),
+                dumps_json([]),
+                dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
+                "pass",
+                dumps_json([]),
+                0,  # is_published = 0 (always draft in Phase B)
+                None,
+                pack_format,
+                skill_md_path,
+                effective_mode,
+                dumps_json(agent_policy),
+                runtime_status,
+                bundle_root,
+                resolved_ref,
+                compat_report.status,
+                dumps_json(asdict(compat_report)),
+                listing_id,  # origin_listing_id
+                bundle_status,
+                now,
+            ),
+        )
+
+        # B3: INSERT listing (always draft, version_id=NULL)
+        tags_json = dumps_json(meta.get("tags", []) if isinstance(meta.get("tags"), list) else [])
+        execute(
+            conn,
+            """INSERT INTO skill_market_listings
+               (listing_id, skill_id, version_id, publisher_id, source_type,
+                source_repo, source_path, source_ref,
+                status, trust_level, display_name, display_description, tags,
+                install_count, extra_meta_json,
+                compatibility_status, compatibility_report_json,
+                latest_imported_version_id,
+                created_at, updated_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,%s,%s)""",
+            (
+                listing_id, skill_id,
+                None,  # version_id = NULL (no published version yet)
+                "system", "github",
+                source_repo, qualified_path, None,  # listing source_ref = NULL
+                "draft", "untrusted",
+                str(meta.get("name", skill_path)),
+                str(meta.get("description", "")),
+                tags_json,
+                dumps_json(extra_meta) if extra_meta else None,
+                None,  # listing compatibility_status = NULL
+                None,  # listing compatibility_report_json = NULL
+                version_id,  # latest_imported_version_id
+                now, now,
+            ),
+        )
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        # Clean up tmp dir on DB failure
+        if tmp_dir and tmp_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+    # ── Phase C: Post-commit operations ─────────────────────────────
+    auto_publish_failed = False
+    auto_publish_failure_reason = None
+
+    # C1: Bundle finalize (two-phase rename)
+    if is_bundle and tmp_dir:
+        try:
+            final_dir = _get_storage_root() / skill_id / version_id
+            final_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(tmp_dir), str(final_dir))
+
+            # Update to ready
+            execute(
+                conn,
+                """UPDATE skill_versions
+                   SET bundle_root_path = %s, bundle_status = 'ready'
+                   WHERE skill_version_id = %s""",
+                (str(final_dir), version_id),
+            )
+            conn.commit()
+        except Exception as exc:
+            logger.error("bundle finalize failed for %s: %s", version_id, exc)
+            try:
+                execute(
+                    conn,
+                    """UPDATE skill_versions
+                       SET bundle_status = 'import_failed'
+                       WHERE skill_version_id = %s""",
+                    (version_id,),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+            auto_publish_failed = True
+            auto_publish_failure_reason = f"bundle finalize failed: {exc}"
+
+    # C2: Deep agent preflight
+    if effective_mode == "deep_agent":
+        try:
+            from app.services.skill_service import _run_deep_agent_preflight
+            version_row = fetch_one(
+                conn,
+                "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+                (version_id,),
+            )
+            if version_row:
+                status, error = _run_deep_agent_preflight(conn, version_id, version_row)
+                conn.commit()
+                if status != "ready":
+                    auto_publish_failed = True
+                    auto_publish_failure_reason = f"preflight failed: {error}"
+        except Exception as exc:
+            logger.error("preflight error for %s: %s", version_id, exc)
+            auto_publish_failed = True
+            auto_publish_failure_reason = f"preflight error: {exc}"
+
+    # C3: Auto-publish promotion (only if everything succeeded)
+    if auto_publish and not auto_publish_failed:
+        try:
+            from app.services.skill_service import publish_listing
+            publish_listing(conn, listing_id, version_id=version_id)
+            conn.commit()
+        except Exception as exc:
+            logger.error("auto_publish failed for %s: %s", listing_id, exc)
+            conn.rollback()
+            auto_publish_failed = True
+            auto_publish_failure_reason = f"publish failed: {exc}"
 
     return GitHubImportResult(
-        skill_id=skill_result["skill_id"],
-        version_id=skill_result["version_id"],
-        listing_id=listing_result["listing_id"],
+        skill_id=skill_id,
+        version_id=version_id,
+        listing_id=listing_id,
         source_repo=source_repo,
-        source_path=skill_path,
+        source_path=qualified_path,
         source_ref=resolved_ref,
+        compatibility_status=compat_report.status,
+        suggested_runtime_mode=compat_report.suggested_runtime_mode,
+        runtime_mode=effective_mode,
+        pack_format=pack_format,
+        is_bundle=is_bundle,
+        auto_publish_failed=auto_publish_failed,
+        auto_publish_failure_reason=auto_publish_failure_reason,
+        post_commit_error=auto_publish_failure_reason if auto_publish_failure_reason else None,
     ).model_dump()
+
+
+# ─── Refresh ────────────────────────────────────────────────────────
+
+
+def refresh_from_source(
+    conn,
+    listing_id: str,
+    *,
+    runtime_mode: Optional[str] = None,
+    pin_ref: Optional[str] = None,
+) -> dict[str, Any]:
+    """Refresh a listing from its GitHub source, creating a new version."""
+    listing = fetch_one(
+        conn,
+        "SELECT * FROM skill_market_listings WHERE listing_id = %s",
+        (listing_id,),
+    )
+    if not listing:
+        raise ValueError(f"listing not found: {listing_id}")
+    if listing.get("source_type") != "github":
+        raise ValueError("can only refresh github-sourced listings")
+
+    source_repo = listing["source_repo"]
+    skill_id = listing["skill_id"]
+
+    # Determine base version for inheritance
+    base_version_id = listing.get("version_id") or listing.get("latest_imported_version_id")
+    base_version = None
+    if base_version_id:
+        base_version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+            (base_version_id,),
+        )
+
+    # Parse source_repo into owner/repo
+    parts = source_repo.split("/")
+    if len(parts) != 2:
+        raise ValueError(f"invalid source_repo format: {source_repo}")
+    owner, repo = parts
+
+    sources = _parse_sources()
+    cfg, branch, prefix = _resolve_listing_source_cfg(listing, sources=sources)
+    skill_path = _resolve_listing_skill_path(listing, prefix)
+    resolved_ref = pin_ref or _resolve_branch_sha(owner, repo, branch)
+
+    # Download SKILL.md
+    full_path = f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
+    content = _download_skill_md(owner, repo, resolved_ref, full_path)
+    meta, body = _parse_frontmatter(content)
+    _validate_frontmatter(meta)
+
+    ep = _infer_execution_profile(meta)
+    if ep == "medical_strict":
+        raise ValueError("medical_strict skills cannot be imported from external sources")
+
+    # Get tree and detect bundle
+    tree_entries = _get_skill_dir_tree(owner, repo, resolved_ref, prefix, skill_path)
+    bundle_info = _detect_bundle(tree_entries)
+    is_bundle = bundle_info["is_bundle"]
+    has_scripts = bundle_info["has_scripts"]
+
+    # Download scripts for content-aware scan
+    script_contents: dict[str, str] = {}
+    if has_scripts:
+        for entry in tree_entries:
+            if entry.get("type") != "blob":
+                continue
+            rel = entry.get("path", "")
+            if rel.startswith("scripts/") and rel.endswith(".py"):
+                sha = entry.get("sha", "") if entry.get("size", 0) > 1_000_000 else ""
+                raw = _download_file_raw(owner, repo, resolved_ref, entry["full_path"], blob_sha=sha)
+                script_contents[rel] = raw.decode("utf-8", errors="replace")
+
+    # Compatibility scan
+    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents)
+    if compat_report.status == "incompatible":
+        raise ValueError(f"skill is incompatible: {'; '.join(compat_report.notes)}")
+
+    # Runtime mode inheritance
+    base_mode = base_version.get("runtime_mode", "default") if base_version else "default"
+    if runtime_mode is None:
+        # Inherit from base version
+        effective_mode = base_mode
+        # Check for conflict: scan suggests upgrade but we're inheriting non-upgraded
+        if compat_report.suggested_runtime_mode == "deep_agent" and effective_mode == "default":
+            raise ValueError(
+                "refresh requires runtime_mode upgrade to 'deep_agent' "
+                f"(scan suggests: {compat_report.suggested_runtime_mode}). "
+                "Pass runtime_mode='deep_agent' explicitly to confirm."
+            )
+    else:
+        effective_mode = validate_runtime_override(compat_report.suggested_runtime_mode, runtime_mode)
+
+    # Build agent policy with inheritance
+    base_policy_raw = base_version.get("agent_policy_json") if base_version else None
+    base_policy = None
+    if base_policy_raw:
+        try:
+            base_policy = json.loads(base_policy_raw) if isinstance(base_policy_raw, str) else base_policy_raw
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+    agent_policy = _build_agent_policy(
+        has_scripts=has_scripts,
+        runtime_mode=effective_mode,
+        frontmatter_policy=meta.get("agent_policy"),
+        base_policy=base_policy,
+    )
+
+    # Download bundle files
+    version_id = str(uuid.uuid4())
+    tmp_dir: Optional[Path] = None
+    if is_bundle:
+        storage_root = _get_storage_root()
+        tmp_dir = storage_root / ".tmp" / version_id
+        _download_bundle_files(owner, repo, resolved_ref, tree_entries, tmp_dir)
+
+    pack_format = "agent_skill_bundle" if is_bundle else "skill_md"
+    version_label = f"refresh-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+    now = utc_now_iso()
+
+    # DB write
+    try:
+        # Save SKILL.md for export round-trip
+        settings = get_settings()
+        md_file_id = str(uuid.uuid4())
+        md_stored_path = settings.uploads_dir / f"{md_file_id}.md"
+        from app.core.storage import get_storage
+        get_storage().save(str(md_stored_path), content.encode("utf-8"))
+        skill_md_path = str(md_stored_path)
+
+        bundle_root = str(tmp_dir) if tmp_dir else None
+        bundle_status = "staging" if is_bundle else None
+        runtime_status = "pending" if effective_mode == "deep_agent" else None
+
+        execute(
+            conn,
+            """INSERT INTO skill_versions
+               (skill_version_id, skill_id, version_label, clinical_intent,
+                logic_notes, contraindication_notes,
+                input_schema_json, output_schema_json,
+                rule_templates_json, risk_mapping_rules_json,
+                compiled_dsl_json, validation_result, validation_messages_json,
+                is_published, release_note,
+                pack_format, skill_md_path,
+                runtime_mode, agent_policy_json, runtime_status,
+                bundle_root_path, source_ref,
+                compatibility_status, compatibility_report_json,
+                origin_listing_id, bundle_status,
+                created_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                version_id, skill_id, version_label,
+                str(meta.get("description", "")),
+                content,
+                None,
+                dumps_json({"source": "skill_md"}),
+                dumps_json({}),
+                dumps_json([]),
+                dumps_json([]),
+                dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
+                "pass",
+                dumps_json([]),
+                0,  # is_published = 0
+                None,
+                pack_format,
+                skill_md_path,
+                effective_mode,
+                dumps_json(agent_policy),
+                runtime_status,
+                bundle_root,
+                resolved_ref,
+                compat_report.status,
+                dumps_json(asdict(compat_report)),
+                listing_id,  # origin_listing_id
+                bundle_status,
+                now,
+            ),
+        )
+
+        # Update listing.latest_imported_version_id only
+        execute(
+            conn,
+            """UPDATE skill_market_listings
+               SET latest_imported_version_id = %s,
+                   extra_meta_json = %s,
+                   updated_at = %s
+               WHERE listing_id = %s""",
+            (
+                version_id,
+                dumps_json(
+                    _merge_source_meta(_load_listing_extra_meta(listing), cfg, skill_path)
+                    if cfg
+                    else _load_listing_extra_meta(listing)
+                ),
+                now,
+                listing_id,
+            ),
+        )
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if tmp_dir and tmp_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+    # Post-commit: finalize + preflight
+    post_commit_error = None
+    if is_bundle and tmp_dir:
+        try:
+            final_dir = _get_storage_root() / skill_id / version_id
+            final_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(tmp_dir), str(final_dir))
+            execute(
+                conn,
+                """UPDATE skill_versions
+                   SET bundle_root_path = %s, bundle_status = 'ready'
+                   WHERE skill_version_id = %s""",
+                (str(final_dir), version_id),
+            )
+            conn.commit()
+        except Exception as exc:
+            logger.error("bundle finalize failed for refresh %s: %s", version_id, exc)
+            post_commit_error = f"bundle_finalize_failed: {exc}"
+            try:
+                execute(conn, "UPDATE skill_versions SET bundle_status = 'import_failed' WHERE skill_version_id = %s", (version_id,))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+
+    if effective_mode == "deep_agent" and not post_commit_error:
+        try:
+            from app.services.skill_service import _run_deep_agent_preflight
+            version_row = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_version_id = %s", (version_id,))
+            if version_row:
+                status, error = _run_deep_agent_preflight(conn, version_id, version_row)
+                conn.commit()
+                if status != "ready":
+                    post_commit_error = f"preflight_failed: {error}"
+        except Exception as exc:
+            logger.error("preflight error for refresh %s: %s", version_id, exc)
+            post_commit_error = f"preflight_failed: {exc}"
+
+    result = {
+        "listing_id": listing_id,
+        "version_id": version_id,
+        "source_ref": resolved_ref,
+        "compatibility_status": compat_report.status,
+        "suggested_runtime_mode": compat_report.suggested_runtime_mode,
+        "runtime_mode": effective_mode,
+        "pack_format": pack_format,
+        "is_bundle": is_bundle,
+    }
+    if post_commit_error:
+        result["post_commit_error"] = post_commit_error
+    return result
+
+
+# ─── Helpers ────────────────────────────────────────────────────────
+
+
+def _generate_skill_code(name: str, skill_path: str) -> str:
+    """Generate a unique skill_code from name, with uuid suffix for uniqueness."""
+    import re as _re
+    base = _re.sub(r"[^a-zA-Z0-9]", "_", name.lower()).strip("_")[:60]
+    if not base:
+        base = _re.sub(r"[^a-zA-Z0-9]", "_", skill_path.lower()).strip("_")[:60]
+    suffix = str(uuid.uuid4())[:8]
+    return f"{base}_{suffix}"

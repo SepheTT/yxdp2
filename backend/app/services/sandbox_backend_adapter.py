@@ -36,6 +36,7 @@ class DockerSandboxSession:
         *,
         image: str,
         input_dir: str,
+        skill_dir: Optional[str] = None,
         timeout: int = 120,
         network_disabled: bool = True,
         memory_limit: str = "512m",
@@ -43,6 +44,7 @@ class DockerSandboxSession:
     ):
         self.image = image
         self.input_dir = input_dir
+        self.skill_dir = skill_dir
         self.timeout = timeout
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
@@ -59,6 +61,10 @@ class DockerSandboxSession:
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
+
+        # Mount bundle directory as /skill (read-only)
+        if self.skill_dir:
+            cmd.extend(["-v", f"{self.skill_dir}:/skill:ro"])
 
         if self.network_disabled:
             cmd.extend(["--network", "none"])

@@ -86,19 +86,21 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                l.display_name, l.display_description, l.tags
         FROM skills s
         JOIN skill_installs si ON si.installed_skill_id = s.skill_id
-        JOIN LATERAL (
-            SELECT clinical_intent, runtime_mode, runtime_status
-            FROM skill_versions
-            WHERE skill_id = s.skill_id AND is_published = 1
-            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
-        ) sv ON true
+        JOIN skill_versions sv
+            ON sv.skill_version_id = COALESCE(
+                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                (SELECT skill_version_id FROM skill_versions
+                 WHERE skill_id = s.skill_id AND is_published = 1
+                 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
+            )
         LEFT JOIN skill_market_listings l
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
           AND si.user_id IN ('system', %s) AND si.status = 'active'
-        ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
-    """, (user_id,))
+          AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
+    """, (user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -169,21 +171,33 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     if skill.get("status") != "published":
         raise ValueError("skill is not published")
 
-    # Gate 4: installed (check both system-wide and caller's own installs)
+    # Gate 4: installed (check both system-wide and caller's own installs, caller priority)
     install = fetch_one(
         conn,
-        "SELECT install_id FROM skill_installs WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'",
-        (skill_id, user_id),
+        """SELECT install_id, installed_version_id, pin_version FROM skill_installs
+           WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'
+           ORDER BY (user_id = %s) DESC LIMIT 1""",
+        (skill_id, user_id, user_id),
     )
     if not install:
         raise ValueError("skill not installed")
 
-    # Gate 5: has published version
-    version = fetch_one(
-        conn,
-        "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-        (skill_id,),
-    )
+    # Gate 5: resolve version
+    # pin_version=true → use installed_version_id (pinned to specific version)
+    # pin_version=false or no installed_version_id → latest published (follows releases)
+    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+    if pinned_vid:
+        version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+            (pinned_vid,),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+            (skill_id,),
+        )
     if not version:
         raise ValueError("skill has no published version")
 
@@ -198,6 +212,9 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         raise ValueError("DEEP_AGENT_DISABLED")
 
     # Resolve bound files for deep_agent
+    # External bundles provide files via /skill:ro mount (bundle_root_path),
+    # so they don't need skill_kb_bindings.
+    has_bundle = bool(version.get("bundle_root_path"))
     bound_files_snapshot = None
     if runtime_mode == "deep_agent":
         from app.services.general_agent_runtime_service import (
@@ -205,9 +222,10 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             resolve_bound_files,
         )
         bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
-        if not bound_files:
+        if not bound_files and not has_bundle:
             raise ValueError("NO_BOUND_FILES")
-        bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
+        if bound_files:
+            bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
     # Persist queued run
     now = utc_now_iso()
@@ -301,6 +319,7 @@ def run_skill_sync(
     now = utc_now_iso()
     run_id = str(uuid.uuid4())
 
+    has_bundle = bool(version.get("bundle_root_path"))
     bound_files_snapshot = None
     if runtime_mode == "deep_agent":
         from app.services.general_agent_runtime_service import (
@@ -308,9 +327,10 @@ def run_skill_sync(
             resolve_bound_files,
         )
         bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
-        if not bound_files:
+        if not bound_files and not has_bundle:
             raise ValueError("NO_BOUND_FILES")
-        bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
+        if bound_files:
+            bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
     skill_snapshot = {
         "skill_id": skill_id,
@@ -473,19 +493,21 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
                l.display_name, l.display_description, l.tags
         FROM skills s
         JOIN skill_installs si ON si.installed_skill_id = s.skill_id
-        JOIN LATERAL (
-            SELECT clinical_intent, runtime_mode, runtime_status
-            FROM skill_versions
-            WHERE skill_id = s.skill_id AND is_published = 1
-            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
-        ) sv ON true
+        JOIN skill_versions sv
+            ON sv.skill_version_id = COALESCE(
+                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                (SELECT skill_version_id FROM skill_versions
+                 WHERE skill_id = s.skill_id AND is_published = 1
+                 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
+            )
         LEFT JOIN skill_market_listings l
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
           AND si.user_id IN ('system', %s) AND si.status = 'active'
-        ORDER BY s.skill_id, si.installed_at DESC, si.install_id DESC
-    """, (user_id,))
+          AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
+    """, (user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [

@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import base64
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.schemas.github_import import GitHubSourceConfig
 
 
 # ─── Helpers ────────────────────────────────────────────────────────
@@ -239,6 +242,7 @@ class TestGitHubAPI(unittest.TestCase):
         mock_get.side_effect = [
             _REF_RESPONSE,  # resolve branch SHA
             _contents_response(_VALID_SKILL_MD),  # download SKILL.md
+            _TREE_RESPONSE,  # preview bundle/tree scan
         ]
 
         from app.services.github_import_service import preview_skill
@@ -333,119 +337,171 @@ class TestGitHubAPI(unittest.TestCase):
 class TestImportService(unittest.TestCase):
     """T-IMP1, T-IMP2, T-DUP1, T-DUP2, T-TRC1."""
 
-    @patch("app.services.github_import_service.create_listing")
-    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
     @patch("app.services.github_import_service._download_skill_md")
     @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.core.storage.get_storage")
     @patch("app.services.github_import_service.get_settings")
-    def test_imp1_full_import(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
+    def test_imp1_full_import(
+        self,
+        mock_settings,
+        mock_get_storage,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_execute,
+    ):
         """T-IMP1: Full pipeline mock import succeeds."""
-        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
-        mock_settings.return_value.github_token = ""
+        settings = MagicMock()
+        settings.skill_market_github_sources = _SOURCES_JSON
+        settings.github_token = ""
         mock_resolve.return_value = "sha_abc123"
-        mock_download.return_value = _VALID_SKILL_MD
-        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
-        mock_create_listing.return_value = {"listing_id": "lst-1"}
+        mock_download.return_value = _GENERAL_SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_fetch.return_value = None
+        mock_get_storage.return_value = MagicMock()
 
         from app.services.github_import_service import import_skill_from_github
-        conn = MagicMock()
-        result = import_skill_from_github(conn, source_id="official", skill_path="stroke")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            settings.uploads_dir = Path(tmpdir)
+            settings.storage_root = Path(tmpdir)
+            mock_settings.return_value = settings
+            conn = MagicMock()
+            result = import_skill_from_github(
+                conn,
+                source_id="official",
+                skill_path="stroke",
+                auto_publish=False,
+            )
 
-        self.assertEqual(result["skill_id"], "sk-1")
-        self.assertEqual(result["listing_id"], "lst-1")
         self.assertEqual(result["source_ref"], "sha_abc123")
         self.assertEqual(result["source_repo"], "test-org/skills-repo")
-        self.assertEqual(result["source_path"], "stroke")
+        self.assertEqual(result["source_path"], "skills/stroke")
+        self.assertEqual(result["runtime_mode"], "default")
+        self.assertFalse(result["auto_publish_failed"])
 
-        # Verify create_listing was called with source fields
-        call_args = mock_create_listing.call_args
-        payload = call_args[0][1]
-        self.assertEqual(payload["source_type"], "github")
-        self.assertEqual(payload["trust_level"], "untrusted")
-        self.assertEqual(payload["source_ref"], "sha_abc123")
-
-    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
     @patch("app.services.github_import_service._download_skill_md")
     @patch("app.services.github_import_service._resolve_branch_sha")
     @patch("app.services.github_import_service.get_settings")
-    def test_imp2_create_skill_failure_propagates(self, mock_settings, mock_resolve, mock_download, mock_create_skill):
-        """T-IMP2: create_skill_from_markdown failure propagates as ValueError."""
+    def test_imp2_incompatible_scan_failure_propagates(
+        self,
+        mock_settings,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+    ):
+        """T-IMP2: incompatible bundle scan should stop the import."""
         mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
         mock_settings.return_value.github_token = ""
         mock_resolve.return_value = "sha_abc"
-        mock_download.return_value = _VALID_SKILL_MD
-        mock_create_skill.side_effect = ValueError("markdown content is empty")
+        mock_download.return_value = _GENERAL_SKILL_MD
+        mock_tree.return_value = [
+            {"path": "SKILL.md", "type": "blob", "size": 100},
+            {"path": "big.bin", "type": "blob", "size": 11 * 1024 * 1024},
+        ]
 
         from app.services.github_import_service import import_skill_from_github
         conn = MagicMock()
         with self.assertRaises(ValueError) as ctx:
-            import_skill_from_github(conn, source_id="official", skill_path="stroke")
-        self.assertIn("markdown", str(ctx.exception).lower())
+            import_skill_from_github(conn, source_id="official", skill_path="stroke", auto_publish=False)
+        self.assertIn("incompatible", str(ctx.exception).lower())
 
-    @patch("app.services.github_import_service.create_listing")
-    @patch("app.services.github_import_service.create_skill_from_markdown")
-    @patch("app.services.github_import_service._download_skill_md")
-    @patch("app.services.github_import_service._resolve_branch_sha")
-    @patch("app.services.github_import_service.get_settings")
-    def test_dup1_duplicate_import_raises(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
-        """T-DUP1: Same source_repo+source_path returns ValueError."""
-        mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
-        mock_settings.return_value.github_token = ""
-        mock_resolve.return_value = "sha_abc"
-        mock_download.return_value = _VALID_SKILL_MD
-        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
-        mock_create_listing.side_effect = ValueError("github source already imported")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._parse_sources")
+    def test_dup1_duplicate_import_raises(self, mock_parse_sources, mock_fetch):
+        """T-DUP1: Same repo/path but different source_id should be rejected."""
+        mock_parse_sources.return_value = {
+            "official": GitHubSourceConfig(
+                source_id="official",
+                owner="test-org",
+                repo="skills-repo",
+                branch="main",
+                path="skills",
+                label="Official Skills",
+            ),
+            "beta": GitHubSourceConfig(
+                source_id="beta",
+                owner="test-org",
+                repo="skills-repo",
+                branch="dev",
+                path="skills",
+                label="Beta Skills",
+            ),
+        }
+        mock_fetch.return_value = {
+            "listing_id": "lst-1",
+            "source_path": "skills/stroke",
+            "extra_meta_json": json.dumps({"github_source_id": "official"}),
+        }
 
         from app.services.github_import_service import import_skill_from_github
         conn = MagicMock()
         with self.assertRaises(ValueError) as ctx:
-            import_skill_from_github(conn, source_id="official", skill_path="stroke")
-        self.assertIn("already imported", str(ctx.exception))
+            import_skill_from_github(conn, source_id="beta", skill_path="stroke")
+        self.assertIn("different source configuration", str(ctx.exception))
 
-    def test_dup2_unique_constraint_caught(self):
-        """T-DUP2: Simulated DB unique violation → ValueError (not raw exception)."""
+    def test_dup2_direct_github_listing_creation_blocked(self):
+        """T-DUP2: direct github listing creation is no longer allowed."""
         from app.services.market_service import create_listing
 
         conn = MagicMock()
-        with patch("app.services.market_service.fetch_one") as mock_fetch, \
-             patch("app.services.market_service.execute") as mock_execute:
-            mock_fetch.return_value = {"skill_id": "sk-1", "skill_name": "Test"}
-            # The code checks "unique" in str(exc).lower() as fallback
-            mock_execute.side_effect = Exception(
-                "duplicate key value violates unique constraint \"uq_listings_github_source\""
-            )
+        with self.assertRaises(ValueError) as ctx:
+            create_listing(conn, {
+                "skill_id": "sk-1",
+                "source_type": "github",
+                "source_repo": "org/repo",
+                "source_path": "skills/test",
+                "source_ref": "abc123",
+            })
+        self.assertIn("import-from-github", str(ctx.exception))
 
-            with self.assertRaises(ValueError) as ctx:
-                create_listing(conn, {
-                    "skill_id": "sk-1",
-                    "source_type": "github",
-                    "source_repo": "org/repo",
-                    "source_path": "skills/test",
-                    "source_ref": "abc123",
-                })
-            self.assertIn("already imported", str(ctx.exception))
-
-    @patch("app.services.github_import_service.create_listing")
-    @patch("app.services.github_import_service.create_skill_from_markdown")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
     @patch("app.services.github_import_service._download_skill_md")
     @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.core.storage.get_storage")
     @patch("app.services.github_import_service.get_settings")
-    def test_trc1_listing_has_source_ref(self, mock_settings, mock_resolve, mock_download, mock_create_skill, mock_create_listing):
-        """T-TRC1: Listing payload contains source_ref."""
+    def test_trc1_listing_has_source_ref(
+        self,
+        mock_settings,
+        mock_get_storage,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_execute,
+    ):
+        """T-TRC1: import result and listing insert preserve source traceability."""
         mock_settings.return_value.skill_market_github_sources = _SOURCES_JSON
         mock_settings.return_value.github_token = ""
         mock_resolve.return_value = "commit_sha_xyz"
-        mock_download.return_value = _VALID_SKILL_MD
-        mock_create_skill.return_value = {"skill_id": "sk-1", "version_id": "v-1"}
-        mock_create_listing.return_value = {"listing_id": "lst-1"}
+        mock_download.return_value = _GENERAL_SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_fetch.return_value = None
+        mock_get_storage.return_value = MagicMock()
 
         from app.services.github_import_service import import_skill_from_github
-        conn = MagicMock()
-        import_skill_from_github(conn, source_id="official", skill_path="stroke")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_settings.return_value.uploads_dir = Path(tmpdir)
+            mock_settings.return_value.storage_root = Path(tmpdir)
+            conn = MagicMock()
+            result = import_skill_from_github(
+                conn,
+                source_id="official",
+                skill_path="stroke",
+                auto_publish=False,
+            )
 
-        listing_payload = mock_create_listing.call_args[0][1]
-        self.assertEqual(listing_payload["source_ref"], "commit_sha_xyz")
-        self.assertEqual(listing_payload["source_repo"], "test-org/skills-repo")
+        self.assertEqual(result["source_ref"], "commit_sha_xyz")
+        listing_sql = mock_execute.call_args_list[2][0][1]
+        listing_args = mock_execute.call_args_list[2][0][2]
+        self.assertIn("source_ref", listing_sql)
+        self.assertEqual(listing_args[5], "test-org/skills-repo")
 
 
 # ─── T-API: Endpoint Tests ─────────────────────────────────────────

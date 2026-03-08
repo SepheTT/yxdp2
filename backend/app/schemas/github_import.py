@@ -1,7 +1,7 @@
-"""Pydantic models for GitHub skill import (PR6)."""
+"""Pydantic models for GitHub skill import (PR6 + external-skill-import)."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import AliasChoices, BaseModel, Field
 
@@ -21,6 +21,12 @@ class GitHubSkillEntry(BaseModel):
     skill_path: str
     name: str
     download_url: Optional[str] = None
+    # Bundle detection fields
+    is_bundle: bool = False
+    has_scripts: bool = False
+    has_references: bool = False
+    has_assets: bool = False
+    file_count: int = 1
 
 
 class GitHubPreviewResponse(BaseModel):
@@ -30,6 +36,10 @@ class GitHubPreviewResponse(BaseModel):
     frontmatter: dict = Field(default_factory=dict)
     body_preview: str = ""
     raw_size: int = 0
+    # Bundle + compatibility preview
+    is_bundle: bool = False
+    compatibility_preview: Optional[dict[str, Any]] = None
+    bundle_summary: Optional[dict[str, Any]] = None
 
 
 class GitHubImportRequest(BaseModel):
@@ -37,6 +47,8 @@ class GitHubImportRequest(BaseModel):
     source_id: str
     skill_path: str
     pin_ref: Optional[str] = None
+    runtime_mode: Optional[str] = None
+    auto_publish: bool = True
 
 
 class GitHubImportResult(BaseModel):
@@ -47,3 +59,12 @@ class GitHubImportResult(BaseModel):
     source_repo: str
     source_path: str
     source_ref: str
+    # Extended fields
+    compatibility_status: Optional[str] = None
+    suggested_runtime_mode: Optional[str] = None
+    runtime_mode: Optional[str] = None
+    pack_format: str = "skill_md"
+    is_bundle: bool = False
+    auto_publish_failed: bool = False
+    auto_publish_failure_reason: Optional[str] = None
+    post_commit_error: Optional[str] = None

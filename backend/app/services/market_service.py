@@ -16,7 +16,14 @@ _DEFAULT_USER = "system"
 
 
 def create_listing(conn, payload: dict) -> dict:
-    """Create a new market listing (status=draft). Validates that skill_id exists."""
+    """Create a new market listing (status=draft). Validates that skill_id exists.
+
+    External GitHub listings must be created via import_skill_from_github().
+    """
+    # Block direct creation of github listings
+    if payload.get("source_type") == "github":
+        raise ValueError("外部导入 listing 必须通过 POST /market/import-from-github 创建")
+
     skill = fetch_one(conn, "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s", (payload["skill_id"],))
     if not skill:
         raise ValueError(f"skill not found: {payload['skill_id']}")
@@ -69,10 +76,24 @@ def create_listing(conn, payload: dict) -> dict:
 
 
 def update_listing(conn, listing_id: str, payload: dict) -> dict:
-    """Patch listing fields. Sets published_at when status transitions to published."""
+    """Patch listing fields. Blocks protected fields for github listings."""
     existing = fetch_one(conn, "SELECT * FROM skill_market_listings WHERE listing_id = %s", (listing_id,))
     if not existing:
         raise ValueError(f"listing not found: {listing_id}")
+
+    # For github-sourced listings, block modification of protected fields
+    if existing.get("source_type") == "github":
+        blocked_fields = {
+            "status", "version_id", "latest_imported_version_id",
+            "compatibility_status", "compatibility_report_json",
+            "source_type", "source_repo", "source_path",
+        }
+        requested_blocked = set(payload.keys()) & blocked_fields
+        if requested_blocked:
+            raise ValueError(
+                f"外部导入 listing 不允许直接修改以下字段: {', '.join(sorted(requested_blocked))}。"
+                "请使用 publish/unpublish/refresh API。"
+            )
 
     sets: list[str] = []
     params: list = []
@@ -167,69 +188,140 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
 # ─── Install / Uninstall ─────────────────────────────────────────────
 
 
-def install_skill(conn, listing_id: str, pin_version: bool = False) -> dict:
+def install_skill(
+    conn,
+    listing_id: str,
+    *,
+    user_id: str = _DEFAULT_USER,
+    pin_version: bool = False,
+    version_id: Optional[str] = None,
+) -> dict:
     """Idempotent, concurrency-safe install with re-activation support.
 
-    The upsert only updates rows that are currently non-active, so repeated
-    installs on already-active rows are true no-ops and do not inflate count.
+    Supports version_id specification and caller identity.
     """
-    user_id = _DEFAULT_USER
-
     # Verify listing exists and is published
     listing = fetch_one(conn, "SELECT * FROM skill_market_listings WHERE listing_id = %s", (listing_id,))
     if not listing:
         raise ValueError(f"listing not found: {listing_id}")
     if listing["status"] != "published":
         raise ValueError("can only install published listings")
-    skill = fetch_one(conn, "SELECT status FROM skills WHERE skill_id = %s", (listing["skill_id"],))
+    skill_id = listing["skill_id"]
+    skill = fetch_one(conn, "SELECT status FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
-        raise ValueError(f"skill not found: {listing['skill_id']}")
+        raise ValueError(f"skill not found: {skill_id}")
     if skill.get("status") != "published":
         raise ValueError("can only install published skills")
+
+    # Determine effective version_id
+    effective_version_id = version_id or listing.get("version_id")
+    if not effective_version_id:
+        raise ValueError("no published version available for install")
+
+    # Force pinning when caller explicitly specifies a version
+    if version_id:
+        pin_version = True
+
+    # Validate the version
+    version = fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+        (effective_version_id,),
+    )
+    if not version:
+        raise ValueError(f"version not found: {effective_version_id}")
+    if version["skill_id"] != skill_id:
+        raise ValueError("version does not belong to this listing's skill")
+    if not version.get("is_published"):
+        raise ValueError("can only install published versions")
+
+    # Provenance check (only for github-sourced listings)
+    if listing.get("source_type") == "github":
+        if version.get("origin_listing_id") != listing_id:
+            raise ValueError("version was not created by this listing (origin_listing_id mismatch)")
+
+    # Compatibility check
+    if version.get("compatibility_status") == "incompatible":
+        raise ValueError("cannot install incompatible version")
+
+    # Bundle readiness
+    if version.get("bundle_status") is not None and version.get("bundle_status") != "ready":
+        raise ValueError(f"bundle version not ready: {version.get('bundle_status')}")
+
+    # Deep agent readiness
+    if (version.get("runtime_mode") or "default") == "deep_agent":
+        if version.get("runtime_status") != "ready":
+            raise ValueError(f"deep_agent version not ready: {version.get('runtime_status')}")
+
+    # Pre-check: skill-level uniqueness (same user, same skill)
+    existing_install = fetch_one(
+        conn,
+        """SELECT install_id, listing_id FROM skill_installs
+           WHERE user_id = %s AND installed_skill_id = %s AND status = 'active'""",
+        (user_id, skill_id),
+    )
+    if existing_install:
+        if existing_install["listing_id"] == listing_id:
+            # Same listing — upsert path (re-activate or update version)
+            pass
+        else:
+            raise ValueError(
+                f"该技能已通过其他来源安装 (listing_id={existing_install['listing_id']})，"
+                "请先卸载再安装新来源"
+            )
 
     now = utc_now_iso()
     install_id = str(uuid.uuid4())
 
-    # Atomic upsert:
-    # - INSERT for first-time installs
-    # - UPDATE only when existing row is non-active (reactivation path)
-    # - No row returned when conflicting row is already active (idempotent no-op)
-    upserted = fetch_one(
-        conn,
-        """INSERT INTO skill_installs
-           (install_id, user_id, listing_id, installed_skill_id,
-            installed_version_id, pin_version, status, installed_at, updated_at)
-           VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
-           ON CONFLICT ON CONSTRAINT uq_installs_user_listing
-           DO UPDATE SET status = 'active',
-                         installed_skill_id = EXCLUDED.installed_skill_id,
-                         installed_version_id = EXCLUDED.installed_version_id,
-                         pin_version = EXCLUDED.pin_version,
-                         updated_at = EXCLUDED.updated_at
-           WHERE skill_installs.status <> 'active'
-           RETURNING *""",
-        (
-            install_id,
-            user_id,
-            listing_id,
-            listing["skill_id"],
-            listing.get("version_id"),
-            pin_version,
-            now,
-            now,
-        ),
-    )
+    # Atomic upsert
+    try:
+        upserted = fetch_one(
+            conn,
+            """INSERT INTO skill_installs
+               (install_id, user_id, listing_id, installed_skill_id,
+                installed_version_id, pin_version, status, installed_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
+               ON CONFLICT ON CONSTRAINT uq_installs_user_listing
+               DO UPDATE SET status = 'active',
+                             installed_skill_id = EXCLUDED.installed_skill_id,
+                             installed_version_id = EXCLUDED.installed_version_id,
+                             pin_version = EXCLUDED.pin_version,
+                             updated_at = EXCLUDED.updated_at
+               WHERE skill_installs.status <> 'active'
+               RETURNING *""",
+            (
+                install_id, user_id, listing_id, skill_id,
+                effective_version_id, pin_version, now, now,
+            ),
+        )
+    except Exception as exc:
+        # Catch UniqueViolation on uq_installs_user_skill (concurrent install of same skill via different listing)
+        is_unique = False
+        try:
+            import psycopg.errors
+            is_unique = isinstance(exc, psycopg.errors.UniqueViolation)
+        except Exception:
+            pass
+        if not is_unique:
+            is_unique = "unique" in str(exc).lower()
+        if is_unique and "uq_installs_user_skill" in str(exc):
+            raise ValueError("该技能已通过其他来源安装，请先卸载再安装新来源") from exc
+        raise
 
     if upserted:
-        # Only new insert or archived->active reactivation reaches here.
-        execute(
-            conn,
-            "UPDATE skill_market_listings SET install_count = install_count + 1 WHERE listing_id = %s",
-            (listing_id,),
-        )
+        is_new_insert = upserted.get("install_id") == install_id
+        was_reactivated = (not is_new_insert
+                           and not (existing_install and existing_install["listing_id"] == listing_id))
+        # Increment for new installs and reactivations (uninstall decrements)
+        if is_new_insert or was_reactivated:
+            execute(
+                conn,
+                "UPDATE skill_market_listings SET install_count = install_count + 1 WHERE listing_id = %s",
+                (listing_id,),
+            )
         return upserted
 
-    # Idempotent path: already active row existed; read and return it.
+    # Should not reach here since ON CONFLICT always returns, but defensive fallback
     actual = fetch_one(
         conn,
         "SELECT * FROM skill_installs WHERE user_id = %s AND listing_id = %s",
@@ -240,11 +332,93 @@ def install_skill(conn, listing_id: str, pin_version: bool = False) -> dict:
     return actual
 
 
-def uninstall_skill(conn, install_id: str) -> dict:
+def switch_version(
+    conn,
+    install_id: str,
+    version_id: str,
+    *,
+    user_id: str = _DEFAULT_USER,
+) -> dict:
+    """Switch installed skill to a different version.
+
+    Validates ownership, provenance, compatibility, and readiness.
+    """
+    install = fetch_one(
+        conn,
+        "SELECT * FROM skill_installs WHERE install_id = %s",
+        (install_id,),
+    )
+    if not install:
+        raise ValueError(f"install not found: {install_id}")
+    if install["user_id"] != user_id:
+        raise ValueError("install does not belong to this user")
+
+    skill_id = install["installed_skill_id"]
+    listing_id = install["listing_id"]
+
+    # Validate version
+    version = fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+        (version_id,),
+    )
+    if not version:
+        raise ValueError(f"version not found: {version_id}")
+    if version["skill_id"] != skill_id:
+        raise ValueError("version does not belong to this skill")
+
+    # Reject true draft versions (never published and not from an import)
+    if not version.get("is_published") and not version.get("origin_listing_id"):
+        raise ValueError("cannot switch to a draft version that has never been published")
+
+    # Provenance check (only for github-sourced listings)
+    listing = fetch_one(
+        conn,
+        "SELECT source_type FROM skill_market_listings WHERE listing_id = %s",
+        (listing_id,),
+    )
+    if listing and listing.get("source_type") == "github":
+        if version.get("origin_listing_id") != listing_id:
+            raise ValueError("version was not created by this listing (origin_listing_id mismatch)")
+
+    # Compatibility
+    if version.get("compatibility_status") == "incompatible":
+        raise ValueError("cannot switch to incompatible version")
+
+    # Bundle readiness
+    if version.get("bundle_status") is not None and version.get("bundle_status") != "ready":
+        raise ValueError(f"bundle version not ready: {version.get('bundle_status')}")
+
+    # Deep agent readiness
+    if (version.get("runtime_mode") or "default") == "deep_agent":
+        if version.get("runtime_status") != "ready":
+            raise ValueError(f"deep_agent version not ready: {version.get('runtime_status')}")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """UPDATE skill_installs
+           SET installed_version_id = %s, pin_version = true, updated_at = %s
+           WHERE install_id = %s""",
+        (version_id, now, install_id),
+    )
+
+    return fetch_one(
+        conn,
+        "SELECT * FROM skill_installs WHERE install_id = %s",
+        (install_id,),
+    )
+
+
+def uninstall_skill(conn, install_id: str, *, user_id: Optional[str] = None) -> dict:
     """Soft delete: set status to archived, decrement install_count."""
     existing = fetch_one(conn, "SELECT * FROM skill_installs WHERE install_id = %s", (install_id,))
     if not existing:
         raise ValueError(f"install not found: {install_id}")
+
+    # Ownership check if user_id provided
+    if user_id and existing["user_id"] != user_id:
+        raise ValueError("install does not belong to this user")
 
     if existing["status"] == "archived":
         return {"install_id": install_id, "status": "archived"}
@@ -267,13 +441,19 @@ def uninstall_skill(conn, install_id: str) -> dict:
 
 
 def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[dict]:
-    """List installs for a user, joined with listing and skill info."""
+    """List installs for a user, joined with listing, skill, and version info."""
     query = """
         SELECT i.*, l.display_name, l.display_description, l.trust_level, l.tags,
-               s.skill_name, s.skill_code, s.skill_category, s.execution_profile
+               s.skill_name, s.skill_code, s.skill_category, s.execution_profile,
+               sv.source_ref AS version_source_ref,
+               sv.runtime_mode AS version_runtime_mode,
+               sv.runtime_status AS version_runtime_status,
+               sv.compatibility_status AS version_compatibility_status,
+               sv.pack_format AS version_pack_format
         FROM skill_installs i
         JOIN skill_market_listings l ON l.listing_id = i.listing_id
         JOIN skills s ON s.skill_id = i.installed_skill_id
+        LEFT JOIN skill_versions sv ON sv.skill_version_id = i.installed_version_id
         WHERE i.user_id = %s
           AND s.status = 'published'
     """

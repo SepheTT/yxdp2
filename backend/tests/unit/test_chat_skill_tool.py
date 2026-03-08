@@ -95,6 +95,7 @@ class TestRunSkillTool(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "测试技能"},
+            {"installed_version_id": None},  # install record lookup
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",
@@ -154,6 +155,7 @@ class TestRunSkillTool(unittest.TestCase):
             mock_resolve.return_value = ("sk-auto", "auto_keyword")
             mock_fetch_one.side_effect = [
                 {"skill_id": "sk-auto", "skill_name": "自动匹配技能"},
+                {"installed_version_id": None},  # install record lookup
                 {
                     "skill_version_id": "sv-auto",
                     "skill_id": "sk-auto",
@@ -183,6 +185,7 @@ class TestRunSkillTool(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "长输出技能"},
+            {"installed_version_id": None},  # install record lookup
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",
@@ -210,7 +213,8 @@ class TestRunSkillTool(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "无版本技能"},
-            None,
+            {"installed_version_id": None},  # install record lookup
+            None,  # no published version
         ]
 
         result = json.loads(execute_run_skill(
@@ -230,6 +234,8 @@ class TestRunSkillTool(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "出错技能"},
+            # install record (version resolution now checks install first)
+            {"installed_version_id": None},
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",

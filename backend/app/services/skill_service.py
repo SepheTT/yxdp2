@@ -1122,7 +1122,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         conn,
         """
         SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json,
-               runtime_mode, agent_policy_json
+               runtime_mode, agent_policy_json, origin_listing_id
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
@@ -1130,6 +1130,13 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     )
     if not version:
         raise ValueError("version not found")
+
+    # Imported bundles must be published via publish_listing()
+    if version.get("origin_listing_id"):
+        raise ValueError(
+            "imported bundle 必须通过 POST /listings/{id}/publish 发布，"
+            "不能使用通用 publish API"
+        )
     validation_result = str(version.get("validation_result") or "").strip().lower()
     if validation_result == "error":
         raise ValueError("cannot publish: validation_result is error")
@@ -1311,3 +1318,134 @@ def _read_skill_md_safe(md_path_str: str) -> Optional[str]:
     except Exception:
         pass
     return None
+
+
+# ─── Listing-level publish/unpublish ────────────────────────────────
+
+
+def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) -> dict:
+    """Atomically promote skill + version + listing → published.
+
+    Validates:
+    1. version.origin_listing_id = listing_id (provenance)
+    2. version.compatibility_status != 'incompatible'
+    3. version.runtime_status = 'ready' (if deep_agent)
+    4. version.bundle_status = 'ready' (if bundle version)
+    """
+    listing = fetch_one(
+        conn,
+        "SELECT * FROM skill_market_listings WHERE listing_id = %s",
+        (listing_id,),
+    )
+    if not listing:
+        raise ValueError(f"listing not found: {listing_id}")
+
+    # Determine which version to publish
+    if not version_id:
+        version_id = listing.get("latest_imported_version_id")
+    if not version_id:
+        raise ValueError("no version specified and no latest_imported_version_id on listing")
+
+    version = fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+        (version_id,),
+    )
+    if not version:
+        raise ValueError(f"version not found: {version_id}")
+
+    skill_id = listing["skill_id"]
+    if version["skill_id"] != skill_id:
+        raise ValueError("version does not belong to this listing's skill")
+
+    # Validation 1: provenance
+    if version.get("origin_listing_id") != listing_id:
+        raise ValueError("version was not created by this listing (origin_listing_id mismatch)")
+
+    # Validation 2: compatibility
+    if version.get("compatibility_status") == "incompatible":
+        raise ValueError("cannot publish incompatible version")
+
+    # Validation 3: deep_agent readiness
+    if (version.get("runtime_mode") or "default") == "deep_agent":
+        if version.get("runtime_status") != "ready":
+            raise ValueError(
+                f"deep_agent version must have runtime_status='ready', "
+                f"got '{version.get('runtime_status')}'"
+            )
+
+    # Validation 4: bundle readiness
+    if version.get("bundle_status") is not None:
+        if version.get("bundle_status") != "ready":
+            raise ValueError(
+                f"bundle version must have bundle_status='ready', "
+                f"got '{version.get('bundle_status')}'"
+            )
+
+    now = utc_now_iso()
+
+    # Step 1: Unpublish old versions of this skill
+    execute(
+        conn,
+        "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s AND is_published = 1",
+        (skill_id,),
+    )
+
+    # Step 2: Publish version + skill
+    execute(
+        conn,
+        "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s",
+        (version_id,),
+    )
+    execute(
+        conn,
+        "UPDATE skills SET status = 'published', updated_at = %s WHERE skill_id = %s",
+        (now, skill_id),
+    )
+
+    # Step 3-6: Update listing
+    execute(
+        conn,
+        """UPDATE skill_market_listings
+           SET version_id = %s,
+               status = 'published',
+               published_at = COALESCE(published_at, %s),
+               compatibility_status = %s,
+               compatibility_report_json = %s,
+               source_ref = %s,
+               updated_at = %s
+           WHERE listing_id = %s""",
+        (
+            version_id,
+            now,
+            version.get("compatibility_status"),
+            version.get("compatibility_report_json"),
+            version.get("source_ref"),
+            now,
+            listing_id,
+        ),
+    )
+
+    return {
+        "listing_id": listing_id,
+        "version_id": version_id,
+        "status": "published",
+    }
+
+
+def unpublish_listing(conn, listing_id: str) -> dict:
+    """Set listing status to draft. Skill/version status unchanged."""
+    listing = fetch_one(
+        conn,
+        "SELECT * FROM skill_market_listings WHERE listing_id = %s",
+        (listing_id,),
+    )
+    if not listing:
+        raise ValueError(f"listing not found: {listing_id}")
+
+    execute(
+        conn,
+        "UPDATE skill_market_listings SET status = 'draft', updated_at = %s WHERE listing_id = %s",
+        (utc_now_iso(), listing_id),
+    )
+    return {"listing_id": listing_id, "status": "draft"}

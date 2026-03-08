@@ -192,9 +192,13 @@ def run_deep_agent(
     try:
         from app.services.sandbox_backend_adapter import DockerSandboxSession
 
+        # Mount bundle directory if available
+        skill_dir = version_meta.get("bundle_root_path") if version_meta else None
+
         with DockerSandboxSession(
             image=image,
             input_dir=str(input_dir),
+            skill_dir=skill_dir,
             timeout=timeout,
             network_disabled=True,
         ) as session:
@@ -203,11 +207,18 @@ def run_deep_agent(
                 f"- /input/{bf.get('original_name', Path(bf['stored_path']).name)}"
                 for bf in bound_files
             )
+            skill_section = ""
+            if skill_dir:
+                skill_section = (
+                    f"- 技能资源在 /skill 目录下（只读），包含脚本、参考文件和资源\n"
+                )
+
             instructions = (
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
                 f"## 规则\n"
                 f"- 只能读取 /input 中的文件（只读）\n"
+                f"{skill_section}"
                 f"- 工作目录为 /work\n"
                 f"- 结果文件写到 /output\n"
                 f"- 不能联网，不能安装依赖\n"

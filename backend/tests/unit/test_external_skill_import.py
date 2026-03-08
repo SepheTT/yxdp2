@@ -1,0 +1,866 @@
+"""Tests for external skill import & compatibility layer.
+
+Covers: compatibility scanner, version resolution, install/switch-version,
+publish_listing, agent policy building, bundle detection, and provenance.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from dataclasses import asdict
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from app.schemas.github_import import GitHubSourceConfig
+from app.services.compatibility_scanner import (
+    CompatibilityReport,
+    scan_bundle,
+    validate_runtime_override,
+)
+from app.services.github_import_service import (
+    IMPORT_POLICY_DEFAULTS,
+    IMPORT_POLICY_OVERRIDABLE,
+    _build_agent_policy,
+    _detect_bundle,
+    _generate_skill_code,
+)
+from app.services.version_resolver import (
+    resolve_effective_version,
+    resolve_installed_version,
+)
+
+
+class TestCompatibilityScanner(unittest.TestCase):
+    """Step 2: compatibility_scanner.py tests."""
+
+    def _simple_tree(self, extra_entries=None):
+        entries = [{"path": "SKILL.md", "type": "blob", "size": 200}]
+        if extra_entries:
+            entries.extend(extra_entries)
+        return entries
+
+    def test_pure_skill_md_compatible_default(self):
+        """Test 1: Pure SKILL.md → compatible/default."""
+        r = scan_bundle("---\ntitle: Test\n---\nHello", self._simple_tree())
+        self.assertEqual(r.status, "compatible")
+        self.assertEqual(r.suggested_runtime_mode, "default")
+
+    def test_scripts_dir_suggests_deep_agent(self):
+        """Test 2: scripts/ → deep_agent."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 100}]),
+        )
+        self.assertEqual(r.suggested_runtime_mode, "deep_agent")
+
+    def test_references_dir_suggests_deep_agent(self):
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "references/guide.pdf", "type": "blob", "size": 100}]),
+        )
+        self.assertEqual(r.suggested_runtime_mode, "deep_agent")
+
+    def test_oversized_file_incompatible(self):
+        """Test 3: Single file >10MB → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "big.pdf", "type": "blob", "size": 11 * 1024 * 1024}]),
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertIn("oversized_file", r.unsupported_capabilities)
+
+    def test_oversized_bundle_incompatible(self):
+        """Bundle total >50MB → incompatible."""
+        entries = self._simple_tree()
+        for i in range(6):
+            entries.append({"path": f"assets/f{i}.bin", "type": "blob", "size": 9 * 1024 * 1024})
+        r = scan_bundle("---\ntitle: Test\n---\n", entries)
+        self.assertEqual(r.status, "incompatible")
+        self.assertIn("oversized_bundle", r.unsupported_capabilities)
+
+    def test_network_keyword_incompatible(self):
+        """Test 4: Network keyword → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\napi_endpoint: http://foo\n---\n",
+            self._simple_tree(),
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(r.network_requirement)
+
+    def test_dynamic_install_incompatible(self):
+        """Dynamic install keyword in frontmatter → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\nsetup: pip install pandas\n---\nSome body",
+            self._simple_tree(),
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_body_url_not_network_incompatible(self):
+        """URL in body documentation should NOT trigger network incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\nSee https://example.com for reference",
+            self._simple_tree(),
+        )
+        # Body URLs are documentation, not runtime network requirements
+        self.assertNotEqual(r.status, "incompatible")
+
+    def test_medical_strict_incompatible(self):
+        """Test 8: medical_strict → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\nexecution_profile: medical_strict\n---\n",
+            self._simple_tree(),
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_dangerous_script_incompatible(self):
+        """Test 6: Script with subprocess → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.py": "import subprocess\nsubprocess.run(['ls'])"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_disallowed_import_incompatible(self):
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.py": "import requests\nrequests.get('http://evil')"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_compatible_with_warnings(self):
+        """References/assets but no scripts → compatible_with_warnings."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\nSome text",
+            self._simple_tree([{"path": "references/guide.pdf", "type": "blob", "size": 100}]),
+        )
+        self.assertEqual(r.status, "compatible_with_warnings")
+
+    def test_safe_script_compatible(self):
+        """Clean script with allowed imports → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.py": "import json\nimport os\nprint('hello')"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_bundle_manifest_populated(self):
+        """Manifest should contain all blob entries."""
+        tree = self._simple_tree([{"path": "scripts/a.py", "type": "blob", "size": 50}])
+        r = scan_bundle("---\ntitle: Test\n---\n", tree)
+        self.assertIn("SKILL.md", r.bundle_manifest)
+        self.assertIn("scripts/a.py", r.bundle_manifest)
+
+
+class TestRuntimeOverride(unittest.TestCase):
+    def test_none_returns_suggested(self):
+        self.assertEqual(validate_runtime_override("default", None), "default")
+        self.assertEqual(validate_runtime_override("deep_agent", None), "deep_agent")
+
+    def test_upgrade_allowed(self):
+        """Test 6: default → deep_agent upgrade allowed."""
+        self.assertEqual(validate_runtime_override("default", "deep_agent"), "deep_agent")
+
+    def test_downgrade_rejected(self):
+        """Test 7: deep_agent → default downgrade rejected."""
+        with self.assertRaises(ValueError):
+            validate_runtime_override("deep_agent", "default")
+
+    def test_same_returns_requested(self):
+        self.assertEqual(validate_runtime_override("default", "default"), "default")
+
+    def test_unknown_mode_rejected(self):
+        """Unknown runtime_mode values are rejected."""
+        with self.assertRaises(ValueError) as ctx:
+            validate_runtime_override("default", "foo")
+        self.assertIn("Unknown", str(ctx.exception))
+
+
+class TestAgentPolicy(unittest.TestCase):
+    """Tests for agent policy building."""
+
+    def test_default_mode_no_scripts(self):
+        """Test 11a: No scripts, default mode → allow_code_execution=False."""
+        policy = _build_agent_policy(has_scripts=False, runtime_mode="default")
+        self.assertFalse(policy["allow_code_execution"])
+        self.assertEqual(policy["max_steps"], 20)
+        self.assertEqual(policy["timeout_seconds"], 300)
+
+    def test_deep_agent_always_allows_execution(self):
+        """Test 11a2b: deep_agent → allow_code_execution=True always."""
+        policy = _build_agent_policy(has_scripts=False, runtime_mode="deep_agent")
+        self.assertTrue(policy["allow_code_execution"])
+
+    def test_locked_fields_not_overridable(self):
+        """Test 11a2: frontmatter sandbox_image override → ignored."""
+        policy = _build_agent_policy(
+            has_scripts=True,
+            runtime_mode="deep_agent",
+            frontmatter_policy={
+                "sandbox_image": "evil:latest",
+                "allowed_paths": ["/etc"],
+                "allow_code_execution": False,
+            },
+        )
+        self.assertEqual(policy["sandbox_image"], "skill-runtime:latest")
+        self.assertEqual(policy["allowed_paths"], ["/input", "/work", "/output", "/skill"])
+        self.assertTrue(policy["allow_code_execution"])
+
+    def test_max_steps_clamped(self):
+        """Test 11a3: max_steps=100 → clamped to 50."""
+        policy = _build_agent_policy(
+            has_scripts=True,
+            runtime_mode="deep_agent",
+            frontmatter_policy={"max_steps": 100},
+        )
+        self.assertEqual(policy["max_steps"], 50)
+
+    def test_max_steps_min_clamped(self):
+        policy = _build_agent_policy(
+            has_scripts=True,
+            runtime_mode="deep_agent",
+            frontmatter_policy={"max_steps": 0},
+        )
+        self.assertEqual(policy["max_steps"], 1)
+
+    def test_base_policy_inherited(self):
+        """Test 22-pol: refresh inherits whitelisted fields from base."""
+        policy = _build_agent_policy(
+            has_scripts=True,
+            runtime_mode="deep_agent",
+            base_policy={"max_steps": 30, "timeout_seconds": 400},
+        )
+        self.assertEqual(policy["max_steps"], 30)
+        self.assertEqual(policy["timeout_seconds"], 400)
+
+    def test_frontmatter_overrides_base(self):
+        policy = _build_agent_policy(
+            has_scripts=True,
+            runtime_mode="deep_agent",
+            base_policy={"max_steps": 30},
+            frontmatter_policy={"max_steps": 40},
+        )
+        self.assertEqual(policy["max_steps"], 40)
+
+
+class TestBundleDetection(unittest.TestCase):
+    def test_no_bundle_dirs(self):
+        entries = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        info = _detect_bundle(entries)
+        self.assertFalse(info["is_bundle"])
+        self.assertEqual(info["file_count"], 1)
+
+    def test_scripts_detected(self):
+        entries = [
+            {"path": "SKILL.md", "type": "blob", "size": 100},
+            {"path": "scripts/run.py", "type": "blob", "size": 200},
+        ]
+        info = _detect_bundle(entries)
+        self.assertTrue(info["is_bundle"])
+        self.assertTrue(info["has_scripts"])
+
+    def test_references_and_assets(self):
+        entries = [
+            {"path": "SKILL.md", "type": "blob", "size": 100},
+            {"path": "references/guide.pdf", "type": "blob", "size": 500},
+            {"path": "assets/image.png", "type": "blob", "size": 300},
+        ]
+        info = _detect_bundle(entries)
+        self.assertTrue(info["is_bundle"])
+        self.assertTrue(info["has_references"])
+        self.assertTrue(info["has_assets"])
+        self.assertFalse(info["has_scripts"])
+
+
+class TestSkillCodeGeneration(unittest.TestCase):
+    def test_generates_unique_codes(self):
+        c1 = _generate_skill_code("Test Skill", "path/test")
+        c2 = _generate_skill_code("Test Skill", "path/test")
+        self.assertNotEqual(c1, c2)  # UUID suffix ensures uniqueness
+
+    def test_sanitizes_name(self):
+        code = _generate_skill_code("Test Skill!", "p")
+        self.assertTrue(code.startswith("test_skill"))
+
+
+class TestVersionResolver(unittest.TestCase):
+    """Step 5: version_resolver.py tests."""
+
+    def test_medical_strict_latest_published(self):
+        """Test 21: medical_strict → latest published (unchanged)."""
+        mock_version = {"skill_version_id": "v1", "is_published": 1}
+        conn = MagicMock()
+        with patch("app.services.version_resolver.fetch_one", return_value=mock_version):
+            result = resolve_effective_version(
+                conn, "skill1", execution_profile="medical_strict"
+            )
+        self.assertEqual(result["skill_version_id"], "v1")
+
+    def test_general_flexible_no_install(self):
+        """Test 20: general_flexible, no install → None."""
+        conn = MagicMock()
+        with patch("app.services.version_resolver.fetch_one", return_value=None):
+            result = resolve_effective_version(
+                conn, "skill1", execution_profile="general_flexible"
+            )
+        self.assertIsNone(result)
+
+    def test_general_flexible_with_install(self):
+        """Test 19: general_flexible with pin_version=True → uses installed_version_id."""
+        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": None}
+
+        conn = MagicMock()
+        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, version_row]):
+            result = resolve_installed_version(conn, "skill1", user_id="user1")
+        self.assertEqual(result["skill_version_id"], "v2")
+
+    def test_general_flexible_unpinned_uses_latest(self):
+        """pin_version=False → latest published, not installed_version_id."""
+        install_row = {"installed_version_id": "v-old", "pin_version": False, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        latest_row = {"skill_version_id": "v-new", "is_published": 1, "bundle_status": None}
+
+        conn = MagicMock()
+        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, latest_row]):
+            result = resolve_installed_version(conn, "skill1", user_id="user1")
+        self.assertEqual(result["skill_version_id"], "v-new")
+
+    def test_general_flexible_bundle_not_ready(self):
+        """Pinned bundle version with bundle_status != 'ready' → None."""
+        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": "staging"}
+
+        conn = MagicMock()
+        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, version_row]):
+            result = resolve_installed_version(conn, "skill1", user_id="user1")
+        self.assertIsNone(result)
+
+
+class TestPublishListing(unittest.TestCase):
+    """Step 4: publish_listing tests."""
+
+    def _mock_fetch_one(self, responses):
+        idx = [0]
+        def _fetch(conn, query, params=None):
+            if idx[0] < len(responses):
+                val = responses[idx[0]]
+                idx[0] += 1
+                return val
+            return None
+        return _fetch
+
+    @patch("app.services.skill_service.execute")
+    def test_publish_listing_success(self, mock_exec):
+        """Test 28: publish_listing unpublishes old + publishes new."""
+        from app.services.skill_service import publish_listing
+
+        listing = {
+            "listing_id": "l1", "skill_id": "s1",
+            "version_id": None, "latest_imported_version_id": "v1",
+        }
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l1",
+            "compatibility_status": "compatible",
+            "runtime_mode": "default", "runtime_status": None,
+            "bundle_status": None,
+            "source_ref": "abc123",
+            "compatibility_report_json": "{}",
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+            result = publish_listing(MagicMock(), "l1")
+
+        self.assertEqual(result["listing_id"], "l1")
+        self.assertEqual(result["version_id"], "v1")
+        self.assertEqual(result["status"], "published")
+        # Should call execute 4 times: unpublish old, publish version, update skill, update listing
+        self.assertEqual(mock_exec.call_count, 4)
+
+    def test_publish_incompatible_rejected(self):
+        """Test 29: publish incompatible → ValueError."""
+        from app.services.skill_service import publish_listing
+
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l1",
+            "compatibility_status": "incompatible",
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+            with self.assertRaises(ValueError) as ctx:
+                publish_listing(MagicMock(), "l1")
+            self.assertIn("incompatible", str(ctx.exception))
+
+    def test_publish_wrong_provenance_rejected(self):
+        """Test 18a: version from different listing → rejected."""
+        from app.services.skill_service import publish_listing
+
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l2",  # wrong listing
+            "compatibility_status": "compatible",
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+            with self.assertRaises(ValueError) as ctx:
+                publish_listing(MagicMock(), "l1")
+            self.assertIn("origin_listing_id", str(ctx.exception))
+
+    def test_publish_deep_agent_not_ready_rejected(self):
+        """deep_agent version with runtime_status != 'ready' → rejected."""
+        from app.services.skill_service import publish_listing
+
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l1",
+            "compatibility_status": "compatible",
+            "runtime_mode": "deep_agent",
+            "runtime_status": "failed",
+            "bundle_status": None,
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+            with self.assertRaises(ValueError) as ctx:
+                publish_listing(MagicMock(), "l1")
+            self.assertIn("runtime_status", str(ctx.exception))
+
+    def test_publish_bundle_not_ready_rejected(self):
+        """Bundle version with bundle_status='staging' → rejected."""
+        from app.services.skill_service import publish_listing
+
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l1",
+            "compatibility_status": "compatible",
+            "runtime_mode": "default", "runtime_status": None,
+            "bundle_status": "staging",
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+            with self.assertRaises(ValueError) as ctx:
+                publish_listing(MagicMock(), "l1")
+            self.assertIn("bundle_status", str(ctx.exception))
+
+
+class TestUnpublishListing(unittest.TestCase):
+    @patch("app.services.skill_service.execute")
+    def test_unpublish_success(self, mock_exec):
+        from app.services.skill_service import unpublish_listing
+        listing = {"listing_id": "l1", "status": "published"}
+        with patch("app.services.skill_service.fetch_one", return_value=listing):
+            result = unpublish_listing(MagicMock(), "l1")
+        self.assertEqual(result["status"], "draft")
+
+    def test_unpublish_not_found(self):
+        from app.services.skill_service import unpublish_listing
+        with patch("app.services.skill_service.fetch_one", return_value=None):
+            with self.assertRaises(ValueError):
+                unpublish_listing(MagicMock(), "l1")
+
+
+class TestPublishVersionBlocksImported(unittest.TestCase):
+    """Test 4.1: publish_version rejects imported bundles."""
+
+    def test_publish_version_rejects_imported(self):
+        from app.services.skill_service import publish_version
+
+        version = {
+            "validation_result": "pass",
+            "origin_listing_id": "l1",
+            "clinical_intent": "",
+            "rule_templates_json": "[]",
+            "input_schema_json": "{}",
+            "runtime_mode": "default",
+            "agent_policy_json": None,
+        }
+
+        with patch("app.services.skill_service.fetch_one", return_value=version):
+            with self.assertRaises(ValueError) as ctx:
+                publish_version(MagicMock(), "s1", "v1", None)
+            self.assertIn("publish", str(ctx.exception).lower())
+
+
+class TestInstallSkill(unittest.TestCase):
+    """Step 6: install tests."""
+
+    def _make_conn(self):
+        return MagicMock()
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_install_unpublished_rejected(self, mock_fetch, mock_exec):
+        """Test 12: auto_publish=false → install rejected."""
+        mock_fetch.return_value = {"listing_id": "l1", "status": "draft", "skill_id": "s1"}
+        with self.assertRaises(ValueError) as ctx:
+            install_skill(self._make_conn(), "l1")
+        self.assertIn("published", str(ctx.exception))
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_install_incompatible_version_rejected(self, mock_fetch, mock_exec):
+        """Test 17: incompatible version → install rejected."""
+        listing = {"listing_id": "l1", "status": "published", "skill_id": "s1", "version_id": "v1"}
+        skill = {"status": "published"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "is_published": 1,
+            "origin_listing_id": "l1",
+            "compatibility_status": "incompatible",
+            "bundle_status": None,
+            "runtime_mode": "default", "runtime_status": None,
+        }
+
+        mock_fetch.side_effect = [listing, skill, version, None]
+        with self.assertRaises(ValueError) as ctx:
+            install_skill(self._make_conn(), "l1", version_id="v1")
+        self.assertIn("incompatible", str(ctx.exception))
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_reinstall_same_listing_keeps_existing_pinned_version(self, mock_fetch, mock_exec):
+        """Repeated installs on an active row should stay a true no-op."""
+        listing = {"listing_id": "l1", "status": "published", "skill_id": "s1", "version_id": "v1"}
+        skill = {"status": "published"}
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "is_published": 1,
+            "origin_listing_id": "l1",
+            "compatibility_status": "compatible",
+            "bundle_status": None,
+            "runtime_mode": "default", "runtime_status": None,
+        }
+        existing_install = {"install_id": "i-old", "listing_id": "l1"}
+        actual_install = {
+            "install_id": "i-old",
+            "listing_id": "l1",
+            "installed_version_id": "v-old",
+            "pin_version": True,
+            "status": "active",
+        }
+
+        mock_fetch.side_effect = [
+            listing,
+            skill,
+            version,
+            existing_install,
+            None,
+            actual_install,
+        ]
+
+        result = install_skill(self._make_conn(), "l1", version_id="v1")
+
+        self.assertEqual(result["installed_version_id"], "v-old")
+        self.assertTrue(result["pin_version"])
+        upsert_sql = mock_fetch.call_args_list[4][0][1]
+        self.assertIn("WHERE skill_installs.status <> 'active'", upsert_sql)
+        mock_exec.assert_not_called()
+
+
+class TestSwitchVersion(unittest.TestCase):
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_switch_sets_pin_version(self, mock_fetch, mock_exec):
+        """Test 18: switch-version sets pin_version=true so execution honors it."""
+        install = {
+            "install_id": "i1", "user_id": "system",
+            "installed_skill_id": "s1", "listing_id": "l1",
+        }
+        version = {
+            "skill_version_id": "v2", "skill_id": "s1",
+            "is_published": 0,  # historical version allowed (imported)
+            "origin_listing_id": "l1",
+        }
+        listing = {"source_type": "manual"}
+        result_row = {"install_id": "i1", "installed_version_id": "v2", "pin_version": True}
+        mock_fetch.side_effect = [install, version, listing, result_row]
+        result = switch_version(self._make_conn(), "i1", "v2")
+        # Verify UPDATE SQL includes pin_version = true
+        update_call = mock_exec.call_args
+        self.assertIn("pin_version", update_call[0][1])
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_switch_to_draft_rejected(self, mock_fetch, mock_exec):
+        """Draft versions (never published, no origin) are rejected."""
+        install = {
+            "install_id": "i1", "user_id": "system",
+            "installed_skill_id": "s1", "listing_id": "l1",
+        }
+        version = {
+            "skill_version_id": "v2", "skill_id": "s1",
+            "is_published": 0, "origin_listing_id": None,
+        }
+        mock_fetch.side_effect = [install, version]
+        with self.assertRaises(ValueError) as ctx:
+            switch_version(self._make_conn(), "i1", "v2")
+        self.assertIn("draft", str(ctx.exception))
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_switch_wrong_skill_rejected(self, mock_fetch, mock_exec):
+        """Test 18b: switch to version of different skill → rejected."""
+        install = {
+            "install_id": "i1", "user_id": "system",
+            "installed_skill_id": "s1", "listing_id": "l1",
+        }
+        version = {
+            "skill_version_id": "v2", "skill_id": "s2",  # different skill
+            "is_published": 1,
+        }
+        mock_fetch.side_effect = [install, version]
+        with self.assertRaises(ValueError) as ctx:
+            switch_version(self._make_conn(), "i1", "v2")
+        self.assertIn("skill", str(ctx.exception))
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_switch_wrong_user_rejected(self, mock_fetch, mock_exec):
+        install = {
+            "install_id": "i1", "user_id": "user1",
+            "installed_skill_id": "s1", "listing_id": "l1",
+        }
+        mock_fetch.side_effect = [install]
+        with self.assertRaises(ValueError) as ctx:
+            switch_version(self._make_conn(), "i1", "v2", user_id="user2")
+        self.assertIn("user", str(ctx.exception))
+
+    def _make_conn(self):
+        return MagicMock()
+
+
+class TestGitHubRefreshFlows(unittest.TestCase):
+    _SKILL_MD = "---\nname: Test Skill\ndescription: Test description\n---\nBody\n"
+
+    def _make_settings(self, uploads_dir: Path) -> MagicMock:
+        settings = MagicMock()
+        settings.uploads_dir = uploads_dir
+        settings.storage_root = uploads_dir
+        return settings
+
+    def _make_sources(self) -> dict[str, GitHubSourceConfig]:
+        return {
+            "official": GitHubSourceConfig(
+                source_id="official",
+                owner="org",
+                repo="repo",
+                branch="main",
+                path="skills",
+            ),
+            "beta": GitHubSourceConfig(
+                source_id="beta",
+                owner="org",
+                repo="repo",
+                branch="dev",
+                path="skills",
+            ),
+        }
+
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service._parse_sources")
+    @patch("app.core.storage.get_storage")
+    @patch("app.services.github_import_service.get_settings")
+    def test_refresh_handles_prefixed_source_path(
+        self,
+        mock_settings,
+        mock_get_storage,
+        mock_parse_sources,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_exec,
+    ):
+        """Refresh should not prepend the source prefix twice."""
+        mock_parse_sources.return_value = {"official": self._make_sources()["official"]}
+        mock_resolve.return_value = "sha-main"
+        mock_download.return_value = self._SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_fetch.side_effect = [
+            {
+                "listing_id": "l1",
+                "source_type": "github",
+                "source_repo": "org/repo",
+                "source_path": "skills/foo",
+                "skill_id": "s1",
+                "version_id": None,
+                "latest_imported_version_id": "v-base",
+                "extra_meta_json": json.dumps({"github_source_id": "official"}),
+            },
+            {"skill_version_id": "v-base", "runtime_mode": "default", "agent_policy_json": None},
+        ]
+        mock_get_storage.return_value = MagicMock()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_settings.return_value = self._make_settings(Path(tmpdir))
+            from app.services.github_import_service import refresh_from_source
+
+            result = refresh_from_source(MagicMock(), "l1")
+
+        self.assertEqual(result["runtime_mode"], "default")
+        mock_download.assert_called_once_with("org", "repo", "sha-main", "skills/foo/SKILL.md")
+        mock_tree.assert_called_once_with("org", "repo", "sha-main", "skills", "foo")
+
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._parse_sources")
+    def test_duplicate_import_rejects_different_source_config(self, mock_parse_sources, mock_fetch):
+        """Different source IDs for the same repo/path should not auto-refresh each other."""
+        mock_parse_sources.return_value = self._make_sources()
+        mock_fetch.return_value = {
+            "listing_id": "l1",
+            "source_path": "skills/stroke",
+            "extra_meta_json": json.dumps({"github_source_id": "official"}),
+        }
+
+        from app.services.github_import_service import import_skill_from_github
+
+        with self.assertRaises(ValueError) as ctx:
+            import_skill_from_github(MagicMock(), source_id="beta", skill_path="stroke", auto_publish=False)
+        self.assertIn("different source configuration", str(ctx.exception))
+
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service._parse_sources")
+    @patch("app.services.skill_service._run_deep_agent_preflight")
+    @patch("app.core.storage.get_storage")
+    @patch("app.services.github_import_service.get_settings")
+    def test_refresh_surfaces_failed_preflight(
+        self,
+        mock_settings,
+        mock_get_storage,
+        mock_preflight,
+        mock_parse_sources,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_exec,
+    ):
+        """Refresh should return post_commit_error when preflight marks the version failed."""
+        mock_parse_sources.return_value = {"official": self._make_sources()["official"]}
+        mock_resolve.return_value = "sha-main"
+        mock_download.return_value = self._SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_preflight.return_value = ("failed", "missing bindings")
+        mock_fetch.side_effect = [
+            {
+                "listing_id": "l1",
+                "source_type": "github",
+                "source_repo": "org/repo",
+                "source_path": "skills/foo",
+                "skill_id": "s1",
+                "version_id": None,
+                "latest_imported_version_id": "v-base",
+                "extra_meta_json": json.dumps({"github_source_id": "official"}),
+            },
+            None,
+            {"skill_version_id": "v-new"},
+        ]
+        mock_get_storage.return_value = MagicMock()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_settings.return_value = self._make_settings(Path(tmpdir))
+            from app.services.github_import_service import refresh_from_source
+
+            result = refresh_from_source(MagicMock(), "l1", runtime_mode="deep_agent")
+
+        self.assertEqual(result["post_commit_error"], "preflight_failed: missing bindings")
+
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service.refresh_from_source")
+    @patch("app.services.github_import_service._parse_sources")
+    def test_duplicate_import_returns_refresh_post_commit_error(
+        self,
+        mock_parse_sources,
+        mock_refresh,
+        mock_fetch,
+    ):
+        """Duplicate import results should expose refresh post-commit failures."""
+        mock_parse_sources.return_value = {"official": self._make_sources()["official"]}
+        mock_fetch.side_effect = [
+            {
+                "listing_id": "l1",
+                "source_path": "skills/stroke",
+                "extra_meta_json": json.dumps({"github_source_id": "official"}),
+            },
+            {"skill_id": "s1"},
+        ]
+        mock_refresh.return_value = {
+            "version_id": "v2",
+            "source_ref": "sha2",
+            "compatibility_status": "compatible",
+            "suggested_runtime_mode": "deep_agent",
+            "runtime_mode": "deep_agent",
+            "pack_format": "agent_skill_bundle",
+            "is_bundle": True,
+            "post_commit_error": "preflight_failed: missing bindings",
+        }
+
+        from app.services.github_import_service import import_skill_from_github
+
+        result = import_skill_from_github(MagicMock(), source_id="official", skill_path="stroke", auto_publish=False)
+
+        self.assertEqual(result["post_commit_error"], "preflight_failed: missing bindings")
+
+
+class TestListingCRUDProtection(unittest.TestCase):
+    """Step 7: CRUD protection tests."""
+
+    @patch("app.services.market_service.fetch_one")
+    def test_create_github_listing_blocked(self, mock_fetch):
+        """GitHub listings must be created via import."""
+        mock_fetch.return_value = {"skill_id": "s1", "skill_name": "Test"}
+        with self.assertRaises(ValueError) as ctx:
+            create_listing(MagicMock(), {"skill_id": "s1", "source_type": "github"})
+        self.assertIn("import-from-github", str(ctx.exception))
+
+    @patch("app.services.market_service.fetch_one")
+    def test_update_github_listing_blocks_protected_fields(self, mock_fetch):
+        """PATCH on github listing blocks status/version_id changes."""
+        mock_fetch.return_value = {
+            "listing_id": "l1", "source_type": "github",
+            "status": "draft",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            update_listing(MagicMock(), "l1", {"status": "published"})
+        self.assertIn("status", str(ctx.exception))
+
+    @patch("app.services.market_service.execute")
+    @patch("app.services.market_service.fetch_one")
+    def test_update_github_listing_allows_display_fields(self, mock_fetch, mock_exec):
+        """PATCH on github listing allows display_name changes."""
+        existing = {
+            "listing_id": "l1", "source_type": "github",
+            "status": "draft",
+        }
+        updated = {**existing, "display_name": "New Name"}
+        mock_fetch.side_effect = [existing, updated]
+        result = update_listing(MagicMock(), "l1", {"display_name": "New Name"})
+        self.assertEqual(result["display_name"], "New Name")
+
+
+# Import here to allow patch decorators to work with the correct module path
+from app.services.market_service import (
+    create_listing,
+    install_skill,
+    switch_version,
+    update_listing,
+)
+
+
+if __name__ == "__main__":
+    unittest.main()

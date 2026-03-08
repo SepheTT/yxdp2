@@ -94,6 +94,13 @@ skill_versions = Table(
     Column("agent_policy_json", Text),
     Column("runtime_status", String),
     Column("runtime_error_text", Text),
+    # External skill import columns
+    Column("bundle_root_path", Text),
+    Column("source_ref", String),
+    Column("compatibility_status", String),
+    Column("compatibility_report_json", Text),
+    Column("origin_listing_id", String),
+    Column("bundle_status", String),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
 )
@@ -315,6 +322,10 @@ skill_market_listings = Table(
     Column("install_count", Integer, server_default="0"),
     Column("extra_meta_json", Text),
     Column("published_at", String),
+    # External skill import columns
+    Column("compatibility_status", String),
+    Column("compatibility_report_json", Text),
+    Column("latest_imported_version_id", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_listings_status", "status"),
@@ -946,6 +957,58 @@ def init_pg_tables() -> None:
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS idx_kb_docs_searchable
             ON kb_documents(is_searchable)
+        """))
+
+        # ── External skill import: skill_versions new columns ──────────
+        for col_sql in [
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS bundle_root_path TEXT",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS source_ref VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS compatibility_status VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS compatibility_report_json TEXT",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS origin_listing_id VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS bundle_status VARCHAR",
+        ]:
+            conn.execute(text(col_sql))
+
+        # ── External skill import: skill_market_listings new columns ───
+        for col_sql in [
+            "ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS compatibility_status VARCHAR",
+            "ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS compatibility_report_json TEXT",
+            "ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS latest_imported_version_id VARCHAR",
+        ]:
+            conn.execute(text(col_sql))
+
+        # ── External skill import: unique active install per user+skill ─
+        # Dedup: archive extra active installs for same user+skill (keep newest)
+        conn.execute(text("""
+            UPDATE skill_installs SET status = 'archived'
+            WHERE install_id IN (
+                SELECT install_id FROM (
+                    SELECT install_id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY user_id, installed_skill_id
+                               ORDER BY installed_at DESC
+                           ) AS rn
+                    FROM skill_installs
+                    WHERE status = 'active'
+                ) ranked WHERE rn > 1
+            )
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_installs_user_skill
+            ON skill_installs (user_id, installed_skill_id)
+            WHERE status = 'active'
+        """))
+
+        # ── External skill import: backfill origin_listing_id for legacy GitHub imports ─
+        conn.execute(text("""
+            UPDATE skill_versions sv
+            SET origin_listing_id = l.listing_id
+            FROM skill_market_listings l
+            WHERE l.source_type = 'github'
+              AND l.skill_id = sv.skill_id
+              AND sv.origin_listing_id IS NULL
+              AND sv.skill_version_id = l.version_id
         """))
 
         conn.commit()
