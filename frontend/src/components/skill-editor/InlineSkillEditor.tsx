@@ -1,0 +1,565 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  getSkillDetail,
+  listSkillVersions,
+  createSkillVersion,
+  publishSkillVersion,
+  revalidateSkillVersion,
+} from "@/lib/api";
+import type { SkillItem, SkillVersion } from "@/lib/api";
+import {
+  useSkillEditorState,
+  versionToEditorDraft,
+  editorDraftToPayload,
+} from "./useSkillEditorState";
+import type { EditorDraft } from "./types";
+import PromptEditor from "./PromptEditor";
+import SchemaEditor from "./SchemaEditor";
+import ModelConfigPanel from "./ModelConfigPanel";
+import FormPreview from "./FormPreview";
+import TestRunner from "./TestRunner";
+import FileBindingsPanel from "./FileBindingsPanel";
+import { Loader2, Save, Upload, ExternalLink } from "lucide-react";
+
+// ─── Types ───────────────────────────────────────────────────────────
+
+type InlineSkillEditorProps = {
+  skillId: string;
+  refreshTrigger: number;
+};
+
+type LoadDataOptions = {
+  nextVersionId?: string;
+  preserveDraftSnapshot?: string;
+};
+
+// ─── Dirty detection ─────────────────────────────────────────────────
+
+function draftSnapshot(d: EditorDraft): string {
+  return JSON.stringify({
+    prompt_template: d.prompt_template,
+    clinical_intent: d.clinical_intent ?? "",
+    input_schema: d.input_schema,
+    model_config: d.model_config,
+    runtime_mode: d.runtime_mode ?? "default",
+    agent_policy_text: d.agent_policy_text ?? "",
+  });
+}
+
+// ─── Component ───────────────────────────────────────────────────────
+
+export default function InlineSkillEditor({
+  skillId,
+  refreshTrigger,
+}: InlineSkillEditorProps) {
+  const [skill, setSkill] = useState<SkillItem | null>(null);
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [revalidating, setRevalidating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [previewValues, setPreviewValues] = useState<Record<string, string>>({});
+  const [toastMessage, setToastMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const lastLoadedSnapshotRef = useRef<string>("");
+  const [pendingRefresh, setPendingRefresh] = useState(false);
+  const lastHandledTriggerRef = useRef(refreshTrigger);
+
+  const [versionMeta, setVersionMeta] = useState<{
+    runtime_status: string | null;
+    runtime_error_text: string | null;
+  }>({ runtime_status: null, runtime_error_text: null });
+
+  const { draft, dispatch } = useSkillEditorState();
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  const showToast = useCallback(
+    (type: "success" | "error", text: string) => {
+      setToastMessage({ type, text });
+      setTimeout(() => setToastMessage(null), 3000);
+    },
+    []
+  );
+
+  // ─── Data Loading ────────────────────────────────────────────────
+
+  const applyLoadedVersion = useCallback(
+    (skillData: SkillItem, targetVersion?: SkillVersion) => {
+      setSkill(skillData);
+      setError(null);
+
+      if (!targetVersion) return;
+
+      const nextDraft = versionToEditorDraft(targetVersion);
+      setSelectedVersionId(targetVersion.skill_version_id);
+      dispatch({ type: "LOAD_FROM_VERSION", payload: targetVersion });
+      lastLoadedSnapshotRef.current = draftSnapshot(nextDraft);
+      setVersionMeta({
+        runtime_status: targetVersion.runtime_status ?? null,
+        runtime_error_text: targetVersion.runtime_error_text ?? null,
+      });
+    },
+    [dispatch]
+  );
+
+  const loadData = useCallback(
+    async ({ nextVersionId, preserveDraftSnapshot }: LoadDataOptions = {}) => {
+      try {
+        setError(null);
+        const [skillData, versionList] = await Promise.all([
+          getSkillDetail(skillId),
+          listSkillVersions(skillId),
+        ]);
+
+        const targetVersion = nextVersionId
+          ? versionList.find((v) => v.skill_version_id === nextVersionId)
+          : versionList[0];
+
+        if (preserveDraftSnapshot) {
+          const currentSnapshot = draftSnapshot(draftRef.current);
+          if (currentSnapshot !== preserveDraftSnapshot) {
+            if (
+              targetVersion &&
+              currentSnapshot !== draftSnapshot(versionToEditorDraft(targetVersion))
+            ) {
+              setPendingRefresh(true);
+            }
+            return false;
+          }
+        }
+
+        applyLoadedVersion(skillData, targetVersion);
+        return true;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "加载失败");
+        return false;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [skillId, applyLoadedVersion]
+  );
+
+  // Initial load
+  useEffect(() => {
+    setLoading(true);
+    setPendingRefresh(false);
+    lastLoadedSnapshotRef.current = "";
+    lastHandledTriggerRef.current = refreshTrigger;
+    void loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skillId]);
+
+  // Refresh trigger with dirty protection
+  useEffect(() => {
+    if (refreshTrigger === lastHandledTriggerRef.current) return;
+    lastHandledTriggerRef.current = refreshTrigger;
+
+    const isDirty = draftSnapshot(draft) !== lastLoadedSnapshotRef.current;
+    if (isDirty) {
+      setPendingRefresh(true);
+    } else {
+      const currentSnapshot = draftSnapshot(draft);
+      void loadData({ preserveDraftSnapshot: currentSnapshot });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTrigger]);
+
+  const handleAcceptRefresh = useCallback(() => {
+    setPendingRefresh(false);
+    void loadData();
+  }, [loadData]);
+
+  const handleDismissRefresh = useCallback(() => {
+    setPendingRefresh(false);
+  }, []);
+
+  // ─── Save (create new version draft) ────────────────────────────
+
+  const handleSave = useCallback(async () => {
+    setSaving(true);
+    try {
+      const payload = editorDraftToPayload(draft);
+      const result = await createSkillVersion(skillId, payload);
+      showToast("success", `已保存草稿: ${result.version_id.slice(0, 8)}`);
+      await loadData({ nextVersionId: result.version_id });
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }, [draft, skillId, showToast, loadData]);
+
+  // ─── Publish ──────────────────────────────────────────────────
+
+  const handlePublish = useCallback(async () => {
+    if (!selectedVersionId) return;
+    setPublishing(true);
+    try {
+      await publishSkillVersion(skillId, selectedVersionId);
+      showToast("success", "已发布");
+      await loadData({ nextVersionId: selectedVersionId });
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "发布失败");
+    } finally {
+      setPublishing(false);
+    }
+  }, [selectedVersionId, skillId, showToast, loadData]);
+
+  // ─── Revalidate Runtime ─────────────────────────────────────────
+
+  const handleRevalidate = useCallback(async () => {
+    if (!selectedVersionId) return;
+    setRevalidating(true);
+    try {
+      const result = await revalidateSkillVersion(skillId, selectedVersionId);
+      showToast(
+        result.runtime_status === "ready" ? "success" : "error",
+        result.runtime_status === "ready"
+          ? "运行时验证通过"
+          : `运行时验证失败: ${result.runtime_error_text || "unknown"}`
+      );
+      await loadData({ nextVersionId: selectedVersionId });
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "验证失败");
+    } finally {
+      setRevalidating(false);
+    }
+  }, [selectedVersionId, skillId, showToast, loadData]);
+
+  // ─── Derived State ─────────────────────────────────────────────
+
+  const variables = draft.input_schema.map((f) => ({
+    key: f.key,
+    label: f.label,
+  }));
+
+  const isGeneralFlexible = skill?.execution_profile === "general_flexible";
+
+  // ─── Loading / Error States ────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
+      </div>
+    );
+  }
+
+  if (error || !skill) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <p className="text-sm text-zinc-500">{error || "加载失败"}</p>
+      </div>
+    );
+  }
+
+  // ─── Render ────────────────────────────────────────────────────
+
+  return (
+    <div className="flex flex-col h-full bg-white">
+      {/* Toast */}
+      {toastMessage && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm animate-in slide-in-from-top-2 ${
+            toastMessage.type === "success"
+              ? "bg-green-50 text-green-700 border border-green-200"
+              : "bg-red-50 text-red-700 border border-red-200"
+          }`}
+        >
+          {toastMessage.text}
+        </div>
+      )}
+
+      {/* Pending refresh bar */}
+      {pendingRefresh && (
+        <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs text-amber-800">
+          <span>AI 已更新此技能，是否加载最新版本？（当前未保存的修改将丢失）</span>
+          <div className="flex items-center gap-2 shrink-0 ml-2">
+            <button
+              onClick={handleAcceptRefresh}
+              className="px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700"
+            >
+              加载最新
+            </button>
+            <button
+              onClick={handleDismissRefresh}
+              className="px-2 py-1 rounded border border-amber-300 hover:bg-amber-100"
+            >
+              保留当前
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Compact header */}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-200 bg-zinc-50">
+        <span className="text-sm font-medium text-zinc-800 truncate">
+          {skill.skill_name}
+        </span>
+        <Badge variant="secondary" className="text-xs shrink-0">
+          {isGeneralFlexible ? "通用" : "医学"}
+        </Badge>
+        <div className="ml-auto flex items-center gap-2">
+          <a
+            href={`/skill-studio/prompt/${skillId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-zinc-400 hover:text-zinc-600 flex items-center gap-1"
+          >
+            <ExternalLink className="h-3 w-3" />
+            完整编辑器
+          </a>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleSave}
+            disabled={saving || publishing}
+            className="h-7 text-xs"
+          >
+            {saving ? (
+              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+            ) : (
+              <Save className="h-3 w-3 mr-1" />
+            )}
+            保存
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handlePublish}
+            disabled={publishing || saving || !selectedVersionId}
+            className="h-7 text-xs"
+          >
+            {publishing ? (
+              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+            ) : (
+              <Upload className="h-3 w-3 mr-1" />
+            )}
+            发布
+          </Button>
+        </div>
+      </div>
+
+      {/* Tabbed content */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="p-3">
+          <Tabs defaultValue="prompt" className="w-full">
+            <TabsList className="w-full justify-start">
+              <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
+              <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
+              <TabsTrigger value="model" className="text-xs">模型</TabsTrigger>
+              {isGeneralFlexible && (
+                <TabsTrigger value="runtime" className="text-xs">运行时</TabsTrigger>
+              )}
+              <TabsTrigger value="test" className="text-xs">测试</TabsTrigger>
+            </TabsList>
+
+            {/* Prompt Tab */}
+            <TabsContent value="prompt" className="mt-3">
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-zinc-500">
+                    用途说明
+                  </label>
+                  <textarea
+                    className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                    rows={2}
+                    placeholder="描述此技能的用途..."
+                    value={draft.clinical_intent ?? ""}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "SET_CLINICAL_INTENT",
+                        payload: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <Separator />
+                <PromptEditor
+                  value={draft.prompt_template}
+                  onChange={(val) =>
+                    dispatch({ type: "SET_PROMPT", payload: val })
+                  }
+                  variables={variables}
+                />
+              </div>
+            </TabsContent>
+
+            {/* Fields Tab */}
+            <TabsContent value="fields" className="mt-3">
+              <SchemaEditor
+                fields={draft.input_schema}
+                onChange={(fields) =>
+                  dispatch({ type: "SET_SCHEMA", payload: fields })
+                }
+              />
+            </TabsContent>
+
+            {/* Model Config Tab */}
+            <TabsContent value="model" className="mt-3">
+              <ModelConfigPanel
+                config={draft.model_config}
+                onChange={(config) =>
+                  dispatch({ type: "SET_MODEL_CONFIG", payload: config })
+                }
+              />
+            </TabsContent>
+
+            {/* Runtime Tab (general_flexible only) */}
+            {isGeneralFlexible && (
+              <TabsContent value="runtime" className="mt-3">
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">运行模式</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-zinc-500">
+                        Runtime Mode
+                      </label>
+                      <select
+                        className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                        value={draft.runtime_mode ?? "default"}
+                        onChange={(e) =>
+                          dispatch({
+                            type: "SET_RUNTIME_MODE",
+                            payload: e.target.value as "default" | "deep_agent",
+                          })
+                        }
+                      >
+                        <option value="default">Default（纯 LLM）</option>
+                        <option value="deep_agent">Deep Agent（沙箱执行）</option>
+                      </select>
+                    </div>
+
+                    {draft.runtime_mode === "deep_agent" && (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-zinc-500">
+                          Agent Policy (JSON)
+                        </label>
+                        <textarea
+                          className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                          rows={6}
+                          placeholder='{"sandbox_image": "skill-runtime:latest", ...}'
+                          value={draft.agent_policy_text ?? ""}
+                          onChange={(e) =>
+                            dispatch({
+                              type: "SET_AGENT_POLICY_TEXT",
+                              payload: e.target.value,
+                            })
+                          }
+                          onBlur={(e) => {
+                            try {
+                              const parsed = JSON.parse(e.target.value);
+                              dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                            } catch {
+                              // invalid JSON
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Runtime status */}
+                    {draft.runtime_mode === "deep_agent" && (
+                      <div className="rounded-md border border-zinc-200 p-3 space-y-2">
+                        <div className="text-xs font-medium text-zinc-500">
+                          运行时状态
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-xs px-2 py-0.5 rounded-full ${
+                            versionMeta.runtime_status === "ready"
+                              ? "bg-green-100 text-green-700"
+                              : versionMeta.runtime_status === "failed"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-yellow-100 text-yellow-700"
+                          }`}>
+                            {versionMeta.runtime_status ?? "pending"}
+                          </span>
+                        </div>
+                        {versionMeta.runtime_error_text && (
+                          <pre className="text-xs bg-red-50 text-red-700 p-2 rounded whitespace-pre-wrap">
+                            {versionMeta.runtime_error_text}
+                          </pre>
+                        )}
+                        {versionMeta.runtime_status !== "ready" && (
+                          <button
+                            className="text-xs px-3 py-1.5 rounded bg-[#ae5630] text-white hover:bg-[#ae5630]/90 disabled:opacity-50"
+                            disabled={revalidating}
+                            onClick={handleRevalidate}
+                          >
+                            {revalidating ? "验证中..." : "重新验证运行时"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* File bindings */}
+                    <Separator />
+                    <FileBindingsPanel
+                      skillId={skillId}
+                      showToast={showToast}
+                    />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            )}
+
+            {/* Test Tab */}
+            <TabsContent value="test" className="mt-3">
+              <div className="space-y-4">
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">表单预览</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <FormPreview
+                      fields={draft.input_schema}
+                      values={previewValues}
+                      onChange={setPreviewValues}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">测试运行</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <TestRunner
+                      promptTemplate={draft.prompt_template}
+                      inputs={previewValues}
+                      modelConfig={draft.model_config}
+                      skillId={skillId}
+                      skillVersionId={selectedVersionId}
+                      runtimeMode={draft.runtime_mode ?? "default"}
+                      agentPolicyText={draft.agent_policy_text}
+                      runtimeStatus={versionMeta.runtime_status}
+                      runtimeErrorText={versionMeta.runtime_error_text}
+                      inlineArtifacts
+                    />
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
+    </div>
+  );
+}

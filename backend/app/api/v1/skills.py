@@ -161,6 +161,17 @@ def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest,
     return ok({"version_id": version_id})
 
 
+@router.post("/{skill_id}/versions/save-and-publish")
+def save_and_publish_version(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
+    """Atomic create + publish for InlineSkillEditor."""
+    try:
+        version_id = create_skill_version(conn, skill_id, payload.model_dump())
+        warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存")
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok({"version_id": version_id, "warnings": warnings})
+
+
 @router.post("/{skill_id}/compile")
 def compile_skill_version(skill_id: str, payload: CompileSkillRequest, conn=Depends(get_db)):
     try:

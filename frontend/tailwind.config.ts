@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",          // Only activate dark mode via explicit `class="dark"` on <html>, never auto-detect
   content: ["./src/**/*.{ts,tsx}"],
   corePlugins: {
     preflight: false, // Disable Tailwind base reset — prevents breaking Ant Design

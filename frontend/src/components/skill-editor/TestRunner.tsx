@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,11 +25,47 @@ type TestRunnerProps = {
   agentPolicyText?: string;
   runtimeStatus?: string | null;
   runtimeErrorText?: string | null;
+  /** When true, render artifacts inline instead of side panel */
+  inlineArtifacts?: boolean;
 };
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
 ).replace(/\/$/, "");
+
+// ─── Auto-detect artifact type from output ──────────────────────────
+
+type DetectedArtifact = {
+  code: string;
+  language: string;
+  type: "code" | "html" | "markdown";
+  title: string;
+  /** Original text with the code block stripped (surrounding prose) */
+  strippedText?: string;
+};
+
+function detectArtifact(text: string): DetectedArtifact | null {
+  // 1. Fenced code block — extract and render by language
+  const codeMatch = /```(\w*)\n([\s\S]*?)```/.exec(text);
+  if (codeMatch) {
+    const lang = codeMatch[1].toLowerCase() || "text";
+    const code = codeMatch[2];
+    const type = lang === "html" ? "html" : lang === "markdown" || lang === "md" ? "markdown" : "code";
+    const stripped = text.replace(/```\w*\n[\s\S]*?```/, "").trim();
+    return { code, language: lang, type, title: lang === "html" ? "HTML 预览" : `${lang} 代码`, strippedText: stripped || undefined };
+  }
+
+  // 2. Rich markdown (tables, headings, lists) — render the whole output as markdown artifact
+  const hasTable = /\|.+\|/.test(text) && /\|[-:]+\|/.test(text);
+  const hasHeadings = /^#{1,3}\s+/m.test(text);
+  const hasList = /^[\s]*[-*]\s+/m.test(text);
+  const isMultiline = text.split("\n").length > 3;
+  if (isMultiline && (hasTable || hasHeadings || hasList)) {
+    return { code: text, language: "markdown", type: "markdown", title: "格式化预览" };
+  }
+
+  return null;
+}
 
 // ─── Component ───────────────────────────────────────────────────────
 
@@ -43,6 +79,7 @@ export default function TestRunner({
   agentPolicyText,
   runtimeStatus,
   runtimeErrorText,
+  inlineArtifacts = false,
 }: TestRunnerProps) {
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
@@ -51,6 +88,8 @@ export default function TestRunner({
   const pendingTextRef = useRef("");
   const rafRef = useRef<number | null>(null);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+  const [inlineArtifact, setInlineArtifact] = useState<import("@/components/chat/ArtifactPanel").ArtifactPanelData | null>(null);
+  const [showRendered, setShowRendered] = useState(true);
 
   // Batched text append: accumulate deltas and flush on RAF
   const appendText = useCallback((text: string) => {
@@ -82,6 +121,7 @@ export default function TestRunner({
     setOutput("");
     setError(null);
     setRunning(true);
+    setInlineArtifact(null);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -239,6 +279,25 @@ export default function TestRunner({
     abortRef.current?.abort();
   }, []);
 
+  // Auto-detect artifact from output when streaming finishes
+  const prevRunningRef = useRef(running);
+  useEffect(() => {
+    if (prevRunningRef.current && !running && inlineArtifacts && output && !error) {
+      const detected = detectArtifact(output);
+      if (detected) {
+        setInlineArtifact({
+          id: `test-${Date.now()}`,
+          type: detected.type,
+          code: detected.code,
+          language: detected.language,
+          title: detected.title,
+        });
+        setShowRendered(true);
+      }
+    }
+    prevRunningRef.current = running;
+  }, [running, output, error, inlineArtifacts]);
+
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -279,44 +338,84 @@ export default function TestRunner({
         </div>
       )}
 
-      {/* Output area */}
-      <div className="flex gap-3">
-        <div className={`rounded-lg border border-zinc-200 bg-zinc-50 min-h-[200px] max-h-[400px] overflow-auto ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200`}>
+      {/* Output area — two view modes toggled by 预览/源码 */}
+      <div className="rounded-lg border border-zinc-200 overflow-hidden">
+        {/* Tab bar: only show when output is ready */}
+        {!running && output && !error && inlineArtifacts && (
+          <div className="flex items-center gap-1 px-3 py-1.5 bg-zinc-50 border-b border-zinc-200">
+            <button
+              className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
+                showRendered
+                  ? "bg-white text-zinc-800 shadow-sm border border-zinc-200"
+                  : "text-zinc-400 hover:text-zinc-600"
+              }`}
+              onClick={() => setShowRendered(true)}
+            >
+              预览
+            </button>
+            <button
+              className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
+                !showRendered
+                  ? "bg-white text-zinc-800 shadow-sm border border-zinc-200"
+                  : "text-zinc-400 hover:text-zinc-600"
+              }`}
+              onClick={() => setShowRendered(false)}
+            >
+              源码
+            </button>
+          </div>
+        )}
+
+        {/* Content */}
+        <div className="min-h-[120px] max-h-[500px] overflow-auto bg-white">
           {error ? (
             <div className="p-4 text-sm text-red-600">{error}</div>
           ) : output ? (
             running ? (
-              // Lightweight rendering during streaming
               <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-800">
                 {output}
               </pre>
-            ) : (
-              // Full markdown + code highlight after completion
-              <div className="p-4">
-                <MarkdownRenderer
-                  content={output}
-                  enableArtifactPanel
-                  onOpenArtifact={openArtifact}
+            ) : inlineArtifacts && showRendered ? (
+              /* Rendered preview: markdown / HTML / code */
+              inlineArtifact?.type === "html" ? (
+                <iframe
+                  srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,-apple-system,sans-serif;margin:16px;color:#333;line-height:1.6}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f5f5f5}</style></head><body>${inlineArtifact.code}</body></html>`}
+                  className="w-full min-h-[300px] border-0 bg-white"
+                  sandbox="allow-scripts"
+                  title="预览"
                 />
-              </div>
+              ) : (
+                <div className="p-4">
+                  <MarkdownRenderer
+                    content={output}
+                    enableArtifactPanel
+                    onOpenArtifact={openArtifact}
+                  />
+                </div>
+              )
+            ) : (
+              /* Source view: raw text */
+              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-700">
+                {output}
+              </pre>
             )
           ) : (
-            <div className="p-4 text-sm text-zinc-400 flex items-center justify-center h-[200px]">
+            <div className="p-4 text-sm text-zinc-400 flex items-center justify-center h-[120px]">
               {running ? "正在生成..." : "点击「测试运行」查看 AI 输出"}
             </div>
           )}
         </div>
-
-        {/* Artifact side panel (lg+) */}
-        {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[45%] rounded-lg border border-zinc-200 overflow-hidden">
-            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
-          </div>
-        )}
       </div>
 
-      {/* Artifact dialog (<lg) */}
-      {artifactOpen && !isLargeScreen && artifactData && (
+      {/* Artifact side panel (non-inline mode, lg screens) */}
+      {!inlineArtifacts && artifactOpen && isLargeScreen && artifactData && (
+        <div className="rounded-lg border border-zinc-200 overflow-hidden">
+          <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+        </div>
+      )}
+
+      {/* Artifact dialog (non-inline mode, small screens) */}
+      {!inlineArtifacts && artifactOpen && !isLargeScreen && artifactData && (
         <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
           <DialogContent className="max-w-[95vw] h-[90vh] p-0">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />

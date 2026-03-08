@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useMemo, useCallback } from "react";
+import { Suspense, useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { useChat, type Message } from "@ai-sdk/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +26,59 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
+import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
+
+// ─── Session Storage helpers ───────────────────────────────────────
+
+const SESSION_KEY_TOKEN = "ai_create_session";
+
+type StoredCreateSession = {
+  skillId: string;
+  token: string;
+};
+
+function saveCreateSession(skillId: string, token: string) {
+  try {
+    sessionStorage.setItem(
+      SESSION_KEY_TOKEN,
+      JSON.stringify({ skillId, token } satisfies StoredCreateSession)
+    );
+  } catch { /* SSR / quota */ }
+}
+
+function clearCreateSession() {
+  try {
+    sessionStorage.removeItem(SESSION_KEY_TOKEN);
+  } catch {
+    // ignore
+  }
+}
+
+function loadCreateSession(): StoredCreateSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY_TOKEN);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<StoredCreateSession>;
+    if (
+      typeof parsed.skillId === "string" &&
+      parsed.skillId &&
+      typeof parsed.token === "string" &&
+      parsed.token
+    ) {
+      return {
+        skillId: parsed.skillId,
+        token: parsed.token,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  clearCreateSession();
+  return null;
+}
+
+// ─── Types ──────────────────────────────────────────────────────────
 
 type StudioToolInvocationPayload = {
   toolCallId: string;
@@ -85,11 +138,65 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   });
 }
 
+// ─── Main Page ──────────────────────────────────────────────────────
+
 export default function AICreatePage() {
+  return (
+    <Suspense fallback={<div className="flex items-center justify-center h-full text-zinc-400 text-sm">加载中...</div>}>
+      <AICreatePageInner />
+    </Suspense>
+  );
+}
+
+function AICreatePageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
-  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+
+  // Inline editor state
+  const [skillId, setSkillId] = useState<string | null>(null);
+  const [editorRefreshTrigger, setEditorRefreshTrigger] = useState(0);
+  const processedToolCallIdsRef = useRef<Set<string>>(new Set());
+
+  // Artifact panel — used only before skill creation (after that, editor replaces it)
+  const { artifactData, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+
+  // ─── Restore session on mount ──────────────────────────────────
+
+  useEffect(() => {
+    // Sync skillId from URL. Fresh navigation (no ?skill=) → clean state.
+    // Page refresh with ?skill=xxx → restore editor + token.
+    const urlSkill = searchParams.get("skill");
+    if (urlSkill) {
+      setSkillId(urlSkill);
+      const savedSession = loadCreateSession();
+      if (savedSession?.skillId === urlSkill) {
+        setCreationToken(savedSession.token);
+      }
+    } else {
+      setSkillId(null);
+      setCreationToken(null);
+      clearCreateSession();
+      processedToolCallIdsRef.current.clear();
+    }
+  }, [searchParams]);
+
+  // Sync skillId to URL
+  const updateSkillSession = useCallback(
+    (newSkillId: string, newToken?: string) => {
+      setSkillId(newSkillId);
+      router.replace(`?skill=${newSkillId}`, { scroll: false });
+      if (newToken) {
+        setCreationToken(newToken);
+        saveCreateSession(newSkillId, newToken);
+      }
+    },
+    [router]
+  );
+
+  // ─── useChat ───────────────────────────────────────────────────
 
   const {
     messages,
@@ -124,7 +231,8 @@ export default function AICreatePage() {
     },
   });
 
-  // Extract creation_token from the LATEST create_skill_from_chat result (reverse scan)
+  // ─── Scan tool results for skillId + token + refresh ────────
+
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const msg = messages[i];
@@ -133,20 +241,40 @@ export default function AICreatePage() {
         const part = msg.parts[j];
         if (part.type !== "tool-invocation" || !("toolInvocation" in part)) continue;
         const inv = part.toolInvocation;
-        if (inv.toolName !== "create_skill_from_chat" || inv.state !== "result") continue;
-        try {
-          const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
-          if (result?.ok && result?.creation_token) {
-            setCreationToken((prev) => prev === result.creation_token ? prev : result.creation_token);
-            return;
-          }
-        } catch { /* ignore parse errors */ }
+        if (inv.state !== "result") continue;
+
+        const tcId = inv.toolCallId;
+
+        // create_skill_from_chat → extract skillId + token + trigger refresh
+        if (inv.toolName === "create_skill_from_chat") {
+          try {
+            const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
+            if (result?.ok && result?.skill_id) {
+              if (!processedToolCallIdsRef.current.has(tcId)) {
+                processedToolCallIdsRef.current.add(tcId);
+                updateSkillSession(result.skill_id, result.creation_token);
+                setEditorRefreshTrigger((n) => n + 1);
+              }
+              return; // found latest creation, stop scanning
+            }
+          } catch { /* ignore parse errors */ }
+        }
+
+        // update_skill_prompt → trigger refresh
+        if (inv.toolName === "update_skill_prompt") {
+          try {
+            const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
+            if (result?.ok && !processedToolCallIdsRef.current.has(tcId)) {
+              processedToolCallIdsRef.current.add(tcId);
+              setEditorRefreshTrigger((n) => n + 1);
+            }
+          } catch { /* ignore */ }
+        }
       }
     }
-  }, [messages]);
+  }, [messages, updateSkillSession]);
 
   // Check data parts for error events
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const dataLen = data?.length ?? 0;
   useEffect(() => {
     if (!data || data.length === 0) return;
@@ -160,7 +288,7 @@ export default function AICreatePage() {
         setStreamError((prev) => (prev === msg ? prev : msg));
       }
     }
-  }, [dataLen]);
+  }, [dataLen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-scroll
   useEffect(() => {
@@ -188,10 +316,12 @@ export default function AICreatePage() {
     [wrappedHandleSubmit, input]
   );
 
+  const hasEditor = !!skillId;
+
   return (
     <div className="flex h-full bg-zinc-50">
-      {/* Main content area */}
-      <div className={`flex flex-col ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200 h-full`}>
+      {/* Chat column — always 45% in two-column layout */}
+      <div className="flex flex-col w-[45%] min-w-[360px] h-full">
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white">
           <Link href="/skill-studio">
@@ -217,7 +347,12 @@ export default function AICreatePage() {
           )}
 
           {messages.map((message) => (
-            <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} />
+            <MessageBubble
+              key={message.id}
+              message={message}
+              onOpenArtifact={openArtifact}
+              hasEditor={hasEditor}
+            />
           ))}
 
           {(status === "submitted" || status === "streaming") && messages.length > 0 && !messages[messages.length - 1]?.content && (
@@ -256,6 +391,7 @@ export default function AICreatePage() {
             />
             <Button
               type="submit"
+              variant="outline"
               size="icon"
               disabled={(status === "submitted" || status === "streaming") || !input.trim()}
               className="h-[44px] w-[44px] shrink-0"
@@ -266,15 +402,33 @@ export default function AICreatePage() {
         </div>
       </div>
 
-      {/* Artifact side panel (lg+) */}
-      {artifactOpen && isLargeScreen && artifactData && (
-        <div className="w-[45%] border-l border-zinc-100 overflow-hidden">
-          <ArtifactPanel data={artifactData} onClose={closeArtifact} />
-        </div>
-      )}
+      {/* Right panel — always visible */}
+      <div className="flex-1 border-l border-zinc-200 overflow-hidden">
+        {hasEditor ? (
+          <InlineSkillEditor
+            skillId={skillId}
+            refreshTrigger={editorRefreshTrigger}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center h-full text-center px-8">
+            <div className="text-zinc-300 mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </svg>
+            </div>
+            <p className="text-sm text-zinc-400">
+              通过左侧对话创建技能后，编辑器将在此显示
+            </p>
+            <p className="text-xs text-zinc-300 mt-1">
+              你可以在这里直接编辑 Prompt、调整字段和运行测试
+            </p>
+          </div>
+        )}
+      </div>
 
-      {/* Artifact dialog (<lg) */}
-      {artifactOpen && !isLargeScreen && artifactData && (
+      {/* Artifact dialog — always use dialog mode since right panel is occupied */}
+      {artifactOpen && artifactData && (
         <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
           <DialogContent className="max-w-[95vw] h-[90vh] p-0">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
@@ -287,7 +441,15 @@ export default function AICreatePage() {
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void }) {
+function MessageBubble({
+  message,
+  onOpenArtifact,
+  hasEditor,
+}: {
+  message: Message;
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  hasEditor?: boolean;
+}) {
   const isUser = message.role === "user";
 
   return (
@@ -319,6 +481,7 @@ function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenAr
                     key={i}
                     inv={part.toolInvocation}
                     onOpenArtifact={onOpenArtifact}
+                    hasEditor={hasEditor}
                   />
                 );
               }
@@ -339,6 +502,7 @@ function MessageBubble({ message, onOpenArtifact }: { message: Message; onOpenAr
 function ToolResultCard({
   inv,
   onOpenArtifact,
+  hasEditor,
 }: {
   inv: {
     toolCallId: string;
@@ -348,8 +512,8 @@ function ToolResultCard({
     result?: unknown;
   };
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  hasEditor?: boolean;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
 
@@ -480,6 +644,9 @@ function ToolResultCard({
               </Badge>
             )}
           </div>
+          {hasEditor && (
+            <p className="text-xs text-zinc-500">右侧编辑器已同步最新版本</p>
+          )}
           {warnings.length > 0 && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-700 space-y-1">
               {warnings.map((warning: string, index: number) => (
@@ -513,13 +680,32 @@ function ToolResultCard({
               ))}
             </div>
           )}
-          <Button
-            size="sm"
-            className="h-7 text-xs mt-1"
-            onClick={() => router.push(parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`)}
-          >
-            进入编辑器
-          </Button>
+          {hasEditor ? (
+            <div className="flex items-center gap-2 text-xs text-zinc-500">
+              <span>右侧编辑器已就绪</span>
+              <span>·</span>
+              <a
+                href={parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-zinc-600 hover:text-zinc-800 underline"
+              >
+                新标签页打开完整编辑器
+              </a>
+            </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs mt-1"
+              onClick={() => window.open(
+                parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`,
+                "_blank"
+              )}
+            >
+              进入编辑器
+            </Button>
+          )}
         </div>
       )}
     </div>

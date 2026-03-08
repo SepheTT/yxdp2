@@ -404,7 +404,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           {selectedVersion.runtime_mode === "deep_agent" &&
                             selectedVersion.runtime_status !== "ready" && (
                               <button
-                                className="text-xs px-3 py-1.5 rounded bg-zinc-800 text-white hover:bg-zinc-700 disabled:opacity-50"
+                                className="text-xs px-3 py-1.5 rounded bg-[#ae5630] text-white hover:bg-[#ae5630]/90 disabled:opacity-50"
                                 disabled={revalidating}
                                 onClick={handleRevalidate}
                               >

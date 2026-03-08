@@ -723,6 +723,16 @@ export async function createSkillVersion(skillId: string, payload: CreateSkillVe
   });
 }
 
+export async function saveAndPublishVersion(
+  skillId: string,
+  payload: CreateSkillVersionPayload
+): Promise<{ version_id: string; warnings?: string[] }> {
+  return requestJson<{ version_id: string; warnings?: string[] }>(
+    `/skills/${skillId}/versions/save-and-publish`,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+}
+
 export async function compileSkillVersion(
   skillId: string,
   versionId: string
