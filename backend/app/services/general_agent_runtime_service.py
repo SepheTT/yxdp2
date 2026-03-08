@@ -230,27 +230,34 @@ def run_deep_agent(
             # Simple agent loop: LLM decides actions, sandbox executes
             from app.services.general_task_service import call_llm_raw
 
-            messages = [
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": user_input},
-            ]
+            llm_call_count = 0
 
             for step_idx in range(max_steps):
                 step_start = time.monotonic()
 
                 # Call LLM for next action
-                llm_kwargs = {}
+                llm_kwargs = {"max_tokens": 8000}  # default for deep_agent
                 if llm_config:
                     llm_kwargs = {
                         "model": llm_config.get("model", "") or "",
                         "temperature": llm_config.get("temperature"),
-                        "max_tokens": llm_config.get("max_tokens"),
+                        "max_tokens": llm_config.get("max_tokens") or 8000,
                     }
-                llm_response = call_llm_raw(
-                    instructions if step_idx == 0 else "继续执行。如果已完成，请输出最终结果。",
-                    user_input if step_idx == 0 else f"上一步结果:\n{output_text[-16000:]}",
-                    **llm_kwargs,
-                )
+
+                if step_idx == 0:
+                    llm_system = instructions
+                    llm_user = user_input
+                else:
+                    llm_system = instructions  # preserve full instructions
+                    llm_user = (
+                        f"用户原始请求: {user_input}\n\n"
+                        f"上一步执行结果:\n{output_text[-12000:]}\n\n"
+                        f"请基于以上真实执行结果继续。如果任务已完成，直接输出最终结果。"
+                        f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                    )
+
+                llm_response = call_llm_raw(llm_system, llm_user, **llm_kwargs)
+                llm_call_count += 1
 
                 # Check if LLM wants to execute code
                 code_block = _extract_code_block(llm_response)
@@ -305,7 +312,7 @@ def run_deep_agent(
 
     trace = {
         "steps": trace_steps,
-        "total_llm_calls": len(trace_steps) + 1,  # +1 for final response
+        "total_llm_calls": llm_call_count,
         "total_duration_ms": total_duration_ms,
     }
 

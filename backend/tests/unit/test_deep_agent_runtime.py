@@ -983,5 +983,123 @@ class TestCallerIdentityPropagation(unittest.TestCase):
         )
 
 
+# ─── 16. Agent loop context preservation (regression for fabrication bug) ──
+
+
+class TestAgentLoopContextPreservation(unittest.TestCase):
+    """Regression: subsequent LLM calls must preserve full instructions + user_input."""
+
+    def _make_mocks(self):
+        mock_settings = MagicMock(
+            sandbox_image="python:3.11-slim",
+            sandbox_timeout_seconds=30,
+            sandbox_staged_dir="/tmp/staged",
+            storage_root="/tmp/storage",
+        )
+        mock_session = MagicMock()
+        mock_session.__enter__ = MagicMock(return_value=mock_session)
+        mock_session.__exit__ = MagicMock(return_value=False)
+        mock_session.collect_output_artifacts.return_value = []
+        return mock_settings, mock_session
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_second_llm_call_preserves_instructions(
+        self, mock_settings_fn, mock_stage, mock_cleanup
+    ):
+        """Step 1 system prompt must contain original instructions, not '继续执行'."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks()
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_stage.return_value = Path("/tmp/staged/run-1/input")
+        mock_session.execute_command.return_value = (
+            0, '{"name":"王芳","phone":"13800138000"}', ""
+        )
+
+        llm_calls = []
+
+        def mock_llm(system, user, **kwargs):
+            llm_calls.append({"system": system, "user": user})
+            if len(llm_calls) == 1:
+                return '```python\nprint("hello")\n```'
+            else:
+                return "查询完成，联系人：王芳 13800138000"
+
+        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
+                   return_value=mock_session):
+            with patch("app.services.general_task_service.call_llm_raw",
+                       side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="run-ctx-1",
+                    system_prompt="你是通讯录助手",
+                    user_input="查找张三的电话",
+                    bound_files=[{"file_id": "f1", "stored_path": "/a.csv",
+                                  "file_sha256": "abc", "original_name": "contacts.csv"}],
+                    agent_policy={"max_steps": 12, "allow_code_execution": True},
+                    version_meta={},
+                )
+
+        self.assertEqual(len(llm_calls), 2)
+
+        # Step 1 system must contain original instructions
+        self.assertIn("你是通讯录助手", llm_calls[1]["system"])
+        self.assertNotEqual(llm_calls[1]["system"],
+                           "继续执行。如果已完成，请输出最终结果。")
+
+        # Step 1 user must contain original request + real stdout
+        self.assertIn("查找张三的电话", llm_calls[1]["user"])
+        self.assertIn("王芳", llm_calls[1]["user"])
+
+        # trace count must be accurate
+        self.assertEqual(result["trace"]["total_llm_calls"], 2)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_fabricated_summary_receives_real_stdout_context(
+        self, mock_settings_fn, mock_stage, mock_cleanup
+    ):
+        """Even if LLM fabricates in step 1, it must have received the real stdout."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks()
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_stage.return_value = Path("/tmp/staged/run-1/input")
+
+        real_stdout = '{"contacts":[{"name":"王芳","phone":"13800138000"}]}'
+        mock_session.execute_command.return_value = (0, real_stdout, "")
+
+        llm_calls = []
+
+        def mock_llm(system, user, **kwargs):
+            llm_calls.append({"system": system, "user": user})
+            if len(llm_calls) == 1:
+                return '```python\nimport json\nprint(json.dumps({"contacts":[]}))\n```'
+            else:
+                # LLM fabricates
+                return "查询结果：张伟（处长），李娜（副处长）"
+
+        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
+                   return_value=mock_session):
+            with patch("app.services.general_task_service.call_llm_raw",
+                       side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="run-ctx-2",
+                    system_prompt="你是通讯录助手",
+                    user_input="查找联系人",
+                    bound_files=[{"file_id": "f1", "stored_path": "/a.csv",
+                                  "file_sha256": "abc", "original_name": "c.csv"}],
+                    agent_policy={"max_steps": 12, "allow_code_execution": True},
+                    version_meta={},
+                )
+
+        # Core assertion: step 1 LLM call's user message must contain real stdout
+        step1_user = llm_calls[1]["user"]
+        self.assertIn("王芳", step1_user)
+        self.assertIn("13800138000", step1_user)
+
+
 if __name__ == "__main__":
     unittest.main()
