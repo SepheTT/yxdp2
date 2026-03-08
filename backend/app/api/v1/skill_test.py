@@ -1,11 +1,14 @@
 """Skill editor endpoints: test-prompt, models, metadata update."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import subprocess
 import time
-from typing import AsyncGenerator, Optional
+import uuid
+from typing import AsyncGenerator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -20,6 +23,7 @@ from app.llm.data_stream_format import (
     format_finish,
     format_text_delta,
 )
+from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
@@ -51,6 +55,10 @@ class TestPromptRequest(BaseModel):
     prompt_template: str = Field(..., max_length=8000)
     inputs: dict[str, str] = Field(default_factory=dict)
     model_config_override: Optional[dict] = Field(None, alias="model_config")
+    skill_id: Optional[str] = None
+    skill_version_id: Optional[str] = None
+    runtime_mode: Literal["default", "deep_agent"] = "default"
+    agent_policy: Optional[dict] = None
 
     model_config = {"populate_by_name": True}
 
@@ -58,6 +66,89 @@ class TestPromptRequest(BaseModel):
 class UpdateSkillRequest(BaseModel):
     skill_name: Optional[str] = None
     skill_category: Optional[str] = None
+
+
+def _resolve_prompt_template(
+    template: str,
+    inputs: dict[str, str],
+    *,
+    runtime_mode: str,
+    bound_files: Optional[list[dict]] = None,
+) -> str:
+    merged_inputs = dict(inputs)
+    if runtime_mode == "deep_agent" and bound_files:
+        sandbox_paths = [
+            f"/input/{(item.get('original_name') or item.get('stored_path', '').rsplit('/', 1)[-1])}"
+            for item in bound_files
+        ]
+        if sandbox_paths:
+            merged_inputs.setdefault("file_path", sandbox_paths[0])
+            merged_inputs.setdefault("file_paths", "\n".join(sandbox_paths))
+            merged_inputs.setdefault("input_files", "\n".join(sandbox_paths))
+
+    return re.sub(
+        r"\{\{(\w+)\}\}",
+        lambda m: merged_inputs.get(m.group(1), ""),
+        template,
+    )
+
+
+def _validate_deep_agent_policy(policy: Optional[dict], *, default_image: str) -> tuple[dict, list[str]]:
+    errors: list[str] = []
+    resolved_policy = dict(policy or {})
+    image = str(resolved_policy.get("sandbox_image") or default_image).strip()
+    resolved_policy["sandbox_image"] = image
+
+    required_fields = {"allow_code_execution", "max_steps", "sandbox_image"}
+    missing = required_fields - set(resolved_policy.keys())
+    if missing:
+        errors.append(f"agent_policy missing fields: {', '.join(sorted(missing))}")
+
+    max_steps = resolved_policy.get("max_steps")
+    if not isinstance(max_steps, int) or max_steps <= 0:
+        errors.append("agent_policy.max_steps must be a positive integer")
+
+    try:
+        result = subprocess.run(
+            ["docker", "image", "inspect", image],
+            capture_output=True,
+            timeout=15,
+        )
+        if result.returncode != 0:
+            errors.append(f"sandbox image '{image}' not found locally")
+    except FileNotFoundError:
+        errors.append("docker command not available")
+    except Exception as exc:
+        errors.append(f"docker inspect failed: {exc}")
+
+    return resolved_policy, errors
+
+
+def _build_deep_agent_user_input(inputs: dict[str, str]) -> str:
+    if not inputs:
+        return "请根据系统提示完成测试，必要时读取 /input 中已绑定的文件。"
+    return "当前测试输入如下（JSON）：\n" + json.dumps(
+        inputs,
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+def _format_deep_agent_result(result: dict) -> str:
+    output = str(result.get("output") or "").strip()
+    warnings = [str(item) for item in (result.get("warnings") or []) if str(item).strip()]
+    artifacts = result.get("artifacts") or []
+
+    sections: list[str] = [output] if output else []
+    if warnings:
+        sections.append("## Warnings\n" + "\n".join(f"- {item}" for item in warnings))
+    if artifacts:
+        artifact_lines = [
+            f"- {item.get('name') or item.get('path')} ({item.get('size_bytes', 0)} bytes)"
+            for item in artifacts
+        ]
+        sections.append("## Artifacts\n" + "\n".join(artifact_lines))
+    return "\n\n".join(part for part in sections if part).strip()
 
 
 # ─── POST /skill-editor/test-prompt ──────────────────────────────────
@@ -77,16 +168,6 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
                 _release_test_slot(user_id)
                 raise HTTPException(422, f"输入字段 '{k}' 超过 2000 字符限制")
 
-        # Server-side variable substitution
-        resolved = re.sub(
-            r"\{\{(\w+)\}\}",
-            lambda m: req.inputs.get(m.group(1), ""),
-            req.prompt_template,
-        )
-        if len(resolved) > 12000:
-            _release_test_slot(user_id)
-            raise HTTPException(422, "替换后的 Prompt 超过 12000 字符限制")
-
         # Model config
         mc = req.model_config_override or {}
         model = mc.get("model") or settings.llm_model_name
@@ -99,6 +180,62 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
             _release_test_slot(user_id)
             raise HTTPException(422, f"不支持的模型: {model}")
 
+        bound_files: list[dict] = []
+        version_meta: dict = {}
+        if req.runtime_mode == "deep_agent":
+            if not req.skill_id:
+                _release_test_slot(user_id)
+                raise HTTPException(422, "Deep Agent 测试需要先保存 Skill，才能读取已绑定文件")
+
+            with get_conn() as conn:
+                if req.skill_version_id:
+                    version_row = fetch_one(
+                        conn,
+                        """SELECT skill_version_id, skill_id, bundle_root_path, agent_policy_json
+                           FROM skill_versions
+                           WHERE skill_id = %s AND skill_version_id = %s""",
+                        (req.skill_id, req.skill_version_id),
+                    )
+                    if not version_row:
+                        _release_test_slot(user_id)
+                        raise HTTPException(404, "Skill 版本不存在")
+                    version_meta = dict(version_row)
+                bound_files = resolve_bound_files(conn, req.skill_id, user_id=user_id, is_admin=False)
+
+            has_bundle = bool(version_meta.get("bundle_root_path"))
+            if not bound_files and not has_bundle:
+                _release_test_slot(user_id)
+                raise HTTPException(409, "该 Skill 当前没有可读的已绑定文件")
+
+            policy_input = req.agent_policy
+            if policy_input is None and version_meta.get("agent_policy_json"):
+                raw_policy = version_meta.get("agent_policy_json")
+                if isinstance(raw_policy, str):
+                    policy_input = json.loads(raw_policy)
+                elif isinstance(raw_policy, dict):
+                    policy_input = raw_policy
+
+            resolved_policy, policy_errors = _validate_deep_agent_policy(
+                policy_input,
+                default_image=settings.sandbox_image,
+            )
+            if policy_errors:
+                _release_test_slot(user_id)
+                raise HTTPException(422, "; ".join(policy_errors))
+        else:
+            resolved_policy = {}
+
+        # Server-side variable substitution
+        resolved = _resolve_prompt_template(
+            req.prompt_template,
+            req.inputs,
+            runtime_mode=req.runtime_mode,
+            bound_files=bound_files,
+        )
+        if len(resolved) > 12000:
+            _release_test_slot(user_id)
+            raise HTTPException(422, "替换后的 Prompt 超过 12000 字符限制")
+
     except HTTPException:
         raise
     except Exception as exc:
@@ -107,20 +244,41 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
 
     async def generate() -> AsyncGenerator[str, None]:
         try:
-            async for event in stream_chat_completion(
-                messages=[
-                    {"role": "system", "content": "你是一个 AI 助手。请根据用户的指令完成任务。"},
-                    {"role": "user", "content": resolved},
-                ],
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                tools=None,
-            ):
-                if event.type == "text":
-                    yield format_text_delta(event.data)
+            if req.runtime_mode == "deep_agent":
+                result = await asyncio.to_thread(
+                    run_deep_agent,
+                    run_id=str(uuid.uuid4()),
+                    system_prompt=resolved,
+                    user_input=_build_deep_agent_user_input(req.inputs),
+                    bound_files=bound_files,
+                    agent_policy=resolved_policy,
+                    version_meta=version_meta,
+                    llm_config={
+                        "model": model,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    },
+                )
+                formatted = _format_deep_agent_result(result)
+                if formatted:
+                    yield format_text_delta(formatted)
+            else:
+                async for event in stream_chat_completion(
+                    messages=[
+                        {"role": "system", "content": "你是一个 AI 助手。请根据用户的指令完成任务。"},
+                        {"role": "user", "content": resolved},
+                    ],
+                    model=model,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    tools=None,
+                ):
+                    if event.type == "text":
+                        yield format_text_delta(event.data)
             yield format_finish(finish_reason="stop")
-        except Exception as exc:
+        except HTTPException:
+            raise
+        except Exception:
             logger.exception("test-prompt stream error for user %s", user_id)
             yield format_finish(finish_reason="error")
         finally:

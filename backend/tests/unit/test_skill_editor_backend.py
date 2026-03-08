@@ -231,6 +231,24 @@ class TestTemplateSubstitution(unittest.TestCase):
         self.assertEqual(result, "plain text")
 
 
+class TestDeepAgentTemplateResolution(unittest.TestCase):
+    def test_auto_injects_bound_file_path_for_deep_agent(self):
+        from app.api.v1.skill_test import _resolve_prompt_template
+
+        resolved = _resolve_prompt_template(
+            "读取 {{file_path}} 并查询 {{query_content}}",
+            {"query_content": "张三"},
+            runtime_mode="deep_agent",
+            bound_files=[{
+                "file_id": "f1",
+                "stored_path": "/tmp/abc.csv",
+                "original_name": "contacts.csv",
+            }],
+        )
+        self.assertIn("/input/contacts.csv", resolved)
+        self.assertIn("张三", resolved)
+
+
 # ─── api_list_models endpoint test ───────────────────────────────────
 
 class TestApiListModels(unittest.TestCase):
@@ -354,6 +372,156 @@ class TestApiUpdateSkill(unittest.TestCase):
             headers={"X-User-Id": "testuser"},
         )
         self.assertEqual(resp.status_code, 422)
+
+
+class TestApiTestPromptDeepAgent(unittest.TestCase):
+    def _make_client(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.api.v1.skill_test import router
+
+        app = FastAPI()
+        app.include_router(router)
+        return TestClient(app, raise_server_exceptions=False)
+
+    @patch("app.api.deps.get_settings")
+    def test_deep_agent_requires_skill_id(self, mock_deps_settings):
+        mock_deps_settings.return_value.auth_debug_mode = True
+        mock_deps_settings.return_value.auth_user_tokens = ""
+
+        client = self._make_client()
+        resp = client.post(
+            "/skill-editor/test-prompt",
+            json={
+                "prompt_template": "读取 {{file_path}}",
+                "inputs": {},
+                "runtime_mode": "deep_agent",
+                "agent_policy": {
+                    "sandbox_image": "python:3.11-slim",
+                    "allow_code_execution": True,
+                    "max_steps": 8,
+                },
+            },
+            headers={"X-User-Id": "testuser"},
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("先保存 Skill", resp.text)
+
+    @patch("app.api.v1.skill_test.run_deep_agent")
+    @patch("app.api.v1.skill_test.resolve_bound_files")
+    @patch("app.api.v1.skill_test.subprocess.run")
+    @patch("app.api.v1.skill_test.get_conn")
+    @patch("app.api.v1.skill_test.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_deep_agent_uses_bound_files_in_runtime_test(
+        self,
+        mock_deps_settings,
+        mock_settings,
+        mock_get_conn,
+        mock_subprocess,
+        mock_resolve,
+        mock_run,
+    ):
+        mock_deps_settings.return_value.auth_debug_mode = True
+        mock_deps_settings.return_value.auth_user_tokens = ""
+
+        settings = MagicMock()
+        settings.llm_model_name = "model-a"
+        settings.llm_temperature = 0.1
+        settings.llm_max_tokens = 2500
+        settings.chat_available_models = "model-a,model-b"
+        settings.sandbox_image = "python:3.11-slim"
+        mock_settings.return_value = settings
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=MagicMock())
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+        mock_resolve.return_value = [{
+            "file_id": "f1",
+            "stored_path": "/tmp/f1.csv",
+            "file_sha256": "abc",
+            "original_name": "contacts.csv",
+        }]
+        mock_run.return_value = {
+            "output": "找到联系人",
+            "warnings": ["仅返回前 1 条"],
+            "artifacts": [{"name": "result.csv", "path": "result.csv", "size_bytes": 12}],
+        }
+
+        client = self._make_client()
+        resp = client.post(
+            "/skill-editor/test-prompt",
+            json={
+                "prompt_template": "读取 {{file_path}} 并搜索 {{query_content}}",
+                "inputs": {"query_content": "张三"},
+                "runtime_mode": "deep_agent",
+                "skill_id": "s1",
+                "agent_policy": {
+                    "sandbox_image": "python:3.11-slim",
+                    "allow_code_execution": True,
+                    "max_steps": 8,
+                },
+                "model_config": {
+                    "model": "model-b",
+                    "temperature": 0.2,
+                    "max_tokens": 1024,
+                },
+            },
+            headers={"X-User-Id": "testuser"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Warnings", resp.text)
+        self.assertIn("Artifacts", resp.text)
+        self.assertIn("result.csv", resp.text)
+
+        kwargs = mock_run.call_args.kwargs
+        self.assertEqual(kwargs["system_prompt"], "读取 /input/contacts.csv 并搜索 张三")
+        self.assertEqual(kwargs["bound_files"][0]["original_name"], "contacts.csv")
+        self.assertEqual(kwargs["llm_config"]["model"], "model-b")
+
+    @patch("app.api.v1.skill_test.resolve_bound_files", return_value=[])
+    @patch("app.api.v1.skill_test.get_conn")
+    @patch("app.api.v1.skill_test.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_deep_agent_without_bound_files_returns_conflict(
+        self,
+        mock_deps_settings,
+        mock_settings,
+        mock_get_conn,
+        _mock_resolve,
+    ):
+        mock_deps_settings.return_value.auth_debug_mode = True
+        mock_deps_settings.return_value.auth_user_tokens = ""
+
+        settings = MagicMock()
+        settings.llm_model_name = "model-a"
+        settings.llm_temperature = 0.1
+        settings.llm_max_tokens = 2500
+        settings.chat_available_models = "model-a"
+        settings.sandbox_image = "python:3.11-slim"
+        mock_settings.return_value = settings
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=MagicMock())
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+
+        client = self._make_client()
+        resp = client.post(
+            "/skill-editor/test-prompt",
+            json={
+                "prompt_template": "test",
+                "inputs": {},
+                "runtime_mode": "deep_agent",
+                "skill_id": "s1",
+                "agent_policy": {
+                    "sandbox_image": "python:3.11-slim",
+                    "allow_code_execution": True,
+                    "max_steps": 8,
+                },
+            },
+            headers={"X-User-Id": "testuser"},
+        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("已绑定文件", resp.text)
 
 
 # ─── Rate limiter tests ──────────────────────────────────────────────

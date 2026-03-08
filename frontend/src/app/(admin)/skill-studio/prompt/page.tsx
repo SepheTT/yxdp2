@@ -273,6 +273,8 @@ export default function PromptNewPage() {
                   promptTemplate={draft.prompt_template}
                   inputs={previewValues}
                   modelConfig={draft.model_config}
+                  runtimeMode={draft.runtime_mode ?? "default"}
+                  agentPolicyText={draft.agent_policy_text}
                 />
               </CardContent>
             </Card>

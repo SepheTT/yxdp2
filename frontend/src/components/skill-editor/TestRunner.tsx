@@ -19,6 +19,12 @@ type TestRunnerProps = {
   promptTemplate: string;
   inputs: Record<string, string>;
   modelConfig: ModelConfig;
+  skillId?: string;
+  skillVersionId?: string;
+  runtimeMode?: "default" | "deep_agent";
+  agentPolicyText?: string;
+  runtimeStatus?: string | null;
+  runtimeErrorText?: string | null;
 };
 
 const API_BASE = (
@@ -31,6 +37,12 @@ export default function TestRunner({
   promptTemplate,
   inputs,
   modelConfig,
+  skillId,
+  skillVersionId,
+  runtimeMode = "default",
+  agentPolicyText,
+  runtimeStatus,
+  runtimeErrorText,
 }: TestRunnerProps) {
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
@@ -83,6 +95,23 @@ export default function TestRunner({
       const uid = getUserId();
       if (uid) headers["X-User-Id"] = uid;
 
+      if (runtimeMode === "deep_agent" && !skillId) {
+        setError("Deep Agent 测试需要先保存 Skill，再绑定资料文件。");
+        setRunning(false);
+        return;
+      }
+
+      let agentPolicy: Record<string, unknown> | undefined;
+      if (runtimeMode === "deep_agent" && agentPolicyText?.trim()) {
+        try {
+          agentPolicy = JSON.parse(agentPolicyText);
+        } catch {
+          setError("Agent Policy JSON 格式无效，请先修正后再测试。");
+          setRunning(false);
+          return;
+        }
+      }
+
       const response = await fetch(`${API_BASE}/skill-editor/test-prompt`, {
         method: "POST",
         headers,
@@ -90,6 +119,10 @@ export default function TestRunner({
           prompt_template: promptTemplate,
           inputs,
           model_config: modelConfig,
+          skill_id: skillId,
+          skill_version_id: skillVersionId,
+          runtime_mode: runtimeMode,
+          agent_policy: agentPolicy,
         }),
         signal: controller.signal,
       });
@@ -190,7 +223,17 @@ export default function TestRunner({
       setRunning(false);
       abortRef.current = null;
     }
-  }, [promptTemplate, inputs, modelConfig, appendText, flushPending]);
+  }, [
+    promptTemplate,
+    inputs,
+    modelConfig,
+    skillId,
+    skillVersionId,
+    runtimeMode,
+    agentPolicyText,
+    appendText,
+    flushPending,
+  ]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
@@ -212,7 +255,7 @@ export default function TestRunner({
           <Button
             size="sm"
             onClick={run}
-            disabled={!promptTemplate.trim()}
+            disabled={!promptTemplate.trim() || (runtimeMode === "deep_agent" && !skillId)}
           >
             <Play className="h-3.5 w-3.5 mr-1.5" />
             测试运行
@@ -222,6 +265,19 @@ export default function TestRunner({
           <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
         )}
       </div>
+
+      {runtimeMode === "deep_agent" && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 space-y-1">
+          <div>Deep Agent 测试会自动把当前 Skill 已绑定的文件挂载到 `/input`。</div>
+          <div>Prompt 不应再要求用户提供宿主机文件路径；如需路径，请读取 `/input` 中的文件。</div>
+          {!skillId && (
+            <div className="text-red-700">当前是未保存的新 Skill，Deep Agent 测试不可用。</div>
+          )}
+          {runtimeStatus === "failed" && runtimeErrorText && (
+            <div className="text-red-700">当前版本运行时未就绪：{runtimeErrorText}</div>
+          )}
+        </div>
+      )}
 
       {/* Output area */}
       <div className="flex gap-3">
