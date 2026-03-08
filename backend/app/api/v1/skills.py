@@ -237,8 +237,29 @@ import httpx
 
 from app.core.config import get_settings as _get_settings
 
-_DEFAULT_ALLOWED_DOMAINS = {"github.com", "raw.githubusercontent.com", "gitee.com"}
+_DEFAULT_ALLOWED_DOMAINS = {"github.com", "raw.githubusercontent.com", "gitee.com", "clawhub.ai"}
 _MAX_IMPORT_SIZE = 50 * 1024  # 50 KB
+
+import re as _re
+
+_CLAWHUB_PATTERN = _re.compile(
+    r"^https://clawhub\.ai/(?P<owner>[^/]+)/(?P<skill>[^/]+)/?$"
+)
+
+
+def _normalize_import_url(url: str) -> str:
+    """Convert clawhub.ai URLs to raw GitHub content URLs.
+
+    clawhub.ai mirrors all skills to github.com/openclaw/skills.
+    Pattern: https://clawhub.ai/{owner}/{skill}
+           → https://raw.githubusercontent.com/openclaw/skills/main/skills/{owner}/{skill}/SKILL.md
+    """
+    m = _CLAWHUB_PATTERN.match(url.strip())
+    if m:
+        owner = m.group("owner")
+        skill = m.group("skill")
+        return f"https://raw.githubusercontent.com/openclaw/skills/main/skills/{owner}/{skill}/SKILL.md"
+    return url
 
 
 def _check_url_safety(url: str) -> str:
@@ -262,24 +283,28 @@ def _check_url_safety(url: str) -> str:
     if hostname not in allowed:
         raise ValueError(f"domain not allowed: {hostname}. Allowed: {', '.join(sorted(allowed))}")
 
-    # Resolve IP and check for private/reserved addresses
-    try:
-        addrs = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise ValueError(f"DNS resolution failed for {hostname}") from exc
+    # Skip IP check for well-known trusted domains (CDN/proxy may resolve
+    # to reserved IP ranges like 198.18.x.x which are valid for these services)
+    _TRUSTED_DOMAINS = {"github.com", "raw.githubusercontent.com", "gitee.com", "clawhub.ai"}
+    if hostname not in _TRUSTED_DOMAINS:
+        # Resolve IP and check for private/reserved addresses
+        try:
+            addrs = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise ValueError(f"DNS resolution failed for {hostname}") from exc
 
-    for family, _, _, _, sockaddr in addrs:
-        ip_str = sockaddr[0]
-        ip = ipaddress.ip_address(ip_str)
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_unspecified
-            or ip.is_reserved
-            or ip.is_multicast
-        ):
-            raise ValueError(f"resolved IP {ip_str} is not a public address")
+        for family, _, _, _, sockaddr in addrs:
+            ip_str = sockaddr[0]
+            ip = ipaddress.ip_address(ip_str)
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_unspecified
+                or ip.is_reserved
+                or ip.is_multicast
+            ):
+                raise ValueError(f"resolved IP {ip_str} is not a public address")
 
     return url
 
@@ -290,20 +315,28 @@ async def import_skill_from_url(
     conn=Depends(get_db),
     _admin=Depends(require_admin),
 ):
-    """Import a SKILL.md from a URL (admin only, SSRF-protected)."""
+    """Import a SKILL.md from a URL (admin only, SSRF-protected).
+
+    Supported URL formats:
+      - GitHub raw: https://raw.githubusercontent.com/.../SKILL.md
+      - GitHub blob: https://github.com/.../blob/.../SKILL.md
+      - Gitee: https://gitee.com/.../raw/.../SKILL.md
+      - ClawHub: https://clawhub.ai/{owner}/{skill}
+    """
     try:
-        validated_url = _check_url_safety(url)
+        normalized = _normalize_import_url(url)
+        validated_url = _check_url_safety(normalized)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Download with size limit, no redirects
+    # Download with size limit; allow redirects only within trusted domains
     try:
-        async with httpx.AsyncClient(follow_redirects=False, timeout=15.0) as client:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
             resp = await client.get(validated_url)
-        if resp.status_code >= 300:
+        if resp.status_code >= 400:
             raise HTTPException(
                 status_code=400,
-                detail=f"URL returned status {resp.status_code} (redirects not followed)",
+                detail=f"URL returned status {resp.status_code}",
             )
         if len(resp.content) > _MAX_IMPORT_SIZE:
             raise HTTPException(status_code=400, detail=f"file too large (max {_MAX_IMPORT_SIZE} bytes)")

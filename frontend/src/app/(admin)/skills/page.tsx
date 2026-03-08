@@ -227,7 +227,7 @@ export default function SkillsPage(): JSX.Element {
               rules={[{ required: true, message: "请输入 URL" }]}
               style={{ flex: 1, minWidth: 400 }}
             >
-              <Input placeholder="https://raw.githubusercontent.com/.../SKILL.md" />
+              <Input placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL" />
             </Form.Item>
             <Form.Item>
               <Button type="primary" htmlType="submit" loading={importingUrl}>
@@ -236,7 +236,7 @@ export default function SkillsPage(): JSX.Element {
             </Form.Item>
           </Form>
           <div style={{ marginTop: 8, color: "#888", fontSize: 12 }}>
-            支持 GitHub / Gitee 等公开仓库的 SKILL.md 文件地址（需 HTTPS，仅限管理员）
+            支持 ClawHub（clawhub.ai/owner/skill）、GitHub、Gitee 等公开仓库的 SKILL.md 地址（需 HTTPS，仅限管理员）
           </div>
         </Card>
 

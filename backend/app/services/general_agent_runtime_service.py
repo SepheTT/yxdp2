@@ -218,12 +218,13 @@ def run_deep_agent(
             instructions = (
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
-                f"## 规则\n"
-                f"- 只能读取 /input 中的文件（只读）\n"
+                f"## 沙箱环境\n"
+                f"- 已预装：Python 3.11 标准库、duckdb（SQL 查询 CSV/Parquet）、openpyxl（读写 Excel）\n"
+                f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
-                f"- 工作目录为 /work\n"
-                f"- 结果文件写到 /output\n"
-                f"- 不能联网，不能安装依赖\n"
+                f"- /work — 工作目录\n"
+                f"- /output — 结果文件写到此处\n"
+                f"- 不能联网，不能额外安装包\n"
                 f"- 最多 {max_steps} 步\n"
             )
 

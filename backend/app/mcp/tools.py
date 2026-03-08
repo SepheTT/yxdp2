@@ -1,4 +1,4 @@
-"""MCP tool definitions — 7 tools with unified precheck + audit wrapper."""
+"""MCP tool definitions — 9 tools with unified precheck + audit wrapper."""
 from __future__ import annotations
 
 import contextvars
@@ -405,16 +405,56 @@ def register_tools(mcp: FastMCP) -> None:
 
         return list_skills(conn)
 
-    @mcp.tool(name="run_general_task", description="Run a general task (auto-match or explicit skill)")
+    @mcp.tool(
+        name="run_general_task",
+        description="Run a general task. Specify skill by skill_id or skill_name (fuzzy match). "
+                    "If neither is given, auto-matches based on input_text.",
+    )
     @mcp_tool_wrapper("run_general_task")
     def run_general_task(
         conn, identity: McpIdentity,
         input_text: str,
         skill_id: str | None = None,
+        skill_name: str | None = None,
         input_files: list[str] | None = None,
         options: dict | None = None,
     ) -> dict:
+        from app.core.database import fetch_one
         from app.services.general_task_service import create_general_task
+
+        # Also extract skill_name from options (nanobot may pass it there)
+        if not skill_id and not skill_name and options:
+            opts = options if isinstance(options, dict) else {}
+            if isinstance(options, str):
+                try:
+                    import json as _json
+                    opts = _json.loads(options)
+                except (ValueError, TypeError):
+                    opts = {}
+            skill_name = opts.get("skill_name") or skill_name
+
+        # Resolve skill_name → skill_id if skill_id not provided
+        if not skill_id and skill_name:
+            escaped = skill_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            user_id = identity.platform_user_id or identity.im_user_id or "system"
+            row = fetch_one(conn, """
+                SELECT s.skill_id FROM skills s
+                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                WHERE s.execution_profile = 'general_flexible'
+                  AND s.status = 'published'
+                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND s.skill_name ILIKE %s ESCAPE '\\'
+                ORDER BY
+                  CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
+                       WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
+                       ELSE 2 END,
+                  s.updated_at DESC
+                LIMIT 1
+            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+            if row:
+                skill_id = row["skill_id"]
+            else:
+                raise McpToolError("error", "SKILL_NOT_FOUND", f"No skill matching name: {skill_name}")
 
         payload = {
             "input_text": input_text,
@@ -432,6 +472,28 @@ def register_tools(mcp: FastMCP) -> None:
             )
         except ValueError as e:
             raise _map_service_error(e)
+
+    @mcp.tool(
+        name="get_general_task_status",
+        description="Get the status and result of a general task run. "
+                    "Use this after run_general_task to check progress or retrieve output.",
+    )
+    @mcp_tool_wrapper("get_general_task_status")
+    def get_general_task_status(conn, identity: McpIdentity, run_id: str) -> dict:
+        from app.services.general_task_service import get_general_task
+
+        task = get_general_task(conn, run_id)
+        if task is None:
+            raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
+
+        # ACL: non-admin can only see own tasks
+        if identity.role != "admin":
+            task_user = task.get("user_id", "")
+            caller = identity.platform_user_id or identity.im_user_id or ""
+            if task_user != caller:
+                raise McpToolError("forbidden", "FORBIDDEN", "You can only view your own tasks")
+
+        return task
 
     @mcp.tool(
         name="list_available_skills",
