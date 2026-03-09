@@ -26,7 +26,9 @@ PROXY_TOOL_TO_SKILL = {
     "list_reviews": "review-assistant",
     "search_kb": "kb-search",
     "run_general_task": "general-task",
+    "get_general_task_status": "general-task",
     "list_available_skills": "general-task",
+    "upload_file": "general-task",
 }
 
 # Mirror of proxy.py compute_signature — must stay in sync

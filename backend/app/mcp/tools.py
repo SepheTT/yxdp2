@@ -1,4 +1,4 @@
-"""MCP tool definitions — 9 tools with unified precheck + audit wrapper."""
+"""MCP tool definitions — 10 tools with unified precheck + audit wrapper."""
 from __future__ import annotations
 
 import contextvars
@@ -524,3 +524,71 @@ def register_tools(mcp: FastMCP) -> None:
 
         caller_user_id = identity.platform_user_id or identity.im_user_id or "system"
         return list_general_skills(conn, query=query, limit=limit, offset=offset, user_id=caller_user_id)
+
+    @mcp.tool(
+        name="upload_file",
+        description="Upload a file (base64-encoded content) to the system. "
+                    "Returns file_id for use with run_general_task(input_files=[...]).",
+    )
+    @mcp_tool_wrapper("upload_file")
+    def upload_file(
+        conn, identity: McpIdentity,
+        filename: str,
+        content_base64: str,
+    ) -> dict:
+        """Decode base64 → save to uploads dir → insert files table → return file_id."""
+        import base64
+        import hashlib
+        import uuid as _uuid
+
+        from app.core.config import get_settings
+        from app.core.database import execute as db_execute, utc_now_iso
+
+        # Size guard: 10MB decoded (base64 is ~33% larger)
+        MAX_ENCODED_LEN = 14 * 1024 * 1024  # ~10MB decoded
+        if len(content_base64) > MAX_ENCODED_LEN:
+            raise McpToolError("error", "FILE_TOO_LARGE", "File exceeds 10MB limit")
+
+        try:
+            raw_bytes = base64.b64decode(content_base64, validate=True)
+        except Exception:
+            raise McpToolError("error", "INVALID_BASE64", "content_base64 is not valid base64")
+
+        if len(raw_bytes) > 10 * 1024 * 1024:
+            raise McpToolError("error", "FILE_TOO_LARGE", "Decoded file exceeds 10MB limit")
+
+        settings = get_settings()
+        file_id = str(_uuid.uuid4())
+        # Sanitize filename
+        from pathlib import Path as _Path
+        safe_name = _Path(filename).name or "upload"
+        if safe_name in (".", ".."):
+            safe_name = "upload"
+
+        # Save to uploads dir
+        dest_dir = settings.uploads_dir / "mcp"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        suffix = _Path(safe_name).suffix
+        dest_path = dest_dir / f"{file_id}{suffix}"
+        dest_path.write_bytes(raw_bytes)
+
+        sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        uploader = identity.platform_user_id or identity.im_user_id or "system"
+        now = utc_now_iso()
+
+        try:
+            db_execute(conn, """
+                INSERT INTO files (file_id, original_name, stored_path, file_size_bytes,
+                                   file_sha256, uploaded_by, visibility_scope,
+                                   owner_user_id, source_channel, lifecycle_status, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 'user', %s, 'mcp', 'active', %s)
+            """, (file_id, safe_name, str(dest_path), len(raw_bytes), sha256, uploader, uploader, now))
+            conn.commit()
+        except Exception:
+            try:
+                dest_path.unlink(missing_ok=True)
+            except Exception:
+                logger.warning("Failed to clean up upload_file artifact: %s", dest_path, exc_info=True)
+            raise
+
+        return {"file_id": file_id, "original_name": safe_name, "size_bytes": len(raw_bytes)}

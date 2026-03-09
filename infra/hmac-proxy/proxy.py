@@ -36,10 +36,13 @@ TOOL_TO_SKILL = {
     "list_reviews": "review-assistant",
     "search_kb": "kb-search",
     "run_general_task": "general-task",
+    "get_general_task_status": "general-task",
     "list_available_skills": "general-task",
+    "upload_file": "general-task",
 }
 
 UPSTREAM_TIMEOUT = ClientTimeout(total=30)
+MAX_CLIENT_BODY_BYTES = int(os.environ.get("PROXY_MAX_BODY_BYTES", str(16 * 1024 * 1024)))
 
 
 def compute_signature(tool_name, arguments, source_skill, ts, nonce):
@@ -147,7 +150,7 @@ async def health(request):
 
 
 def create_app() -> web.Application:
-    app = web.Application()
+    app = web.Application(client_max_size=MAX_CLIENT_BODY_BYTES)
     app.router.add_get("/health", health)
     app.router.add_post("/", handle)
     app.router.add_post("/{path:.*}", handle)

@@ -458,6 +458,10 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
     tool_context: dict = {"user_id": user_id}
     if referenced_doc_ids:
         tool_context["referenced_doc_ids"] = referenced_doc_ids
+    # Pass uploaded file IDs so run_skill can stage them in the sandbox
+    all_file_ids = [s["file_id"] for s in all_snapshots] if all_snapshots else []
+    if all_file_ids:
+        tool_context["attachment_file_ids"] = all_file_ids
 
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal llm_messages

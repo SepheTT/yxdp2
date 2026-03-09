@@ -92,6 +92,7 @@ class Settings:
     sandbox_image: str
     sandbox_staged_dir: str
     sandbox_timeout_seconds: int
+    sandbox_host_storage_root: str
     # Auth
     auth_user_tokens: str  # format: "user1:token1,user2:token2"
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
@@ -252,6 +253,7 @@ def get_settings() -> Settings:
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
         sandbox_staged_dir=os.getenv("SANDBOX_STAGED_DIR", str(storage_root / "sandbox_staged")),
         sandbox_timeout_seconds=int(os.getenv("SANDBOX_TIMEOUT_SECONDS", "120")),
+        sandbox_host_storage_root=os.getenv("SANDBOX_HOST_STORAGE_ROOT", "").strip(),
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )

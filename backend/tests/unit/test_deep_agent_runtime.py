@@ -304,6 +304,39 @@ class TestNoBoundFiles(unittest.TestCase):
             )
         self.assertIn("NO_BOUND_FILES", str(ctx.exception))
 
+    @patch(f"{_SVC}._EXECUTOR")
+    @patch(f"{_SVC}._resolve_runtime_files", return_value=[
+        {"file_id": "upload-1", "stored_path": "/tmp/upload.csv", "original_name": "upload.csv"},
+    ])
+    @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_runtime_files_satisfy_gate(
+        self, mock_exec, mock_fetch, mock_resolve_bound, mock_resolve_runtime, mock_executor
+    ):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            {"install_id": "i1"},
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "is_published": 1,
+            },
+        ]
+
+        result = create_general_task(
+            _mock_conn(),
+            {"skill_id": "sk-1", "input_text": "test", "input_files": ["upload-1"]},
+            user_id="u1",
+        )
+
+        self.assertEqual(result["status"], "queued")
+        mock_resolve_runtime.assert_called_once_with(
+            unittest.mock.ANY, ["upload-1"], "u1", is_admin=False,
+        )
+
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
     @patch(f"{_SVC}.execute")
     def test_run_skill_sync_no_bound_files(self, mock_exec, mock_resolve):
@@ -995,6 +1028,7 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
             sandbox_timeout_seconds=30,
             sandbox_staged_dir="/tmp/staged",
             storage_root="/tmp/storage",
+            sandbox_host_storage_root="",
         )
         mock_session = MagicMock()
         mock_session.__enter__ = MagicMock(return_value=mock_session)
@@ -1099,6 +1133,69 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
         step1_user = llm_calls[1]["user"]
         self.assertIn("王芳", step1_user)
         self.assertIn("13800138000", step1_user)
+
+
+class TestAgentInstructionFileListing(unittest.TestCase):
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_collision_uses_staged_runtime_name_in_instructions(
+        self, mock_settings_fn, mock_cleanup
+    ):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            bound_src = Path(tmpdir) / "bound.csv"
+            bound_src.write_text("bound")
+            runtime_src = Path(tmpdir) / "runtime.csv"
+            runtime_src.write_text("runtime")
+
+            mock_settings_fn.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(Path(tmpdir) / "staged"),
+                storage_root=str(Path(tmpdir) / "storage"),
+                sandbox_host_storage_root="",
+            )
+
+            mock_session = MagicMock()
+            mock_session.__enter__ = MagicMock(return_value=mock_session)
+            mock_session.__exit__ = MagicMock(return_value=False)
+            mock_session.collect_output_artifacts.return_value = []
+
+            llm_calls = []
+
+            def mock_llm(system, user, **kwargs):
+                llm_calls.append({"system": system, "user": user})
+                return "任务完成"
+
+            with patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session):
+                with patch("app.services.general_task_service.call_llm_raw", side_effect=mock_llm):
+                    run_deep_agent(
+                        run_id="run-collision-listing",
+                        system_prompt="你是分析助手",
+                        user_input="分析上传文件",
+                        bound_files=[{
+                            "file_id": "aaaa1111",
+                            "stored_path": str(bound_src),
+                            "file_sha256": "sha-bound",
+                            "original_name": "data.csv",
+                        }],
+                        runtime_files=[{
+                            "file_id": "bbbb2222",
+                            "stored_path": str(runtime_src),
+                            "original_name": "data.csv",
+                        }],
+                        agent_policy={"max_steps": 4, "allow_code_execution": True},
+                        version_meta={},
+                    )
+
+            self.assertEqual(len(llm_calls), 1)
+            self.assertIn("/input/data.csv", llm_calls[0]["system"])
+            self.assertIn("/input/data_bbbb2222.csv", llm_calls[0]["system"])
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 # ─── 17. Code block extraction ──────────────────────────────────────
@@ -1318,6 +1415,199 @@ class TestPreflightNodeProbe(unittest.TestCase):
 
         calls = mock_subprocess.call_args_list
         self.assertEqual(len(calls), 1)
+
+
+# ─── DinD path mapping tests ─────────────────────────────────────────
+
+
+class TestToHostPath(unittest.TestCase):
+    """Tests for _to_host_path DinD path translation."""
+
+    def test_noop_when_no_host_root(self):
+        """Without SANDBOX_HOST_STORAGE_ROOT, paths pass through unchanged."""
+        from app.services.general_agent_runtime_service import _to_host_path
+
+        mock_settings = MagicMock()
+        mock_settings.sandbox_host_storage_root = ""
+        mock_settings.storage_root = Path("/data/storage")
+
+        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+            result = _to_host_path("/data/storage/sandbox_staged/run-1/input")
+            self.assertEqual(result, "/data/storage/sandbox_staged/run-1/input")
+
+    def test_translates_storage_prefix(self):
+        """Container path is rebased to host path."""
+        from app.services.general_agent_runtime_service import _to_host_path
+
+        mock_settings = MagicMock()
+        mock_settings.sandbox_host_storage_root = "/Users/ryan/project/storage"
+        mock_settings.storage_root = Path("/data/storage")
+
+        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+            result = _to_host_path("/data/storage/sandbox_staged/run-1/input")
+            self.assertEqual(result, "/Users/ryan/project/storage/sandbox_staged/run-1/input")
+
+    def test_noop_for_non_storage_path(self):
+        """Paths outside storage_root are not translated."""
+        from app.services.general_agent_runtime_service import _to_host_path
+
+        mock_settings = MagicMock()
+        mock_settings.sandbox_host_storage_root = "/host/storage"
+        mock_settings.storage_root = Path("/data/storage")
+
+        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+            result = _to_host_path("/tmp/other/path")
+            self.assertEqual(result, "/tmp/other/path")
+
+    def test_trailing_slash_normalization(self):
+        """Host root with trailing slash doesn't produce double slashes."""
+        from app.services.general_agent_runtime_service import _to_host_path
+
+        mock_settings = MagicMock()
+        mock_settings.sandbox_host_storage_root = "/host/storage/"
+        mock_settings.storage_root = Path("/data/storage")
+
+        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+            result = _to_host_path("/data/storage/sandbox_staged/run-1")
+            self.assertNotIn("//", result)
+            self.assertEqual(result, "/host/storage/sandbox_staged/run-1")
+
+
+# ─── Runtime files staging tests ─────────────────────────────────────
+
+
+class TestRuntimeFilesStaging(unittest.TestCase):
+    """Tests for runtime_files parameter in stage_input_files."""
+
+    def test_runtime_files_staged_alongside_bound(self):
+        """Runtime files are copied to the same input dir as bound files."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            bound_src = Path(tmpdir) / "bound.csv"
+            bound_src.write_text("col1,col2")
+            runtime_src = Path(tmpdir) / "upload.xlsx"
+            runtime_src.write_bytes(b"fake xlsx")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                bound_files = [
+                    {"file_id": "f1", "stored_path": str(bound_src), "original_name": "data.csv"},
+                ]
+                runtime_files = [
+                    {"file_id": "f2", "stored_path": str(runtime_src), "original_name": "user_upload.xlsx"},
+                ]
+                input_dir = stage_input_files("run-rt", bound_files, runtime_files=runtime_files)
+
+                staged = {f.name for f in input_dir.iterdir()}
+                self.assertEqual(staged, {"data.csv", "user_upload.xlsx"})
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_runtime_files_only_no_bound(self):
+        """Runtime files alone (no bound files) works."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            runtime_src = Path(tmpdir) / "report.pdf"
+            runtime_src.write_bytes(b"fake pdf")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                runtime_files = [
+                    {"file_id": "f1", "stored_path": str(runtime_src), "original_name": "report.pdf"},
+                ]
+                input_dir = stage_input_files("run-only-rt", [], runtime_files=runtime_files)
+
+                staged = list(input_dir.iterdir())
+                self.assertEqual(len(staged), 1)
+                self.assertEqual(staged[0].name, "report.pdf")
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_runtime_files_name_collision_with_bound(self):
+        """Collision between runtime and bound file names is resolved with file_id suffix."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src1 = Path(tmpdir) / "file1.csv"
+            src1.write_text("bound")
+            src2 = Path(tmpdir) / "file2.csv"
+            src2.write_text("runtime")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                bound_files = [
+                    {"file_id": "aaaa1111", "stored_path": str(src1), "original_name": "data.csv"},
+                ]
+                runtime_files = [
+                    {"file_id": "bbbb2222", "stored_path": str(src2), "original_name": "data.csv"},
+                ]
+                input_dir = stage_input_files("run-collision", bound_files, runtime_files=runtime_files)
+
+                staged = sorted(f.name for f in input_dir.iterdir())
+                self.assertEqual(len(staged), 2)
+                # One is "data.csv", the other has file_id suffix
+                self.assertIn("data.csv", staged)
+                self.assertTrue(any("bbbb2222" in n for n in staged))
+                self.assertEqual(bound_files[0]["_staged_name"], "data.csv")
+                self.assertEqual(runtime_files[0]["_staged_name"], "data_bbbb2222.csv")
+        finally:
+            shutil.rmtree(tmpdir)
+
+
+# ─── _resolve_runtime_files tests ────────────────────────────────────
+
+
+class TestResolveRuntimeFiles(unittest.TestCase):
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_returns_normalized_paths(self, mock_fetch):
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = [
+            {"file_id": "f1", "stored_path": "/old/storage/uploads/a.csv", "original_name": "a.csv"},
+        ]
+
+        with patch("app.core.config.normalize_stored_path", side_effect=lambda p: p.replace("/old/storage", "/new/storage")):
+            result = _resolve_runtime_files(MagicMock(), ["f1"], "user1")
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["stored_path"], "/new/storage/uploads/a.csv")
+        self.assertEqual(result[0]["file_id"], "f1")
+        sql = mock_fetch.call_args[0][1]
+        params = mock_fetch.call_args[0][2]
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertNotIn("uploaded_by = 'default'", sql)
+        self.assertEqual(params, ("f1", "user1"))
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_admin_includes_legacy_default_visibility(self, mock_fetch):
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = []
+        with self.assertRaises(ValueError):
+            _resolve_runtime_files(MagicMock(), ["legacy-file"], "admin1", is_admin=True)
+
+        sql = mock_fetch.call_args[0][1]
+        self.assertIn("owner_user_id = 'legacy_default'", sql)
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_empty_ids_returns_empty(self, mock_fetch):
+        from app.services.general_task_service import _resolve_runtime_files
+
+        result = _resolve_runtime_files(MagicMock(), [], "user1")
+        self.assertEqual(result, [])
+        mock_fetch.assert_not_called()
+
+    @patch(f"{_SVC}.fetch_all", return_value=[])
+    def test_resolve_missing_ids_raise_file_not_found(self, mock_fetch):
+        from app.services.general_task_service import _resolve_runtime_files
+
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_files(MagicMock(), ["missing-file"], "user1")
+
+        self.assertIn("file_id not found: missing-file", str(ctx.exception))
 
 
 if __name__ == "__main__":

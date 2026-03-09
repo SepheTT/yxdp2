@@ -69,6 +69,28 @@ def freeze_bound_files_snapshot(files: list[dict]) -> str:
     return dumps_json(snapshot)
 
 
+# ─── DinD path mapping ───────────────────────────────────────────────
+
+def _to_host_path(container_path: str) -> str:
+    """Translate container-internal path to host path for Docker volume mounts.
+
+    When the backend runs inside a Docker container, paths like
+    /data/storage/sandbox_staged/... are valid inside the container but not on
+    the Docker host.  SANDBOX_HOST_STORAGE_ROOT provides the host-side prefix
+    so that `docker run -v` resolves correctly.
+
+    No-op when SANDBOX_HOST_STORAGE_ROOT is empty (native deployment).
+    """
+    settings = get_settings()
+    host_root = settings.sandbox_host_storage_root
+    if not host_root:
+        return container_path
+    storage_root = str(settings.storage_root)
+    if container_path.startswith(storage_root):
+        return host_root.rstrip("/") + "/" + container_path[len(storage_root):].lstrip("/")
+    return container_path
+
+
 # ─── Host staging ────────────────────────────────────────────────────
 
 def _get_staged_dir() -> Path:
@@ -76,32 +98,37 @@ def _get_staged_dir() -> Path:
     return Path(settings.sandbox_staged_dir)
 
 
-def stage_input_files(run_id: str, bound_files: list[dict]) -> Path:
-    """Copy bound files to a host temp dir for Docker bind mount.
-
-    Returns the host directory path (to mount as /input:ro).
-    """
-    staged_dir = _get_staged_dir() / run_id / "input"
-    staged_dir.mkdir(parents=True, exist_ok=True)
-
-    for bf in bound_files:
+def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
+    """Copy a list of file dicts into staged_dir with dedup and path-traversal protection."""
+    for bf in files:
         src = Path(bf["stored_path"])
         if src.is_file():
-            # Use original_name if available for readability inside sandbox.
-            # SECURITY: strip to basename to prevent path traversal (e.g. "../../evil.txt")
             raw_name = bf.get("original_name") or src.name
             dest_name = Path(raw_name).name  # strips directory components
             if not dest_name or dest_name in (".", ".."):
                 dest_name = src.name
-            # Ensure unique names (add file_id prefix if collision)
             dest = staged_dir / dest_name
             if dest.exists():
                 stem = dest.stem
                 suffix = dest.suffix
                 dest = staged_dir / f"{stem}_{bf['file_id'][:8]}{suffix}"
             shutil.copy2(str(src), str(dest))
+            bf["_staged_name"] = dest.name
         else:
-            logger.warning("Bound file not found on disk: %s", bf["stored_path"])
+            logger.warning("File not found on disk: %s", bf["stored_path"])
+
+
+def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: list[dict] | None = None) -> Path:
+    """Copy bound files and runtime-uploaded files to a host temp dir for Docker bind mount.
+
+    Returns the host directory path (to mount as /input:ro).
+    """
+    staged_dir = _get_staged_dir() / run_id / "input"
+    staged_dir.mkdir(parents=True, exist_ok=True)
+
+    _stage_file_list(staged_dir, bound_files)
+    if runtime_files:
+        _stage_file_list(staged_dir, runtime_files)
 
     return staged_dir
 
@@ -175,6 +202,7 @@ def run_deep_agent(
     agent_policy: dict,
     version_meta: dict,
     llm_config: Optional[dict] = None,
+    runtime_files: list[dict] | None = None,
 ) -> dict:
     """Execute a deep agent run in sandbox.
 
@@ -186,7 +214,7 @@ def run_deep_agent(
     timeout = settings.sandbox_timeout_seconds
 
     # Stage input files
-    input_dir = stage_input_files(run_id, bound_files)
+    input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
     run_staged_dir = _get_staged_dir() / run_id
     output_dir = run_staged_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -203,19 +231,29 @@ def run_deep_agent(
 
         # Mount bundle directory if available
         skill_dir = version_meta.get("bundle_root_path") if version_meta else None
+        # DinD path mapping: translate container paths to host paths for volume mounts
+        host_input_dir = _to_host_path(str(input_dir))
+        if skill_dir:
+            skill_dir = _to_host_path(skill_dir)
 
         with DockerSandboxSession(
             image=image,
-            input_dir=str(input_dir),
+            input_dir=host_input_dir,
             skill_dir=skill_dir,
             timeout=timeout,
             network_disabled=True,
         ) as session:
             # Build agent instructions
-            file_listing = "\n".join(
-                f"- /input/{bf.get('original_name', Path(bf['stored_path']).name)}"
+            file_lines = [
+                f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
                 for bf in bound_files
-            )
+            ]
+            if runtime_files:
+                file_lines.extend(
+                    f"- /input/{rf.get('_staged_name') or rf.get('original_name', Path(rf['stored_path']).name)}  [用户上传]"
+                    for rf in runtime_files
+                )
+            file_listing = "\n".join(file_lines)
             skill_section = ""
             if skill_dir:
                 skill_section = (

@@ -4,7 +4,7 @@ from __future__ import annotations
 GLOBAL_WHITELIST = {
     "search_kb", "create_review", "get_review_status",
     "get_review_report", "list_reviews", "run_general_task",
-    "get_general_task_status", "list_available_skills",
+    "get_general_task_status", "list_available_skills", "upload_file",
 }
 # list_skills intentionally excluded — default off, Phase 1 unreachable.
 
@@ -17,13 +17,14 @@ ROLE_GATE: dict[str, str] = {
     "run_general_task": "reviewer",
     "get_general_task_status": "viewer",
     "list_available_skills": "reviewer",
+    "upload_file": "reviewer",
     "list_skills": "viewer",
 }
 
 SOURCE_SKILL_MATRIX: dict[str, set[str]] = {
     "review-assistant": {"create_review", "get_review_status", "get_review_report", "list_reviews"},
     "kb-search": {"search_kb"},
-    "general-task": {"run_general_task", "get_general_task_status", "list_available_skills"},
+    "general-task": {"run_general_task", "get_general_task_status", "list_available_skills", "upload_file"},
 }
 
 ROLE_HIERARCHY: dict[str, int] = {"viewer": 0, "reviewer": 1, "admin": 2}

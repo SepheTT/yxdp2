@@ -222,7 +222,13 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             resolve_bound_files,
         )
         bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
-        if not bound_files and not has_bundle:
+        runtime_files = _resolve_runtime_files(
+            conn,
+            payload.get("input_files", []),
+            user_id,
+            is_admin=is_admin,
+        )
+        if not bound_files and not runtime_files and not has_bundle:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -292,6 +298,43 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     }
 
 
+def _resolve_runtime_files(
+    conn: Any,
+    file_ids: list[str],
+    user_id: str,
+    *,
+    is_admin: bool = False,
+) -> list[dict]:
+    """Resolve runtime file IDs to file metadata with access check."""
+    if not file_ids:
+        return []
+
+    from app.core.config import normalize_stored_path
+    placeholders = ", ".join(["%s"] * len(file_ids))
+    visibility_parts = [
+        "visibility_scope = 'system'",
+        "(visibility_scope = 'user' AND owner_user_id = %s AND owner_user_id != 'legacy_default')",
+    ]
+    visibility_params: list[Any] = [user_id]
+    if is_admin:
+        visibility_parts.append("(visibility_scope = 'user' AND owner_user_id = 'legacy_default')")
+    rows = fetch_all(conn, f"""
+        SELECT file_id, stored_path, original_name
+        FROM files
+        WHERE file_id IN ({placeholders})
+          AND lifecycle_status = 'active'
+          AND ({' OR '.join(visibility_parts)})
+    """, tuple(file_ids) + tuple(visibility_params))
+    normalized_rows = {
+        row["file_id"]: {**dict(row), "stored_path": normalize_stored_path(row["stored_path"])}
+        for row in rows
+    }
+    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows]
+    if missing_file_ids:
+        raise ValueError(f"file_id not found: {missing_file_ids[0]}")
+    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows]
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -301,6 +344,7 @@ def run_skill_sync(
     user_id: str = "system",
     is_admin: bool = False,
     safe_mode: bool = False,
+    runtime_file_ids: list[str] | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -327,24 +371,37 @@ def run_skill_sync(
             resolve_bound_files,
         )
         bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
-        if not bound_files and not has_bundle:
+        runtime_files: list[dict] = []
+        if runtime_file_ids:
+            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+        if not bound_files and not runtime_files and not has_bundle:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
+
+    # For non-deep_agent mode, runtime_files is not used
+    if runtime_mode != "deep_agent":
+        runtime_files = []
 
     skill_snapshot = {
         "skill_id": skill_id,
         "skill_version_id": version.get("skill_version_id"),
     }
 
+    # Build input_files_json for audit (runtime files uploaded by the user)
+    input_files_json = None
+    if runtime_file_ids:
+        input_files_json = dumps_json(runtime_file_ids)
+
     execute(
         conn,
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, skill_snapshot_json, status, runtime_mode,
-            bound_files_snapshot_json, caller_is_admin, started_at, created_at)
+            bound_files_snapshot_json, input_files_json, caller_is_admin,
+            started_at, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, 'running', %s, %s, %s, %s, %s)""",
+                   %s, %s, 'running', %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -354,6 +411,7 @@ def run_skill_sync(
             dumps_json(skill_snapshot),
             runtime_mode,
             bound_files_snapshot,
+            input_files_json,
             1 if is_admin else 0,
             now,
             now,
@@ -364,7 +422,7 @@ def run_skill_sync(
     start_ts = time.monotonic()
     try:
         if runtime_mode == "deep_agent":
-            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot)
+            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files)
         else:
             result = _execute_default(version, input_text)
 
@@ -610,7 +668,7 @@ def _execute_default(version: dict, input_text: str) -> dict:
     return {"output": output, "artifacts": [], "warnings": []}
 
 
-def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str]) -> dict:
+def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
@@ -658,6 +716,7 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
             "required_capabilities": required_capabilities,
         },
         llm_config=llm_config,
+        runtime_files=runtime_files,
     )
 
 
@@ -682,9 +741,29 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
             if runtime_mode == "deep_agent":
                 # Load bound files snapshot from DB (frozen at queue time)
-                run_row = fetch_one(conn, "SELECT bound_files_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
+                run_row = fetch_one(
+                    conn,
+                    "SELECT bound_files_snapshot_json, input_files_json, user_id, caller_is_admin "
+                    "FROM general_runs WHERE run_id = %s",
+                    (run_id,),
+                )
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
-                result = _execute_deep_agent(run_id, version, user_message, snapshot)
+                # Resolve runtime files from input_files_json (file IDs stored at queue time)
+                runtime_files = []
+                input_files_raw = run_row.get("input_files_json") if run_row else None
+                if input_files_raw:
+                    try:
+                        import json as _jmod
+                        file_ids = _jmod.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
+                        if file_ids:
+                            task_user = run_row.get("user_id", "system")
+                            task_is_admin = bool(run_row.get("caller_is_admin"))
+                            runtime_files = _resolve_runtime_files(
+                                conn, file_ids, task_user, is_admin=task_is_admin,
+                            )
+                    except (ValueError, TypeError):
+                        pass
+                result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files)
             else:
                 result = _execute_default(version, user_message)
 

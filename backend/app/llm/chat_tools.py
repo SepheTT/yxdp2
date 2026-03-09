@@ -347,6 +347,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         from app.services.general_task_service import run_skill_sync
 
         try:
+            attachment_file_ids = (context or {}).get("attachment_file_ids")
             result = run_skill_sync(
                 conn,
                 skill_id=row["skill_id"],
@@ -355,6 +356,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 user_id=user_id,
                 is_admin=is_admin,
                 safe_mode=safe_mode,
+                runtime_file_ids=attachment_file_ids,
             )
         except ValueError as exc:
             error_code = str(exc)

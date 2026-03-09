@@ -24,7 +24,7 @@ os.environ.setdefault("MCP_HMAC_SECRET", "test-secret")
 
 from aiohttp.test_utils import AioHTTPTestCase
 
-from proxy import create_app
+from proxy import MAX_CLIENT_BODY_BYTES, create_app
 
 
 class TestHealthEndpoint(AioHTTPTestCase):
@@ -42,6 +42,10 @@ class TestHealthEndpoint(AioHTTPTestCase):
     async def test_health_content_type_is_json(self):
         resp = await self.client.request("GET", "/health")
         self.assertIn("application/json", resp.content_type)
+
+    async def test_client_max_size_allows_large_upload_payloads(self):
+        self.assertEqual(self.app._client_max_size, MAX_CLIENT_BODY_BYTES)
+        self.assertGreaterEqual(self.app._client_max_size, 16 * 1024 * 1024)
 
 
 if __name__ == "__main__":
