@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { ClientLayout } from "./client-layout";
 
 export const metadata: Metadata = {
-  title: "药学审方系统",
+  title: "智能体开发应用平台",
   description: "Evidence-constrained medication review system"
 };
 

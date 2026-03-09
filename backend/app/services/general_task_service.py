@@ -635,6 +635,16 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
     system_prompt = _build_system_prompt(version)
     llm_config = _extract_model_config(version)
 
+    # Extract required_capabilities from compatibility report (if available)
+    compat_raw = version.get("compatibility_report_json")
+    required_capabilities = []
+    if compat_raw:
+        try:
+            compat = json_mod.loads(compat_raw) if isinstance(compat_raw, str) else compat_raw
+            required_capabilities = compat.get("required_capabilities", [])
+        except (ValueError, TypeError):
+            pass
+
     return run_deep_agent(
         run_id=run_id,
         system_prompt=system_prompt,
@@ -645,6 +655,7 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
             "skill_version_id": version.get("skill_version_id"),
             "skill_id": version.get("skill_id"),
             "bundle_root_path": version.get("bundle_root_path"),
+            "required_capabilities": required_capabilities,
         },
         llm_config=llm_config,
     )

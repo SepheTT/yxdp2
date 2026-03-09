@@ -222,11 +222,29 @@ def run_deep_agent(
                     f"- 技能资源在 /skill 目录下（只读），包含脚本、参考文件和资源\n"
                 )
 
+            # Advertise Node.js only when the skill actually requires it
+            # (determined by compatibility scanner detecting JS files in the bundle)
+            capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
+            has_node = "node_runtime" in capabilities
+            if has_node:
+                runtime_line = "- 已预装：Python 3.11 + Node.js 20（ESM 模式）\n"
+                lang_line = "- 可以用 ```python 或 ```javascript（ESM）代码块\n"
+                cjs_line = (
+                    "- 如需执行 /skill 目录下的 .cjs 脚本，请用 ```bash 代码块：node /skill/scripts/xxx.cjs\n"
+                )
+            else:
+                runtime_line = "- 已预装：Python 3.11\n"
+                lang_line = "- 可以用 ```python 代码块\n"
+                cjs_line = ""
+
             instructions = (
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
                 f"## 沙箱环境\n"
-                f"- 已预装：Python 3.11 标准库、duckdb（SQL 查询 CSV/Parquet）、openpyxl（读写 Excel）、pandas + numpy\n"
+                f"{runtime_line}"
+                f"- Python 包：duckdb、openpyxl、pandas + numpy\n"
+                f"{lang_line}"
+                f"{cjs_line}"
                 f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
                 f"- /work — 工作目录\n"
@@ -268,19 +286,25 @@ def run_deep_agent(
                 llm_call_count += 1
 
                 # Check if LLM wants to execute code
-                code_block = _extract_code_block(llm_response)
-                if code_block:
+                extracted = _extract_code_block(llm_response)
+                if extracted:
+                    code_block, lang = extracted
                     if not agent_policy.get("allow_code_execution", True):
                         warnings.append(f"Step {step_idx + 1}: code execution disabled by policy")
                         output_text = llm_response
                         break
 
+                    # Build command based on language
+                    if lang == "javascript":
+                        cmd = f"cd /work && node --input-type=module -e {_shell_quote(code_block)}"
+                    elif lang == "bash":
+                        cmd = f"cd /work && bash -c {_shell_quote(code_block)}"
+                    else:
+                        cmd = f"cd /work && python3 -c {_shell_quote(code_block)}"
+
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
-                    exit_code, stdout, stderr = session.execute_command(
-                        f"cd /work && python3 -c {_shell_quote(code_block)}",
-                        timeout=30,
-                    )
+                    exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
                     duration_ms = int((time.monotonic() - step_start) * 1000)
 
                     trace_steps.append({
@@ -333,12 +357,27 @@ def run_deep_agent(
     }
 
 
-def _extract_code_block(text: str) -> Optional[str]:
-    """Extract Python code from markdown code blocks."""
+def _extract_code_block(text: str) -> Optional[tuple[str, str]]:
+    """Extract code from markdown code blocks.
+
+    Returns (code, language) or None.
+    language: "python" | "javascript" | "bash"
+    """
     import re
-    match = re.search(r"```(?:python)?\s*\n(.*?)```", text, re.DOTALL)
+    # First try blocks with explicit language tag
+    match = re.search(r"```(python|javascript|js|bash|sh)\s*\n(.*?)```", text, re.DOTALL)
     if match:
-        return match.group(1).strip()
+        lang = match.group(1)
+        code = match.group(2).strip()
+        if lang in ("js", "javascript"):
+            lang = "javascript"
+        elif lang in ("bash", "sh"):
+            lang = "bash"
+        return (code, lang)
+    # Unlabeled fallback → python (backward compat)
+    match = re.search(r"```\s*\n(.*?)```", text, re.DOTALL)
+    if match:
+        return (match.group(1).strip(), "python")
     return None
 
 

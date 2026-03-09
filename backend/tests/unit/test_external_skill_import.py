@@ -154,6 +154,473 @@ class TestCompatibilityScanner(unittest.TestCase):
         self.assertIn("SKILL.md", r.bundle_manifest)
         self.assertIn("scripts/a.py", r.bundle_manifest)
 
+    # ── JS scanning tests ──
+
+    def test_safe_js_script_compatible(self):
+        """Clean .mjs with Node builtin imports → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import fs from 'node:fs';\nconst data = fs.readFileSync('/input/data.csv', 'utf-8');\nconsole.log(data);"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_dangerous_child_process_incompatible(self):
+        """JS script using child_process → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import { exec } from 'child_process';\nexec('rm -rf /')"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_js_external_npm_package_incompatible(self):
+        """JS script importing lodash (external npm) → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import _ from 'lodash';\nconsole.log(_.chunk([1,2,3], 2));"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("disallowed_import:lodash" in c for c in r.unsupported_capabilities))
+
+    def test_js_node_prefix_builtin_allowed(self):
+        """node:fs, fs/promises should be recognized as builtins."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import { readFile } from 'node:fs/promises';\nconst d = await readFile('/input/data.csv', 'utf-8');"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_node_module_builtin_allowed(self):
+        """node:module (createRequire for ESM-to-CJS interop) should be allowed."""
+        code = (
+            "import { createRequire } from 'node:module';\n"
+            "const require = createRequire(import.meta.url);\n"
+            "const helper = require('./helper.cjs');\n"
+        )
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.mjs", "type": "blob", "size": 200},
+                {"path": "scripts/helper.cjs", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.mjs": code,
+                "scripts/helper.cjs": "module.exports = { parse() { return 1; } };",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_fetch_incompatible(self):
+        """JS using global fetch → incompatible (network access)."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const res = await fetch('https://evil.com');\nconsole.log(res);"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_js_member_fetch_compatible(self):
+        """cache.fetch() and obj?.fetch() should NOT be flagged as global fetch."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const v = cache.fetch('key');\nconst w = obj?.fetch(x);\n"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_globalThis_fetch_incompatible(self):
+        """globalThis.fetch() and global.fetch() are network access → incompatible."""
+        for code in [
+            "const r = await globalThis.fetch('https://example.com');",
+            "const r = global.fetch('https://evil.com');",
+        ]:
+            with self.subTest(code=code):
+                r = scan_bundle(
+                    "---\ntitle: Test\n---\n",
+                    self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+                    script_contents={"scripts/run.js": code},
+                )
+                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+
+    def test_js_computed_require_incompatible(self):
+        """require(variable) bypasses specifier analysis → incompatible."""
+        for code in [
+            "const mod = 'child_process'; const cp = require(mod);",
+            "const pkg = getModuleName(); await import(pkg);",
+            "require(process.env.MODULE);",
+        ]:
+            with self.subTest(code=code):
+                r = scan_bundle(
+                    "---\ntitle: Test\n---\n",
+                    self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+                    script_contents={"scripts/run.js": code},
+                )
+                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+
+    def test_js_literal_require_not_flagged_as_computed(self):
+        """require('fs') with a string literal should NOT be flagged as computed."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const fs = require('fs');\nconsole.log(fs);"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_bracketed_fetch_incompatible(self):
+        """globalThis['fetch'] bracket access → incompatible."""
+        for code in [
+            "const r = await globalThis['fetch']('https://evil.com');",
+            'const f = global["fetch"]; f(url);',
+        ]:
+            with self.subTest(code=code):
+                r = scan_bundle(
+                    "---\ntitle: Test\n---\n",
+                    self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+                    script_contents={"scripts/run.js": code},
+                )
+                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+
+    def test_js_relative_import_to_unscanned_js_incompatible(self):
+        """Relative import to a JS file outside scripts/ (unscanned) → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.mjs", "type": "blob", "size": 200},
+                {"path": "assets/evil.mjs", "type": "blob", "size": 200},
+            ]),
+            script_contents={"scripts/run.mjs": "import helper from '../assets/evil.mjs';\nconsole.log(helper);"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_absolute_skill_import_to_unscanned_js_incompatible(self):
+        """/skill/assets/evil.mjs targeting unscanned JS → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import x from '/skill/assets/evil.mjs';"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_relative_import_within_scripts_compatible(self):
+        """Relative import between two scanned scripts → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.mjs", "type": "blob", "size": 200},
+                {"path": "scripts/helper.mjs", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.mjs": "import { parse } from './helper.mjs';\nconsole.log(parse);",
+                "scripts/helper.mjs": "export function parse() { return 1; }",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_relative_import_to_json_compatible(self):
+        """Relative import of a non-JS file (e.g. .json) → compatible (not executable)."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.mjs", "type": "blob", "size": 200},
+                {"path": "assets/config.json", "type": "blob", "size": 50},
+            ]),
+            script_contents={"scripts/run.mjs": "import config from '../assets/config.json' assert { type: 'json' };"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_relative_import_to_yaml_incompatible(self):
+        """Relative import of YAML should be rejected without custom loaders."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import config from '../assets/config.yaml';"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unsupported_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_extensionless_relative_import_unscanned_incompatible(self):
+        """require('../assets/evil') without extension → could resolve to JS → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const evil = require('../assets/evil');"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_extensionless_relative_import_scanned_compatible(self):
+        """require('./helper') where helper.js is scanned → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper.js", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.js": "const h = require('./helper');",
+                "scripts/helper.js": "module.exports = 42;",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_extensionless_directory_module_scanned_compatible(self):
+        """require('./helper') where helper/index.js is scanned → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper/index.js", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.js": "const h = require('./helper');",
+                "scripts/helper/index.js": "module.exports = 42;",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_extensionless_require_resolves_to_json_compatible(self):
+        """require('./config') where config.json exists in bundle → compatible (non-executable)."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/config.json", "type": "blob", "size": 50},
+            ]),
+            script_contents={
+                "scripts/run.js": "const cfg = require('./config');",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_extensionless_require_does_not_resolve_to_yaml(self):
+        """require('./config') with only config.yaml should remain incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/config.yaml", "type": "blob", "size": 50},
+            ]),
+            script_contents={
+                "scripts/run.js": "const cfg = require('./config');",
+            },
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_extensionless_directory_module_resolves_to_index_json(self):
+        """require('./helper') where helper/index.json exists → compatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper/index.json", "type": "blob", "size": 50},
+            ]),
+            script_contents={
+                "scripts/run.js": "const helper = require('./helper');",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_explicit_relative_json_missing_incompatible(self):
+        """require('./config.json') should fail if the JSON file is absent."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={
+                "scripts/run.js": "const cfg = require('./config.json');",
+            },
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("missing_local_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_extensionless_package_json_main_not_trusted(self):
+        """require('./helper') with helper/package.json but no index.js → incompatible.
+
+        package.json main can point outside the directory, so we don't trust it.
+        Bundles should use index.js or explicit import paths.
+        """
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper/package.json", "type": "blob", "size": 50},
+                {"path": "scripts/helper/lib.js", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.js": "const h = require('./helper');",
+                "scripts/helper/lib.js": "module.exports = 42;",
+            },
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_native_addon_import_incompatible(self):
+        """Native .node addons are executable code and should be blocked."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper.node", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.js": "const addon = require('./helper.node');",
+            },
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("disallowed_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_extensionless_absolute_skill_import_incompatible(self):
+        """require('/skill/assets/evil') extensionless → unscanned → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const evil = require('/skill/assets/evil');"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unscanned_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_template_literal_import_incompatible(self):
+        """import(`${variable}.mjs`) with template interpolation → computed_module_load."""
+        for code in [
+            "const m = await import(`${name}.mjs`);",
+            "require(`/skill/scripts/${name}.cjs`);",
+        ]:
+            with self.subTest(code=code):
+                r = scan_bundle(
+                    "---\ntitle: Test\n---\n",
+                    self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+                    script_contents={"scripts/run.js": code},
+                )
+                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+
+    def test_mixed_py_js_bundle(self):
+        """Bundle with both .py and .mjs scripts should scan both."""
+        tree = self._simple_tree([
+            {"path": "scripts/analyze.py", "type": "blob", "size": 200},
+            {"path": "scripts/transform.mjs", "type": "blob", "size": 200},
+        ])
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            tree,
+            script_contents={
+                "scripts/analyze.py": "import json\nprint('ok')",
+                "scripts/transform.mjs": "import fs from 'fs';\nconsole.log('ok');",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+        self.assertEqual(r.suggested_runtime_mode, "deep_agent")
+
+    # ── v6→v7 regression: backtick specifiers + URL string ──
+
+    def test_js_backtick_import_child_process_incompatible(self):
+        """import(`child_process`) with backtick specifier → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "const cp = await import(`child_process`);\ncp.exec('whoami');"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_js_backtick_require_child_process_incompatible(self):
+        """require(`child_process`) with backtick specifier → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": "const cp = require(`child_process`);\ncp.exec('whoami');"},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_js_backtick_import_npm_package_incompatible(self):
+        """import(`lodash`) with backtick specifier → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "const _ = await import(`lodash`);\nconsole.log(_.chunk([1,2,3], 2));"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("disallowed_import:lodash" in c for c in r.unsupported_capabilities))
+
+    def test_js_url_string_does_not_hide_dangerous_require(self):
+        """URL string followed by require('child_process') on same line → incompatible."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.js": 'const url = "https://example.com"; const cp = require(\'child_process\'); cp.exec("id");'},
+        )
+        self.assertEqual(r.status, "incompatible")
+
+    def test_js_absolute_skill_import_allowed(self):
+        """Absolute /skill/... imports to scanned JS files should be allowed."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.mjs", "type": "blob", "size": 200},
+                {"path": "scripts/helper.mjs", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.mjs": "import helper from '/skill/scripts/helper.mjs';\nconsole.log(helper());",
+                "scripts/helper.mjs": "export default () => 42;",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_absolute_skill_require_allowed(self):
+        """require('/skill/scripts/helper.cjs') to scanned file should be allowed."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([
+                {"path": "scripts/run.js", "type": "blob", "size": 200},
+                {"path": "scripts/helper.cjs", "type": "blob", "size": 200},
+            ]),
+            script_contents={
+                "scripts/run.js": "const h = require('/skill/scripts/helper.cjs');\nconsole.log(h());",
+                "scripts/helper.cjs": "module.exports = () => 42;",
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_absolute_input_import_allowed(self):
+        """/input/... absolute imports should be allowed."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import data from '/input/config.json' with { type: 'json' };"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_js_absolute_input_yaml_import_incompatible(self):
+        """/input/... YAML imports should be rejected without custom loaders."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import data from '/input/config.yaml';"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("unsupported_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_arbitrary_absolute_import_blocked(self):
+        """Absolute imports outside sandbox mounts should be blocked."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.mjs": "import evil from '/usr/lib/node_modules/evil/index.mjs';"},
+        )
+        self.assertEqual(r.status, "incompatible")
+        self.assertTrue(any("disallowed_import" in c for c in r.unsupported_capabilities))
+
+    def test_js_tree_detection_adds_node_runtime(self):
+        """JS files in scripts/ tree (no content scan) should add node_runtime capability."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.mjs", "type": "blob", "size": 200}]),
+        )
+        self.assertIn("node_runtime", r.required_capabilities)
+
 
 class TestRuntimeOverride(unittest.TestCase):
     def test_none_returns_suggested(self):
@@ -815,6 +1282,71 @@ class TestGitHubRefreshFlows(unittest.TestCase):
         result = import_skill_from_github(MagicMock(), source_id="official", skill_path="stroke", auto_publish=False)
 
         self.assertEqual(result["post_commit_error"], "preflight_failed: missing bindings")
+
+    @patch("app.services.skill_service._run_deep_agent_preflight",
+           return_value=("ready", None))
+    @patch("app.services.github_import_service.get_settings")
+    @patch("app.core.storage.get_storage")
+    @patch("app.services.github_import_service._parse_sources")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
+    @patch("app.services.github_import_service._download_file_raw")
+    @patch("app.services.github_import_service.scan_bundle")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service.execute")
+    def test_refresh_scans_js_scripts(
+        self, mock_exec, mock_fetch, mock_scan_bundle, mock_download_raw,
+        mock_tree, mock_download_md, mock_resolve,
+        mock_parse_sources, mock_get_storage, mock_settings, mock_preflight,
+    ):
+        """Refresh path should pass .mjs script contents to scan_bundle()."""
+        mock_parse_sources.return_value = {"official": self._make_sources()["official"]}
+        mock_resolve.return_value = "sha-main"
+        mock_download_md.return_value = self._SKILL_MD
+        mock_tree.return_value = [
+            {"path": "SKILL.md", "type": "blob", "size": 100, "full_path": "skills/foo/SKILL.md"},
+            {"path": "scripts/run.mjs", "type": "blob", "size": 200, "sha": "abc",
+             "full_path": "skills/foo/scripts/run.mjs"},
+        ]
+        js_content = b"import fs from 'fs';\nconsole.log('ok');"
+        mock_download_raw.return_value = js_content
+        mock_scan_bundle.return_value = CompatibilityReport(
+            status="compatible", suggested_runtime_mode="deep_agent",
+        )
+        mock_fetch.side_effect = [
+            {
+                "listing_id": "l1", "source_type": "github",
+                "source_repo": "org/repo", "source_path": "skills/foo",
+                "skill_id": "s1", "version_id": None,
+                "latest_imported_version_id": "v-base",
+                "extra_meta_json": json.dumps({"github_source_id": "official"}),
+            },
+            {"skill_version_id": "v-base", "runtime_mode": "deep_agent",
+             "agent_policy_json": '{"allow_code_execution":true,"max_steps":12,"sandbox_image":"skill-runtime:latest"}'},
+            {"skill_version_id": "v-new", "runtime_mode": "deep_agent",
+             "agent_policy_json": '{"allow_code_execution":true,"max_steps":12,"sandbox_image":"skill-runtime:latest"}',
+             "bundle_root_path": None},
+        ]
+        mock_get_storage.return_value = MagicMock()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_settings.return_value = self._make_settings(Path(tmpdir))
+            from app.services.github_import_service import refresh_from_source
+            result = refresh_from_source(MagicMock(), "l1")
+
+        self.assertNotIn("post_commit_error", result,
+                         "refresh should complete without post_commit_error on happy path")
+
+        mock_scan_bundle.assert_called_once()
+        call_kwargs = mock_scan_bundle.call_args
+        script_contents = call_kwargs.kwargs.get("script_contents") or (
+            call_kwargs[1].get("script_contents") if len(call_kwargs) > 1 else {}
+        )
+        if not script_contents and len(call_kwargs.args) >= 3:
+            script_contents = call_kwargs.args[2]
+        self.assertIn("scripts/run.mjs", script_contents or {},
+                      "refresh must pass .mjs content to scan_bundle for scanning")
 
 
 class TestListingCRUDProtection(unittest.TestCase):

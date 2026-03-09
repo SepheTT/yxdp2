@@ -136,7 +136,7 @@ export default function ReviewListPage(): JSX.Element {
   return (
     <div className="page-container">
       {contextHolder}
-      <Card title="点评记录">
+      <Card title="任务看板">
         <Space wrap style={{ marginBottom: 16 }}>
           <Select
             allowClear

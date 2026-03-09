@@ -1101,5 +1101,224 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
         self.assertIn("13800138000", step1_user)
 
 
+# ─── 17. Code block extraction ──────────────────────────────────────
+
+
+class TestExtractCodeBlock(unittest.TestCase):
+    """Test _extract_code_block returns (code, language) tuples."""
+
+    def test_python_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```python\nprint('hello')\n```")
+        self.assertEqual(result, ("print('hello')", "python"))
+
+    def test_javascript_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```javascript\nconsole.log('hi')\n```")
+        self.assertEqual(result, ("console.log('hi')", "javascript"))
+
+    def test_js_shorthand_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```js\nconsole.log('hi')\n```")
+        self.assertEqual(result, ("console.log('hi')", "javascript"))
+
+    def test_bash_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```bash\nls /input\n```")
+        self.assertEqual(result, ("ls /input", "bash"))
+
+    def test_sh_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```sh\nls\n```")
+        self.assertEqual(result, ("ls", "bash"))
+
+    def test_unlabeled_block_defaults_to_python(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("```\nprint('hi')\n```")
+        self.assertEqual(result, ("print('hi')", "python"))
+
+    def test_no_code_block_returns_none(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+        result = _extract_code_block("No code here, just text.")
+        self.assertIsNone(result)
+
+
+# ─── 18. Code block command dispatch ──────────────────────────────────
+
+
+class TestCodeBlockCommandDispatch(unittest.TestCase):
+    """Verify the agent loop dispatches to the correct runtime based on code block language."""
+
+    def _run_with_llm_response(self, llm_response: str) -> str:
+        """Helper: run one agent step with a canned LLM response, return the command passed to sandbox."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_session = MagicMock()
+        mock_session.__enter__ = MagicMock(return_value=mock_session)
+        mock_session.__exit__ = MagicMock(return_value=False)
+        mock_session.execute_command.return_value = (0, "ok", "")
+        mock_session.collect_output_artifacts.return_value = []
+
+        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw", return_value=llm_response), \
+             patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged")), \
+             patch(f"{_AGENT_SVC}.cleanup_staged_dir"), \
+             patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path("/tmp/staged")):
+
+            run_deep_agent(
+                run_id="r1",
+                system_prompt="test",
+                user_input="test",
+                bound_files=[],
+                agent_policy={"allow_code_execution": True, "max_steps": 2,
+                              "sandbox_image": "skill-runtime:latest"},
+                version_meta={},
+            )
+
+        cmd = mock_session.execute_command.call_args[0][0]
+        return cmd
+
+    def test_python_block_dispatches_to_python3(self):
+        resp = "```python\nprint('hello')\n```"
+        cmd = self._run_with_llm_response(resp)
+        self.assertIn("python3 -c", cmd)
+        self.assertNotIn("node", cmd)
+
+    def test_javascript_block_dispatches_to_node_esm(self):
+        resp = "```javascript\nconsole.log('hello')\n```"
+        cmd = self._run_with_llm_response(resp)
+        self.assertIn("node", cmd)
+        self.assertIn("--input-type=module", cmd)
+        self.assertNotIn("python3", cmd)
+
+    def test_js_shorthand_block_dispatches_to_node_esm(self):
+        resp = "```js\nconsole.log('hello')\n```"
+        cmd = self._run_with_llm_response(resp)
+        self.assertIn("node", cmd)
+        self.assertIn("--input-type=module", cmd)
+
+    def test_bash_block_dispatches_to_bash(self):
+        resp = "```bash\nls /input\n```"
+        cmd = self._run_with_llm_response(resp)
+        self.assertIn("bash -c", cmd)
+        self.assertNotIn("python3", cmd)
+        self.assertNotIn("node", cmd)
+
+    def test_unlabeled_block_defaults_to_python(self):
+        resp = "```\nprint('hello')\n```"
+        cmd = self._run_with_llm_response(resp)
+        self.assertIn("python3 -c", cmd)
+
+
+# ─── 19. Preflight Node.js probe ──────────────────────────────────────
+
+
+class TestPreflightNodeProbe(unittest.TestCase):
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_node_probe_success(self, mock_exec, mock_subprocess):
+        """Preflight probes Node when compatibility_report has node_runtime capability."""
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+            "compatibility_report_json": json.dumps({
+                "required_capabilities": ["code_execution", "node_runtime"],
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "ready")
+        self.assertIsNone(error)
+
+        calls = mock_subprocess.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertIn("inspect", " ".join(str(c) for c in calls[0].args[0]))
+        second_cmd = calls[1].args[0]
+        self.assertIn("node", second_cmd)
+        self.assertIn("--version", second_cmd)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_node_probe_failure(self, mock_exec, mock_subprocess):
+        """Preflight fails when node --version returns non-zero for node_runtime skill."""
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.side_effect = [
+            MagicMock(returncode=0),  # docker image inspect OK
+            MagicMock(returncode=1),  # node --version fails
+        ]
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+            "compatibility_report_json": json.dumps({
+                "required_capabilities": ["code_execution", "node_runtime"],
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "failed")
+        self.assertIn("Node.js", error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_no_node_capability_skips_probe(self, mock_exec, mock_subprocess):
+        """Skills without node_runtime capability skip Node.js probe."""
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+            "compatibility_report_json": json.dumps({
+                "required_capabilities": ["code_execution"],
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "ready")
+        self.assertIsNone(error)
+
+        # Only docker image inspect, no node probe
+        calls = mock_subprocess.call_args_list
+        self.assertEqual(len(calls), 1)
+        self.assertIn("inspect", " ".join(str(c) for c in calls[0].args[0]))
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_no_compat_report_skips_probe(self, mock_exec, mock_subprocess):
+        """Admin-created versions without compatibility_report skip Node probe."""
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "agent_policy_json": json.dumps({
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "sandbox_image": "python:3.11-slim",
+            }),
+            # No compatibility_report_json
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "ready")
+        self.assertIsNone(error)
+
+        calls = mock_subprocess.call_args_list
+        self.assertEqual(len(calls), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

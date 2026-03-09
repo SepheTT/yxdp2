@@ -13,7 +13,7 @@ type NavItem = {
 
 const REVIEWER_ITEMS: NavItem[] = [
   {
-    label: "新建点评",
+    label: "开始任务",
     href: "/reviews/new",
     icon: (
       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -22,7 +22,7 @@ const REVIEWER_ITEMS: NavItem[] = [
     ),
   },
   {
-    label: "点评记录",
+    label: "任务看板",
     href: "/reviews",
     icon: (
       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -208,11 +208,11 @@ export default function Sidebar() {
   return (
     <nav className="sidebar">
       <div className="sidebar-logo">
-        <div className="sidebar-logo-icon">药</div>
-        <div className="sidebar-logo-text">药学审方系统</div>
+        <div className="sidebar-logo-icon">智</div>
+        <div className="sidebar-logo-text">智能体开发应用平台</div>
       </div>
 
-      <NavGroup label="审方" items={reviewerItems} />
+      <NavGroup label="工作台" items={reviewerItems} />
       <NavGroup label="管理" items={adminItems} />
 
       <div className="sidebar-spacer" />

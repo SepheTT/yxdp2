@@ -464,11 +464,23 @@ def register_tools(mcp: FastMCP) -> None:
         if skill_id:
             payload["skill_id"] = skill_id
 
+        caller_user_id = identity.platform_user_id or identity.im_user_id
+        caller_is_admin = (identity.role == "admin")
+
         try:
+            # Submit asynchronously via create_general_task(), which validates
+            # all gates (profile, published, installed, version, runtime_status)
+            # and returns immediately with status="queued" + run_id.
+            #
+            # The MCP client (nanobot) uses get_general_task_status to poll for
+            # completion. We do NOT block here because:
+            # - HMAC proxy enforces a 30s request timeout
+            # - Blocking sleep() stalls the FastMCP event loop
+            # - Holding a pool connection for the full run starves other traffic
             return create_general_task(
                 conn, payload,
-                user_id=identity.platform_user_id or identity.im_user_id,
-                is_admin=(identity.role == "admin"),
+                user_id=caller_user_id,
+                is_admin=caller_is_admin,
             )
         except ValueError as e:
             raise _map_service_error(e)

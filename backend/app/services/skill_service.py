@@ -1084,6 +1084,30 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
         if isinstance(max_steps, (int, float)) and max_steps <= 0:
             errors.append("agent_policy_json.max_steps must be > 0")
 
+    # 3. Probe Node.js availability — only when the skill requires node_runtime.
+    #    Pure-Python skills (including those on python:3.11-slim) skip this probe.
+    compat_raw = version.get("compatibility_report_json")
+    needs_node = False
+    if compat_raw:
+        try:
+            compat = _json.loads(compat_raw) if isinstance(compat_raw, str) else compat_raw
+            needs_node = "node_runtime" in (compat.get("required_capabilities") or [])
+        except (ValueError, TypeError):
+            pass
+    if not errors and needs_node:
+        try:
+            probe = subprocess.run(
+                ["docker", "run", "--rm", "--network", "none", image, "node", "--version"],
+                capture_output=True, timeout=30,
+            )
+            if probe.returncode != 0:
+                errors.append(
+                    f"sandbox image '{image}' does not have Node.js installed. "
+                    f"Rebuild with: cd infra/skill-runtime && docker build -t {image} ."
+                )
+        except Exception as exc:
+            errors.append(f"Node.js probe failed: {exc}")
+
     if errors:
         error_text = "; ".join(errors)
         execute(

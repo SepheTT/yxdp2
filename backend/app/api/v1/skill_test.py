@@ -191,7 +191,8 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
                 if req.skill_version_id:
                     version_row = fetch_one(
                         conn,
-                        """SELECT skill_version_id, skill_id, bundle_root_path, agent_policy_json
+                        """SELECT skill_version_id, skill_id, bundle_root_path,
+                                  agent_policy_json, compatibility_report_json
                            FROM skill_versions
                            WHERE skill_id = %s AND skill_version_id = %s""",
                         (req.skill_id, req.skill_version_id),
@@ -200,6 +201,14 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
                         _release_test_slot(user_id)
                         raise HTTPException(404, "Skill 版本不存在")
                     version_meta = dict(version_row)
+                    # Extract required_capabilities for run_deep_agent Node.js detection
+                    compat_raw = version_meta.pop("compatibility_report_json", None)
+                    if compat_raw:
+                        try:
+                            compat = json.loads(compat_raw) if isinstance(compat_raw, str) else compat_raw
+                            version_meta["required_capabilities"] = compat.get("required_capabilities", [])
+                        except (ValueError, TypeError):
+                            pass
                 bound_files = resolve_bound_files(conn, req.skill_id, user_id=user_id, is_admin=False)
 
             has_bundle = bool(version_meta.get("bundle_root_path"))
@@ -222,6 +231,29 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
             if policy_errors:
                 _release_test_slot(user_id)
                 raise HTTPException(422, "; ".join(policy_errors))
+
+            # Probe Node.js on the selected image when skill requires node_runtime
+            needs_node = "node_runtime" in (version_meta.get("required_capabilities") or [])
+            test_image = resolved_policy.get("sandbox_image") or settings.sandbox_image
+            if needs_node:
+                try:
+                    probe = subprocess.run(
+                        ["docker", "run", "--rm", "--network", "none", test_image, "node", "--version"],
+                        capture_output=True, timeout=30,
+                    )
+                    if probe.returncode != 0:
+                        _release_test_slot(user_id)
+                        raise HTTPException(
+                            422,
+                            f"该 Skill 包含 JS 脚本，但镜像 '{test_image}' 没有 Node.js。"
+                            f"请使用包含 Node.js 的镜像",
+                        )
+                except subprocess.TimeoutExpired:
+                    _release_test_slot(user_id)
+                    raise HTTPException(422, f"Node.js 检测超时（镜像 '{test_image}'）")
+                except FileNotFoundError:
+                    _release_test_slot(user_id)
+                    raise HTTPException(422, "docker 命令不可用")
         else:
             resolved_policy = {}
 

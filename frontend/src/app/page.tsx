@@ -4,15 +4,15 @@ import Link from "next/link";
 
 const QUICK_LINKS = [
   {
-    title: "新建点评",
-    desc: "上传病例 PDF，运行药学审方",
+    title: "开始任务",
+    desc: "上传病例 PDF，运行智能审方",
     href: "/reviews/new",
     icon: "📋",
     accent: "var(--accent)",
   },
   {
-    title: "点评记录",
-    desc: "查看历史审方结果与报告",
+    title: "任务看板",
+    desc: "查看历史任务结果与报告",
     href: "/reviews",
     icon: "📑",
     accent: "var(--info)",
@@ -38,7 +38,7 @@ export default function HomePage() {
     <div className="page-container">
       <div className="page-header">
         <h1 className="page-title">工作台</h1>
-        <p className="page-subtitle">药学审方系统 — 证据约束型用药点评</p>
+        <p className="page-subtitle">智能体开发应用平台</p>
       </div>
 
       <div className="stat-grid" style={{ marginBottom: "var(--sp-8)" }}>

@@ -43,6 +43,7 @@ _ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
 
 # Bundle directories that make a skill a "bundle"
 _BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
+_SCANNABLE_SCRIPT_EXTS = {".py", ".mjs", ".js", ".cjs"}
 
 # ─── Agent policy defaults (server-locked) ──────────────────────────
 
@@ -744,7 +745,7 @@ def import_skill_from_github(
             if entry.get("type") != "blob":
                 continue
             rel = entry.get("path", "")
-            if rel.startswith("scripts/") and rel.endswith(".py"):
+            if rel.startswith("scripts/") and PurePosixPath(rel).suffix in _SCANNABLE_SCRIPT_EXTS:
                 sha = entry.get("sha", "") if entry.get("size", 0) > 1_000_000 else ""
                 raw = _download_file_raw(cfg.owner, cfg.repo, resolved_ref, entry["full_path"], blob_sha=sha)
                 script_contents[rel] = raw.decode("utf-8", errors="replace")
@@ -1056,7 +1057,7 @@ def refresh_from_source(
             if entry.get("type") != "blob":
                 continue
             rel = entry.get("path", "")
-            if rel.startswith("scripts/") and rel.endswith(".py"):
+            if rel.startswith("scripts/") and PurePosixPath(rel).suffix in _SCANNABLE_SCRIPT_EXTS:
                 sha = entry.get("sha", "") if entry.get("size", 0) > 1_000_000 else ""
                 raw = _download_file_raw(owner, repo, resolved_ref, entry["full_path"], blob_sha=sha)
                 script_contents[rel] = raw.decode("utf-8", errors="replace")

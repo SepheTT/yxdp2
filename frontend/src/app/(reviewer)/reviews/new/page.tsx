@@ -476,7 +476,7 @@ export default function NewReviewPage(): JSX.Element {
   return (
     <div className="page-container">
       {contextHolder}
-      <Card title="新建点评（Phase 1）" style={{ maxWidth: 920 }}>
+      <Card title="开始任务" style={{ maxWidth: 920 }}>
         <Alert
           style={{ marginBottom: 16 }}
           type="info"

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import Dict, List, Optional
 
 
@@ -49,6 +50,37 @@ DYNAMIC_INSTALL_KEYWORDS = frozenset({
 })
 
 BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
+
+# JS/MJS/CJS file extensions eligible for content-aware scanning
+_JS_EXTS = {".mjs", ".js", ".cjs"}
+
+# Node.js built-in modules considered safe in sandbox.
+# Covers bare specifier ("fs"), node: prefix ("node:fs"),
+# and subpath ("fs/promises", "path/posix").
+ALLOWED_NODE_BUILTINS = frozenset({
+    "assert", "buffer", "crypto", "events", "fs", "module", "os",
+    "path", "querystring", "stream", "string_decoder",
+    "timers", "url", "util", "zlib",
+})
+
+# Dangerous Node.js patterns — network, process control, code injection.
+# Quote class ['"` ] matches single, double, AND backtick delimiters
+# to catch template-literal specifiers like import(`child_process`).
+_Q = r"""['"`]"""
+DANGEROUS_JS_PATTERNS = re.compile(
+    r"""(?:"""
+    rf"""require\s*\(\s*{_Q}(?:child_process|net|http|https|http2|tls|dgram|dns|cluster|worker_threads){_Q}"""
+    rf"""|import\s+.*?\s+from\s+{_Q}(?:child_process|net|http|https|http2|tls|dgram|dns|cluster|worker_threads){_Q}"""
+    rf"""|import\s*\(\s*{_Q}(?:child_process|net|http|https|http2|tls|dgram|dns|cluster|worker_threads){_Q}"""
+    r"""|(?<![\w.?])fetch\s*\("""
+    r"""|(?:globalThis|global)\.fetch\s*\("""
+    r"""|(?:globalThis|global)\s*\[\s*['"`]fetch['"`]\s*\]"""
+    r"""|(?<!\w)eval\s*\("""
+    r"""|new\s+Function\s*\("""
+    r"""|process\.exit"""
+    r""")""",
+    re.MULTILINE,
+)
 
 
 # ─── Report Dataclass ───────────────────────────────────────────────
@@ -172,10 +204,24 @@ def scan_bundle(
     has_execution_requirement = any(m in lower_body for m in execution_markers)
 
     # ── Scripts static scan (content-aware) ──────────────────────────
+    has_js_scripts = False
+    scanned_paths = frozenset(script_contents.keys()) if script_contents else frozenset()
+    all_bundle_paths = frozenset(
+        e.get("path", "") for e in tree_entries if e.get("type") == "blob"
+    )
     if script_contents:
         for script_path, content in script_contents.items():
             report.required_capabilities.append(f"script:{script_path}")
-            issues = _scan_script(script_path, content)
+            suffix = PurePosixPath(script_path).suffix
+            if suffix in _JS_EXTS:
+                has_js_scripts = True
+                issues = _scan_js_script(
+                    script_path, content,
+                    scanned_paths=scanned_paths,
+                    all_bundle_paths=all_bundle_paths,
+                )
+            else:
+                issues = _scan_script(script_path, content)
             if issues:
                 report.status = "incompatible"
                 report.unsupported_capabilities.extend(issues)
@@ -183,6 +229,18 @@ def scan_bundle(
                     report.notes.append(
                         f"Script '{script_path}': {issue}"
                     )
+
+    # Detect JS files in tree that weren't downloaded for content scan
+    if not has_js_scripts:
+        for entry in tree_entries:
+            if entry.get("type") == "blob":
+                path = entry.get("path", "")
+                if path.startswith("scripts/") and PurePosixPath(path).suffix in _JS_EXTS:
+                    has_js_scripts = True
+                    break
+
+    if has_js_scripts:
+        report.required_capabilities.append("node_runtime")
 
     # ── Runtime mode suggestion ──────────────────────────────────────
     if has_scripts or has_execution_requirement:
@@ -306,3 +364,212 @@ def _extract_import_packages(line: str) -> List[str]:
                 result.append(pkg)
         return result
     return []
+
+
+# ─── JS/MJS Scanner ────────────────────────────────────────────────
+
+
+def _scan_js_script(
+    path: str, content: str, *,
+    scanned_paths: Optional[frozenset] = None,
+    all_bundle_paths: Optional[frozenset] = None,
+) -> List[str]:
+    """Scan a JS/MJS script for dangerous patterns and non-builtin imports.
+
+    No comment/string stripping is performed — scanning raw content avoids
+    false negatives (e.g. URL "https://x" mistaken for line comment would
+    swallow a subsequent require('child_process') on the same line).
+    Trade-off: possible false positives on code in comments/strings, but
+    security scanners should prefer false positives over false negatives.
+
+    scanned_paths: set of bundle-relative paths that have been content-scanned.
+    all_bundle_paths: set of all file paths in the bundle tree.
+    Relative/absolute JS imports targeting files outside scanned set are flagged,
+    unless the target resolves to a known non-JS file in the bundle.
+    """
+    issues: List[str] = []
+
+    # Normalize multiline imports/exports to single lines for reliable matching
+    normalized = re.sub(r'\s*\n\s*', ' ', content)
+
+    # 1. Dangerous API patterns
+    for match in DANGEROUS_JS_PATTERNS.finditer(normalized):
+        issue = f"dangerous_call:{match.group().strip()[:60]}"
+        if issue not in issues:
+            issues.append(issue)
+
+    # 2. Reject computed/variable module loads — they bypass specifier analysis
+    #    e.g. require(mod), import(pkg), require(getModuleName())
+    computed_loads = _detect_computed_loads(normalized)
+    for issue in computed_loads:
+        if issue not in issues:
+            issues.append(issue)
+
+    # 3. Parse import/require specifiers, reject non-builtin
+    for specifier in _extract_js_specifiers(normalized):
+        bare = specifier
+        if bare.startswith("node:"):
+            bare = bare[5:]
+        top_level = bare.split("/")[0]
+
+        # Native addons execute compiled code and are not supported in the sandbox.
+        if PurePosixPath(specifier).suffix == ".node":
+            issue = f"disallowed_import:{specifier}"
+            if issue not in issues:
+                issues.append(issue)
+            continue
+
+        # Relative imports — resolve and verify target was scanned
+        if top_level.startswith("."):
+            if scanned_paths is not None:
+                resolved = _resolve_relative_import(path, specifier)
+                issue = _validate_bundle_local_import(
+                    resolved, specifier, scanned_paths, all_bundle_paths,
+                )
+                if issue and issue not in issues:
+                    issues.append(issue)
+            continue
+
+        # Absolute imports to sandbox mount roots — verify /skill imports against bundle tree
+        if specifier.startswith("/skill/") or specifier.startswith("/input/") or specifier.startswith("/work/"):
+            if specifier.startswith("/skill/") and scanned_paths is not None:
+                bundle_rel = specifier[len("/skill/"):]
+                issue = _validate_bundle_local_import(
+                    bundle_rel, specifier, scanned_paths, all_bundle_paths,
+                )
+                if issue and issue not in issues:
+                    issues.append(issue)
+            elif PurePosixPath(specifier).suffix not in ("", ".json", *_JS_EXTS):
+                issue = f"unsupported_import:{specifier}"
+                if issue not in issues:
+                    issues.append(issue)
+            continue
+
+        if top_level not in ALLOWED_NODE_BUILTINS:
+            issue = f"disallowed_import:{specifier}"
+            if issue not in issues:
+                issues.append(issue)
+
+    return issues
+
+
+def _validate_bundle_local_import(
+    resolved_path: str,
+    original_specifier: str,
+    scanned_paths: frozenset,
+    all_bundle_paths: Optional[frozenset] = None,
+) -> Optional[str]:
+    """Validate a bundle-local JS import/require target.
+
+    Rules:
+    - JS sources (.js/.mjs/.cjs) must have been content-scanned.
+    - JSON files are allowed if they exist in the bundle tree.
+    - Native addons (.node) are never allowed.
+    - Other explicit non-JS extensions are rejected because plain Node in the
+      sandbox cannot load them without custom loaders.
+    - Extensionless requires follow Node's CommonJS fallback order for the safe
+      subset we support: JS files, directory index JS, JSON files, directory
+      index JSON. package.json "main"/"exports" is intentionally not trusted.
+    """
+    suffix = PurePosixPath(resolved_path).suffix
+
+    if suffix in _JS_EXTS:
+        if resolved_path in scanned_paths:
+            return None
+        return f"unscanned_import:{original_specifier}"
+
+    if suffix == ".json":
+        if all_bundle_paths and resolved_path in all_bundle_paths:
+            return None
+        return f"missing_local_import:{original_specifier}"
+
+    if suffix == ".node":
+        return f"disallowed_import:{original_specifier}"
+
+    if suffix:
+        return f"unsupported_import:{original_specifier}"
+
+    # Extensionless — check if any JS variant is scanned (file or directory index)
+    for ext in _JS_EXTS:
+        if f"{resolved_path}{ext}" in scanned_paths:
+            return None
+        # CJS directory module: require('./helper') → ./helper/index.js
+        if f"{resolved_path}/index{ext}" in scanned_paths:
+            return None
+
+    # NOTE: CJS also resolves via package.json "main", but we can't safely verify
+    # where "main" points without reading the file. Bundles using package.json main
+    # should restructure to use index.js or explicit import paths.
+
+    if all_bundle_paths:
+        if f"{resolved_path}.json" in all_bundle_paths:
+            return None
+        if f"{resolved_path}/index.json" in all_bundle_paths:
+            return None
+
+    return f"unscanned_import:{original_specifier}"
+
+
+def _resolve_relative_import(importer_path: str, specifier: str) -> str:
+    """Resolve a relative import specifier against the importer's directory.
+
+    Returns the normalized bundle-relative path.
+    e.g. importer="scripts/run.mjs", specifier="../assets/evil.mjs" → "assets/evil.mjs"
+    """
+    from posixpath import normpath, join, dirname
+    resolved = normpath(join(dirname(importer_path), specifier))
+    # Strip leading "./" if present
+    if resolved.startswith("./"):
+        resolved = resolved[2:]
+    return resolved
+
+
+_QUOTED_STRING = re.compile(r"""^(['"`]).*\1$""")
+
+
+def _detect_computed_loads(content: str) -> List[str]:
+    """Detect require() and import() calls with non-literal (computed) arguments.
+
+    If the argument is not a string literal, the specifier cannot be statically
+    analyzed, so we conservatively flag it as unsafe.
+    """
+    issues: List[str] = []
+    # Match require(...) and import(...) — capture the argument
+    for m in re.finditer(r"""(?:require|import)\s*\(\s*([^)]{1,200}?)\s*\)""", content):
+        arg = m.group(1).strip()
+        # Skip if it's a quoted string literal (already handled by specifier extraction)
+        # But backtick strings with ${...} are template literals (computed), not static.
+        if _QUOTED_STRING.match(arg):
+            if arg.startswith("`") and "${" in arg:
+                pass  # template literal with interpolation → treat as computed
+            else:
+                continue
+        # This is a computed/variable load — flag it
+        snippet = m.group(0)[:60]
+        issue = f"computed_module_load:{snippet}"
+        if issue not in issues:
+            issues.append(issue)
+    return issues
+
+
+def _extract_js_specifiers(content: str) -> List[str]:
+    """Extract module specifiers from JS import/require/export statements.
+
+    Expects pre-normalized content (multiline collapsed to single line).
+    Matches specifiers in single quotes, double quotes, AND backticks.
+    """
+    specifiers: List[str] = []
+    _q = r"""(['"`])([^'"`]+)\1"""
+    # Static import/export ... from <specifier>
+    for m in re.finditer(rf"""(?:import|export)\s+.*?\s+from\s+{_q}""", content):
+        specifiers.append(m.group(2))
+    # Side-effect import: import <specifier>
+    for m in re.finditer(rf"""import\s+{_q}""", content):
+        specifiers.append(m.group(2))
+    # Dynamic import: import(<specifier>)
+    for m in re.finditer(rf"""import\s*\(\s*{_q}\s*\)""", content):
+        specifiers.append(m.group(2))
+    # require(<specifier>)
+    for m in re.finditer(rf"""require\s*\(\s*{_q}\s*\)""", content):
+        specifiers.append(m.group(2))
+    return list(dict.fromkeys(specifiers))  # deduplicate, preserve order
