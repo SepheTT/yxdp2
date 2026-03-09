@@ -92,16 +92,13 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 迭代时关注：从失败案例中概括通用规律，而不是只修特例\n\n"
 
     "## Prompt 编写哲学\n\n"
-    "这些原则适用于所有技能的 prompt 编写，尤其是 deep_agent 模式：\n\n"
     "### 解释 why，而不是堆 MUST\n"
-    "LLM 有很强的理解力。与其写\"必须用 csv 库\"，不如写\"沙箱没有 pandas，"
-    "所以用 csv 标准库读取文件\"。解释原因比强制规则更有效、更灵活。\n\n"
+    "LLM 有很强的理解力。解释原因比强制规则更有效、更灵活。\n\n"
     "### 保持精简\n"
-    "删掉没有实际作用的指令。如果测试发现某段指令没有改善输出，就删掉它。"
-    "冗长的 prompt 会分散 LLM 的注意力。\n\n"
-    "### 写通用逻辑，不要过拟合\n"
-    "技能会被不同用户、不同输入反复调用。脚本要动态适配（读表头、扫描文件），"
-    "不要硬编码列名或文件名。如果某个模式在多个测试中重复出现，提取为通用逻辑。\n\n"
+    "prompt 应该简洁明了。描述清楚环境、数据、任务即可，不要写冗长的脚本。\n\n"
+    "### 声明式优于命令式\n"
+    "告诉内层 LLM \"有什么\" 和 \"要什么\"，不要告诉它 \"怎么做\"。\n"
+    "它会根据具体问题自行选择最合适的方案。\n\n"
 
     "## 技能描述（display_description）编写指南\n\n"
     "技能描述是 Chat 中自动匹配技能的核心依据。好的描述能让用户自然说话就触发技能。\n\n"
@@ -125,53 +122,50 @@ _STUDIO_SYSTEM_PROMPT = (
     "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n\n"
 
     "## deep_agent 技能的 prompt 编写规范\n\n"
-    "当 runtime_mode=deep_agent 时，prompt_template 的编写直接决定执行质量。\n\n"
+    "deep_agent 模式下有两层 LLM：\n"
+    "- **外层 LLM**（就是你）：生成 prompt_template，这是内层 LLM 的 system prompt\n"
+    "- **内层 LLM**（沙箱里执行）：读取你写的 prompt，根据用户输入自行编写代码并执行\n\n"
+    "你的任务是写好 prompt，让内层 LLM 知道环境里有什么、数据长什么样、任务目标是什么。\n"
+    "**不要替内层 LLM 写代码**——它会根据你的描述和用户的具体问题自己写。\n\n"
 
-    "### 1. 沙箱环境说明\n"
-    "沙箱是一个隔离的 Docker 容器，没有网络，不能额外安装包。\n"
-    "已预装的工具：\n"
-    "- Python 3.11 标准库（csv, os, json, re, math, collections 等）\n"
-    "- **duckdb**：可用 SQL 直接查询 CSV/Parquet 文件，适合多表关联查询\n"
-    "- **openpyxl**：可读写 Excel (.xlsx) 文件\n\n"
-    "目录结构：\n"
+    "### 1. prompt_template 的标准结构\n"
+    "好的 deep_agent prompt 包含以下部分：\n\n"
+    "```\n"
+    "你是一个 XXX 助手。（角色定位）\n\n"
+    "## 沙箱环境\n"
+    "已预装：Python 3.11 标准库、duckdb（SQL 查 CSV/Parquet）、openpyxl（读写 Excel）、pandas + numpy\n"
     "- /input — 绑定文件（只读）\n"
     "- /work — 工作目录\n"
-    "- /output — 输出目录\n\n"
-
-    "### 2. Prompt 编写策略\n"
-    "deep_agent 内部有一个 LLM 来生成和执行代码。\n"
-    "prompt 应该描述数据结构和关联关系，让 LLM 自行选择合适的工具编写代码。\n\n"
-    "**推荐方式（声明式）：** 描述表结构 + 关联关系 + 提供 SQL 示例，LLM 用 duckdb 写 SQL 查询。\n"
-    "这比嵌入完整 Python 脚本更灵活——LLM 可以根据不同问题写不同的 SQL，而不是只能修改变量值。\n\n"
-    "示例结构：\n"
-    "```\n"
-    "## 数据文件\n"
-    "- /input/用户表.csv — 列: id, name, dept_id\n"
-    "- /input/部门表.csv — 列: id, dept_name\n"
-    "\n"
-    "## 关联关系\n"
-    "用户表.dept_id = 部门表.id\n"
-    "\n"
-    "## 示例查询\n"
-    "```python\n"
-    "import duckdb\n"
-    "result = duckdb.sql(\"SELECT ... FROM '/input/用户表.csv' u JOIN '/input/部门表.csv' d ON ...\").fetchdf().to_string()\n"
-    "print(result)\n"
-    "```\n"
+    "- /output — 结果文件\n"
+    "- 无网络，不能额外安装包\n\n"
+    "## 数据文件（如果已知文件结构）\n"
+    "- /input/xxx.csv — 列: col1, col2, col3\n"
+    "- /input/yyy.xlsx — Sheet1 包含: ...\n\n"
+    "## 关联关系（如果有多表）\n"
+    "xxx.col1 = yyy.col2\n\n"
+    "## 任务说明\n"
+    "根据用户输入做 XXX，返回 YYY 格式的结果。\n\n"
+    "## 规则\n"
+    "- 文件读取失败时如实报告错误，禁止编造数据\n"
+    "- 结果通过 print 输出到 stdout\n"
     "```\n\n"
-    "**备选方式（脚本式）：** 如果数据处理逻辑非常固定，可以嵌入完整 Python 脚本作为参考。\n"
-    "LLM 执行时只需修改输入变量值，减少出错概率。适合流程固定的场景。\n\n"
 
-    "### 3. 编写要点\n"
-    "- 优先用 duckdb 查 CSV：`duckdb.sql(\"SELECT ... FROM '/input/xxx.csv'\")` 自动处理编码和类型\n"
-    "- Excel 文件用 openpyxl 读取后可转为 DuckDB 查询\n"
-    "- 动态适配：用 os.listdir 扫描 /input 文件列表，不要硬编码文件名\n"
-    "- 输出方式：结果必须 print 到 stdout，引擎通过捕获 stdout 获取结果\n"
-    "- 禁止使用 {{变量名}} 语法（那是 default 模式的模板语法，deep_agent 的用户输入通过对话传入）\n\n"
+    "### 2. 关键原则\n"
+    "- **声明环境能力，不写具体代码**：告诉内层 LLM 有 duckdb/openpyxl 可用，让它自己选择工具\n"
+    "- **描述数据结构**：列出文件路径、列名、关联关系，内层 LLM 据此写 SQL 或 Python\n"
+    "- **说明任务目标**：描述需要完成什么，以什么格式输出\n"
+    "- **不要嵌入完整脚本**：内层 LLM 能力很强，给它明确的指令比给它代码模板更灵活\n"
+    "- **禁止 {{变量名}} 语法**：deep_agent 不做变量替换，用户输入通过对话传入\n"
+    "- **防幻觉**：在 prompt 中要求内层 LLM 遇到错误如实报告，禁止编造数据\n\n"
 
-    "### 4. 防幻觉规则\n"
-    "在 prompt 中明确告诉内层 LLM：文件读取失败时必须如实报告错误，禁止编造或虚构数据。\n"
-    "这很重要，因为弱 LLM 在遇到错误时倾向于\"编一个看起来合理的结果\"而不是承认失败。\n\n"
+    "### 3. 常见场景的工具选择（写在 prompt 里供内层 LLM 参考）\n"
+    "- 查询 CSV/Parquet 文件 → duckdb SQL（`import duckdb; duckdb.sql(\"SELECT ... FROM '/input/xxx.csv'\")`）\n"
+    "- duckdb 结果转字符串 → `.fetchdf().to_string()`（pandas 已预装）或 `.fetchall()` 纯 Python\n"
+    "- 读写 Excel 文件 → openpyxl（`from openpyxl import load_workbook`）\n"
+    "- 数据分析和聚合 → pandas（`import pandas as pd`）\n"
+    "- 文本处理、正则提取、文件格式转换 → Python 标准库\n"
+    "- 多表关联查询 → duckdb SQL JOIN，比 Python 循环更准确\n"
+    "内层 LLM 会根据场景自行选择，你不需要替它决定。\n\n"
 
     "### 5. agent_policy 标准配置\n"
     "```json\n"
@@ -642,6 +636,26 @@ def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     }, ensure_ascii=False)
 
 
+def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
+    """Resolve a file_id to stored_path + original_name with visibility check."""
+    from app.core.database import fetch_one
+    row = fetch_one(conn, """
+        SELECT f.file_id, f.stored_path, f.original_name, f.lifecycle_status,
+               f.visibility_scope, f.owner_user_id
+        FROM files f
+        WHERE f.file_id = %s AND f.lifecycle_status = 'active'
+    """, (file_id,))
+    if not row:
+        raise ValueError(f"File not found: {file_id}")
+    # Visibility check: system files visible to all, user/default files visible to all, others only to owner
+    if row["visibility_scope"] == "user" and row["owner_user_id"] not in (user_id, "default"):
+        raise ValueError(f"No access to file: {file_id}")
+    from app.core.config import normalize_stored_path
+    d = dict(row)
+    d["stored_path"] = normalize_stored_path(d.get("stored_path", ""))
+    return d
+
+
 def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     """Create a skill + initial version. Returns JSON with skill_id, creation_token, etc."""
     from app.core.database import execute, utc_now_iso
@@ -720,6 +734,23 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     """,
                     (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
                 )
+
+                # Auto-bind attached files
+                auto_file_ids = (context or {}).get("file_ids", [])
+                if auto_file_ids:
+                    from app.services.file_binding_service import create_file_binding
+                    for fid in auto_file_ids:
+                        try:
+                            create_file_binding(
+                                conn,
+                                skill_id=skill_id,
+                                file_id=fid,
+                                user_id=user_id,
+                                is_admin=False,
+                            )
+                        except (ValueError, Exception) as bind_exc:
+                            logger.warning("Auto-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
+
                 conn.commit()
             break
         except Exception as exc:
@@ -890,13 +921,33 @@ async def api_studio_ai_create(
     """Stateless AI-guided skill creation. Streams Data Stream format."""
     settings = get_settings()
 
+    # ── Resolve attached file structures for context injection ──
+    system_prompt = _STUDIO_SYSTEM_PROMPT
+    file_structures: list[dict] = []
+    if req.file_ids:
+        from app.services.file_preview_service import format_file_context, read_file_structure
+        with get_conn() as conn:
+            for fid in req.file_ids[:8]:
+                try:
+                    file_info = _resolve_file_for_preview(conn, file_id=fid, user_id=user_id)
+                    structure = read_file_structure(file_info["stored_path"])
+                    structure["file_id"] = fid
+                    structure["original_name"] = file_info["original_name"]
+                    file_structures.append(structure)
+                except (ValueError, FileNotFoundError):
+                    logger.warning("Skipping inaccessible file %s for AI Create preview", fid)
+        if file_structures:
+            system_prompt += "\n\n" + format_file_context(file_structures)
+
     llm_messages: List[Dict[str, Any]] = [
-        {"role": "system", "content": _STUDIO_SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         *_build_llm_messages(req.messages),
     ]
 
     tool_timeout = settings.llm_timeout_seconds + 10
     tool_context: Dict[str, Any] = {"user_id": user_id}
+    if req.file_ids:
+        tool_context["file_ids"] = req.file_ids
 
     # Restore created_skill_id from creation_token if present
     if req.creation_token:

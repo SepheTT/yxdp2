@@ -38,3 +38,4 @@ class StudioMessage(BaseModel):
 class StudioAICreateRequest(BaseModel):
     messages: list[StudioMessage]
     creation_token: str | None = None
+    file_ids: list[str] = Field(default_factory=list)

@@ -255,3 +255,23 @@ def get_settings() -> Settings:
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )
+
+
+def normalize_stored_path(raw_path: str) -> str:
+    """Rebase a stored_path to the current environment's STORAGE_ROOT.
+
+    The DB may contain absolute paths recorded by a different environment
+    (e.g. host path /Users/x/project/storage/uploads/abc.csv vs Docker path
+    /data/storage/uploads/abc.csv).  We keep the relative portion after
+    "storage/" and rebase it under the current STORAGE_ROOT.
+    """
+    if not raw_path:
+        return raw_path
+    # Find the "storage/" anchor in the path
+    marker = "/storage/"
+    idx = raw_path.find(marker)
+    if idx == -1:
+        return raw_path  # not a storage path, return as-is
+    relative = raw_path[idx + len(marker):]  # e.g. "uploads/abc.csv"
+    current_root = str(get_settings().storage_root)
+    return f"{current_root}/{relative}"

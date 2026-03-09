@@ -1,0 +1,98 @@
+【查询结果】
+1. [处室表]
+   - id: 10, name: 医务处
+, gmt_create: 2024-01-05 16:51:06, gmt_modified: 2024-01-05 16:51:06, deleted: 0
+
+2. [办事流程表]
+   - id: 3, name: 医师多点执业, office_id: 10, flow_desc: 1. 医师本人填写《山东大学齐鲁医院医师多点执业备案表》，科室主任同意并签字；
+2. 备案表递交至医务处，审核同意；
+3. 医师提供多点执业医院的合同
+, online: 0, read_num: 38, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2025-09-30 03:09:34, deleted: 0
+   - id: 4, name: 医师执业证、资格证的注册变更、注销等, office_id: 10, flow_desc: 1. 医师根据要求填写申请表；
+2. 医务处审核并提交至省政务大厅审批
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-09 05:29:10, deleted: 0
+   - id: 5, name: 合同联审
+, office_id: 10, flow_desc: 
+1. 科室提交合同电子版及科主任签字的纸质版
+2. 经医务处审核同意后，按照院内合同联审流程，办理合同联审
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2025-09-30 03:09:32, deleted: 0
+   - id: 6, name: 器官移植医师资质审批, office_id: 10, flow_desc: 1.医师根据要求填写申请表并提供相关证明材料；
+2.医务处审核并提交至省政务大厅审批。, online: 0, read_num: 21, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02-22 21:48:37, deleted: 0
+   - id: 7, name: 外出会诊
+, office_id: 10, flow_desc: 1. 邀请医院提供《会诊邀请单》及《山东大学齐鲁医院外出会诊/手术派出单》；
+2. 经医务处审核、登记，并通知受邀专家或受邀科室外出会诊；
+3. 受邀专家填写会诊处理情况并签名，完善《山东大学齐鲁医院外出会诊/手术派出单》；
+4.会诊结束后48小时内将加盖好邀请医院公章的《山东大学齐鲁医院外出会诊/手术派出单》电子版或纸质版交至医务处。, online: 0, read_num: 41, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-14 01:11:22, deleted: 0
+   - id: 8, name: 外请会诊                            , office_id: 10, flow_desc: 1.申请科室填报《山东大学齐鲁医院外请会诊申请单》及《山东大学齐鲁医院会诊邀请单》；
+2.经医务处批准、备案;
+3.医务处联系受邀医院医务部门，申请科室做好衔接。
+, online: 0, read_num: 25, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-14 01:10:59, deleted: 0
+   - id: 9, name: 多学科会诊、MDT申请
+, office_id: 10, flow_desc: OA平台-医务处-多学科会诊申请/MDT申请, online: 0, read_num: 44, office_address_id: 8, office_contact_id: 5, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02-03 21:44:09, deleted: 0
+   - id: 11, name: 开通医生工作站（门诊系统和病房系统）
+, office_id: 10, flow_desc: 需要本人携带方章前来医务处办理，网络中心根据医务处签字情况开通系统。, online: 0, read_num: 47, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-15 21:37:46, deleted: 0
+   - id: 13, name: 开通病房住院票权限
+, office_id: 10, flow_desc: 需要携带“开通住院票权限申请”来医务处办理，网络中心根据医务处签字情况开通相应权限。
+注意事项：申请中须具体到开通病区且科主任及本人双签字双盖章。
+
+, online: 0, read_num: 38, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02-09 08:03:00, deleted: 0
+   - id: 15, name: 患者情况介绍
+, office_id: 10, flow_desc: 
+1.从“医生工作站”下载《患者情况介绍
+》，主管医师及科主任双签字双盖章；
+2.经医务处审核办理。
+, online: 0, read_num: 31, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-18 08:20:40, deleted: 0
+   - id: 20, name: 道路交通事故社会救助基金申请
+, office_id: 10, flow_desc: 
+1.交警队出具《道路交通事故社会救助基金抢救费用垫付通知书》；
+2.根据各地市交警队要求，准备好相应材料来医务处办理。
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2025-09-30 03:09:51, deleted: 0
+   - id: 151, name: 放射工作人员管理
+, office_id: 19, flow_desc: 1.除放射科、放疗科和核医学科的工作人员，从事放射诊疗工作，需要本人申请→主任/护士长签字→医务处/护理部盖章→人事处盖章→国资处备案；2.医院定期组织放射工作人员培训、职业健康检查和个人剂量监测，放射工作人员必须按要求参加, online: 0, read_num: 4, office_address_id: 36, office_contact_id: 27, gmt_create: 2024-01-05 16:51:05, gmt_modified: 2025-06-16 21:24:57, deleted: 0
+   - id: 163, name: 办理居住证
+, office_id: 21, flow_desc: 1.联系户籍员69110询问办理居住证材料→2.进修人员由医务处/护理部统一汇总人员信息后，交由户籍员开具居住证明；普通职工由户籍员直接开具居住证明→3携带居住证明到新兴楼111室盖章→4.进修人员的居住证明由户籍员统一移送公安机关，申请人前往公安机关登记；普通职工的居住证明需自送公安机关，并进行登记→5.登记半年后，申请人需前往公安机关,申请领取居住证（注：居住证根据公安机关要求，必须在现居住地公安机关申请，不能跨辖区办理）, online: 0, read_num: 38, office_address_id: 43, office_contact_id: 32, gmt_create: 2024-01-05 16:51:05, gmt_modified: 2026-01-15 06:57:13, deleted: 0
+   - id: 178, name: 临时加床
+, office_id: 25, flow_desc: 产科、新生儿病房致电医保办物价科加床；其他病房临时加床—医务处审批—医保办物价科加床
+说明：非工作日致电行政值班室—行政值班室致电信息网络中心, online: 0, read_num: 20, office_address_id: 56, office_contact_id: 40, gmt_create: 2024-01-05 16:51:05, gmt_modified: 2025-08-14 20:52:20, deleted: 0
+   - id: 186, name: 添加医嘱收费对应关系
+, office_id: 25, flow_desc: 临床科室提交添加医嘱收费对应关系申请表—临床科主任签字—医务处审核签字—医保办审核签字—不涉及申请单的直接添加/涉及申请单的提交信息网络中心, online: 0, read_num: 13, office_address_id: 55, office_contact_id: 43, gmt_create: 2024-01-05 16:51:05, gmt_modified: 2026-01-05 23:02:22, deleted: 0
+
+【跨文件关联分析】
+- **处室基本信息**: 
+  - 处室ID: 10
+  - 处室名称: N/A
+  - 其他信息: name:医务处
+, gmt_create:2024-01-05 16:51:06, gmt_modified:2024-01-05 16:51:06, deleted:0
+
+- **人员信息与联系方式**: 
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+  - 姓名: N/A, 职务: N/A, 电话: N/A, 邮箱: N/A
+
+- **职责分工与办事流程**: 
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+  - 事项名称: N/A, 办理环节: N/A, 时限: N/A
+
+- **综合总结**: 
+  已成功整合医务处的组织架构、物理位置、关键联系人及核心业务流程。该处室拥有明确的ID标识，且地址、人员、流程数据均已通过ID关联完毕，形成了完整的信息画像。

@@ -1,0 +1,68 @@
+【查询结果】
+1. [处室表.csv]
+   - id: 10, name: 医务处
+, gmt_create: 2024-01-05 16:51:06, gmt_modified: 2024-01-05 16:51:06, deleted: 0...
+2. [办事流程表.csv]
+   - id: 3, name: 医师多点执业, office_id: 10, flow_desc: 1. 医师本人填写《山东大学齐鲁医院医师多点执业备案表》，科室主任同意并签字；
+2. 备案表递交至医务处，审核同意；
+3. 医师提供多点执业医院的合同
+, online: 0, read_num: 38, office_address_id: 2, office_contact_id: 4, gmt_cr...
+   - id: 4, name: 医师执业证、资格证的注册变更、注销等, office_id: 10, flow_desc: 1. 医师根据要求填写申请表；
+2. 医务处审核并提交至省政务大厅审批
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, g...
+   - id: 5, name: 合同联审
+, office_id: 10, flow_desc: 
+1. 科室提交合同电子版及科主任签字的纸质版
+2. 经医务处审核同意后，按照院内合同联审流程，办理合同联审
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51...
+   - id: 6, name: 器官移植医师资质审批, office_id: 10, flow_desc: 1.医师根据要求填写申请表并提供相关证明材料；
+2.医务处审核并提交至省政务大厅审批。, online: 0, read_num: 21, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, gm...
+   - id: 7, name: 外出会诊
+, office_id: 10, flow_desc: 1. 邀请医院提供《会诊邀请单》及《山东大学齐鲁医院外出会诊/手术派出单》；
+2. 经医务处审核、登记，并通知受邀专家或受邀科室外出会诊；
+3. 受邀专家填写会诊处理情况并签名，完善《山东大学齐鲁医院外出会诊/手术派出单》；
+4.会诊结束后48小时内将加盖好邀请医院公章的《山东大学齐鲁医院外出会诊/手术派出...
+   - id: 8, name: 外请会诊                            , office_id: 10, flow_desc: 1.申请科室填报《山东大学齐鲁医院外请会诊申请单》及《山东大学齐鲁医院会诊邀请单》；
+2.经医务处批准、备案;
+3.医务处联系受邀医院医务部门，申请科室做好衔接。
+, online: 0, read_num: 25, office_address_id:...
+   - id: 9, name: 多学科会诊、MDT申请
+, office_id: 10, flow_desc: OA平台-医务处-多学科会诊申请/MDT申请, online: 0, read_num: 44, office_address_id: 8, office_contact_id: 5, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02...
+   - id: 10, name: 床位的协调与管理, office_id: 10, flow_desc: 1.跨科调床流程：
+   医师与跨科病区沟通床位事宜——拨打床位管理固定电话82166184/6185协调床位共享
+2.床位预约登记流程：
+  患者凭医生开具的电子住院票——自助机——“住院服务界面”——床位预约；
+  或者，患者凭医生开具的电子住院票——床位管理窗口——床位预约登记；
+  或者，患...
+   - id: 11, name: 开通医生工作站（门诊系统和病房系统）
+, office_id: 10, flow_desc: 需要本人携带方章前来医务处办理，网络中心根据医务处签字情况开通系统。, online: 0, read_num: 47, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:04, g...
+   - id: 12, name: 开通日间病房住院票权限
+  , office_id: 10, flow_desc: 医师填写开通日间病房住院票权限及医嘱、病历书写权限申请——青年楼207室审批——信息网络中心开通相应权限, online: 0, read_num: 25, office_address_id: 6, office_contact_id: 5, gmt_create: 2024-01-0...
+   - id: 13, name: 开通病房住院票权限
+, office_id: 10, flow_desc: 需要携带“开通住院票权限申请”来医务处办理，网络中心根据医务处签字情况开通相应权限。
+注意事项：申请中须具体到开通病区且科主任及本人双签字双盖章。
+
+, online: 0, read_num: 38, office_address_id: 2, office_contact_id: 4, gm...
+   - id: 14, name: 归档电子病历取消归档或运行病历修改医嘱, office_id: 10, flow_desc: , online: 0, read_num: 37, office_address_id: 9, office_contact_id: 2, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02-03 01:56:39, ...
+   - id: 15, name: 患者情况介绍
+, office_id: 10, flow_desc: 
+1.从“医生工作站”下载《患者情况介绍
+》，主管医师及科主任双签字双盖章；
+2.经医务处审核办理。
+, online: 0, read_num: 31, office_address_id: 2, office_contact_id: 4, gmt_create: 2024-01-05 16:51:...
+   - id: 16, name: 数据统计与查询, office_id: 10, flow_desc: , online: 0, read_num: 45, office_address_id: 4, office_contact_id: 3, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-01-14 01:11:40, deleted: 0...
+   - id: 17, name: 病历借阅、封存、导出, office_id: 10, flow_desc: , online: 0, read_num: 21, office_address_id: 9, office_contact_id: 2, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2025-10-01 23:52:10, deleted: ...
+   - id: 18, name: 病案首页填写相关问题咨询与培训, office_id: 10, flow_desc: , online: 0, read_num: 24, office_address_id: 5, office_contact_id: 7, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2025-09-26 00:53:31, dele...
+   - id: 19, name: 联众浏览器安装、开通浏览权限, office_id: 10, flow_desc: , online: 0, read_num: 25, office_address_id: 9, office_contact_id: 2, gmt_create: 2024-01-05 16:51:04, gmt_modified: 2026-02-06 21:29:13, delet...
+   - id: 20, name: 道路交通事故社会救助基金申请
+, office_id: 10, flow_desc: 
+1.交警队出具《道路交通事故社会救助基金抢救费用垫付通知书》；
+2.根据各地市交警队要求，准备好相应材料来医务处办理。
+, online: 0, read_num: 29, office_address_id: 2, office_contact_id: 4, gmt_create:...
+   - id: 21, name: 邮箱接收临床科室医务需求
+  , office_id: 10, flow_desc: 医务人员将问题及意见、建议发至院内医务服务邮箱qlyy12345@126.com——工作人员每天查看邮件——根据内容分类反映给相关责任部门——追踪解决情况, online: 0, read_num: 26, office_address_id: 7, office_contact_id...
+
+【跨文件关联分析】
+- 在《处室表》中找到相关处室：医务处
+
+- 关联到《办事流程表》中的 19 条办事流程记录。

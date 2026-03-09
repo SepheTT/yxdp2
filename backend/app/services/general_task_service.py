@@ -97,7 +97,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', %s) AND si.status = 'active'
+          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
     """, (user_id, user_id))
@@ -175,7 +175,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     install = fetch_one(
         conn,
         """SELECT install_id, installed_version_id, pin_version FROM skill_installs
-           WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'
+           WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
            ORDER BY (user_id = %s) DESC LIMIT 1""",
         (skill_id, user_id, user_id),
     )
@@ -504,7 +504,7 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', %s) AND si.status = 'active'
+          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
     """, (user_id, user_id))

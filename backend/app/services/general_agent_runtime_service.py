@@ -45,7 +45,14 @@ def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is
           AND f.lifecycle_status = 'active'
         ORDER BY f.original_name
     """, tuple(readable_doc_ids))
-    return [dict(r) for r in rows]
+
+    from app.core.config import normalize_stored_path
+    result = []
+    for r in rows:
+        d = dict(r)
+        d["stored_path"] = normalize_stored_path(d.get("stored_path", ""))
+        result.append(d)
+    return result
 
 
 def freeze_bound_files_snapshot(files: list[dict]) -> str:
@@ -219,7 +226,7 @@ def run_deep_agent(
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
                 f"## 沙箱环境\n"
-                f"- 已预装：Python 3.11 标准库、duckdb（SQL 查询 CSV/Parquet）、openpyxl（读写 Excel）\n"
+                f"- 已预装：Python 3.11 标准库、duckdb（SQL 查询 CSV/Parquet）、openpyxl（读写 Excel）、pandas + numpy\n"
                 f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
                 f"- /work — 工作目录\n"

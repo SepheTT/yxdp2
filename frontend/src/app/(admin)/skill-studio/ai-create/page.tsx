@@ -16,17 +16,19 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
-import { ArrowLeft, Send } from "lucide-react";
+import { ArrowLeft, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
   getUserId,
   getAuthToken,
 } from "@/lib/api";
+import type { LibraryFile } from "@/lib/api";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
+import FileBindingPicker from "@/components/skill-editor/FileBindingPicker";
 
 // ─── Session Storage helpers ───────────────────────────────────────
 
@@ -160,6 +162,10 @@ function AICreatePageInner() {
   const [editorRefreshTrigger, setEditorRefreshTrigger] = useState(0);
   const processedToolCallIdsRef = useRef<Set<string>>(new Set());
 
+  // Attached files — selected before skill creation
+  const [attachedFiles, setAttachedFiles] = useState<LibraryFile[]>([]);
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
+
   // Artifact panel — used only before skill creation (after that, editor replaces it)
   const { artifactData, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
 
@@ -219,6 +225,7 @@ function AICreatePageInner() {
       return {
         messages: normalizeStudioMessages(msgs),
         ...(creationToken ? { creation_token: creationToken } : {}),
+        ...(attachedFiles.length > 0 ? { file_ids: attachedFiles.map(f => f.file_id) } : {}),
       };
     },
     onFinish: (_message, options) => {
@@ -379,13 +386,52 @@ function AICreatePageInner() {
         )}
 
         {/* Input */}
-        <div className="border-t border-zinc-200 bg-white p-4">
+        <div className="border-t border-zinc-200 bg-white p-4 space-y-2">
+          {/* Attached files chips */}
+          {attachedFiles.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {attachedFiles.map((f) => (
+                <Badge
+                  key={f.file_id}
+                  variant="secondary"
+                  className="text-xs flex items-center gap-1 pr-1"
+                >
+                  <span className="max-w-[140px] truncate">{f.original_name}</span>
+                  {!skillId && (
+                    <button
+                      type="button"
+                      onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.file_id !== f.file_id))}
+                      className="ml-0.5 rounded-full p-0.5 hover:bg-zinc-300/50 transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </Badge>
+              ))}
+            </div>
+          )}
+
           <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
+            {/* Attach files button — hidden after skill creation (files already bound) */}
+            {!skillId && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setFilePickerOpen(true)}
+                className="h-[44px] w-[44px] shrink-0 text-zinc-400 hover:text-zinc-600"
+                title="附加数据文件"
+              >
+                <Paperclip className="h-4 w-4" />
+              </Button>
+            )}
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="描述你想创建的技能..."
+              placeholder={attachedFiles.length > 0
+                ? "已附加文件，描述你想创建的技能..."
+                : "描述你想创建的技能..."}
               className="min-h-[44px] max-h-[120px] resize-none text-sm"
               rows={1}
             />
@@ -400,6 +446,19 @@ function AICreatePageInner() {
             </Button>
           </form>
         </div>
+
+        {/* File picker dialog */}
+        <FileBindingPicker
+          open={filePickerOpen}
+          onClose={() => setFilePickerOpen(false)}
+          onSelect={(file) => {
+            setAttachedFiles((prev) => {
+              if (prev.some((f) => f.file_id === file.file_id)) return prev;
+              return [...prev, file];
+            });
+          }}
+          boundFileIds={new Set(attachedFiles.map((f) => f.file_id))}
+        />
       </div>
 
       {/* Right panel — always visible */}

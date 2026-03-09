@@ -89,7 +89,8 @@ def _escape_attachment(text: str) -> str:
 
 def _read_file_content(stored_path: str) -> str:
     """Read file content as text. For PDFs, extract text via pymupdf if available."""
-    p = Path(stored_path)
+    from app.core.config import normalize_stored_path
+    p = Path(normalize_stored_path(stored_path))
     if not p.exists():
         return ""
     suffix = p.suffix.lower()

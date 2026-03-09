@@ -442,7 +442,7 @@ def register_tools(mcp: FastMCP) -> None:
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
-                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
                   AND s.skill_name ILIKE %s ESCAPE '\\'
                 ORDER BY
                   CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0

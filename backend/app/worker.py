@@ -76,9 +76,11 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str, stored_path: str) 
     logger.info("Starting KB indexing for doc_id=%s", doc_id)
 
     def _execute_sync(did: str, path: str) -> dict[str, Any]:
+        from app.core.config import normalize_stored_path
         from app.services.kb_service import _index_document_chunks
+        resolved_path = normalize_stored_path(path)
         with get_conn() as conn:
-            chunk_count = _index_document_chunks(conn, doc_id=did, stored_path=path)
+            chunk_count = _index_document_chunks(conn, doc_id=did, stored_path=resolved_path)
             conn.commit()
             return {"doc_id": did, "chunk_count": chunk_count, "index_status": "success"}
 

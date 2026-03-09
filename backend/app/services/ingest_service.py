@@ -102,7 +102,8 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
     For PDFs, uses pymupdf; for text-like files, reads directly.
     Returns truncated text up to max_chars.
     """
-    p = Path(stored_path)
+    from app.core.config import normalize_stored_path
+    p = Path(normalize_stored_path(stored_path))
     if not p.exists():
         return ""
     suffix = p.suffix.lower()

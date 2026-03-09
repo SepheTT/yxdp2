@@ -20,6 +20,8 @@ def _build_visibility_clause(*, user_id: str, is_admin: bool, table_alias: str =
     """Build the document visibility clause and its SQL params."""
     visibility_parts = [
         f"{table_alias}.visibility_scope = 'system'",
+        # 'default' owner is treated as shared (web UI creates files under 'default')
+        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'default')",
         (
             f"({table_alias}.visibility_scope = 'user' "
             f"AND {table_alias}.owner_user_id = %s "

@@ -140,6 +140,8 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
 
 
 def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optional[ParseResult] = None) -> int:
+    from app.core.config import normalize_stored_path
+    stored_path = normalize_stored_path(stored_path)
     doc_row = fetch_one(
         conn,
         """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
