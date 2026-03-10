@@ -74,6 +74,8 @@ services:
       NANOBOT_CONFIG_DIR: /app/nanobot_config
       FEATURE_MCP: "true"
       FEATURE_SKILL_MARKET: "true"
+      FEATURE_CHAT: "true"
+      FEATURE_SKILL_STUDIO: "true"
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       SANDBOX_HOST_STORAGE_ROOT: ${SANDBOX_HOST_STORAGE_ROOT:-}
@@ -115,6 +117,7 @@ services:
       - backend
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      API_INTERNAL_URL: http://backend:8000/api/v1
     restart: unless-stopped
 
   hmac-proxy:

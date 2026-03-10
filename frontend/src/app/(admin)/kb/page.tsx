@@ -13,6 +13,8 @@ import {
   reparseKbDocument,
   uploadKbDocuments
 } from "@/lib/api";
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
 
 type UploadValues = {
   doc_type: "guideline" | "paper" | "consensus";
@@ -231,10 +233,12 @@ export default function KbPage(): JSX.Element {
   );
 
   return (
-    <div className="page-container">
-      {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: "100%" }}>
-        <Card title="文档上传">
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '知识库' }]} />
+      <Main>
+        {contextHolder}
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <Card title="文档上传">
           <Form<UploadValues>
             form={uploadForm}
             layout="vertical"
@@ -375,7 +379,8 @@ export default function KbPage(): JSX.Element {
             locale={{ emptyText: "暂无文档，点击“刷新文档”重试" }}
           />
         </Card>
-      </Space>
-    </div>
+        </Space>
+      </Main>
+    </>
   );
 }

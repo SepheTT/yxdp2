@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Button, Card, Input, Select, Space, Table, Tag, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { AuditItem, RunStatus, SkillItem, listAudits, listSkills } from "@/lib/api";
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
 
 const STATUS_COLOR: Record<string, string> = {
   queued: "default",
@@ -99,9 +101,11 @@ export default function AuditsPage(): JSX.Element {
   ];
 
   return (
-    <div className="page-container">
-      {contextHolder}
-      <Card title="运行审计（Audit & Trace）">
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '运行审计' }]} />
+      <Main>
+        {contextHolder}
+        <Card title="运行审计（Audit & Trace）">
         <Space wrap style={{ marginBottom: 16 }}>
           <Select
             allowClear
@@ -161,6 +165,7 @@ export default function AuditsPage(): JSX.Element {
           pagination={{ pageSize: 10 }}
         />
       </Card>
-    </div>
+      </Main>
+    </>
   );
 }

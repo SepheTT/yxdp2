@@ -17,6 +17,8 @@ import {
   getGeneralTask,
   listMyInstalls,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const STATUS_COLORS: Record<string, string> = {
   queued: "default",
@@ -116,9 +118,10 @@ export default function GeneralTasksPage(): JSX.Element {
   }
 
   return (
-    <div style={{ padding: 24 }}>
+    <>
+      <Header breadcrumbs={[{ label: '通用任务' }]} />
+      <Main>
       {contextHolder}
-      <h2 style={{ marginBottom: 16 }}>通用任务</h2>
 
       <Card style={{ marginBottom: 16 }}>
         <Space direction="vertical" style={{ width: "100%" }} size="middle">
@@ -257,6 +260,7 @@ export default function GeneralTasksPage(): JSX.Element {
           </Space>
         </Card>
       )}
-    </div>
+      </Main>
+    </>
   );
 }

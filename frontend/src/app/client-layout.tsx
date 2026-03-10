@@ -1,40 +1,40 @@
 "use client";
 
-import Sidebar from "@/components/Sidebar";
 import { ToastProvider } from "@/components/Toast";
 import { QueryProvider } from "@/components/query-provider";
+import { SidebarLayout } from "@/components/layout/sidebar-layout";
 import { ConfigProvider } from "antd";
 
-const CLAUDE_THEME = {
+const SLATE_THEME = {
     token: {
-        // Colors
-        colorPrimary: "#ae5630",
-        colorSuccess: "#3d7a3d",
-        colorWarning: "#b5850a",
-        colorError: "#c0392b",
-        colorInfo: "#2e6b9e",
-        colorBgLayout: "#F5F5F0",
+        // Colors — slate cold palette
+        colorPrimary: "#0f172a",
+        colorSuccess: "#16a34a",
+        colorWarning: "#ca8a04",
+        colorError: "#dc2626",
+        colorInfo: "#2563eb",
+        colorBgLayout: "#f8fafc",
         colorBgContainer: "#ffffff",
         colorBgElevated: "#ffffff",
-        colorBorder: "rgba(0, 0, 0, 0.08)",
-        colorBorderSecondary: "rgba(0, 0, 0, 0.06)",
-        colorText: "#1a1a18",
-        colorTextSecondary: "#6b6b65",
-        colorTextTertiary: "#9a9a95",
-        colorTextQuaternary: "#b5b5b0",
+        colorBorder: "#e2e8f0",
+        colorBorderSecondary: "#f1f5f9",
+        colorText: "#020618",
+        colorTextSecondary: "#475569",
+        colorTextTertiary: "#94a3b8",
+        colorTextQuaternary: "#cbd5e1",
         colorFillSecondary: "rgba(0, 0, 0, 0.04)",
         colorFillTertiary: "rgba(0, 0, 0, 0.02)",
 
         // Shape
-        borderRadius: 12,
-        borderRadiusLG: 16,
-        borderRadiusSM: 8,
-        borderRadiusXS: 6,
+        borderRadius: 8,
+        borderRadiusLG: 10,
+        borderRadiusSM: 6,
+        borderRadiusXS: 4,
 
         // Sizing
-        controlHeight: 38,
-        controlHeightLG: 44,
-        controlHeightSM: 30,
+        controlHeight: 36,
+        controlHeightLG: 40,
+        controlHeightSM: 28,
 
         // Typography
         fontFamily:
@@ -42,80 +42,78 @@ const CLAUDE_THEME = {
         fontSize: 14,
 
         // Shadow
-        boxShadow:
-            "0 2px 8px rgba(0, 0, 0, 0.05)",
-        boxShadowSecondary:
-            "0 4px 12px rgba(0, 0, 0, 0.06)",
+        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02)",
+        boxShadowSecondary: "0 2px 8px rgba(0, 0, 0, 0.05)",
     },
     components: {
         Card: {
-            borderRadiusLG: 16,
-            paddingLG: 24,
-            colorBorderSecondary: "rgba(0, 0, 0, 0.08)",
+            borderRadiusLG: 10,
+            paddingLG: 16,
+            colorBorderSecondary: "#e2e8f0",
         },
         Table: {
-            borderRadiusLG: 16,
-            headerBg: "rgba(0, 0, 0, 0.02)",
-            headerColor: "#9a9a95",
-            rowHoverBg: "rgba(0, 0, 0, 0.03)",
-            borderColor: "rgba(0, 0, 0, 0.06)",
-            headerBorderRadius: 16,
+            borderRadiusLG: 10,
+            headerBg: "#f1f5f9",
+            headerColor: "#64748b",
+            rowHoverBg: "#f8fafc",
+            borderColor: "#e2e8f0",
+            headerBorderRadius: 10,
         },
         Button: {
-            borderRadius: 12,
-            borderRadiusLG: 16,
-            borderRadiusSM: 8,
-            controlHeight: 38,
+            borderRadius: 8,
+            borderRadiusLG: 10,
+            borderRadiusSM: 6,
+            controlHeight: 36,
             primaryShadow: "none",
             defaultShadow: "none",
             dangerShadow: "none",
         },
         Input: {
-            borderRadius: 12,
-            controlHeight: 38,
-            activeBorderColor: "#ae5630",
-            activeShadow: "0 0 0 3px rgba(174, 86, 48, 0.08)",
-            hoverBorderColor: "rgba(0, 0, 0, 0.15)",
+            borderRadius: 8,
+            controlHeight: 36,
+            activeBorderColor: "#0f172a",
+            activeShadow: "0 0 0 2px rgba(15, 23, 42, 0.08)",
+            hoverBorderColor: "#94a3b8",
         },
         Select: {
-            borderRadius: 12,
-            controlHeight: 38,
+            borderRadius: 8,
+            controlHeight: 36,
         },
         Tag: {
-            borderRadiusSM: 999,
+            borderRadiusSM: 6,
         },
         Form: {
-            labelColor: "#1a1a18",
+            labelColor: "#020618",
             labelFontSize: 13,
         },
         Alert: {
-            borderRadiusLG: 12,
+            borderRadiusLG: 8,
         },
         Switch: {
-            colorPrimary: "#3d7a3d",
-            colorPrimaryHover: "#4a8f4a",
+            colorPrimary: "#0f172a",
+            colorPrimaryHover: "#1e293b",
         },
         Divider: {
-            colorSplit: "rgba(0, 0, 0, 0.06)",
+            colorSplit: "#e2e8f0",
         },
         Modal: {
-            borderRadiusLG: 16,
+            borderRadiusLG: 12,
         },
         Dropdown: {
-            borderRadiusLG: 12,
+            borderRadiusLG: 8,
         },
         Tabs: {
-            inkBarColor: "#ae5630",
-            itemActiveColor: "#ae5630",
-            itemSelectedColor: "#ae5630",
-            itemHoverColor: "#da7756",
+            inkBarColor: "#0f172a",
+            itemActiveColor: "#0f172a",
+            itemSelectedColor: "#0f172a",
+            itemHoverColor: "#334155",
         },
         Pagination: {
-            borderRadius: 8,
-            colorPrimary: "#ae5630",
+            borderRadius: 6,
+            colorPrimary: "#0f172a",
         },
         Message: {
-            borderRadiusLG: 12,
+            borderRadiusLG: 8,
         },
     },
 };
@@ -123,12 +121,9 @@ const CLAUDE_THEME = {
 export function ClientLayout({ children }: { children: React.ReactNode }) {
     return (
         <QueryProvider>
-            <ConfigProvider theme={CLAUDE_THEME}>
+            <ConfigProvider theme={SLATE_THEME}>
                 <ToastProvider>
-                    <div className="app-shell">
-                        <Sidebar />
-                        <main className="main-content">{children}</main>
-                    </div>
+                    <SidebarLayout>{children}</SidebarLayout>
                 </ToastProvider>
             </ConfigProvider>
         </QueryProvider>

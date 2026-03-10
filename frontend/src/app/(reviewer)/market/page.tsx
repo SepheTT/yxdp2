@@ -10,6 +10,8 @@ import {
   listMyInstalls,
   uninstallMarketSkill,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const TRUST_COLORS: Record<string, string> = {
   official: "green",
@@ -218,10 +220,12 @@ export default function MarketPage(): JSX.Element {
   ];
 
   return (
-    <div style={{ padding: 24 }}>
+    <>
+      <Header breadcrumbs={[{ label: '技能市场' }]} />
+      <Main>
       {contextHolder}
-      <h2>技能市场</h2>
       <Tabs items={tabItems} />
-    </div>
+      </Main>
+    </>
   );
 }

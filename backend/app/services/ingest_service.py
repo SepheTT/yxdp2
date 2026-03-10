@@ -57,8 +57,32 @@ def enqueue_library_ingest(
         return "success"
 
 
+def _is_worker_alive() -> bool:
+    """Check if an ARQ worker is actively consuming jobs.
+
+    ARQ workers set a health-check key with a TTL. If the key exists,
+    a worker registered recently and is presumably still running.
+    """
+    import redis as redis_lib
+
+    try:
+        settings = get_settings()
+        parsed_url = urlparse(settings.redis_url)
+        r = redis_lib.Redis(
+            host=parsed_url.hostname or "127.0.0.1",
+            port=parsed_url.port or 6379,
+            socket_connect_timeout=1,
+        )
+        return r.exists("arq:queue:health-check") > 0
+    except Exception:
+        return False
+
+
 def _enqueue_arq_job(doc_id: str, stored_path: str) -> None:
-    """Fire-and-forget enqueue of index_kb_document to ARQ."""
+    """Enqueue index_kb_document to ARQ, raising if no worker is alive."""
+    if not _is_worker_alive():
+        raise RuntimeError("No ARQ worker registered — falling back to sync indexing")
+
     from arq import create_pool
     from arq.connections import RedisSettings
 

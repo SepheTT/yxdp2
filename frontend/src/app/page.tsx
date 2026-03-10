@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
 
 const QUICK_LINKS = [
   {
@@ -35,40 +37,38 @@ const QUICK_LINKS = [
 
 export default function HomePage() {
   return (
-    <div className="page-container">
-      <div className="page-header">
-        <h1 className="page-title">工作台</h1>
-        <p className="page-subtitle">智能体开发应用平台</p>
-      </div>
-
-      <div className="stat-grid" style={{ marginBottom: "var(--sp-8)" }}>
-        {QUICK_LINKS.map((item) => (
-          <Link key={item.href} href={item.href} style={{ textDecoration: "none", color: "inherit" }}>
-            <div className="stat-card" style={{ cursor: "pointer" }}>
-              <div className="flex items-center gap-3" style={{ marginBottom: "var(--sp-3)" }}>
-                <span style={{ fontSize: 28 }}>{item.icon}</span>
-                <span className="font-semibold" style={{ fontSize: 16, color: "var(--text-primary)" }}>
-                  {item.title}
-                </span>
+    <>
+      <Header breadcrumbs={[{ label: '工作台' }]} />
+      <Main>
+        <div className="stat-grid" style={{ marginBottom: "var(--sp-8)" }}>
+          {QUICK_LINKS.map((item) => (
+            <Link key={item.href} href={item.href} style={{ textDecoration: "none", color: "inherit" }}>
+              <div className="stat-card" style={{ cursor: "pointer" }}>
+                <div className="flex items-center gap-3" style={{ marginBottom: "var(--sp-3)" }}>
+                  <span style={{ fontSize: 28 }}>{item.icon}</span>
+                  <span className="font-semibold" style={{ fontSize: 16, color: "var(--text-primary)" }}>
+                    {item.title}
+                  </span>
+                </div>
+                <p className="text-sm text-secondary">{item.desc}</p>
               </div>
-              <p className="text-sm text-secondary">{item.desc}</p>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <span className="card-title">快速导航</span>
+            </Link>
+          ))}
         </div>
-        <div className="card-body">
-          <div className="flex gap-3 flex-wrap">
-            <Link href="/sandbox" className="btn btn-secondary btn-sm">沙箱测试</Link>
-            <Link href="/releases" className="btn btn-secondary btn-sm">发布中心</Link>
-            <Link href="/audits" className="btn btn-secondary btn-sm">运行审计</Link>
+
+        <div className="card">
+          <div className="card-header">
+            <span className="card-title">快速导航</span>
+          </div>
+          <div className="card-body">
+            <div className="flex gap-3 flex-wrap">
+              <Link href="/sandbox" className="btn btn-secondary btn-sm">沙箱测试</Link>
+              <Link href="/releases" className="btn btn-secondary btn-sm">发布中心</Link>
+              <Link href="/audits" className="btn btn-secondary btn-sm">运行审计</Link>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </Main>
+    </>
   );
 }

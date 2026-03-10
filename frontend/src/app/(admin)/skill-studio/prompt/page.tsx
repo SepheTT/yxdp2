@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Save, Loader2 } from "lucide-react";
 import Link from "next/link";
 
+import { Header } from "@/components/layout/header";
 import { createSkill, createSkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
@@ -83,7 +84,9 @@ export default function PromptNewPage() {
   }, [skillName, draft, router]);
 
   return (
-    <div className="flex flex-col h-full bg-zinc-50">
+    <>
+      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: '新建技能' }]} />
+      <div className="flex flex-col flex-1 overflow-hidden bg-zinc-50">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white sticky top-0 z-10">
         <Link href="/skill-studio" className="shrink-0">
@@ -282,5 +285,6 @@ export default function PromptNewPage() {
         </div>
       </div>
     </div>
+    </>
   );
 }

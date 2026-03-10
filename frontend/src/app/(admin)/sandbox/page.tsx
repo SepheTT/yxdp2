@@ -24,6 +24,8 @@ import {
   listSkills,
   uploadFiles
 } from "@/lib/api";
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
 
 type SandboxValues = {
   skill_id: string;
@@ -94,9 +96,11 @@ export default function SandboxPage(): JSX.Element {
   }
 
   return (
-    <div className="page-container">
-      {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: "100%" }}>
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '沙箱测试' }]} />
+      <Main>
+        {contextHolder}
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card title="沙箱试跑">
           <Alert
             type="info"
@@ -223,6 +227,7 @@ export default function SandboxPage(): JSX.Element {
           )}
         </Card>
       </Space>
-    </div>
+      </Main>
+    </>
   );
 }

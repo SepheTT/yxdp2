@@ -497,7 +497,7 @@ export default function InlineSkillEditor({
                         )}
                         {versionMeta.runtime_status !== "ready" && (
                           <button
-                            className="text-xs px-3 py-1.5 rounded bg-[#ae5630] text-white hover:bg-[#ae5630]/90 disabled:opacity-50"
+                            className="text-xs px-3 py-1.5 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                             disabled={revalidating}
                             onClick={handleRevalidate}
                           >

@@ -100,5 +100,8 @@ class WorkerSettings:
         port=_parsed_url.port or 6379,
     )
     max_jobs = 4
+    # Keep the health key fresh enough that ingest fallback can treat it as
+    # near-real-time worker liveness instead of a stale hourly heartbeat.
+    health_check_interval = 10
     job_timeout = 600  # 10 minutes max per review
     retry_jobs = False  # Don't auto-retry failed reviews

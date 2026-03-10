@@ -16,12 +16,7 @@ import {
   Typography,
   message,
 } from "antd";
-import {
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  CloseCircleOutlined,
-  LoadingOutlined,
-} from "@ant-design/icons";
+import { CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
 import {
   CreateReviewPayload,
   PHASE_GROUPS,
@@ -34,6 +29,8 @@ import {
   subscribeReviewProgress,
   uploadFiles,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 type NewReviewValues = {
   case_name: string;
@@ -91,13 +88,13 @@ type PhaseState = {
 function getPhaseIcon(status: PhaseStatus) {
   switch (status) {
     case "running":
-      return <LoadingOutlined />;
+      return <Loader2 className="w-4 h-4 animate-spin" />;
     case "done":
-      return <CheckCircleOutlined />;
+      return <CheckCircle2 className="w-4 h-4" />;
     case "error":
-      return <CloseCircleOutlined />;
+      return <XCircle className="w-4 h-4" />;
     default:
-      return <ClockCircleOutlined />;
+      return <Clock className="w-4 h-4" />;
   }
 }
 
@@ -458,7 +455,9 @@ export default function NewReviewPage(): JSX.Element {
   // Progress tracking view
   if (trackingRunId) {
     return (
-      <div className="page-container">
+      <>
+        <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '开始任务' }]} />
+        <Main>
         {contextHolder}
         <ProgressPanel
           runId={trackingRunId}
@@ -468,13 +467,16 @@ export default function NewReviewPage(): JSX.Element {
           errorMessage={progressError}
           onRetry={handleRetry}
         />
-      </div>
+        </Main>
+      </>
     );
   }
 
   // Form view
   return (
-    <div className="page-container">
+    <>
+      <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '开始任务' }]} />
+      <Main>
       {contextHolder}
       <Card title="开始任务" style={{ maxWidth: 920 }}>
         <Alert
@@ -599,6 +601,7 @@ export default function NewReviewPage(): JSX.Element {
           </Space>
         </Form>
       </Card>
-    </div>
+      </Main>
+    </>
   );
 }

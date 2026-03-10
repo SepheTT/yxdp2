@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 
 export default function ChatLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -81,9 +82,12 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
           background: "#fafaf8",
         }}
       >
+        <div className="md:hidden" style={{ padding: "12px 12px 0" }}>
+          <SidebarTrigger className="h-8 w-8" />
+        </div>
         <div style={{ padding: "16px 12px 8px" }}>
           <Button
-            variant="accent"
+            variant="default"
             className="w-full"
             onClick={handleNew}
           >

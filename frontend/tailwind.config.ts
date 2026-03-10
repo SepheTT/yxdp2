@@ -1,7 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  darkMode: "class",          // Only activate dark mode via explicit `class="dark"` on <html>, never auto-detect
+  darkMode: "class",
   content: ["./src/**/*.{ts,tsx}"],
   corePlugins: {
     preflight: false, // Disable Tailwind base reset — prevents breaking Ant Design
@@ -9,38 +9,80 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        background: "var(--background)",
+        foreground: "var(--foreground)",
+        card: {
+          DEFAULT: "var(--card)",
+          foreground: "var(--card-foreground)",
+        },
+        popover: {
+          DEFAULT: "var(--popover)",
+          foreground: "var(--popover-foreground)",
+        },
+        primary: {
+          DEFAULT: "var(--primary)",
+          foreground: "var(--primary-foreground)",
+        },
+        secondary: {
+          DEFAULT: "var(--secondary)",
+          foreground: "var(--secondary-foreground)",
+        },
+        muted: {
+          DEFAULT: "var(--muted)",
+          foreground: "var(--muted-foreground)",
+        },
         accent: {
-          DEFAULT: "#ae5630",
-          light: "rgba(174, 86, 48, 0.08)",
-          hover: "rgba(174, 86, 48, 0.14)",
+          DEFAULT: "var(--accent)",
+          foreground: "var(--accent-foreground)",
         },
-        success: {
-          DEFAULT: "#3d7a3d",
-          light: "rgba(61, 122, 61, 0.08)",
+        destructive: {
+          DEFAULT: "var(--destructive)",
         },
-        warning: {
-          DEFAULT: "#c4841d",
-          light: "rgba(196, 132, 29, 0.08)",
-        },
-        danger: {
-          DEFAULT: "#c0392b",
-          light: "rgba(192, 57, 43, 0.08)",
+        border: "var(--border)",
+        input: "var(--input)",
+        ring: "var(--ring)",
+        chart: {
+          "1": "var(--chart-1)",
+          "2": "var(--chart-2)",
+          "3": "var(--chart-3)",
+          "4": "var(--chart-4)",
+          "5": "var(--chart-5)",
         },
         sidebar: {
-          bg: "#F5F5F0",
-          hover: "rgba(174, 86, 48, 0.08)",
-          active: "rgba(174, 86, 48, 0.14)",
-          text: "#6b6b65",
-          "text-active": "#1a1a18",
-          border: "rgba(0, 0, 0, 0.08)",
+          DEFAULT: "var(--sidebar)",
+          foreground: "var(--sidebar-foreground)",
+          primary: "var(--sidebar-primary)",
+          "primary-foreground": "var(--sidebar-primary-foreground)",
+          accent: "var(--sidebar-accent)",
+          "accent-foreground": "var(--sidebar-accent-foreground)",
+          border: "var(--sidebar-border)",
+          ring: "var(--sidebar-ring)",
+        },
+        // Legacy aliases used by existing pages
+        success: {
+          DEFAULT: "#16a34a",
+          light: "rgba(22, 163, 74, 0.08)",
+        },
+        warning: {
+          DEFAULT: "#ca8a04",
+          light: "rgba(202, 138, 4, 0.08)",
+        },
+        danger: {
+          DEFAULT: "#dc2626",
+          light: "rgba(220, 38, 38, 0.08)",
         },
         surface: {
-          DEFAULT: "#ffffff",
-          hover: "rgba(0, 0, 0, 0.04)",
+          DEFAULT: "var(--surface)",
+          hover: "var(--surface-hover)",
         },
         content: {
-          bg: "#F5F5F0",
+          bg: "var(--content-bg)",
         },
+      },
+      borderRadius: {
+        lg: "var(--radius)",
+        md: "calc(var(--radius) - 2px)",
+        sm: "calc(var(--radius) - 4px)",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans SC", "system-ui", "sans-serif"],

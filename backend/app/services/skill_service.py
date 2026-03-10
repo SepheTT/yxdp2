@@ -728,6 +728,21 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     # Create version with pack_format + skill_md_path (is_published=1)
     version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content)
 
+    # Auto-list in market + auto-install for system user
+    now = utc_now_iso()
+    listing_id = str(uuid.uuid4())
+    execute(conn, """INSERT INTO skill_market_listings
+               (listing_id, skill_id, version_id, source_type, status, display_name,
+                created_at, updated_at)
+               VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
+            (listing_id, skill_id, version_id, skill_name, now, now))
+    install_id = str(uuid.uuid4())
+    execute(conn, """INSERT INTO skill_installs
+               (install_id, user_id, listing_id, installed_skill_id,
+                installed_version_id, pin_version, status, installed_at, updated_at)
+               VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
+            (install_id, listing_id, skill_id, version_id, False, now, now))
+
     return {
         "skill_id": skill_id,
         "version_id": version_id,

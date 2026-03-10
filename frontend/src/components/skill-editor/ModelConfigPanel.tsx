@@ -149,9 +149,19 @@ export default function ModelConfigPanel({
           step={256}
           value={config.max_tokens}
           onChange={(e) => {
-            const val = parseInt(e.target.value, 10);
-            if (!isNaN(val) && val >= 256 && val <= 16384) {
-              update({ max_tokens: val });
+            const raw = e.target.value;
+            if (raw === "") {
+              update({ max_tokens: 256 });
+              return;
+            }
+            const val = parseInt(raw, 10);
+            if (!isNaN(val)) {
+              update({ max_tokens: Math.min(Math.max(val, 1), 16384) });
+            }
+          }}
+          onBlur={() => {
+            if (config.max_tokens < 256) {
+              update({ max_tokens: 256 });
             }
           }}
         />

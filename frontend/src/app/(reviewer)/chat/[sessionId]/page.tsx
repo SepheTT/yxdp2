@@ -504,8 +504,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
       <div
         className={`max-w-[85%] px-4 py-3 rounded-xl text-sm leading-relaxed ${
           isUser
-            ? "bg-[#ae5630] text-white"
-            : "bg-[#f5f5f0] text-[#1a1a18]"
+            ? "bg-primary text-primary-foreground"
+            : "bg-muted text-foreground"
         }`}
       >
         {message.parts && message.parts.length > 0

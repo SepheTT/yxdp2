@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { Button, Drawer } from "antd";
-import { UploadOutlined } from "@ant-design/icons";
+import { Upload as UploadIcon } from "lucide-react";
 import FolderTree from "@/components/library/FolderTree";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
 import UploadDialog from "@/components/library/UploadDialog";
 import type { LibraryFile } from "@/lib/api";
 import { getUserId } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 import "./library.css";
 
 export default function LibraryPage() {
@@ -72,7 +74,9 @@ export default function LibraryPage() {
   );
 
   return (
-    <div className="library-page">
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '文件库' }]} />
+      <div className="library-page">
       {/* Left: Folder tree */}
       <aside className="library-sidebar">
         <FolderTree
@@ -88,7 +92,7 @@ export default function LibraryPage() {
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
           <Button
             type="primary"
-            icon={<UploadOutlined />}
+            icon={<UploadIcon className="w-4 h-4" />}
             disabled={!canUpload}
             onClick={() => setUploadOpen(true)}
             title={canUpload ? "上传文件" : "请先选择系统文件或个人文件"}
@@ -138,5 +142,6 @@ export default function LibraryPage() {
         targetFolderId={selectedFolderId}
       />
     </div>
+    </>
   );
 }

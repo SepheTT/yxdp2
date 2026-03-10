@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
+import { Header } from "@/components/layout/header";
 
 export default function FlowEditorPage() {
   return (
-    <div className="flex flex-col items-center justify-center h-full space-y-4">
+    <>
+      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: '流程编辑器' }]} />
+      <div className="flex flex-col items-center justify-center flex-1 space-y-4">
       <div className="text-6xl text-zinc-300">
         <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 2L2 7l10 5 10-5-10-5z" />
@@ -27,5 +30,6 @@ export default function FlowEditorPage() {
         </Button>
       </Link>
     </div>
+    </>
   );
 }

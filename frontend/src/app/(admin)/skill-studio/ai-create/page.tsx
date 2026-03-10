@@ -29,6 +29,7 @@ import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
 import FileBindingPicker from "@/components/skill-editor/FileBindingPicker";
+import { Header } from "@/components/layout/header";
 
 // ─── Session Storage helpers ───────────────────────────────────────
 
@@ -144,9 +145,12 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
 
 export default function AICreatePage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center h-full text-zinc-400 text-sm">加载中...</div>}>
-      <AICreatePageInner />
-    </Suspense>
+    <>
+      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: 'AI 创建' }]} />
+      <Suspense fallback={<div className="flex items-center justify-center h-full text-zinc-400 text-sm">加载中...</div>}>
+        <AICreatePageInner />
+      </Suspense>
+    </>
   );
 }
 
@@ -326,7 +330,7 @@ function AICreatePageInner() {
   const hasEditor = !!skillId;
 
   return (
-    <div className="flex h-full bg-zinc-50">
+    <div className="flex flex-1 overflow-hidden bg-zinc-50">
       {/* Chat column — always 45% in two-column layout */}
       <div className="flex flex-col w-[45%] min-w-[360px] h-full">
         {/* Header */}
@@ -516,8 +520,8 @@ function MessageBubble({
       <div
         className={`max-w-[85%] px-4 py-3 rounded-xl text-sm leading-relaxed ${
           isUser
-            ? "bg-[#ae5630] text-white"
-            : "bg-[#f5f5f0] text-[#1a1a18]"
+            ? "bg-primary text-primary-foreground"
+            : "bg-muted text-foreground"
         }`}
       >
         {message.parts && message.parts.length > 0

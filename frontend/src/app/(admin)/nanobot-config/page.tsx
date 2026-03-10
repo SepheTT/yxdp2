@@ -22,8 +22,10 @@ import {
   updateNanobotAgent,
   reloadNanobotConfig,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 export default function NanobotConfigPage(): JSX.Element {
@@ -104,11 +106,13 @@ export default function NanobotConfigPage(): JSX.Element {
 
   if (error) {
     return (
-      <div style={{ padding: 24 }}>
+      <>
+        <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: 'IM 助手配置' }]} />
+        <Main>
         {contextHolder}
-        <Title level={3}>IM 助手配置</Title>
         <Alert type="warning" message={error} showIcon />
-      </div>
+        </Main>
+      </>
     );
   }
 
@@ -182,9 +186,10 @@ export default function NanobotConfigPage(): JSX.Element {
   ];
 
   return (
-    <div style={{ padding: 24 }}>
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: 'IM 助手配置' }]} />
+      <Main>
       {contextHolder}
-      <Title level={3}>IM 助手配置</Title>
 
       <Space direction="vertical" size="large" style={{ width: "100%" }}>
         {/* Card 1: Container Status */}
@@ -252,6 +257,7 @@ export default function NanobotConfigPage(): JSX.Element {
           </Card>
         )}
       </Space>
-    </div>
+      </Main>
+    </>
   );
 }

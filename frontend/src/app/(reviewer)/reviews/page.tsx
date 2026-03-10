@@ -12,6 +12,8 @@ import {
   retryReview,
   reviewTypeLabel
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const STATUS_COLOR: Record<string, string> = {
   queued: "default",
@@ -134,7 +136,9 @@ export default function ReviewListPage(): JSX.Element {
   ];
 
   return (
-    <div className="page-container">
+    <>
+      <Header breadcrumbs={[{ label: '任务看板' }]} />
+      <Main>
       {contextHolder}
       <Card title="任务看板">
         <Space wrap style={{ marginBottom: 16 }}>
@@ -200,6 +204,7 @@ export default function ReviewListPage(): JSX.Element {
           }}
         />
       </Card>
-    </div>
+      </Main>
+    </>
   );
 }

@@ -86,6 +86,7 @@ async def import_markdown_to_skill(
     applicable_review_type: Optional[str] = Form(default=None),
     version_label: Optional[str] = Form(default=None),
     conn=Depends(get_db),
+    _admin=Depends(require_admin),
 ):
     file_name = str(file.filename or "").strip()
     if not file_name.lower().endswith(".md"):

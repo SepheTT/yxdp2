@@ -6,6 +6,8 @@ import { listSkills, type SkillItem } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const MODE_CARDS = [
   {
@@ -64,15 +66,10 @@ export default function SkillStudioPage() {
   }, []);
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-zinc-900">Skill Studio</h1>
-        <p className="text-sm text-zinc-500 mt-1">
-          创建、编辑和管理你的技能
-        </p>
-      </div>
-
+    <>
+      <Header breadcrumbs={[{ label: 'Skill Studio' }]} />
+      <Main>
+        <div className="p-6 max-w-6xl mx-auto space-y-8">
       {/* Mode Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {MODE_CARDS.map((card) => (
@@ -181,5 +178,7 @@ export default function SkillStudioPage() {
         )}
       </div>
     </div>
+      </Main>
+    </>
   );
 }

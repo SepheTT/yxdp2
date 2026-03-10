@@ -22,6 +22,8 @@ import {
   listSkills,
   updateMarketListing,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const ADMIN_TOKEN_KEY = "admin_token";
 
@@ -207,7 +209,9 @@ export default function AdminMarketPage(): JSX.Element {
   ];
 
   return (
-    <div style={{ padding: 24 }}>
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: 'Listing 管理' }]} />
+      <Main>
       {contextHolder}
       {!tokenSaved && (
         <div style={{ marginBottom: 16, padding: 16, background: "#fffbe6", border: "1px solid #ffe58f", borderRadius: 6 }}>
@@ -291,6 +295,7 @@ export default function AdminMarketPage(): JSX.Element {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+      </Main>
+    </>
   );
 }

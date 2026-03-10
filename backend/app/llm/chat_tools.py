@@ -204,7 +204,8 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
             # pin_version=true → use installed_version_id; otherwise → latest published
             runnable_rows = fetch_all(conn, """
                 SELECT DISTINCT ON (s.skill_id)
-                       s.skill_id, sv.runtime_mode, sv.runtime_status
+                       s.skill_id, sv.runtime_mode, sv.runtime_status,
+                       sv.clinical_intent
                 FROM skills s
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 JOIN skill_versions sv
@@ -221,11 +222,15 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                 ORDER BY s.skill_id, (si.user_id = %s) DESC
             """, (user_id, user_id))
         runnable_ids = set()
+        skill_descriptions: Dict[str, str] = {}
         for r in runnable_rows:
             rm = r.get("runtime_mode") or "default"
             if rm == "deep_agent" and r.get("runtime_status") != "ready":
                 continue
             runnable_ids.add(r["skill_id"])
+            desc = r.get("clinical_intent") or ""
+            if desc:
+                skill_descriptions[r["skill_id"]] = desc[:120]
 
     except Exception as exc:
         logger.exception("list_skills failed")
@@ -236,14 +241,18 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
 
     skills = []
     for r in rows[:20]:  # Cap at 20
-        skills.append({
+        entry: Dict[str, Any] = {
             "skill_name": r.get("skill_name", ""),
             "skill_code": r.get("skill_code", ""),
             "category": r.get("skill_category", ""),
             "review_type": r.get("applicable_review_type", ""),
             "profile": r.get("execution_profile", ""),
             "runnable": r.get("skill_id") in runnable_ids,
-        })
+        }
+        desc = skill_descriptions.get(r.get("skill_id", ""), "")
+        if desc:
+            entry["description"] = desc
+        skills.append(entry)
 
     return json.dumps(
         {"skills": skills, "total": len(skills)},

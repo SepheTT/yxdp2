@@ -343,7 +343,15 @@ export type AuditQuery = {
   date_to?: string;
 };
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+// In Docker, SSR runs inside the frontend container where "localhost" doesn't reach
+// the backend container. API_INTERNAL_URL (non-public, runtime env) provides the
+// container-network address (e.g. http://backend:8000/api/v1) for server-side fetches.
+// Client-side code always uses NEXT_PUBLIC_API_BASE_URL (baked at build time).
+const _publicBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
+  ? process.env.API_INTERNAL_URL.replace(/\/$/, "")
+  : _publicBase;
+const API_BASE = _publicBase;
 
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },
@@ -683,7 +691,11 @@ export async function importSkillFromMarkdown(
   if (options?.version_label) {
     formData.append("version_label", options.version_label);
   }
-  return requestFormData<ImportMarkdownSkillResult>("/skills/import-markdown", formData);
+  return requestFormData<ImportMarkdownSkillResult>(
+    "/skills/import-markdown",
+    formData,
+    adminHeaders()
+  );
 }
 
 export async function importSkillFromUrl(url: string): Promise<ImportMarkdownSkillResult> {
@@ -1327,7 +1339,7 @@ export async function getFeatureFlags(): Promise<FeatureFlags> {
 /** Server-side feature flag fetch (no auth needed, no-store cache). Fail-closed on error. */
 export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
   try {
-    const base = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+    const base = (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
     const resp = await fetch(`${base}/features`, { cache: "no-store" });
     if (!resp.ok) return { chat: false, mcp: false, skill_studio: false };
     return resp.json();

@@ -299,7 +299,7 @@ def _get_folder_or_raise(
     user_id: str,
     is_admin: bool = False,
 ) -> dict[str, Any]:
-    vis_sql, vis_params = _folder_visibility_where(user_id=user_id, is_admin=is_admin)
+    vis_sql, vis_params = _folder_visibility_where(user_id=user_id, is_admin=is_admin, table_alias="library_folders")
     row = fetch_one(conn, f"""
         SELECT * FROM library_folders
         WHERE folder_id = %s AND deleted_at IS NULL AND {vis_sql}

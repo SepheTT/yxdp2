@@ -391,7 +391,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
           ) : (
             <Button
               type="submit"
-              variant="accent"
+              variant="default"
               size="sm"
               disabled={!canSubmit || hasUploadingFiles}
             >

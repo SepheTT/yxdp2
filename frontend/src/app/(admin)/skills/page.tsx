@@ -13,6 +13,8 @@ import {
   importSkillFromUrl,
   listSkills
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 type CreateSkillValues = {
   skill_name: string;
@@ -143,7 +145,9 @@ export default function SkillsPage(): JSX.Element {
   ];
 
   return (
-    <div className="page-container">
+    <>
+      <Header breadcrumbs={[{ label: '管理' }, { label: 'Skill 管理' }]} />
+      <Main>
       {contextHolder}
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card title="新建 Skill">
@@ -272,6 +276,7 @@ export default function SkillsPage(): JSX.Element {
           />
         </Card>
       </Space>
-    </div>
+      </Main>
+    </>
   );
 }

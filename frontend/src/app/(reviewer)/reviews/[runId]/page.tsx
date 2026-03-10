@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Alert, Button, Card, Divider, Empty, List, Space, Table, Tag, Typography, message } from "antd";
 import { ReviewDetail, downloadReviewReport, getReviewDetail, retryReview } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
 const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
@@ -336,7 +338,9 @@ export default function ReviewDetailPage(): JSX.Element {
   }
 
   return (
-    <div className="page-container">
+    <>
+      <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '点评详情' }]} />
+      <Main>
       {contextHolder}
       <Card
         loading={loading}
@@ -673,6 +677,7 @@ export default function ReviewDetailPage(): JSX.Element {
           </Space>
         )}
       </Card>
-    </div>
+      </Main>
+    </>
   );
 }

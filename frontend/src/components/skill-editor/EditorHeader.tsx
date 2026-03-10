@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Save, Upload, Loader2, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
@@ -52,6 +53,8 @@ export default function EditorHeader({
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white sticky top-0 z-10">
+      <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
+
       {/* Back button */}
       <Link href={backHref} className="shrink-0">
         <Button variant="ghost" size="icon" className="h-8 w-8">

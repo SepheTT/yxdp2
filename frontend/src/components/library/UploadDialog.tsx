@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Button, Modal, Radio, Space, Tag, message, Progress } from "antd";
-import { UploadOutlined, FolderOpenOutlined } from "@ant-design/icons";
+import { Upload, FolderOpen } from "lucide-react";
 import {
   getUserId,
   listLibraryFolders,
@@ -262,14 +262,14 @@ export default function UploadDialog({
         {/* Upload buttons */}
         <Space>
           <Button
-            icon={<UploadOutlined />}
+            icon={<Upload className="w-4 h-4" />}
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
           >
             选择文件
           </Button>
           <Button
-            icon={<FolderOpenOutlined />}
+            icon={<FolderOpen className="w-4 h-4" />}
             onClick={() => folderInputRef.current?.click()}
             disabled={uploading}
           >

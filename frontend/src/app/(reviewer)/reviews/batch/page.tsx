@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button, Card, Select, Space, Table, Upload, message } from "antd";
-import { InboxOutlined } from "@ant-design/icons";
+import { Inbox } from "lucide-react";
 import type { UploadFile } from "antd";
 import {
   type ReviewType,
@@ -12,6 +12,8 @@ import {
   uploadFiles,
   createBatchReviews,
 } from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 const { Dragger } = Upload;
 
@@ -79,7 +81,9 @@ export default function BatchReviewPage() {
   ];
 
   return (
-    <div className="page-container">
+    <>
+      <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '批量点评' }]} />
+      <Main>
       {contextHolder}
       <Card title="批量点评" style={{ maxWidth: 920, marginBottom: 24 }}>
         <Space direction="vertical" size="large" style={{ width: "100%" }}>
@@ -91,7 +95,7 @@ export default function BatchReviewPage() {
             onChange={({ fileList: fl }) => setFileList(fl)}
           >
             <p className="ant-upload-drag-icon">
-              <InboxOutlined />
+              <Inbox className="w-12 h-12 text-muted-foreground" />
             </p>
             <p className="ant-upload-text">点击或拖拽上传病历文件</p>
             <p className="ant-upload-hint">支持 PDF 格式，单批最多 20 个文件</p>
@@ -133,6 +137,7 @@ export default function BatchReviewPage() {
           />
         </Card>
       )}
-    </div>
+      </Main>
+    </>
   );
 }

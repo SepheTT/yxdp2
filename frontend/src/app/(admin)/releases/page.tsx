@@ -12,6 +12,8 @@ import {
   publishSkillVersion,
   rollbackSkillVersion
 } from "@/lib/api";
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
 
 type PublishValues = {
   skill_id: string;
@@ -127,10 +129,12 @@ export default function ReleasesPage(): JSX.Element {
   ];
 
   return (
-    <div className="page-container">
-      {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: "100%" }}>
-        <Card title="发布中心">
+    <>
+      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '发布中心' }]} />
+      <Main>
+        {contextHolder}
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <Card title="发布中心">
           <Space wrap style={{ marginBottom: 16 }}>
             <Select
               style={{ width: 380 }}
@@ -234,7 +238,8 @@ export default function ReleasesPage(): JSX.Element {
             </Form.Item>
           </Form>
         </Card>
-      </Space>
-    </div>
+        </Space>
+      </Main>
+    </>
   );
 }
