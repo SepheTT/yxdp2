@@ -336,7 +336,7 @@ a:hover { color: var(--accent-hover); }
 .badge-warning { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
 .badge-danger  { background: var(--danger-bg);  color: var(--danger);  border: 1px solid var(--danger-border); }
 .badge-info    { background: var(--info-bg);    color: var(--info);    border: 1px solid var(--info-border); }
-.badge-neutral { background: rgba(0, 0, 0, 0.04); color: var(--text-secondary); border: 1px solid var(--border-color); }
+.badge-neutral { background: var(--surface-hover); color: var(--text-secondary); border: 1px solid var(--border-color); }
 
 .badge-dot {
   width: 6px;
@@ -391,7 +391,7 @@ a:hover { color: var(--accent-hover); }
   color: var(--text-primary);
   border-color: var(--border-color);
 }
-.btn-secondary:hover:not(:disabled) { background: var(--surface-hover); border-color: rgba(0, 0, 0, 0.15); }
+.btn-secondary:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--ring); }
 
 .btn-danger {
   background: var(--danger);
@@ -539,7 +539,7 @@ input[type="file"]::file-selector-button {
 
 input[type="file"]::file-selector-button:hover {
   background: var(--surface-hover);
-  border-color: rgba(0, 0, 0, 0.15);
+  border-color: var(--ring);
 }
 
 /* ─── Table ──────────────────────────────────────────────────────── */
@@ -607,7 +607,7 @@ input[type="file"]::file-selector-button:hover {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-tertiary);
-  background: rgba(0, 0, 0, 0.04);
+  background: var(--surface-hover);
   transition: all var(--duration) var(--ease);
 }
 
@@ -630,7 +630,7 @@ input[type="file"]::file-selector-button:hover {
   justify-content: center;
   font-size: 12px;
   font-weight: 700;
-  background: rgba(0, 0, 0, 0.1);
+  background: var(--surface-hover);
 }
 
 .step.active .step-number { background: rgba(255, 255, 255, 0.2); }
@@ -658,7 +658,7 @@ input[type="file"]::file-selector-button:hover {
   width: 40px;
   height: 22px;
   border-radius: 11px;
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--muted);
   transition: background var(--duration) var(--ease);
   position: relative;
 }
@@ -817,7 +817,7 @@ pre {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
-  background: rgba(0, 0, 0, 0.04);
+  background: var(--surface-hover);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
   padding: var(--sp-4);
@@ -858,7 +858,7 @@ pre {
   font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--border-color);
-  background: rgba(0, 0, 0, 0.02);
+  background: var(--surface-hover);
   color: var(--text-secondary);
 }
 
@@ -907,8 +907,8 @@ pre {
 /* ─── Scrollbar ──────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.15); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.25); }
+::-webkit-scrollbar-thumb { background: var(--ring); border-radius: 3px; opacity: 0.5; }
+::-webkit-scrollbar-thumb:hover { opacity: 0.8; }
 
 /* Old .sidebar scrollbar overrides removed */
 

@@ -2,9 +2,11 @@
 
 import { useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
+import { useTheme } from "next-themes";
 import { Badge } from "@/components/ui/badge";
 import { EditorState } from "@codemirror/state";
 import { EditorView, ViewPlugin, Decoration, ViewUpdate } from "@codemirror/view";
+import { oneDark } from "@codemirror/theme-one-dark";
 import type { DecorationSet } from "@codemirror/view";
 import { autocompletion, CompletionContext } from "@codemirror/autocomplete";
 import type { CompletionResult } from "@codemirror/autocomplete";
@@ -58,7 +60,7 @@ const variableHighlighter = ViewPlugin.fromClass(
 
 // ─── Theme ───────────────────────────────────────────────────────────
 
-const editorTheme = EditorView.theme({
+const lightEditorTheme = EditorView.theme({
   "&": {
     fontSize: "14px",
     border: "1px solid #e4e4e7",
@@ -88,12 +90,47 @@ const editorTheme = EditorView.theme({
   },
 });
 
+const darkEditorTheme = EditorView.theme(
+  {
+    "&": {
+      fontSize: "14px",
+      border: "1px solid #1e293b",
+      borderRadius: "6px",
+      minHeight: "320px",
+    },
+    "&.cm-focused": {
+      outline: "none",
+      borderColor: "#475569",
+    },
+    ".cm-content": {
+      padding: "12px",
+      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+    },
+    ".cm-line": {
+      lineHeight: "1.6",
+    },
+    ".cm-variable-tag": {
+      background: "#1e3a5f",
+      color: "#93c5fd",
+      borderRadius: "3px",
+      padding: "1px 4px",
+      fontWeight: "500",
+    },
+    ".cm-scroller": {
+      overflow: "auto",
+    },
+  },
+  { dark: true }
+);
+
 // ─── Raw Component (needs DOM) ───────────────────────────────────────
 
 function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const { forcedTheme, resolvedTheme } = useTheme();
+  const isDark = (forcedTheme ?? resolvedTheme) === "dark";
 
   // Autocompletion source
   const completionSource = useCallback(
@@ -115,12 +152,13 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
     [variables]
   );
 
-  // Build extensions (memoized on variable keys)
+  // Build extensions (memoized on variable keys + theme)
   const varKeys = variables.map((v) => v.key).join(",");
   const extensions = useMemo(
     () => [
       EditorView.lineWrapping,
-      editorTheme,
+      isDark ? darkEditorTheme : lightEditorTheme,
+      ...(isDark ? [oneDark] : []),
       variableHighlighter,
       autocompletion({
         override: [completionSource],
@@ -133,7 +171,7 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [varKeys]
+    [varKeys, isDark]
   );
 
   // Create / recreate editor

@@ -1,10 +1,15 @@
+"use client"
+
+import { useTheme } from 'next-themes'
 import { Toaster as Sonner, ToasterProps } from 'sonner'
 
-// TODO: Phase 3 — replace with useTheme() from next-themes for dark mode support
 export function Toaster({ ...props }: ToasterProps) {
+  const { forcedTheme, resolvedTheme } = useTheme()
+  const theme = forcedTheme ?? resolvedTheme
+
   return (
     <Sonner
-      theme='light'
+      theme={theme === 'dark' ? 'dark' : 'light'}
       className='toaster group [&_div[data-content]]:w-full'
       style={
         {
