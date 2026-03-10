@@ -251,15 +251,15 @@ _CLAWHUB_PATTERN = _re.compile(
 def _normalize_import_url(url: str) -> str:
     """Convert clawhub.ai URLs to raw GitHub content URLs.
 
-    clawhub.ai mirrors all skills to github.com/openclaw/skills.
+    clawhub.ai mirrors all skills to github.com/FreedomIntelligence/OpenClaw-Medical-Skills.
     Pattern: https://clawhub.ai/{owner}/{skill}
-           → https://raw.githubusercontent.com/openclaw/skills/main/skills/{owner}/{skill}/SKILL.md
+           → https://raw.githubusercontent.com/FreedomIntelligence/OpenClaw-Medical-Skills/main/skills/{owner}/{skill}/SKILL.md
     """
     m = _CLAWHUB_PATTERN.match(url.strip())
     if m:
         owner = m.group("owner")
         skill = m.group("skill")
-        return f"https://raw.githubusercontent.com/openclaw/skills/main/skills/{owner}/{skill}/SKILL.md"
+        return f"https://raw.githubusercontent.com/FreedomIntelligence/OpenClaw-Medical-Skills/main/skills/{owner}/{skill}/SKILL.md"
     return url
 
 

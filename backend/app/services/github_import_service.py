@@ -37,6 +37,15 @@ from app.services.compatibility_scanner import (
 
 logger = logging.getLogger(__name__)
 
+
+class RuntimeUpgradeRequired(ValueError):
+    """Raised when a refresh requires a runtime mode upgrade."""
+
+    def __init__(self, message: str, suggested_runtime_mode: str):
+        super().__init__(message)
+        self.suggested_runtime_mode = suggested_runtime_mode
+
+
 _GITHUB_API = "https://api.github.com"
 _MAX_FILE_SIZE = 50 * 1024  # 50 KB for SKILL.md
 _ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
@@ -98,9 +107,22 @@ def _build_agent_policy(
 
 # ─── Source config ──────────────────────────────────────────────────
 
+BUILTIN_SOURCES = [
+    GitHubSourceConfig(
+        source_id="clawhub",
+        owner="FreedomIntelligence",
+        repo="OpenClaw-Medical-Skills",
+        branch="main",
+        path="skills",
+        label="ClawHub.ai",
+    )
+]
 
-def _parse_sources() -> dict[str, GitHubSourceConfig]:
-    """Parse SKILL_MARKET_GITHUB_SOURCES JSON into id-keyed dict."""
+_BUILTIN_SOURCE_IDS = frozenset(s.source_id for s in BUILTIN_SOURCES)
+
+
+def _parse_env_sources() -> dict[str, GitHubSourceConfig]:
+    """Parse SKILL_MARKET_GITHUB_SOURCES JSON into id-keyed dict (env only)."""
     raw = get_settings().skill_market_github_sources.strip()
     if not raw:
         return {}
@@ -123,8 +145,22 @@ def _parse_sources() -> dict[str, GitHubSourceConfig]:
     return result
 
 
+def _parse_sources() -> dict[str, GitHubSourceConfig]:
+    """Merge built-in sources with env-configured sources.
+
+    User sources with the same source_id override built-in ones.
+    """
+    # Start with built-in sources
+    result: dict[str, GitHubSourceConfig] = {s.source_id: s for s in BUILTIN_SOURCES}
+    # Env sources override built-ins
+    env_sources = _parse_env_sources()
+    result.update(env_sources)
+    return result
+
+
 def get_sources() -> list[dict[str, Any]]:
     """Return configured sources (never expose token)."""
+    env_sources = _parse_env_sources()
     sources = _parse_sources()
     return [
         {
@@ -134,6 +170,8 @@ def get_sources() -> list[dict[str, Any]]:
             "branch": cfg.branch,
             "path": cfg.path,
             "label": cfg.label or f"{cfg.owner}/{cfg.repo}",
+            "builtin": cfg.source_id in _BUILTIN_SOURCE_IDS
+                       and cfg.source_id not in env_sources,
         }
         for cfg in sources.values()
     ]
@@ -1074,10 +1112,9 @@ def refresh_from_source(
         effective_mode = base_mode
         # Check for conflict: scan suggests upgrade but we're inheriting non-upgraded
         if compat_report.suggested_runtime_mode == "deep_agent" and effective_mode == "default":
-            raise ValueError(
-                "refresh requires runtime_mode upgrade to 'deep_agent' "
-                f"(scan suggests: {compat_report.suggested_runtime_mode}). "
-                "Pass runtime_mode='deep_agent' explicitly to confirm."
+            raise RuntimeUpgradeRequired(
+                "Skill requires deep_agent runtime mode",
+                suggested_runtime_mode=compat_report.suggested_runtime_mode,
             )
     else:
         effective_mode = validate_runtime_override(compat_report.suggested_runtime_mode, runtime_mode)

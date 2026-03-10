@@ -209,6 +209,7 @@ def scan_bundle(
     all_bundle_paths = frozenset(
         e.get("path", "") for e in tree_entries if e.get("type") == "blob"
     )
+
     if script_contents:
         for script_path, content in script_contents.items():
             report.required_capabilities.append(f"script:{script_path}")
@@ -223,11 +224,19 @@ def scan_bundle(
             else:
                 issues = _scan_script(script_path, content)
             if issues:
-                report.status = "incompatible"
-                report.unsupported_capabilities.extend(issues)
-                for issue in issues:
+                blocking = [i for i in issues if not _is_deep_agent_safe_issue(i)]
+                warnings = [i for i in issues if _is_deep_agent_safe_issue(i)]
+                if blocking:
+                    report.status = "incompatible"
+                    report.unsupported_capabilities.extend(blocking)
+                    for issue in blocking:
+                        report.notes.append(f"Script '{script_path}': {issue}")
+                if warnings:
+                    if report.status == "compatible":
+                        report.status = "compatible_with_warnings"
                     report.notes.append(
-                        f"Script '{script_path}': {issue}"
+                        f"Script '{script_path}': uses {', '.join(warnings)} "
+                        f"(allowed in deep_agent sandbox)"
                     )
 
     # Detect JS files in tree that weren't downloaded for content scan
@@ -321,6 +330,22 @@ def _extract_frontmatter(md_content: str) -> str:
     return md_content[3:end]
 
 
+def _is_deep_agent_safe_issue(issue: str) -> bool:
+    """Allow network fetch and normal process exit in deep_agent JS sandbox."""
+    if not issue.startswith("dangerous_call:"):
+        return False
+
+    snippet = re.sub(r"\s+", "", issue[len("dangerous_call:"):])
+    return (
+        snippet.startswith("fetch(")
+        or snippet.startswith("process.exit")
+        or snippet.startswith("globalThis.fetch(")
+        or snippet.startswith("global.fetch(")
+        or (snippet.startswith("globalThis[") and "fetch" in snippet)
+        or (snippet.startswith("global[") and "fetch" in snippet)
+    )
+
+
 def _scan_script(path: str, content: str) -> List[str]:
     """Statically scan a script file for dangerous patterns.
 
@@ -393,8 +418,11 @@ def _scan_js_script(
     normalized = re.sub(r'\s*\n\s*', ' ', content)
 
     # 1. Dangerous API patterns
+    #    fetch() and process.exit are safe in deep_agent sandbox (has network + normal exit).
+    #    They are tracked separately so the caller can downgrade to warning instead of blocking.
     for match in DANGEROUS_JS_PATTERNS.finditer(normalized):
-        issue = f"dangerous_call:{match.group().strip()[:60]}"
+        snippet = match.group().strip()[:60]
+        issue = f"dangerous_call:{snippet}"
         if issue not in issues:
             issues.append(issue)
 

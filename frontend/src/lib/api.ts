@@ -13,11 +13,50 @@ export type ApiError = {
   message?: string;
 };
 
+// Structured error for API responses — preserves status, error_code, and detail
+// so callers can branch on error_code (e.g. "runtime_upgrade_required")
+export class ApiRequestError extends Error {
+  status: number;
+  error_code?: string;
+  detail?: string;
+
+  constructor(status: number, message: string, error_code?: string, detail?: string) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.error_code = error_code;
+    this.detail = detail;
+  }
+}
+
 type ApiEnvelope<T> = {
   success: boolean;
   data: T;
   error: ApiError | null;
 };
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isApiEnvelope<T>(value: unknown): value is ApiEnvelope<T> {
+  return (
+    isObjectRecord(value) &&
+    typeof value.success === "boolean" &&
+    ("data" in value || "error" in value)
+  );
+}
+
+function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string } {
+  if (!isObjectRecord(value)) {
+    return {};
+  }
+
+  return {
+    detail: typeof value.detail === "string" ? value.detail : undefined,
+    error_code: typeof value.error_code === "string" ? value.error_code : undefined,
+  };
+}
 
 export type ReviewListItem = {
   run_id: string;
@@ -454,13 +493,35 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     payload = null;
   }
 
-  if (!response.ok || !payload?.success) {
+  if (!response.ok) {
     const fallback = response.statusText || "request failed";
-    const message = payload?.error?.message || (payload as unknown as { detail?: string })?.detail || fallback;
-    throw new Error(message);
+    const raw = getApiErrorInfo(payload);
+    const message = isApiEnvelope<T>(payload)
+      ? payload.error?.message || raw.detail || fallback
+      : raw.detail || fallback;
+    throw new ApiRequestError(
+      response.status,
+      message,
+      raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
+      raw.detail
+    );
   }
 
-  return payload.data;
+  if (isApiEnvelope<T>(payload)) {
+    if (!payload.success) {
+      const fallback = response.statusText || "request failed";
+      const raw = getApiErrorInfo(payload);
+      const message = payload.error?.message || raw.detail || fallback;
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+    }
+    return payload.data;
+  }
+
+  if (payload === null) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+
+  return payload as T;
 }
 
 async function requestFormData<T>(path: string, formData: FormData, extraHeaders?: Record<string, string>): Promise<T> {
@@ -477,13 +538,35 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
     payload = null;
   }
 
-  if (!response.ok || !payload?.success) {
+  if (!response.ok) {
     const fallback = response.statusText || "request failed";
-    const message = payload?.error?.message || (payload as unknown as { detail?: string })?.detail || fallback;
-    throw new Error(message);
+    const raw = getApiErrorInfo(payload);
+    const message = isApiEnvelope<T>(payload)
+      ? payload.error?.message || raw.detail || fallback
+      : raw.detail || fallback;
+    throw new ApiRequestError(
+      response.status,
+      message,
+      raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
+      raw.detail
+    );
   }
 
-  return payload.data;
+  if (isApiEnvelope<T>(payload)) {
+    if (!payload.success) {
+      const fallback = response.statusText || "request failed";
+      const raw = getApiErrorInfo(payload);
+      const message = payload.error?.message || raw.detail || fallback;
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+    }
+    return payload.data;
+  }
+
+  if (payload === null) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+
+  return payload as T;
 }
 
 export async function uploadFiles(files: File[]): Promise<string[]> {
@@ -1065,8 +1148,11 @@ export type MarketListing = {
   listing_id: string;
   skill_id: string;
   version_id?: string | null;
+  latest_imported_version_id?: string | null;
   publisher_id: string;
   source_type: string;
+  source_repo?: string | null;
+  source_path?: string | null;
   status: "draft" | "published" | "archived";
   trust_level: "untrusted" | "community" | "official";
   display_name: string;
@@ -1188,6 +1274,259 @@ export async function uninstallMarketSkill(installId: string): Promise<{ install
 
 export async function listMyInstalls(): Promise<SkillInstall[]> {
   return requestJson<SkillInstall[]>("/market/installs");
+}
+
+// ─── GitHub Import ──────────────────────────────────────────────────
+
+export type SkillSource = {
+  source_id: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  path: string;
+  label?: string;
+  builtin?: boolean;
+};
+
+export type SkillEntry = {
+  skill_path: string;
+  name: string;
+  download_url?: string;
+  is_bundle: boolean;
+  has_scripts: boolean;
+  has_references: boolean;
+  has_assets: boolean;
+  file_count: number;
+};
+
+export type PreviewResponse = {
+  skill_path: string;
+  resolved_ref: string;
+  frontmatter: Record<string, unknown>;
+  body_preview: string;
+  raw_size: number;
+  is_bundle: boolean;
+  compatibility_preview: {
+    status: string;
+    suggested_runtime_mode: string;
+    required_capabilities: string[];
+    network_requirement: boolean;
+    notes: string[];
+    bundle_manifest: Record<string, number>;
+  };
+  bundle_summary: {
+    file_count: number;
+    has_scripts: boolean;
+    has_references: boolean;
+    has_assets: boolean;
+  };
+};
+
+export type ImportFromGitHubPayload = {
+  source_id: string;
+  skill_path: string;
+  runtime_mode?: "default" | "deep_agent";
+  auto_publish?: boolean;
+};
+
+export type ImportResult = {
+  skill_id: string;
+  version_id: string;
+  listing_id: string;
+  source_repo: string;
+  source_path: string;
+  source_ref: string;
+  pack_format: string;
+  is_bundle: boolean;
+  compatibility_status: string;
+  runtime_mode: string;
+  auto_publish_failed: boolean;
+  auto_publish_failure_reason?: string;
+  post_commit_error?: string;
+};
+
+export type RefreshResult = {
+  listing_id: string;
+  version_id: string;
+  source_ref: string;
+  compatibility_status: string;
+  suggested_runtime_mode: string;
+  runtime_mode: string;
+  pack_format: string;
+  is_bundle: boolean;
+  post_commit_error?: string;
+};
+
+// Source management
+
+export async function listGitHubSources(adminToken: string): Promise<SkillSource[]> {
+  return requestJson<SkillSource[]>("/market/github-sources", {
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function listGitHubSkills(
+  sourceId: string,
+  adminToken: string
+): Promise<SkillEntry[]> {
+  return requestJson<SkillEntry[]>(`/market/github-sources/${sourceId}/skills`, {
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function previewGitHubSkill(
+  sourceId: string,
+  skillPath: string,
+  adminToken: string
+): Promise<PreviewResponse> {
+  return requestJson<PreviewResponse>(
+    withQuery(`/market/github-sources/${sourceId}/preview`, { skill_path: skillPath }),
+    { headers: { "X-Admin-Token": adminToken } }
+  );
+}
+
+// Import & governance
+
+export async function importFromGitHub(
+  payload: ImportFromGitHubPayload,
+  adminToken: string
+): Promise<ImportResult> {
+  return requestJson<ImportResult>("/market/import-from-github", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function refreshListing(
+  listingId: string,
+  adminToken: string,
+  options?: { runtime_mode?: "default" | "deep_agent" }
+): Promise<RefreshResult> {
+  return requestJson<RefreshResult>(`/market/listings/${listingId}/refresh`, {
+    method: "POST",
+    body: JSON.stringify(options ?? {}),
+    headers: { "X-Admin-Token": adminToken },
+  });
+}
+
+export async function publishListing(
+  listingId: string,
+  adminToken: string,
+  payload?: { version_id?: string }
+): Promise<{ listing_id: string; version_id: string; status: "published" }> {
+  return requestJson<{ listing_id: string; version_id: string; status: "published" }>(
+    `/market/listings/${listingId}/publish`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+      headers: { "X-Admin-Token": adminToken },
+    }
+  );
+}
+
+export async function unpublishListing(
+  listingId: string,
+  adminToken: string
+): Promise<{ listing_id: string; status: "draft" }> {
+  return requestJson<{ listing_id: string; status: "draft" }>(
+    `/market/listings/${listingId}/unpublish`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "X-Admin-Token": adminToken },
+    }
+  );
+}
+
+export async function revalidateListing(
+  listingId: string,
+  adminToken: string
+): Promise<{ runtime_status: string; runtime_error_text?: string }> {
+  return requestJson<{ runtime_status: string; runtime_error_text?: string }>(
+    `/market/listings/${listingId}/revalidate`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "X-Admin-Token": adminToken },
+    }
+  );
+}
+
+export async function getListingCompatibilityReport(
+  listingId: string,
+  adminToken: string
+): Promise<{ version_id: string; compatibility_status: string; report: Record<string, unknown> }> {
+  return requestJson<{ version_id: string; compatibility_status: string; report: Record<string, unknown> }>(
+    `/market/listings/${listingId}/compatibility-report`,
+    { headers: { "X-Admin-Token": adminToken } }
+  );
+}
+
+// URL shortcut import — pure frontend URL parsing + forward to importFromGitHub()
+// Supports:
+//   clawhub.ai/{owner}/{skill}  → source_id=clawhub, skill_path={owner}/{skill}
+//   github.com/{owner}/{repo}/tree/{branch}/{path}/{skill} → match against known sources
+
+export type ParsedImportUrl = {
+  source_id: string;
+  skill_path: string;
+};
+
+export function parseImportUrl(url: string, sources: SkillSource[]): ParsedImportUrl | null {
+  const normalizedUrl = url.trim().replace(/[?#].*$/, "");
+
+  // ClawHub URL: https://clawhub.ai/{owner}/{skill}
+  const clawMatch = normalizedUrl.match(/^https?:\/\/clawhub\.ai\/([^/]+)\/([^/]+)\/?$/);
+  if (clawMatch) {
+    return { source_id: "clawhub", skill_path: `${clawMatch[1]}/${clawMatch[2]}` };
+  }
+
+  // GitHub tree/blob URL: https://github.com/{owner}/{repo}/tree|blob/{branch}/{path-prefix}/{skill-path}
+  const ghMatch = normalizedUrl.match(
+    /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:tree|blob)\/([^/]+)\/(.+?)\/?$/
+  );
+  if (ghMatch) {
+    const [, owner, repo, , fullPath] = ghMatch;
+    // Strip trailing SKILL.md or filename for blob URLs pointing to files
+    const cleanPath = fullPath.replace(/\/SKILL\.md$/, "").replace(/\/[^/]+\.md$/, "");
+    // Match against configured sources by owner/repo (ignore branch — user may paste commit hash URLs)
+    for (const src of sources) {
+      if (src.owner.toLowerCase() === owner.toLowerCase() && src.repo.toLowerCase() === repo.toLowerCase()) {
+        // Extract skill_path relative to the source's path prefix
+        const prefix = src.path ? src.path + "/" : "";
+        if (cleanPath.startsWith(prefix)) {
+          const skillPath = cleanPath.slice(prefix.length);
+          if (skillPath) {
+            return { source_id: src.source_id, skill_path: skillPath };
+          }
+        }
+        // Also try if the clean path itself is the skill path
+        return { source_id: src.source_id, skill_path: cleanPath };
+      }
+    }
+  }
+
+  return null;
+}
+
+export async function importRepoShortcutFromUrl(
+  url: string,
+  adminToken: string,
+  sources?: SkillSource[]
+): Promise<ImportResult> {
+  const parsed = parseImportUrl(url, sources ?? []);
+  if (!parsed) {
+    throw new ApiRequestError(
+      400,
+      "不支持的 URL 格式，请输入 ClawHub 或 GitHub 仓库链接",
+      "invalid_url"
+    );
+  }
+  return importFromGitHub(
+    { source_id: parsed.source_id, skill_path: parsed.skill_path, auto_publish: false },
+    adminToken
+  );
 }
 
 // ─── General Tasks ──────────────────────────────────────────────────

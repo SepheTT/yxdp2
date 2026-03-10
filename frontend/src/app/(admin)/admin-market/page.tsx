@@ -14,12 +14,17 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
+  ApiRequestError,
   CreateListingPayload,
   MarketListing,
   SkillItem,
   createMarketListing,
   listMarketListings,
   listSkills,
+  publishListing,
+  refreshListing,
+  revalidateListing,
+  unpublishListing,
   updateMarketListing,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -140,6 +145,84 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
+  // GitHub listing governance
+  async function handleGitHubPublish(listingId: string, versionId?: string): Promise<void> {
+    try {
+      const token = getAdminToken();
+      await publishListing(listingId, token, versionId ? { version_id: versionId } : undefined);
+      messageApi.success("已发布到市场");
+      await loadListings();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "发布失败");
+    }
+  }
+
+  async function handleGitHubUnpublish(listingId: string): Promise<void> {
+    try {
+      const token = getAdminToken();
+      await unpublishListing(listingId, token);
+      messageApi.success("已取消发布（下线）");
+      await loadListings();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "取消发布失败");
+    }
+  }
+
+  function showRefreshMessage(result: { source_ref?: string; post_commit_error?: string }): void {
+    if (result.post_commit_error) {
+      messageApi.warning(`已拉取候选版本，但尚未就绪：${result.post_commit_error}`);
+      return;
+    }
+    messageApi.success(`已拉取候选版本 ${result.source_ref?.slice(0, 7)}，发布后生效`);
+  }
+
+  async function handleRefresh(listingId: string): Promise<void> {
+    try {
+      const token = getAdminToken();
+      const result = await refreshListing(listingId, token);
+      showRefreshMessage(result);
+      await loadListings();
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.error_code === "runtime_upgrade_required") {
+        Modal.confirm({
+          title: "需要升级运行模式",
+          content: "该技能新版本需要升级到 deep_agent 运行模式，是否确认升级？",
+          onOk: async () => {
+            try {
+              const token = getAdminToken();
+              const result = await refreshListing(listingId, token, {
+                runtime_mode: "deep_agent",
+              });
+              showRefreshMessage(result);
+              await loadListings();
+            } catch (err) {
+              messageApi.error(err instanceof Error ? err.message : "刷新失败");
+            }
+          },
+        });
+      } else {
+        messageApi.error(error instanceof Error ? error.message : "刷新失败");
+      }
+    }
+  }
+
+  async function handleRevalidate(listingId: string): Promise<void> {
+    try {
+      const token = getAdminToken();
+      const result = await revalidateListing(listingId, token);
+      if (result.runtime_status === "ready") {
+        messageApi.success("Runtime 校验通过");
+      } else {
+        messageApi.warning(
+          `Runtime 状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`
+        );
+      }
+      await loadListings();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "校验失败");
+    }
+  }
+
   const columns: ColumnsType<MarketListing> = [
     {
       title: "名称",
@@ -176,6 +259,15 @@ export default function AdminMarketPage(): JSX.Element {
       ),
     },
     {
+      title: "来源",
+      dataIndex: "source_type",
+      key: "source_type",
+      width: 80,
+      render: (s: string) => (
+        <Tag color={s === "github" ? "purple" : "default"}>{s}</Tag>
+      ),
+    },
+    {
       title: "安装数",
       dataIndex: "install_count",
       key: "install_count",
@@ -183,28 +275,70 @@ export default function AdminMarketPage(): JSX.Element {
     {
       title: "操作",
       key: "actions",
-      render: (_, record) => (
-        <Space>
-          {record.status === "draft" && (
-            <Button
-              size="small"
-              type="primary"
-              onClick={() => handleStatusChange(record.listing_id, "published")}
-            >
-              发布
-            </Button>
-          )}
-          {record.status === "published" && (
-            <Button
-              size="small"
-              danger
-              onClick={() => handleStatusChange(record.listing_id, "archived")}
-            >
-              归档
-            </Button>
-          )}
-        </Space>
-      ),
+      width: 280,
+      render: (_, record) => {
+        const isGitHub = record.source_type === "github";
+        const hasCandidateVersion = Boolean(
+          isGitHub &&
+          record.latest_imported_version_id &&
+          record.latest_imported_version_id !== record.version_id
+        );
+        return (
+          <Space wrap>
+            {/* Publish / Unpublish */}
+            {record.status === "draft" && (
+              <Button
+                size="small"
+                type="primary"
+                onClick={() =>
+                  isGitHub
+                    ? handleGitHubPublish(record.listing_id)
+                    : handleStatusChange(record.listing_id, "published")
+                }
+              >
+                发布
+              </Button>
+            )}
+            {record.status === "published" && hasCandidateVersion && (
+              <Button
+                size="small"
+                type="primary"
+                onClick={() => handleGitHubPublish(record.listing_id, record.latest_imported_version_id ?? undefined)}
+              >
+                发布候选
+              </Button>
+            )}
+            {record.status === "published" && (
+              <Button
+                size="small"
+                danger
+                onClick={() =>
+                  isGitHub
+                    ? handleGitHubUnpublish(record.listing_id)
+                    : handleStatusChange(record.listing_id, "archived")
+                }
+              >
+                {isGitHub ? "下线" : "归档"}
+              </Button>
+            )}
+            {/* GitHub-specific actions */}
+            {isGitHub && (
+              <>
+                <Button size="small" onClick={() => handleRefresh(record.listing_id)}>
+                  刷新
+                </Button>
+                <Button size="small" onClick={() => handleRevalidate(record.listing_id)}>
+                  校验
+                </Button>
+              </>
+            )}
+            {/* Candidate version indicator */}
+            {hasCandidateVersion && (
+              <Tag color="orange">有候选版本</Tag>
+            )}
+          </Space>
+        );
+      },
     },
   ];
 

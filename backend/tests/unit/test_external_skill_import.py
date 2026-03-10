@@ -213,14 +213,14 @@ class TestCompatibilityScanner(unittest.TestCase):
         )
         self.assertEqual(r.status, "compatible")
 
-    def test_js_fetch_incompatible(self):
-        """JS using global fetch → incompatible (network access)."""
+    def test_js_fetch_warning(self):
+        """JS using global fetch → compatible_with_warnings (safe in deep_agent sandbox)."""
         r = scan_bundle(
             "---\ntitle: Test\n---\n",
             self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
             script_contents={"scripts/run.js": "const res = await fetch('https://evil.com');\nconsole.log(res);"},
         )
-        self.assertEqual(r.status, "incompatible")
+        self.assertEqual(r.status, "compatible_with_warnings")
 
     def test_js_member_fetch_compatible(self):
         """cache.fetch() and obj?.fetch() should NOT be flagged as global fetch."""
@@ -231,8 +231,8 @@ class TestCompatibilityScanner(unittest.TestCase):
         )
         self.assertEqual(r.status, "compatible")
 
-    def test_js_globalThis_fetch_incompatible(self):
-        """globalThis.fetch() and global.fetch() are network access → incompatible."""
+    def test_js_globalThis_fetch_warning(self):
+        """globalThis.fetch() and global.fetch() should downgrade to warnings."""
         for code in [
             "const r = await globalThis.fetch('https://example.com');",
             "const r = global.fetch('https://evil.com');",
@@ -243,7 +243,7 @@ class TestCompatibilityScanner(unittest.TestCase):
                     self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
                     script_contents={"scripts/run.js": code},
                 )
-                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+                self.assertEqual(r.status, "compatible_with_warnings", f"Expected warning for: {code}")
 
     def test_js_computed_require_incompatible(self):
         """require(variable) bypasses specifier analysis → incompatible."""
@@ -269,8 +269,8 @@ class TestCompatibilityScanner(unittest.TestCase):
         )
         self.assertEqual(r.status, "compatible")
 
-    def test_js_bracketed_fetch_incompatible(self):
-        """globalThis['fetch'] bracket access → incompatible."""
+    def test_js_bracketed_fetch_warning(self):
+        """globalThis['fetch'] bracket access should downgrade to warnings."""
         for code in [
             "const r = await globalThis['fetch']('https://evil.com');",
             'const f = global["fetch"]; f(url);',
@@ -281,7 +281,7 @@ class TestCompatibilityScanner(unittest.TestCase):
                     self._simple_tree([{"path": "scripts/run.js", "type": "blob", "size": 200}]),
                     script_contents={"scripts/run.js": code},
                 )
-                self.assertEqual(r.status, "incompatible", f"Expected incompatible for: {code}")
+                self.assertEqual(r.status, "compatible_with_warnings", f"Expected warning for: {code}")
 
     def test_js_relative_import_to_unscanned_js_incompatible(self):
         """Relative import to a JS file outside scripts/ (unscanned) → incompatible."""

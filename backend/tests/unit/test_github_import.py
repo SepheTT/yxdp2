@@ -325,10 +325,12 @@ class TestGitHubAPI(unittest.TestCase):
         mock_settings.return_value.skill_market_github_sources = legacy
         mock_settings.return_value.github_token = ""
 
-        from app.services.github_import_service import get_sources
+        from app.services.github_import_service import get_sources, BUILTIN_SOURCES
         sources = get_sources()
-        self.assertEqual(len(sources), 1)
-        self.assertEqual(sources[0]["source_id"], "official")
+        # 1 env source + builtin sources
+        self.assertEqual(len(sources), 1 + len(BUILTIN_SOURCES))
+        source_ids = {s["source_id"] for s in sources}
+        self.assertIn("official", source_ids)
 
 
 # ─── T-IMP / T-DUP / T-TRC: Import & Dedup Tests ──────────────────

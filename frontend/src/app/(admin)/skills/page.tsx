@@ -11,10 +11,14 @@ import {
   createSkill,
   importSkillFromMarkdown,
   importSkillFromUrl,
-  listSkills
+  importRepoShortcutFromUrl,
+  listGitHubSources,
+  listSkills,
+  parseImportUrl,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import SkillRepoImportPanel from "./SkillRepoImportPanel";
 
 type CreateSkillValues = {
   skill_name: string;
@@ -43,6 +47,7 @@ export default function SkillsPage(): JSX.Element {
   const [fileInputKey, setFileInputKey] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState<{ category?: string; status?: string; keyword?: string }>({});
+  const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
@@ -111,6 +116,22 @@ export default function SkillsPage(): JSX.Element {
     }
     setImportingUrl(true);
     try {
+      // Try GitHub repo import first (supports bundles with scripts/)
+      const adminToken = typeof window !== "undefined" ? localStorage.getItem("admin_token") ?? "" : "";
+      if (adminToken) {
+        const sources = await listGitHubSources(adminToken).catch(() => []);
+        const parsed = parseImportUrl(url, sources);
+        if (parsed) {
+          const result = await importRepoShortcutFromUrl(url, adminToken, sources);
+          const msg = result.post_commit_error
+            ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
+            : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
+          messageApi.success(msg);
+          await load();
+          return;
+        }
+      }
+      // Fallback to legacy single-file URL import
       const result = await importSkillFromUrl(url);
       messageApi.success(
         `已导入 Skill：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`
@@ -244,7 +265,7 @@ export default function SkillsPage(): JSX.Element {
           </div>
         </Card>
 
-        <Card title="Skill 列表">
+        <Card title="Skill 列表" extra={<Button onClick={() => setRepoDrawerOpen(true)}>从仓库导入</Button>}>
           <Space wrap style={{ marginBottom: 16 }}>
             <Select
               allowClear
@@ -276,6 +297,11 @@ export default function SkillsPage(): JSX.Element {
           />
         </Card>
       </Space>
+      <SkillRepoImportPanel
+        open={repoDrawerOpen}
+        onClose={() => setRepoDrawerOpen(false)}
+        onImportSuccess={() => void load()}
+      />
       </Main>
     </>
   );

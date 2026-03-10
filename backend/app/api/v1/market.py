@@ -5,6 +5,7 @@ import secrets
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from app.api.deps import get_db, get_user_id, require_admin
 from app.core.config import get_settings
@@ -19,6 +20,7 @@ from app.schemas.market import (
     UpdateListingRequest,
 )
 from app.services.github_import_service import (
+    RuntimeUpgradeRequired,
     get_sources,
     import_skill_from_github,
     list_skills_in_source,
@@ -195,6 +197,15 @@ def refresh_listing_endpoint(
     """Refresh a listing from its GitHub source, creating a new version."""
     try:
         result = refresh_from_source(conn, listing_id, runtime_mode=payload.runtime_mode)
+    except RuntimeUpgradeRequired as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(exc),
+                "error_code": "runtime_upgrade_required",
+                "suggested_runtime_mode": exc.suggested_runtime_mode,
+            },
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
