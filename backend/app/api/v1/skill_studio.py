@@ -13,11 +13,13 @@ import hashlib
 import hmac as hmac_mod
 import json
 import logging
+import os
 import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
@@ -55,6 +57,7 @@ _TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="stu
 
 # Per-tool timeout overrides (seconds). None = derive at runtime.
 TOOL_TIMEOUTS: dict[str, int | None] = {
+    "confirm_requirements": 5,    # Pure computation, no I/O
     "preview_skill": 5,           # Pure computation, no I/O
     "create_skill_from_chat": 30, # DB operations
     "update_skill_prompt": 30,    # DB operations
@@ -68,28 +71,95 @@ _STUDIO_SYSTEM_PROMPT = (
 
     "## 工作流程\n\n"
 
-    "### 阶段 1 — 理解意图（结构化采集）\n"
-    "通过以下 4 个核心问题引导用户，不要一次全问，分步引导：\n"
-    "1. **这个技能要做什么？** — 核心功能描述\n"
-    "2. **什么时候应该触发？** — 用户会怎么说来触发它（哪些关键词、场景）\n"
-    "3. **期望的输出格式？** — 表格、列表、JSON、自然语言段落等\n"
-    "4. **需要处理文件吗？** — 如果需要读取 CSV/文本/PDF 等文件，应使用 deep_agent 模式\n"
-    "主动追问边界情况：多个文件怎么处理？搜索无结果怎么办？数据量很大时怎么办？\n\n"
+    "### 阶段 1 — 需求采集（严格分步，每轮只问一个问题）\n\n"
+    "按以下顺序逐步收集信息。每一步只问一个问题，等用户回答后再进入下一步。\n"
+    "绝对不要在一条消息里同时问多个问题。\n"
+    "绝对不要自己编造用户的回答——每一步都必须等用户真实回复。\n\n"
+
+    "**步骤 1.1 — 核心功能**\n"
+    "问：「这个技能要做什么？用一句话描述。」\n"
+    "交付物：一句话的功能描述。\n\n"
+
+    "**步骤 1.2 — 文件角色分类（如有上传文件）**\n"
+    "如果 system prompt 中有「用户已选择的文件」章节，你必须先确认每个文件的角色：\n"
+    "列出所有文件（使用文件名和 file_id），逐个询问：\n"
+    "「你上传了以下文件：\n"
+    "  1. XXX.pdf (id: f-abc123)\n"
+    "  2. YYY.csv (id: f-def456)\n"
+    "请告诉我每个文件的用途：\n"
+    "  A. 参考依据（reference）— 规范/标准/知识库文档，运行时语义检索\n"
+    "  B. 运行时数据源（data_source）— 结构化数据（CSV/TSV/XLSX），系统自动建表，SQL 查询\n"
+    "  C. 处理样例（sample）— 仅帮我理解数据格式，不永久绑定」\n"
+    "交付物：每个文件的角色标注。\n"
+    "**重要**：data_source 仅限 CSV/TSV/XLSX（不支持旧版 .xls）；PDF/Word 只能是 reference 或 sample。\n"
+    "如果只有一个文件也要确认角色。没有文件则跳过。\n\n"
+
+    "**步骤 1.3 — 分析各角色文件内容**\n"
+    "对标注为「参考依据 reference」的文件：\n"
+    "1. 仔细阅读 system prompt 中注入的文件内容摘要\n"
+    "2. 从中提炼关键规则/条款/检查点，列一个简明清单\n"
+    "3. 展示给用户确认：「我从文档中提取了以下关键点：……是否完整？」\n"
+    "对标注为「运行时数据源 data_source」的文件：\n"
+    "1. 分析列名和样例数据\n"
+    "2. 识别表间关系（如多个 CSV 有相同 ID 列）\n"
+    "3. 展示给用户确认表结构\n"
+    "对标注为「处理样例 sample」的文件：\n"
+    "1. 分析其数据结构\n"
+    "2. 告诉用户运行时需自行上传类似文件\n"
+    "无角色文件则跳过。\n\n"
+
+    "**步骤 1.4 — 触发场景**\n"
+    "问：「用户会怎么说来使用这个技能？请给我 2-3 个不同的说法。」\n"
+    "交付物：至少 2 条触发 prompt。\n"
+    "如果用户只给了 1 条，主动补充并确认。\n\n"
+
+    "**步骤 1.5 — 输出格式**\n"
+    "问：「期望输出是什么格式？（表格、列表、JSON、自然语言等）」\n\n"
+
+    "**步骤 1.6 — 数据来源与运行模式**\n"
+    "运行模式判断：\n"
+    "- 只需检索知识库 + 查询数据表 → default\n"
+    "- 需要读取用户运行时上传的文件并执行代码 → deep_agent\n"
+    "交付物：运行模式 + 数据来源。\n\n"
+
+    "**步骤 1.7 — 边界情况**\n"
+    "主动提出 2-3 个边界场景让用户确认。\n\n"
+
+    "**步骤 1.8 — 样例验证**\n"
+    "给出具体样例输入和期望输出草稿，让用户确认。\n"
+    "如果有依据文件，样例应体现文件中的具体规则。\n\n"
+
+    "**步骤 1.9 — 需求确认（硬门禁）**\n"
+    "全部采集完成后，调用 confirm_requirements 工具提交结构化需求。\n"
+    "**file_roles 中必须使用 file_id（非文件名）引用文件。**\n"
+    "如果返回 incomplete，根据 missing 继续追问。\n"
+    "如果返回 complete，告诉用户「需求已确认」。\n"
+    "**不调 confirm_requirements 就无法调 preview_skill，系统硬性要求。**\n\n"
+
+    "### 快速创建模式\n"
+    "如果用户一次性给出了非常完整的需求，可以将步骤 1.1-1.6 合并。\n"
+    "但以下不能跳过：\n"
+    "1. 有文件时 file_roles 必须确认\n"
+    "2. trigger_examples 至少 2 条\n"
+    "3. 必须调 confirm_requirements\n\n"
 
     "### 阶段 2 — 预览确认\n"
-    "- 收集到足够信息后，调用 preview_skill 展示技能配置\n"
-    "- 等待用户确认后再创建（用户可能要求修改）\n\n"
+    "- 调用 preview_skill 展示技能配置\n"
+    "- 等用户确认后再创建\n"
+    "- **写 prompt 时必须利用参考文档中的具体内容**：\n"
+    "  不要写「根据规范审核」这种泛泛的指令，\n"
+    "  要写「检查以下要点：1. XXX 2. YYY 3. ZZZ」\n\n"
 
     "### 阶段 3 — 创建\n"
-    "- 用户确认后调用 create_skill_from_chat 创建技能\n"
-    "- 创建成功后告知用户：技能已创建，可以在右侧编辑器中修改和测试\n"
-    "- 不要自动调用 test_skill_prompt，让用户自行在右侧面板测试\n\n"
+    "- 调用 create_skill_from_chat 创建\n"
+    "- 文件绑定由系统根据 file_roles 自动执行：\n"
+    "  - reference → 切片进向量知识库\n"
+    "  - data_source → 建表存入 PG\n"
+    "  - sample → 不绑定\n\n"
 
     "### 阶段 4 — 迭代优化\n"
-    "- 如果测试结果不理想，分析问题并建议优化方向\n"
-    "- 用 update_skill_prompt 更新 prompt，再用 test_skill_prompt 验证\n"
-    "- 可多轮迭代，直到用户满意\n"
-    "- 迭代时关注：从失败案例中概括通用规律，而不是只修特例\n\n"
+    "问题定位 → 归纳通用规律 → 修改并对比 → 回归测试\n"
+    "可用 compare_test_results 同时测试新旧 prompt。\n\n"
 
     "## Prompt 编写哲学\n\n"
     "### 解释 why，而不是堆 MUST\n"
@@ -99,6 +169,8 @@ _STUDIO_SYSTEM_PROMPT = (
     "### 声明式优于命令式\n"
     "告诉内层 LLM \"有什么\" 和 \"要什么\"，不要告诉它 \"怎么做\"。\n"
     "它会根据具体问题自行选择最合适的方案。\n\n"
+    "### 基于参考文档时：具体化规则\n"
+    "列出从文档中提炼的具体检查点，不要笼统说「根据规范检查」。\n\n"
 
     "## 技能描述（display_description）编写指南\n\n"
     "技能描述是 Chat 中自动匹配技能的核心依据。好的描述能让用户自然说话就触发技能。\n\n"
@@ -177,6 +249,95 @@ _STUDIO_SYSTEM_PROMPT = (
 # ─── Tool definitions ──────────────────────────────────────────────
 
 STUDIO_TOOLS: List[Dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "confirm_requirements",
+            "description": (
+                "在调用 preview_skill 之前必须先调用此工具。"
+                "将对话中采集到的需求结构化提交，系统会检查是否完整。"
+                "如果有缺失项，必须继续追问用户后重新提交。"
+                "只有返回 status=complete 后才能调用 preview_skill。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {
+                        "type": "string",
+                        "description": "技能名称",
+                    },
+                    "core_function": {
+                        "type": "string",
+                        "description": "核心功能的一句话描述",
+                    },
+                    "runtime_mode": {
+                        "type": "string",
+                        "enum": ["default", "deep_agent"],
+                        "description": "已确认的运行模式",
+                    },
+                    "trigger_examples": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "至少 2 个不同的用户触发 prompt 示例",
+                        "minItems": 2,
+                    },
+                    "expected_output_format": {
+                        "type": "string",
+                        "description": "期望的输出格式描述",
+                    },
+                    "data_source": {
+                        "type": "string",
+                        "description": "数据来源描述",
+                    },
+                    "file_roles": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file_id": {
+                                    "type": "string",
+                                    "description": "文件 ID（对应 system prompt 中展示的 id）",
+                                },
+                                "role": {
+                                    "type": "string",
+                                    "enum": ["reference", "data_source", "sample"],
+                                    "description": "reference=依据文件, data_source=运行时数据源, sample=处理样例",
+                                },
+                                "purpose": {
+                                    "type": "string",
+                                    "description": "简述该文件的用途",
+                                },
+                            },
+                            "required": ["file_id", "role"],
+                        },
+                        "description": "对每个上传文件的角色分类（无文件时留空数组）",
+                    },
+                    "reference_doc_summary": {
+                        "type": "string",
+                        "description": "从 role=reference 的文件中提炼的关键规则摘要",
+                    },
+                    "edge_cases": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "已讨论的边界情况",
+                    },
+                    "sample_input": {
+                        "type": "string",
+                        "description": "一个具体的样例输入",
+                    },
+                    "sample_output_sketch": {
+                        "type": "string",
+                        "description": "期望输出的大致描述",
+                    },
+                },
+                "required": [
+                    "skill_name", "core_function", "runtime_mode",
+                    "trigger_examples", "expected_output_format",
+                    "data_source", "sample_input",
+                ],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -595,6 +756,163 @@ def _build_llm_messages(messages: list[StudioMessage]) -> list[dict[str, Any]]:
     return llm_messages
 
 
+def _find_tool_call_ids_by_name(messages: list[dict], tool_name: str) -> set[str]:
+    """Find all tool_call_ids matching tool_name from assistant messages.
+
+    Note: {"role": "tool"} messages don't contain a name field (OpenAI spec),
+    so we must trace back through assistant messages' tool_calls[].function.name.
+    """
+    ids = set()
+    for msg in messages:
+        if msg.get("role") != "assistant":
+            continue
+        for tc in msg.get("tool_calls", []):
+            if tc.get("function", {}).get("name") == tool_name:
+                ids.add(tc["id"])
+    return ids
+
+
+def _extract_confirmed_requirements(messages: list[dict]) -> dict | None:
+    """Find the most recent successful confirm_requirements result from llm_messages.
+
+    Returns the full confirmed_args dict (with file_roles, reference_doc_summary, etc.),
+    or None if no successful record found.
+    """
+    confirm_ids = _find_tool_call_ids_by_name(messages, "confirm_requirements")
+    if not confirm_ids:
+        return None
+
+    for i in range(len(messages) - 1, -1, -1):
+        msg = messages[i]
+        if msg.get("role") != "tool":
+            continue
+        if msg.get("tool_call_id") not in confirm_ids:
+            continue
+        try:
+            content = json.loads(msg.get("content", ""))
+            if isinstance(content, dict) and content.get("status") == "complete":
+                return content.get("confirmed_args")
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return None
+
+
+def _has_confirmed_requirements(messages: list[dict]) -> bool:
+    return _extract_confirmed_requirements(messages) is not None
+
+
+def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
+    """Validate collected requirements. Returns status=complete or status=incomplete."""
+    missing = []
+    warnings = []
+
+    # ── Required fields ──
+    if not args.get("skill_name", "").strip():
+        missing.append("skill_name: 请确认技能名称")
+    if not args.get("core_function", "").strip():
+        missing.append("core_function: 请描述核心功能")
+    runtime_mode = str(args.get("runtime_mode") or "").strip()
+    if not runtime_mode:
+        missing.append("runtime_mode: 请确认运行模式（default / deep_agent）")
+    elif runtime_mode not in {"default", "deep_agent"}:
+        missing.append("runtime_mode: 仅支持 default 或 deep_agent")
+
+    triggers = args.get("trigger_examples", [])
+    if len(triggers) < 2:
+        missing.append(f"trigger_examples: 当前 {len(triggers)} 个，至少需要 2 个")
+
+    if not args.get("expected_output_format", "").strip():
+        missing.append("expected_output_format: 请描述期望的输出格式")
+    if not args.get("data_source", "").strip():
+        missing.append("data_source: 请描述数据来源")
+    if not args.get("sample_input", "").strip():
+        missing.append("sample_input: 请提供一个具体的样例输入")
+
+    # ── File role checks (match by file_id) ──
+    uploaded_file_ids = set((context or {}).get("file_ids", []))
+    file_roles = args.get("file_roles", [])
+
+    if uploaded_file_ids and not file_roles:
+        missing.append("file_roles: 用户已上传文件，必须对每个文件标注角色")
+    elif file_roles:
+        role_file_ids = [str(f.get("file_id") or "").strip() for f in file_roles]
+        missing_ids = [fid for fid in role_file_ids if not fid]
+        if missing_ids:
+            missing.append("file_roles: 每个文件角色都必须提供 file_id")
+        duplicate_ids = {fid for fid in role_file_ids if fid and role_file_ids.count(fid) > 1}
+        if duplicate_ids:
+            missing.append(f"file_roles 中存在重复 file_id: {sorted(duplicate_ids)}")
+        role_file_id_set = {fid for fid in role_file_ids if fid}
+        unknown_ids = role_file_id_set - uploaded_file_ids
+        if unknown_ids:
+            missing.append(f"file_roles 中包含未知 file_id: {sorted(unknown_ids)}")
+        untagged = uploaded_file_ids - role_file_id_set
+        if untagged:
+            missing.append(f"以下文件未标注角色: {sorted(untagged)}")
+
+        ref_files = [f for f in file_roles if f.get("role") == "reference"]
+        has_ref_summary = bool(args.get("reference_doc_summary", "").strip())
+        if ref_files and not has_ref_summary:
+            warnings.append(
+                f"已标注 {len(ref_files)} 个依据文件，但 reference_doc_summary 为空。"
+                "建议从依据文件中提炼关键规则写入此字段。"
+            )
+
+        # data_source only for structured files — unsupported formats block (missing, not warning)
+        _SUPPORTED_DS_EXTS = {"csv", "tsv", "xlsx"}
+        ds_files = [f for f in file_roles if f.get("role") == "data_source"]
+        for f in ds_files:
+            fid = f.get("file_id", "")
+            file_meta = (context or {}).get("file_meta", {}).get(fid, {})
+            ext = file_meta.get("extension", "").lower()
+            if ext and ext not in _SUPPORTED_DS_EXTS:
+                hint = "旧版 .xls 不受支持，请转换为 .xlsx。" if ext == "xls" else ""
+                missing.append(
+                    f"文件 {fid}（.{ext}）不能作为 data_source。"
+                    f"仅支持 CSV/TSV/XLSX。{hint}"
+                    "请修改该文件的角色为 reference 或 sample，或上传支持的格式。"
+                )
+
+    # ── Quality warnings ──
+    if args.get("core_function", "") and len(args["core_function"]) < 10:
+        warnings.append("core_function 描述过短，建议补充更多细节")
+    if not args.get("edge_cases"):
+        warnings.append("未讨论边界情况，建议至少确认：空结果怎么处理？")
+    if not args.get("sample_output_sketch"):
+        warnings.append("未提供期望输出草稿，建议补充以便后续验证")
+
+    if missing:
+        return json.dumps({
+            "status": "incomplete",
+            "missing": missing,
+            "warnings": warnings,
+            "message": "需求不完整，请继续与用户确认上述缺失项后重新提交",
+        }, ensure_ascii=False)
+
+    # ── Success: build file binding plan (by file_id) ──
+    ref_ids = [f["file_id"] for f in file_roles if f.get("role") == "reference"]
+    ds_ids = [f["file_id"] for f in file_roles if f.get("role") == "data_source"]
+    sample_ids = [f["file_id"] for f in file_roles if f.get("role") == "sample"]
+
+    return json.dumps({
+        "status": "complete",
+        "summary": {
+            "skill_name": args["skill_name"],
+            "runtime_mode": args["runtime_mode"],
+            "core_function": args["core_function"],
+            "trigger_count": len(triggers),
+        },
+        "file_binding_plan": {
+            "bind_as_kb": ref_ids,
+            "import_as_table": ds_ids,
+            "sample_only": sample_ids,
+        },
+        "confirmed_args": args,
+        "warnings": warnings,
+        "message": "需求采集完整，可以继续调用 preview_skill",
+    }, ensure_ascii=False)
+
+
 def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     """Pure computation: format a preview summary, no DB writes."""
     skill_name = args.get("skill_name", "").strip()
@@ -735,9 +1053,70 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
                 )
 
-                # Auto-bind attached files
+                # Role-based file binding (from confirmed requirements)
+                messages = (context or {}).get("_llm_messages", [])
+                confirmed = _extract_confirmed_requirements(messages)
                 auto_file_ids = (context or {}).get("file_ids", [])
-                if auto_file_ids:
+
+                if confirmed and auto_file_ids:
+                    from app.services.file_binding_service import create_file_binding
+
+                    file_roles = confirmed.get("file_roles", [])
+                    ref_ids = {f["file_id"] for f in file_roles if f.get("role") == "reference"}
+                    ds_ids = {f["file_id"] for f in file_roles if f.get("role") == "data_source"}
+
+                    for fid in auto_file_ids:
+                        if fid in ref_ids:
+                            # reference → bind to KB (existing pipeline)
+                            try:
+                                create_file_binding(
+                                    conn,
+                                    skill_id=skill_id,
+                                    file_id=fid,
+                                    user_id=user_id,
+                                    is_admin=False,
+                                )
+                            except Exception as bind_exc:  # noqa: BLE001
+                                logger.warning("KB-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
+                                warnings.append(f"reference 文件绑定失败（{fid}）: {bind_exc}")
+                        elif fid in ds_ids:
+                            # data_source → PG table import (Stage II)
+                            try:
+                                file_info = _resolve_file_for_preview(conn, file_id=fid, user_id=user_id)
+                                stored_path = file_info["stored_path"]
+                                original_name = file_info["original_name"]
+                                suffix = Path(stored_path).suffix.lower()
+                                if suffix in (".csv", ".tsv"):
+                                    from app.services.data_table_service import import_csv_as_table
+                                    imported = import_csv_as_table(
+                                        conn,
+                                        skill_id,
+                                        fid,
+                                        stored_path,
+                                        original_name,
+                                        owner_user_id=user_id,
+                                    )
+                                elif suffix == ".xlsx":
+                                    from app.services.data_table_service import import_excel_as_table
+                                    imported = import_excel_as_table(
+                                        conn,
+                                        skill_id,
+                                        fid,
+                                        stored_path,
+                                        original_name,
+                                        owner_user_id=user_id,
+                                    )
+                                else:
+                                    raise ValueError(f"不支持的 data_source 格式: {suffix or 'unknown'}")
+                                if not imported:
+                                    raise ValueError(f"文件 {original_name} 未导入任何数据表")
+                            except Exception as ds_exc:  # noqa: BLE001
+                                raise ValueError(f"data_source 文件导入失败（{fid}）: {ds_exc}") from ds_exc
+                        else:
+                            # sample → no binding
+                            logger.info("Skipping sample file %s (no binding)", fid)
+                elif auto_file_ids:
+                    # Fallback: no confirmed requirements, bind all as KB (legacy behavior)
                     from app.services.file_binding_service import create_file_binding
                     for fid in auto_file_ids:
                         try:
@@ -748,8 +1127,9 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                 user_id=user_id,
                                 is_admin=False,
                             )
-                        except (ValueError, Exception) as bind_exc:
+                        except Exception as bind_exc:  # noqa: BLE001
                             logger.warning("Auto-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
+                            warnings.append(f"文件自动绑定失败（{fid}）: {bind_exc}")
 
                 conn.commit()
             break
@@ -762,7 +1142,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                 continue
             logger.exception("Failed to create skill from chat")
             return json.dumps(
-                {"ok": False, "error": f"创建失败: {type(exc).__name__}"},
+                {"ok": False, "error": f"创建失败: {str(exc)[:200]}"},
                 ensure_ascii=False,
             )
     else:
@@ -904,6 +1284,7 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
 
 
 STUDIO_TOOL_EXECUTORS = {
+    "confirm_requirements": _execute_confirm_requirements,
     "create_skill_from_chat": _execute_create_skill,
     "preview_skill": _execute_preview_skill,
     "test_skill_prompt": _execute_test_skill_prompt,
@@ -948,6 +1329,14 @@ async def api_studio_ai_create(
     tool_context: Dict[str, Any] = {"user_id": user_id}
     if req.file_ids:
         tool_context["file_ids"] = req.file_ids
+    if file_structures:
+        tool_context["file_meta"] = {
+            fs["file_id"]: {
+                "extension": os.path.splitext(fs.get("original_name", ""))[1].lstrip(".").lower(),
+                "original_name": fs.get("original_name", ""),
+            }
+            for fs in file_structures
+        }
 
     # Restore created_skill_id from creation_token if present
     if req.creation_token:
@@ -991,8 +1380,36 @@ async def api_studio_ai_create(
                     break
 
                 # Execute tools
+                tool_context["_llm_messages"] = llm_messages
                 loop = asyncio.get_running_loop()
                 for tc in tool_calls_collected:
+                    llm_messages.append({
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [{
+                            "id": tc["id"],
+                            "type": "function",
+                            "function": {
+                                "name": tc["name"],
+                                "arguments": json.dumps(tc["args"], ensure_ascii=False),
+                            },
+                        }],
+                    })
+
+                    # Gate: preview_skill / create_skill_from_chat require confirmed requirements
+                    if tc["name"] in ("preview_skill", "create_skill_from_chat"):
+                        if not _has_confirmed_requirements(llm_messages):
+                            result = json.dumps({
+                                "error": "必须先调用 confirm_requirements 并获得 status=complete，才能调用此工具。"
+                            }, ensure_ascii=False)
+                            yield format_tool_result(tc["id"], result)
+                            llm_messages.append({
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": result,
+                            })
+                            continue
+
                     executor = STUDIO_TOOL_EXECUTORS.get(tc["name"])
                     if executor is None:
                         result = json.dumps(
@@ -1040,19 +1457,6 @@ async def api_studio_ai_create(
                         except (json.JSONDecodeError, TypeError):
                             pass
 
-                    # Append to messages for next round
-                    llm_messages.append({
-                        "role": "assistant",
-                        "content": None,
-                        "tool_calls": [{
-                            "id": tc["id"],
-                            "type": "function",
-                            "function": {
-                                "name": tc["name"],
-                                "arguments": json.dumps(tc["args"], ensure_ascii=False),
-                            },
-                        }],
-                    })
                     llm_messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],

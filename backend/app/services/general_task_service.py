@@ -424,7 +424,14 @@ def run_skill_sync(
         if runtime_mode == "deep_agent":
             result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files)
         else:
-            result = _execute_default(version, input_text)
+            runtime_tools, runtime_executors = _build_skill_runtime_tools(conn, skill_id)
+            result = _execute_default(
+                version,
+                input_text,
+                tools=runtime_tools,
+                tool_executors=runtime_executors,
+                run_id=run_id,
+            )
 
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
@@ -654,18 +661,307 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
 
 # ─── Execution dispatch ──────────────────────────────────────────────
 
+_DEFAULT_MAX_TOOL_ROUNDS = 3
 
-def _execute_default(version: dict, input_text: str) -> dict:
-    """Execute default prompt-based LLM call."""
+
+def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Build runtime tools for default-mode general skills.
+
+    Two optional tool chains are supported:
+    - query_data_table: SQL over data_source files imported into PG
+    - search_skill_kb: semantic retrieval over reference files bound to KB
+    """
+    from app.services.data_table_service import list_skill_data_tables, query_data_table
+    from app.services.kb_service import list_bound_doc_ids_for_skills
+
+    tools: list[dict[str, Any]] = []
+    executors: dict[str, Any] = {}
+
+    data_tables = list_skill_data_tables(conn, skill_id)
+    if data_tables:
+        table_summary = "\n".join(
+            f'- "{table["pg_table_name"]}"（{table["original_name"]}）: '
+            f'列={table.get("column_names", [])}, {table["row_count"]}行'
+            for table in data_tables
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "query_data_table",
+                    "description": (
+                        "查询技能绑定的结构化数据表。只允许 SQL SELECT 语句。\n可用表：\n"
+                        + table_summary
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "sql": {"type": "string", "description": "SQL SELECT 查询语句"}
+                        },
+                        "required": ["sql"],
+                    },
+                },
+            }
+        )
+
+        def _exec_query(args: dict, *, _run_id: str | None = None) -> str:
+            result = query_data_table(conn, skill_id, args.get("sql", ""), run_id=_run_id)
+            return _json.dumps(result, ensure_ascii=False, default=str)
+
+        executors["query_data_table"] = _exec_query
+
+    bound_doc_ids = list_bound_doc_ids_for_skills(
+        conn,
+        [skill_id],
+        require_searchable=True,
+    )
+    if bound_doc_ids:
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_skill_kb",
+                    "description": "搜索技能绑定的知识库文档，用于检索运行时所需的依据条款。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string", "description": "检索查询词"},
+                            "top_k": {
+                                "type": "integer",
+                                "description": "返回条数，默认 5，最大 10",
+                            },
+                        },
+                        "required": ["query"],
+                    },
+                },
+            }
+        )
+
+        def _exec_search_kb(args: dict, *, _run_id: str | None = None) -> str:
+            from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+            query = str(args.get("query", "")).strip()
+            if not query:
+                return _json.dumps({"results": [], "total": 0}, ensure_ascii=False)
+            top_k = max(1, min(int(args.get("top_k", 5)), 10))
+            try:
+                hits = search_kb_hybrid(query=query, doc_ids=bound_doc_ids, top_k=top_k)
+                results = [
+                    {
+                        "doc_title": hit.get("doc_title", ""),
+                        "page_no": hit.get("page_no"),
+                        "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
+                        "score": round(float(hit.get("retrieval_score", 0.0)), 4),
+                    }
+                    for hit in hits
+                ]
+                return _json.dumps({"results": results, "total": len(results)}, ensure_ascii=False)
+            except Exception as exc:  # noqa: BLE001
+                return _json.dumps({"error": f"检索失败: {exc}"}, ensure_ascii=False)
+
+        executors["search_skill_kb"] = _exec_search_kb
+
+    return tools, executors
+
+
+def _coerce_message_content(content: Any) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+            elif isinstance(item, str):
+                parts.append(item)
+        return "".join(parts)
+    return str(content)
+
+
+def _call_llm_with_tools(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    *,
+    model: str = "",
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Call LLM with optional tools, aligned with _call_llm_raw retry behavior."""
+    settings = get_settings()
+
+    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+        last_user = next(
+            (str(msg.get("content", "")) for msg in reversed(messages) if msg.get("role") == "user"),
+            "",
+        )
+        return {"content": f"[mock] General task response for: {last_user[:100]}", "tool_calls": None}
+
+    url = _normalize_chat_url(settings.llm_api_base)
+    payload: dict[str, Any] = {
+        "model": model or settings.llm_model_name,
+        "messages": messages,
+        "temperature": temperature if temperature is not None else settings.llm_temperature,
+        "top_p": settings.llm_top_p,
+        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
+        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
+    }
+    if settings.llm_reasoning_split:
+        payload["extra_body"] = {"reasoning_split": True}
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+
+    attempts = max(1, settings.llm_retry_attempts + 1)
+    resp: Optional[httpx.Response] = None
+    last_error: Optional[Exception] = None
+
+    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
+        for attempt in range(attempts):
+            try:
+                resp = client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                    json=payload,
+                )
+                resp.raise_for_status()
+                last_error = None
+                break
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_error = exc
+                if attempt >= attempts - 1:
+                    break
+                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                time.sleep(min(backoff, 4.0))
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code >= 500:
+                    last_error = exc
+                    if attempt >= attempts - 1:
+                        break
+                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                    time.sleep(min(backoff, 4.0))
+                else:
+                    raise
+
+    if last_error is not None or resp is None:
+        raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
+
+    body = resp.json()
+    message = body.get("choices", [{}])[0].get("message", {})
+    content = _coerce_message_content(message.get("content", ""))
+    if settings.llm_reasoning_split:
+        content = _strip_think(content)
+    return {
+        "content": content.strip(),
+        "tool_calls": message.get("tool_calls") or None,
+    }
+
+
+def _execute_default(
+    version: dict,
+    input_text: str,
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    tool_executors: dict[str, Any] | None = None,
+    run_id: str | None = None,
+) -> dict:
+    """Execute default prompt-based LLM call with an optional runtime tool loop."""
     system_prompt = _build_system_prompt(version)
     mc = _extract_model_config(version)
-    output = _call_llm_raw(
-        system_prompt, input_text,
-        model=mc.get("model", ""),
-        temperature=mc.get("temperature"),
-        max_tokens=mc.get("max_tokens"),
+    model = mc.get("model", "")
+    temperature = mc.get("temperature")
+    max_tokens = mc.get("max_tokens")
+
+    if not tools:
+        output = _call_llm_raw(
+            system_prompt,
+            input_text,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        return {"output": output, "artifacts": [], "warnings": []}
+
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": input_text},
+    ]
+    executors = tool_executors or {}
+
+    for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
+        response = _call_llm_with_tools(
+            messages,
+            tools,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        tool_calls = response.get("tool_calls") or []
+        if not tool_calls:
+            return {"output": response.get("content", ""), "artifacts": [], "warnings": []}
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": response.get("content") or None,
+                "tool_calls": tool_calls,
+            }
+        )
+
+        for tool_call in tool_calls:
+            function = tool_call.get("function", {})
+            tool_name = function.get("name", "")
+            try:
+                tool_args = _json.loads(function.get("arguments") or "{}")
+            except (_json.JSONDecodeError, TypeError) as exc:
+                tool_result = _json.dumps(
+                    {"error": f"参数 JSON 解析失败: {exc}"},
+                    ensure_ascii=False,
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.get("id"),
+                        "content": tool_result,
+                    }
+                )
+                continue
+
+            executor = executors.get(tool_name)
+            if executor is None:
+                tool_result = _json.dumps(
+                    {"error": f"未知工具: {tool_name}"},
+                    ensure_ascii=False,
+                )
+            else:
+                try:
+                    tool_result = executor(tool_args, _run_id=run_id)
+                except Exception as exc:  # noqa: BLE001
+                    tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call.get("id"),
+                    "content": tool_result,
+                }
+            )
+
+    response = _call_llm_with_tools(
+        messages,
+        [],
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
     )
-    return {"output": output, "artifacts": [], "warnings": []}
+    return {
+        "output": response.get("content", ""),
+        "artifacts": [],
+        "warnings": ["tool_loop_max_rounds_reached"],
+    }
 
 
 def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None) -> dict:
@@ -765,7 +1061,17 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         pass
                 result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files)
             else:
-                result = _execute_default(version, user_message)
+                runtime_tools, runtime_executors = _build_skill_runtime_tools(
+                    conn,
+                    version.get("skill_id") or payload.get("skill_id", ""),
+                )
+                result = _execute_default(
+                    version,
+                    user_message,
+                    tools=runtime_tools,
+                    tool_executors=runtime_executors,
+                    run_id=run_id,
+                )
 
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()

@@ -347,6 +347,41 @@ skill_installs = Table(
     Index("idx_installs_listing", "listing_id"),
 )
 
+skill_data_tables = Table(
+    "skill_data_tables",
+    metadata,
+    Column("table_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("pg_table_name", String, nullable=False),
+    Column("original_name", Text, nullable=False),
+    Column("sheet_name", Text),
+    Column("column_names", Text, nullable=False),
+    Column("row_count", Integer, nullable=False, server_default="0"),
+    Column("enabled", Boolean, nullable=False, server_default="true"),
+    Column("owner_user_id", String, server_default="default"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("uq_skill_data_tables_skill_pg_table", "skill_id", "pg_table_name", unique=True),
+    Index("idx_skill_data_tables_skill", "skill_id"),
+    Index("idx_skill_data_tables_file", "source_file_id"),
+)
+
+data_table_query_log = Table(
+    "data_table_query_log",
+    metadata,
+    Column("query_id", String, primary_key=True),
+    Column("run_id", String),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("table_ids", Text, nullable=False),
+    Column("sql_query", Text, nullable=False),
+    Column("row_count", Integer),
+    Column("success", Boolean, nullable=False, server_default="true"),
+    Column("error_message", Text),
+    Column("executed_at", String, nullable=False),
+    Index("idx_data_table_query_log_skill", "skill_id"),
+)
+
 
 # ─── PR7: LinearRAG Tri-Graph Tables ────────────────────────────────
 

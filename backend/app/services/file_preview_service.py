@@ -10,22 +10,37 @@ logger = logging.getLogger(__name__)
 
 MAX_SAMPLE_ROWS = 3
 MAX_CELL_LEN = 100
+MAX_UNSTRUCTURED_CHARS = 6000
+TOTAL_TEXT_BUDGET = 12000
+
+
+def _read_document_text(path: Path, *, max_chars: int = MAX_UNSTRUCTURED_CHARS) -> str:
+    """Extract plain text from PDF/Word/TXT using docling_parser.
+
+    Uses the existing docling_parser which supports PDF (pymupdf/docling/OCR),
+    DOCX (XML extraction), DOC (textutil), TXT, etc.
+    Returns plain text truncated to max_chars. Never raises.
+    """
+    try:
+        from app.parsing.docling_parser import parse_document
+        result = parse_document(path)
+        text = result.text or ""
+        return text[:max_chars].strip()
+    except Exception:
+        logger.warning("Failed to extract text from %s", path, exc_info=True)
+        return ""
 
 
 def read_file_structure(stored_path: str, *, max_sample_rows: int = MAX_SAMPLE_ROWS) -> dict[str, Any]:
     """Read headers + sample rows from CSV/TSV/Excel files.
 
+    For unstructured files (PDF/Word/TXT), extracts a text excerpt instead.
+
     Returns:
         {
-            "file_type": "csv" | "xlsx" | "tsv" | "unknown",
-            "sheets": [
-                {
-                    "name": "data",
-                    "columns": ["col1", "col2"],
-                    "sample_rows": [["val1", "val2"], ...],
-                    "total_rows": 1234,
-                }
-            ]
+            "file_type": "csv" | "xlsx" | "tsv" | "pdf" | ...,
+            "sheets": [...],
+            "text_excerpt": "..."  # only for unstructured files
         }
     """
     p = Path(stored_path)
@@ -33,10 +48,17 @@ def read_file_structure(stored_path: str, *, max_sample_rows: int = MAX_SAMPLE_R
 
     if suffix in (".csv", ".tsv"):
         return _read_csv(p, delimiter="\t" if suffix == ".tsv" else ",", max_rows=max_sample_rows)
-    elif suffix in (".xlsx", ".xls"):
+    elif suffix == ".xlsx":
         return _read_xlsx(p, max_rows=max_sample_rows)
     else:
-        return {"file_type": "unknown", "sheets": []}
+        # PDF/Word/TXT/.xls/other: extract text excerpt
+        text = _read_document_text(p)
+        file_type = suffix.lstrip(".") if suffix else "unknown"
+        return {
+            "file_type": file_type,
+            "sheets": [],
+            "text_excerpt": text,
+        }
 
 
 def _truncate(val: Any) -> str:
@@ -109,7 +131,11 @@ _STRUCTURED_TYPES = {"csv", "tsv", "xlsx"}
 
 
 def format_file_context(file_structures: list[dict]) -> str:
-    """Format file structures into a markdown section for the system prompt."""
+    """Format file structures into a neutral markdown section for the system prompt.
+
+    All role pre-judgment is removed — the LLM will ask the user to confirm
+    each file's role (reference/data_source/sample) during the conversation.
+    """
     if not file_structures:
         return ""
 
@@ -118,47 +144,61 @@ def format_file_context(file_structures: list[dict]) -> str:
 
     lines: list[str] = []
 
-    # ── Structured data files (CSV/Excel) → deep_agent /input ────
+    # ── Structured data files (CSV/Excel) — neutral, no role pre-judgment ──
     if structured:
-        lines.append("## 用户已选择的数据文件\n")
-        lines.append("以下结构化文件创建技能后将绑定到 deep_agent 沙箱的 /input/ 目录。")
-        lines.append("**请在编写 prompt 时使用这些真实的列名和文件路径。**\n")
+        lines.append("## 用户已选择的结构化数据文件\n")
+        lines.append("以下文件的角色尚未确定。请在对话中引导用户确认每个文件是"
+                      "「运行时数据源 data_source」还是「处理样例 sample」。\n")
 
         for i, fs in enumerate(structured, 1):
+            file_id = fs.get("file_id", "unknown")
             name = fs.get("original_name", "未知文件")
-            ftype = fs.get("file_type", "unknown")
-            lines.append(f"### 数据文件 {i}: {name} (类型: {ftype})")
+            lines.append(f"### 数据文件 {i}: {name} (id: {file_id})\n")
 
             for sheet in fs.get("sheets", []):
-                cols = sheet.get("columns", [])
-                samples = sheet.get("sample_rows", [])
-                total = sheet.get("total_rows", 0)
                 sheet_name = sheet.get("name", "data")
+                columns = sheet.get("columns", [])
+                sample_rows = sheet.get("sample_rows", [])
+                total_rows = sheet.get("total_rows", 0)
 
-                if len(fs.get("sheets", [])) > 1:
-                    lines.append(f"\n**Sheet: {sheet_name}**")
+                lines.append(f"**{sheet_name}**（{total_rows} 行）\n")
+                if columns:
+                    lines.append("列名: " + ", ".join(columns) + "\n")
+                if sample_rows:
+                    lines.append("示例数据（前 3 行）:\n```")
+                    lines.append(" | ".join(columns))
+                    lines.append("-|-".join(["---"] * len(columns)))
+                    for row in sample_rows[:3]:
+                        lines.append(" | ".join(str(v) for v in row))
+                    lines.append("```\n")
+        lines.append("")
 
-                lines.append(f"- 列名: {', '.join(cols)}")
-                lines.append(f"- 数据行数: ~{total}")
-
-                if samples:
-                    lines.append("- 示例数据:")
-                    lines.append(f"  | {' | '.join(cols)} |")
-                    lines.append(f"  | {' | '.join(['---'] * len(cols))} |")
-                    for row in samples[:2]:
-                        padded = row + [""] * (len(cols) - len(row))
-                        lines.append(f"  | {' | '.join(padded)} |")
-            lines.append("")
-
-    # ── Unstructured files (Word/PDF/etc.) → KB vector retrieval ──
+    # ── Unstructured files (PDF/Word/TXT) — neutral, no role pre-judgment ──
     if unstructured:
-        lines.append("## 用户已选择的知识库文件\n")
-        lines.append("以下文件为非结构化文档（Word/PDF 等），已通过知识库索引。")
-        lines.append("运行时通过**向量检索**获取相关段落，不会挂载到 /input/ 目录。")
-        lines.append("这类文件适合 default 模式（直接 LLM 问答 + 知识库检索），**不需要 deep_agent**。\n")
-        for fs in unstructured:
+        per_file_budget = min(MAX_UNSTRUCTURED_CHARS,
+                              TOTAL_TEXT_BUDGET // max(len(unstructured), 1))
+
+        lines.append("## 用户已选择的文档文件\n")
+        lines.append("以下文件的角色尚未确定。请在对话中引导用户确认每个文件是"
+                      "「参考依据 reference」还是「处理样例 sample」。")
+        lines.append("**请仔细阅读文件内容摘要，帮助你理解文件内容并引导用户。**\n")
+
+        for i, fs in enumerate(unstructured, 1):
+            file_id = fs.get("file_id", "unknown")
             name = fs.get("original_name", "未知文件")
-            lines.append(f"- {name}")
+            excerpt = fs.get("text_excerpt", "")
+            lines.append(f"### 文档 {i}: {name} (id: {file_id})\n")
+            if excerpt:
+                display_text = excerpt[:per_file_budget]
+                if len(excerpt) > per_file_budget:
+                    last_nl = display_text.rfind("\n")
+                    if last_nl > per_file_budget * 0.5:
+                        display_text = display_text[:last_nl]
+                    display_text += "\n\n（…后续内容已截断…）"
+                lines.append(f"```text\n{display_text}\n```\n")
+            else:
+                lines.append("（未能提取文本内容）\n")
+
         lines.append("")
 
     return "\n".join(lines)

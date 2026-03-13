@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -202,6 +203,118 @@ class TestCallLlmRaw(unittest.TestCase):
         result = _call_llm_raw("system prompt", "user question")
         self.assertIn("[mock]", result)
         self.assertIn("user question", result)
+
+
+class TestDefaultToolLoop(unittest.TestCase):
+    def test_build_skill_runtime_tools_exposes_sql_and_kb_tools(self):
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        conn = MagicMock()
+        with patch(
+            "app.services.data_table_service.list_skill_data_tables",
+            return_value=[
+                {
+                    "pg_table_name": "sdt_demo",
+                    "original_name": "demo.csv",
+                    "column_names": ["name"],
+                    "row_count": 3,
+                }
+            ],
+        ), patch(
+            "app.services.kb_service.list_bound_doc_ids_for_skills",
+            return_value=["doc-1"],
+        ):
+            tools, executors = _build_skill_runtime_tools(conn, "skill-1")
+
+        tool_names = {tool["function"]["name"] for tool in tools}
+        self.assertEqual(tool_names, {"query_data_table", "search_skill_kb"})
+        self.assertIn("query_data_table", executors)
+        self.assertIn("search_skill_kb", executors)
+
+    def test_execute_default_tool_loop_preserves_tool_results_for_final_answer(self):
+        from app.services.general_task_service import _execute_default
+
+        calls: list[tuple[list[dict], list[dict]]] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            calls.append((messages, tools))
+            if len(calls) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "function": {
+                                "name": "query_data_table",
+                                "arguments": json.dumps({"sql": "SELECT * FROM sdt_demo"}, ensure_ascii=False),
+                            },
+                        }
+                    ],
+                }
+            return {"content": "最终答案", "tool_calls": None}
+
+        with patch("app.services.general_task_service._call_llm_with_tools", side_effect=_mock_llm):
+            result = _execute_default(
+                {"logic_notes": "你是助手", "skill_md_path": None},
+                "查询数据",
+                tools=[{"type": "function", "function": {"name": "query_data_table"}}],
+                tool_executors={
+                    "query_data_table": lambda args, _run_id=None: json.dumps(
+                        {"success": True, "rows": [{"name": "张三"}], "row_count": 1},
+                        ensure_ascii=False,
+                    )
+                },
+                run_id="run-1",
+            )
+
+        self.assertEqual(result["output"], "最终答案")
+        self.assertEqual(len(calls), 2)
+        second_messages = calls[1][0]
+        self.assertTrue(
+            any(
+                msg.get("role") == "tool" and "张三" in msg.get("content", "")
+                for msg in second_messages
+            )
+        )
+
+    def test_execute_default_turns_bad_tool_json_into_tool_error(self):
+        from app.services.general_task_service import _execute_default
+
+        calls: list[list[dict]] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            calls.append(messages)
+            if len(calls) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "function": {
+                                "name": "query_data_table",
+                                "arguments": "{bad json",
+                            },
+                        }
+                    ],
+                }
+            return {"content": "done", "tool_calls": None}
+
+        with patch("app.services.general_task_service._call_llm_with_tools", side_effect=_mock_llm):
+            result = _execute_default(
+                {"logic_notes": "你是助手", "skill_md_path": None},
+                "查询数据",
+                tools=[{"type": "function", "function": {"name": "query_data_table"}}],
+                tool_executors={},
+                run_id="run-1",
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertTrue(
+            any(
+                msg.get("role") == "tool" and "参数 JSON 解析失败" in msg.get("content", "")
+                for msg in calls[1]
+            )
+        )
 
 
 # ─── Regression Tests ────────────────────────────────────────────────

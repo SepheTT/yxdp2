@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+class _SkillDeleteTestBase(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app, raise_server_exceptions=False)
+        self.mock_conn = MagicMock()
+
+        from app.api.deps import get_db, require_admin
+
+        app.dependency_overrides[get_db] = lambda: self.mock_conn
+        app.dependency_overrides[require_admin] = lambda: "admin"
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+
+class TestSkillDeleteApi(_SkillDeleteTestBase):
+    @patch("app.api.v1.skills.delete_skill")
+    def test_delete_skill_route_returns_ok_envelope(self, mock_delete):
+        resp = self.client.delete("/api/v1/skills/skill-1")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["success"])
+        self.assertEqual(resp.json()["data"]["skill_id"], "skill-1")
+        mock_delete.assert_called_once()
+
+    @patch("app.api.v1.skills.delete_skill", side_effect=ValueError("skill not found"))
+    def test_delete_skill_route_maps_missing_skill_to_404(self, _mock_delete):
+        resp = self.client.delete("/api/v1/skills/missing-skill")
+
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.json()["detail"], "skill not found")
+
+
+class TestSkillDeleteService(unittest.TestCase):
+    @patch("app.services.skill_service.delete_skill_data_tables")
+    @patch("app.services.skill_service.execute")
+    @patch("app.services.skill_service.fetch_one", return_value={"skill_id": "skill-1"})
+    def test_delete_skill_service_cleans_children_before_parent(
+        self,
+        _mock_fetch_one,
+        mock_execute,
+        mock_delete_tables,
+    ):
+        from app.services.skill_service import delete_skill
+
+        delete_skill(MagicMock(), "skill-1")
+
+        statements = [call.args[1] for call in mock_execute.call_args_list]
+        self.assertIn("DELETE FROM sandbox_runs", statements[0])
+        self.assertIn("DELETE FROM general_runs", statements[1])
+        self.assertIn("DELETE FROM skill_versions", statements[-2])
+        self.assertIn("DELETE FROM skills", statements[-1])
+        mock_delete_tables.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

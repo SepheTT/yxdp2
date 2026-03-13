@@ -10,6 +10,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import get_storage
+from app.services.data_table_service import delete_skill_data_tables
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -662,6 +663,27 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         ),
     )
     return version_id
+
+
+def delete_skill(conn, skill_id: str) -> None:
+    """Delete a skill and all directly associated records in one transaction."""
+    row = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,))
+    if not row:
+        raise ValueError("skill not found")
+
+    execute(
+        conn,
+        """DELETE FROM sandbox_runs WHERE skill_version_id IN
+           (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
+        (skill_id,),
+    )
+    execute(conn, "DELETE FROM general_runs WHERE skill_id = %s", (skill_id,))
+    execute(conn, "DELETE FROM skill_installs WHERE installed_skill_id = %s", (skill_id,))
+    execute(conn, "DELETE FROM skill_market_listings WHERE skill_id = %s", (skill_id,))
+    delete_skill_data_tables(conn, skill_id)
+    execute(conn, "DELETE FROM skill_kb_bindings WHERE skill_id = %s", (skill_id,))
+    execute(conn, "DELETE FROM skill_versions WHERE skill_id = %s", (skill_id,))
+    execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_id,))
 
 
 def create_skill_from_markdown(

@@ -23,6 +23,7 @@ from app.services.skill_service import (
     create_skill_from_markdown,
     create_skill,
     create_skill_version,
+    delete_skill,
     export_skill_as_md,
     get_skill_detail,
     list_skills,
@@ -142,6 +143,16 @@ def get_skill_item(skill_id: str, conn=Depends(get_db)):
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
     return ok(item)
+
+
+@router.delete("/{skill_id}", dependencies=[Depends(require_admin)])
+def delete_skill_item(skill_id: str, conn=Depends(get_db)):
+    try:
+        delete_skill(conn, skill_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    conn.commit()
+    return ok({"skill_id": skill_id})
 
 
 @router.get("/{skill_id}/versions")
