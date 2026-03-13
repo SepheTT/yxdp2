@@ -2060,3 +2060,223 @@ export async function deleteFileBinding(
     headers: libraryHeaders(),
   });
 }
+
+// ─── Skill Eval Types ────────────────────────────────────────────────
+
+export type EvalAssertion = {
+  text: string;
+  weight: number;
+};
+
+export type EvalCase = {
+  case_id: string;
+  skill_id?: string;
+  case_name: string;
+  input_text: string;
+  input_files?: string[] | null;
+  expected_output?: string | null;
+  assertions: EvalAssertion[];
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type EvalIterationStatus =
+  | "pending"
+  | "running"
+  | "grading"
+  | "review"
+  | "completed"
+  | "failed";
+
+export type EvalIterationSummary = {
+  total_cases: number;
+  paired_case_count: number;
+  skipped_case_count: number;
+  with_pass_rate: number;
+  without_pass_rate: number;
+  delta: number;
+  avg_duration_ms: number;
+};
+
+export type EvalConfig = {
+  eval_model: string;
+  eval_temperature: number;
+  grader_model: string;
+  grader_temperature: number;
+  baseline_strategy: "bare_llm" | "previous_version";
+};
+
+export type EvalIteration = {
+  iteration_id: string;
+  skill_id: string;
+  version_id: string;
+  iteration_number: number;
+  status: EvalIterationStatus;
+  progress?: { completed: number; total: number };
+  summary?: EvalIterationSummary;
+  eval_config?: EvalConfig;
+  created_at: string;
+  completed_at?: string | null;
+  runs?: EvalRun[];
+  feedbacks?: EvalFeedbackRecord[];
+};
+
+export type EvalRunGrading = {
+  assertions: { text: string; passed: boolean; evidence: string }[];
+  pass_rate: number | null;
+};
+
+export type EvalRun = {
+  eval_run_id: string;
+  case_id: string;
+  case_snapshot: EvalCase;
+  run_type: "with_skill" | "without_skill";
+  output_text: string | null;
+  duration_ms: number | null;
+  error_text?: string | null;
+  grading?: EvalRunGrading | null;
+};
+
+export type EvalFeedbackRecord = {
+  feedback_id?: string;
+  iteration_id?: string;
+  case_id: string;
+  user_id?: string;
+  feedback_text: string;
+  submitted_at?: string;
+};
+
+export type EvalBenchmark = {
+  skill_id: string;
+  trend: {
+    iteration_number: number;
+    version_id: string;
+    with_pass_rate: number | null;
+    without_pass_rate: number | null;
+    delta: number | null;
+    avg_duration_ms: number | null;
+    paired_case_count: number | null;
+    created_at: string;
+  }[];
+  case_breakdown: {
+    case_id: string;
+    case_name: string;
+    iterations: {
+      iteration_number: number;
+      pass_rate: number | null;
+      duration_ms: number | null;
+    }[];
+  }[];
+};
+
+// ─── Skill Eval API Functions ────────────────────────────────────────
+
+export async function fetchEvalCases(skillId: string): Promise<EvalCase[]> {
+  return requestJson<EvalCase[]>(`/skills/${skillId}/evals/cases`);
+}
+
+export async function createEvalCase(
+  skillId: string,
+  payload: {
+    case_name: string;
+    input_text: string;
+    input_files?: string[];
+    expected_output?: string;
+    assertions?: EvalAssertion[];
+  }
+): Promise<EvalCase> {
+  return requestJson<EvalCase>(`/skills/${skillId}/evals/cases`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateEvalCase(
+  skillId: string,
+  caseId: string,
+  payload: Partial<{
+    case_name: string;
+    input_text: string;
+    input_files: string[];
+    expected_output: string;
+    assertions: EvalAssertion[];
+  }>
+): Promise<EvalCase> {
+  return requestJson<EvalCase>(`/skills/${skillId}/evals/cases/${caseId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deactivateEvalCase(
+  skillId: string,
+  caseId: string
+): Promise<{ deactivated: boolean }> {
+  return requestJson(`/skills/${skillId}/evals/cases/${caseId}/deactivate`, {
+    method: "POST",
+  });
+}
+
+export async function runEval(
+  skillId: string,
+  payload: {
+    version_id: string;
+    eval_config?: Partial<EvalConfig>;
+  }
+): Promise<{ iteration_id: string }> {
+  return requestJson(`/skills/${skillId}/evals/run`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchIterations(
+  skillId: string
+): Promise<EvalIteration[]> {
+  return requestJson<EvalIteration[]>(`/skills/${skillId}/evals/iterations`);
+}
+
+export async function fetchIterationDetail(
+  skillId: string,
+  iterationId: string
+): Promise<EvalIteration> {
+  return requestJson<EvalIteration>(
+    `/skills/${skillId}/evals/iterations/${iterationId}`
+  );
+}
+
+export async function submitEvalFeedback(
+  skillId: string,
+  iterationId: string,
+  feedbacks: { case_id: string; feedback_text: string }[]
+): Promise<{ submitted: boolean }> {
+  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ feedbacks }),
+  });
+}
+
+export async function improveSkill(
+  skillId: string,
+  iterationId: string
+): Promise<{ new_version_id: string; version_label: string }> {
+  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/improve`, {
+    method: "POST",
+  });
+}
+
+export async function completeIteration(
+  skillId: string,
+  iterationId: string
+): Promise<{ completed: boolean }> {
+  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/complete`, {
+    method: "POST",
+  });
+}
+
+export async function fetchBenchmark(
+  skillId: string
+): Promise<EvalBenchmark> {
+  return requestJson<EvalBenchmark>(`/skills/${skillId}/evals/benchmark`);
+}

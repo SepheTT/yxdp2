@@ -33,6 +33,8 @@ storage/storage/
 storage/uploads/*
 storage/parsed/*
 storage/reports/*
+storage/artifacts/
+storage/bundles/
 !storage/uploads/.gitkeep
 !storage/parsed/.gitkeep
 !storage/reports/.gitkeep

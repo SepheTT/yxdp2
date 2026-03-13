@@ -345,6 +345,8 @@ def run_skill_sync(
     is_admin: bool = False,
     safe_mode: bool = False,
     runtime_file_ids: list[str] | None = None,
+    model_override: str | None = None,
+    temperature_override: float | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -422,7 +424,7 @@ def run_skill_sync(
     start_ts = time.monotonic()
     try:
         if runtime_mode == "deep_agent":
-            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files)
+            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override)
         else:
             runtime_tools, runtime_executors = _build_skill_runtime_tools(conn, skill_id)
             result = _execute_default(
@@ -431,6 +433,8 @@ def run_skill_sync(
                 tools=runtime_tools,
                 tool_executors=runtime_executors,
                 run_id=run_id,
+                model_override=model_override,
+                temperature_override=temperature_override,
             )
 
         duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -867,12 +871,14 @@ def _execute_default(
     tools: list[dict[str, Any]] | None = None,
     tool_executors: dict[str, Any] | None = None,
     run_id: str | None = None,
+    model_override: str | None = None,
+    temperature_override: float | None = None,
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     system_prompt = _build_system_prompt(version)
     mc = _extract_model_config(version)
-    model = mc.get("model", "")
-    temperature = mc.get("temperature")
+    model = model_override or mc.get("model", "")
+    temperature = temperature_override if temperature_override is not None else mc.get("temperature")
     max_tokens = mc.get("max_tokens")
 
     if not tools:
@@ -964,7 +970,7 @@ def _execute_default(
     }
 
 
-def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None) -> dict:
+def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None, model_override: str | None = None, temperature_override: float | None = None) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
@@ -988,6 +994,13 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
 
     system_prompt = _build_system_prompt(version)
     llm_config = _extract_model_config(version)
+
+    # Apply eval-time overrides (if provided) so deep_agent skills also
+    # honour eval_model / eval_temperature from skill_eval_service.
+    if model_override:
+        llm_config["model"] = model_override
+    if temperature_override is not None:
+        llm_config["temperature"] = temperature_override
 
     # Extract required_capabilities from compatibility report (if available)
     compat_raw = version.get("compatibility_report_json")

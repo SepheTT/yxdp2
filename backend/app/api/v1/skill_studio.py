@@ -1007,6 +1007,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     "skill_category": skill_category,
                     "applicable_review_type": applicable_review_type,
                     "execution_profile": "general_flexible",
+                    "updated_by": user_id,
                 })
                 version_payload: Dict[str, Any] = {
                     "clinical_intent": clinical_intent,

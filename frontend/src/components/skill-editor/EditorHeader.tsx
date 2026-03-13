@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Save, Upload, Loader2, ArrowLeft } from "lucide-react";
+import { Save, Upload, Loader2, ArrowLeft, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 
@@ -107,6 +107,14 @@ export default function EditorHeader({
             ))}
           </SelectContent>
         </Select>
+
+        {/* Eval button */}
+        <Link href={`/skill-studio/eval/${skill.skill_id}`}>
+          <Button variant="outline" size="sm" className="h-8">
+            <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
+            评测
+          </Button>
+        </Link>
 
         {/* Save button */}
         <Button

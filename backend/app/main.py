@@ -112,8 +112,10 @@ async def startup() -> None:
 @app.on_event("shutdown")
 async def shutdown() -> None:
     from app.services.general_task_service import _EXECUTOR
+    from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()
     _EXECUTOR.shutdown(wait=False)
+    _EVAL_EXECUTOR.shutdown(wait=False)
     close_pool()
 
 
@@ -149,7 +151,9 @@ if settings.feature_skill_studio:
             "STUDIO_TOKEN_SECRET or MCP_HMAC_SECRET must be set when FEATURE_SKILL_STUDIO is enabled"
         )
     from app.api.v1.skill_studio import router as skill_studio_router
+    from app.api.v1.skill_eval import router as skill_eval_router
     app.include_router(skill_studio_router, prefix=settings.api_prefix)
+    app.include_router(skill_eval_router, prefix=settings.api_prefix)
 
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router

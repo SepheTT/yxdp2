@@ -55,8 +55,15 @@ class TestSkillDeleteService(unittest.TestCase):
         delete_skill(MagicMock(), "skill-1")
 
         statements = [call.args[1] for call in mock_execute.call_args_list]
-        self.assertIn("DELETE FROM sandbox_runs", statements[0])
-        self.assertIn("DELETE FROM general_runs", statements[1])
+        # Eval tables are deleted first (FK order: feedback → gradings → runs → iterations → cases)
+        self.assertIn("DELETE FROM skill_eval_feedback", statements[0])
+        self.assertIn("DELETE FROM skill_eval_gradings", statements[1])
+        self.assertIn("DELETE FROM skill_eval_runs", statements[2])
+        self.assertIn("DELETE FROM skill_eval_iterations", statements[3])
+        self.assertIn("DELETE FROM skill_eval_cases", statements[4])
+        # Then original tables
+        self.assertIn("DELETE FROM sandbox_runs", statements[5])
+        self.assertIn("DELETE FROM general_runs", statements[6])
         self.assertIn("DELETE FROM skill_versions", statements[-2])
         self.assertIn("DELETE FROM skills", statements[-1])
         mock_delete_tables.assert_called_once()

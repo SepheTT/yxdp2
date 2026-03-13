@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 
 logger = logging.getLogger(__name__)
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, get_user_id, require_admin
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -58,9 +58,11 @@ def get_skills(
 
 
 @router.post("")
-def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db)):
+def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), user_id: str = Depends(get_user_id)):
     try:
-        skill_id = create_skill(conn, payload.model_dump())
+        data = payload.model_dump()
+        data["updated_by"] = user_id
+        skill_id = create_skill(conn, data)
     except ValueError as exc:
         _raise_for_value_error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -88,6 +90,7 @@ async def import_markdown_to_skill(
     version_label: Optional[str] = Form(default=None),
     conn=Depends(get_db),
     _admin=Depends(require_admin),
+    user_id: str = Depends(get_user_id),
 ):
     file_name = str(file.filename or "").strip()
     if not file_name.lower().endswith(".md"):
@@ -109,6 +112,7 @@ async def import_markdown_to_skill(
                 "skill_category": skill_category,
                 "applicable_review_type": applicable_review_type,
                 "version_label": version_label,
+                "updated_by": user_id,
             },
         )
     except ValueError as exc:
@@ -370,6 +374,7 @@ async def import_skill_from_url(
             conn,
             file_name=file_name,
             markdown_text=content,
+            overrides={"updated_by": "admin"},
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

@@ -835,12 +835,13 @@ def import_skill_from_github(
             """INSERT INTO skills
                (skill_id, skill_name, skill_code, skill_category,
                 applicable_review_type, status, execution_profile,
-                created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s)""",
+                updated_by, created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, %s)""",
             (
                 skill_id, skill_name, skill_code,
                 str(meta.get("category", "general")),
                 str(meta.get("review_type", "general")),
+                "admin",
                 now, now,
             ),
         )

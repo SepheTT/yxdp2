@@ -594,8 +594,8 @@ def create_skill(conn, payload: dict) -> str:
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -605,6 +605,7 @@ def create_skill(conn, payload: dict) -> str:
             payload["applicable_review_type"],
             "draft",
             execution_profile,
+            payload.get("updated_by", "system"),
             now,
             now,
         ),
@@ -670,6 +671,13 @@ def delete_skill(conn, skill_id: str) -> None:
     row = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,))
     if not row:
         raise ValueError("skill not found")
+
+    # Eval tables: delete in FK order (feedback → gradings → runs → iterations → cases)
+    execute(conn, "DELETE FROM skill_eval_feedback WHERE case_id IN (SELECT case_id FROM skill_eval_cases WHERE skill_id = %s)", (skill_id,))
+    execute(conn, "DELETE FROM skill_eval_gradings WHERE eval_run_id IN (SELECT eval_run_id FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s))", (skill_id,))
+    execute(conn, "DELETE FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s)", (skill_id,))
+    execute(conn, "DELETE FROM skill_eval_iterations WHERE skill_id = %s", (skill_id,))
+    execute(conn, "DELETE FROM skill_eval_cases WHERE skill_id = %s", (skill_id,))
 
     execute(
         conn,
