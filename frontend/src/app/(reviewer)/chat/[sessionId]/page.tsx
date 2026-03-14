@@ -8,6 +8,7 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
+import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
@@ -426,12 +427,14 @@ function ChatView({
             {(streamError || error) && (
               <div className="px-3.5 py-2.5 rounded-lg bg-red-50 text-red-600 text-sm mt-2 flex items-center justify-between">
                 <span>{streamError || error?.message || "发生错误"}</span>
-                <button
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="text-xs text-red-700 hover:text-red-900 h-auto p-0 ml-2 shrink-0"
                   onClick={() => { setStreamError(null); reload(); }}
-                  className="text-xs text-red-700 hover:text-red-900 underline ml-2 shrink-0"
                 >
                   重试
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -697,8 +700,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     </div>
                   )}
                   {onOpenArtifact && (
-                    <button
-                      className="text-xs text-blue-600 hover:text-blue-800 underline"
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
                       onClick={() => onOpenArtifact({
                         id: `skill-${inv.toolCallId}`,
                         type: parsedResult.output_format === "html" ? "html" : "markdown",
@@ -708,7 +713,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       })}
                     >
                       在面板中打开
-                    </button>
+                    </Button>
                   )}
                 </div>
               ) : parsedResult && Array.isArray(parsedResult.results) ? (
@@ -797,13 +802,15 @@ function CopyButton({ text }: { text: string }) {
   }, [text]);
 
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="sm"
+      className="text-xs text-zinc-400 hover:text-zinc-600 h-auto px-1.5 py-0.5"
       onClick={handleCopy}
-      className="text-xs text-zinc-400 hover:text-zinc-600 px-1.5 py-0.5 rounded transition-colors"
       title="复制"
     >
       {copied ? "已复制" : "复制"}
-    </button>
+    </Button>
   );
 }
 

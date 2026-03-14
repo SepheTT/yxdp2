@@ -129,23 +129,15 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                   >
                     {s.title}
                   </span>
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 w-5 p-0 text-zinc-400 opacity-60 hover:opacity-100 shrink-0"
                     onClick={(e) => handleDelete(e, s.session_id)}
-                    style={{
-                      border: "none",
-                      background: "none",
-                      cursor: "pointer",
-                      color: "#9a9a95",
-                      padding: "2px 4px",
-                      borderRadius: 4,
-                      fontSize: 12,
-                      opacity: 0.6,
-                      flexShrink: 0,
-                    }}
                     title="删除"
                   >
                     ×
-                  </button>
+                  </Button>
                 </Link>
               );
             })}

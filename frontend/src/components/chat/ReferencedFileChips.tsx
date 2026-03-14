@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 export type ReferencedFile = {
   file_id: string;
@@ -39,13 +40,15 @@ export const ReferencedFileChips = React.memo(function ReferencedFileChips({
           {f.original_name.length > 20
             ? f.original_name.slice(0, 17) + "..."
             : f.original_name}
-          <button
-            className="ml-1 rounded-full hover:bg-zinc-200 w-4 h-4 flex items-center justify-center text-xs"
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
             onClick={() => onRemove(f.file_id)}
             title="移除引用"
           >
             ×
-          </button>
+          </Button>
         </Badge>
       ))}
     </div>

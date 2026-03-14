@@ -174,9 +174,9 @@ export default function FileDetailPanel({
         <h3 className="file-detail-title" title={file.original_name}>
           {file.original_name}
         </h3>
-        <button className="file-detail-close" onClick={onClose} title="关闭">
+        <Button type="text" className="file-detail-close" onClick={onClose} title="关闭">
           ×
-        </button>
+        </Button>
       </div>
 
       <Descriptions column={1} size="small" className="file-detail-desc" labelStyle={{ width: 80 }}>

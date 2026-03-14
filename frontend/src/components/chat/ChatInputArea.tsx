@@ -352,12 +352,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 {af.file.name.length > 20
                   ? af.file.name.slice(0, 17) + "..."
                   : af.file.name}
-                <button
-                  className="ml-1 rounded-full hover:bg-zinc-200 w-4 h-4 flex items-center justify-center text-xs"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
                   onClick={() => onRemoveFile(i)}
                 >
                   ×
-                </button>
+                </Button>
               </Badge>
             ))}
           </div>

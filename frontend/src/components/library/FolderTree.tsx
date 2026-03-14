@@ -177,13 +177,14 @@ export default function FolderTree({
               okText="删除"
               cancelText="取消"
             >
-              <button
+              <Button
+                type="text"
                 className="folder-delete-btn"
                 onClick={(e) => e.stopPropagation()}
                 title="删除文件夹"
               >
                 ×
-              </button>
+              </Button>
             </Popconfirm>
             )}
           </span>

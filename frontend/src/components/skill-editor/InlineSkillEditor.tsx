@@ -288,18 +288,21 @@ export default function InlineSkillEditor({
         <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs text-amber-800">
           <span>AI 已更新此技能，是否加载最新版本？（当前未保存的修改将丢失）</span>
           <div className="flex items-center gap-2 shrink-0 ml-2">
-            <button
+            <Button
+              size="sm"
+              className="h-7 bg-amber-600 text-white hover:bg-amber-700"
               onClick={handleAcceptRefresh}
-              className="px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700"
             >
               加载最新
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 border-amber-300 hover:bg-amber-100"
               onClick={handleDismissRefresh}
-              className="px-2 py-1 rounded border border-amber-300 hover:bg-amber-100"
             >
               保留当前
-            </button>
+            </Button>
           </div>
         </div>
       )}

@@ -89,13 +89,15 @@ export function CodeArtifact({
         </CodeBlockTitle>
         <CodeBlockActions>
           {showOpenInPanel && onOpenInPanel && (
-            <button
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-zinc-400 hover:text-zinc-700"
               onClick={handleOpen}
-              className="inline-flex items-center justify-center h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
               title="在面板中打开"
             >
               <Maximize2 className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           )}
           <CodeBlockCopyButton />
         </CodeBlockActions>

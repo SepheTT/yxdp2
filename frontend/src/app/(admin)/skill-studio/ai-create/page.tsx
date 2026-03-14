@@ -380,12 +380,14 @@ function AICreatePageInner() {
         {(streamError || error) && (
           <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100 flex items-center justify-between">
             <span>{streamError || error?.message}</span>
-            <button
+            <Button
+              variant="link"
+              size="sm"
+              className="text-xs text-red-700 hover:text-red-900 h-auto p-0 ml-2 shrink-0"
               onClick={() => { setStreamError(null); reload(); }}
-              className="text-xs text-red-700 hover:text-red-900 underline ml-2 shrink-0"
             >
               重试
-            </button>
+            </Button>
           </div>
         )}
 
@@ -402,13 +404,15 @@ function AICreatePageInner() {
                 >
                   <span className="max-w-[140px] truncate">{f.original_name}</span>
                   {!skillId && (
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="ml-0.5 h-4 w-4 p-0 rounded-full hover:bg-zinc-300/50"
                       onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.file_id !== f.file_id))}
-                      className="ml-0.5 rounded-full p-0.5 hover:bg-zinc-300/50 transition-colors"
                     >
                       <X className="h-3 w-3" />
-                    </button>
+                    </Button>
                   )}
                 </Badge>
               ))}
