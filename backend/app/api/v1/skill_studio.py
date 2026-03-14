@@ -89,7 +89,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "请告诉我每个文件的用途：\n"
     "  A. 参考依据（reference）— 规范/标准/知识库文档，运行时语义检索\n"
     "  B. 运行时数据源（data_source）— 结构化数据（CSV/TSV/XLSX），系统自动建表，SQL 查询\n"
-    "  C. 处理样例（sample）— 仅帮我理解数据格式，不永久绑定」\n"
+    "  C. 处理样例（sample）— 帮我理解数据格式和期望输出，会绑定到技能供运行时参考」\n"
     "交付物：每个文件的角色标注。\n"
     "**重要**：data_source 仅限 CSV/TSV/XLSX（不支持旧版 .xls）；PDF/Word 只能是 reference 或 sample。\n"
     "如果只有一个文件也要确认角色。没有文件则跳过。\n\n"
@@ -105,7 +105,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "3. 展示给用户确认表结构\n"
     "对标注为「处理样例 sample」的文件：\n"
     "1. 分析其数据结构\n"
-    "2. 告诉用户运行时需自行上传类似文件\n"
+    "2. 提取关键格式特征，作为 prompt 中的格式参考\n"
     "无角色文件则跳过。\n\n"
 
     "**步骤 1.4 — 触发场景**\n"
@@ -155,7 +155,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 文件绑定由系统根据 file_roles 自动执行：\n"
     "  - reference → 切片进向量知识库\n"
     "  - data_source → 建表存入 PG\n"
-    "  - sample → 不绑定\n\n"
+    "  - sample → 绑定到技能，运行时作为格式参考注入 prompt\n\n"
 
     "### 阶段 4 — 迭代优化\n"
     "问题定位 → 归纳通用规律 → 修改并对比 → 回归测试\n"
@@ -1066,6 +1066,8 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     ref_ids = {f["file_id"] for f in file_roles if f.get("role") == "reference"}
                     ds_ids = {f["file_id"] for f in file_roles if f.get("role") == "data_source"}
 
+                    sample_ids = {f["file_id"] for f in file_roles if f.get("role") == "sample"}
+
                     for fid in auto_file_ids:
                         if fid in ref_ids:
                             # reference → bind to KB (existing pipeline)
@@ -1076,6 +1078,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                     file_id=fid,
                                     user_id=user_id,
                                     is_admin=False,
+                                    binding_role="reference",
                                 )
                             except Exception as bind_exc:  # noqa: BLE001
                                 logger.warning("KB-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
@@ -1113,9 +1116,23 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                     raise ValueError(f"文件 {original_name} 未导入任何数据表")
                             except Exception as ds_exc:  # noqa: BLE001
                                 raise ValueError(f"data_source 文件导入失败（{fid}）: {ds_exc}") from ds_exc
+                        elif fid in sample_ids:
+                            # sample → bind with role=sample (prompt context only, not KB retrieval)
+                            try:
+                                create_file_binding(
+                                    conn,
+                                    skill_id=skill_id,
+                                    file_id=fid,
+                                    user_id=user_id,
+                                    is_admin=False,
+                                    binding_role="sample",
+                                )
+                            except Exception as bind_exc:  # noqa: BLE001
+                                logger.warning("Sample-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
+                                warnings.append(f"sample 文件绑定失败（{fid}）: {bind_exc}")
                         else:
-                            # sample → no binding
-                            logger.info("Skipping sample file %s (no binding)", fid)
+                            # unclassified → skip
+                            logger.info("Skipping unclassified file %s", fid)
                 elif auto_file_ids:
                     # Fallback: no confirmed requirements, bind all as KB (legacy behavior)
                     from app.services.file_binding_service import create_file_binding

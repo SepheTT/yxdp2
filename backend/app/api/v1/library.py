@@ -590,6 +590,7 @@ class FileBindingCreateBody(BaseModel):
     binding_scope: str = "specific_skill"
     enabled: bool = True
     priority: int = 0
+    binding_role: Optional[str] = None  # "reference" | "sample" | None (=reference)
 
 
 @router.get("/skills/{skill_id}/file-bindings")
@@ -627,6 +628,7 @@ def create_file_binding_api(
             binding_scope=body.binding_scope,
             enabled=body.enabled,
             priority=body.priority,
+            binding_role=body.binding_role,
         )
     except ValueError as e:
         msg = str(e)

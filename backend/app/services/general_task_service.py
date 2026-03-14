@@ -228,7 +228,18 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             user_id,
             is_admin=is_admin,
         )
-        if not bound_files and not runtime_files and not has_bundle:
+
+    # Freeze file-role context at queue time (deterministic prompt).
+    # Built before the NO_BOUND_FILES gate so the visibility-checked sample
+    # list can satisfy the gate without a separate unchecked query.
+    frc = _build_file_role_context(
+        conn, skill_id, user_id=user_id, is_admin=is_admin,
+        include_data_tables=(runtime_mode != "deep_agent"),
+    )
+    file_role_context_snapshot = dumps_json(frc) if (frc.get("system") or frc.get("data")) else None
+
+    if runtime_mode == "deep_agent":
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples"):
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -253,9 +264,10 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
             skill_snapshot_json, status, runtime_mode,
-            bound_files_snapshot_json, caller_is_admin, created_at)
+            bound_files_snapshot_json, caller_is_admin,
+            file_role_context_snapshot, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -268,6 +280,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             runtime_mode,
             bound_files_snapshot,
             1 if is_admin else 0,
+            file_role_context_snapshot,
             now,
         ),
     )
@@ -313,6 +326,7 @@ def _resolve_runtime_files(
     placeholders = ", ".join(["%s"] * len(file_ids))
     visibility_parts = [
         "visibility_scope = 'system'",
+        "(visibility_scope = 'user' AND owner_user_id = 'default')",
         "(visibility_scope = 'user' AND owner_user_id = %s AND owner_user_id != 'legacy_default')",
     ]
     visibility_params: list[Any] = [user_id]
@@ -376,14 +390,26 @@ def run_skill_sync(
         runtime_files: list[dict] = []
         if runtime_file_ids:
             runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
-        if not bound_files and not runtime_files and not has_bundle:
-            raise ValueError("NO_BOUND_FILES")
-        if bound_files:
-            bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
     # For non-deep_agent mode, runtime_files is not used
     if runtime_mode != "deep_agent":
         runtime_files = []
+
+    # Build file role context (system metadata + sample data).
+    # Built before the NO_BOUND_FILES gate so the visibility-checked sample
+    # list can satisfy the gate without a separate unchecked query.
+    frc = _build_file_role_context(
+        conn, skill_id, user_id=user_id, is_admin=is_admin,
+        include_data_tables=(runtime_mode != "deep_agent"),
+    )
+    file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
+    sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
+
+    if runtime_mode == "deep_agent":
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples"):
+            raise ValueError("NO_BOUND_FILES")
+        if bound_files:
+            bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
     skill_snapshot = {
         "skill_id": skill_id,
@@ -424,7 +450,7 @@ def run_skill_sync(
     start_ts = time.monotonic()
     try:
         if runtime_mode == "deep_agent":
-            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override)
+            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override, file_role_context=file_role_context, sample_data_context=sample_data_context)
         else:
             runtime_tools, runtime_executors = _build_skill_runtime_tools(conn, skill_id)
             result = _execute_default(
@@ -435,6 +461,8 @@ def run_skill_sync(
                 run_id=run_id,
                 model_override=model_override,
                 temperature_override=temperature_override,
+                file_role_context=file_role_context,
+                sample_data_context=sample_data_context,
             )
 
         duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -873,9 +901,16 @@ def _execute_default(
     run_id: str | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
+    file_role_context: str = "",
+    sample_data_context: str = "",
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     system_prompt = _build_system_prompt(version)
+    if file_role_context:
+        system_prompt += "\n" + file_role_context
+    # Sample data goes into user message to prevent elevation to system instructions
+    if sample_data_context:
+        input_text = f"{sample_data_context}\n\n{input_text}"
     mc = _extract_model_config(version)
     model = model_override or mc.get("model", "")
     temperature = temperature_override if temperature_override is not None else mc.get("temperature")
@@ -970,10 +1005,14 @@ def _execute_default(
     }
 
 
-def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None, model_override: str | None = None, temperature_override: float | None = None) -> dict:
+def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None, model_override: str | None = None, temperature_override: float | None = None, file_role_context: str = "", sample_data_context: str = "") -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
+
+    # Sample data goes into user message to prevent elevation to system instructions
+    if sample_data_context:
+        input_text = f"{sample_data_context}\n\n{input_text}"
 
     # Parse agent policy
     policy_raw = version.get("agent_policy_json")
@@ -993,6 +1032,8 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
             pass
 
     system_prompt = _build_system_prompt(version)
+    if file_role_context:
+        system_prompt += "\n" + file_role_context
     llm_config = _extract_model_config(version)
 
     # Apply eval-time overrides (if provided) so deep_agent skills also
@@ -1046,16 +1087,43 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
             runtime_mode = version.get("runtime_mode") or "default"
             user_message = payload.get("input_text", "")
+            task_skill_id = version.get("skill_id") or payload.get("skill_id", "")
+
+            # Load caller identity + frozen file-role context
+            run_row = fetch_one(
+                conn,
+                "SELECT bound_files_snapshot_json, input_files_json, user_id, "
+                "caller_is_admin, file_role_context_snapshot "
+                "FROM general_runs WHERE run_id = %s",
+                (run_id,),
+            )
+            task_user = run_row.get("user_id", "system") if run_row else "system"
+            task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
+
+            # Use frozen snapshot (queued at create time); fallback for legacy rows
+            file_role_context = ""
+            sample_data_context = ""
+            raw_snapshot = (run_row.get("file_role_context_snapshot") or "") if run_row else ""
+            if raw_snapshot:
+                try:
+                    parsed = _json.loads(raw_snapshot)
+                    if isinstance(parsed, dict):
+                        file_role_context = parsed.get("system", "")
+                        sample_data_context = parsed.get("data", "")
+                    else:
+                        file_role_context = raw_snapshot  # legacy plain string
+                except (ValueError, TypeError):
+                    file_role_context = raw_snapshot  # legacy plain string
+            elif task_skill_id:
+                frc = _build_file_role_context(
+                    conn, task_skill_id, user_id=task_user, is_admin=task_is_admin,
+                    include_data_tables=(runtime_mode != "deep_agent"),
+                )
+                file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
+                sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
             start_ts = time.monotonic()
 
             if runtime_mode == "deep_agent":
-                # Load bound files snapshot from DB (frozen at queue time)
-                run_row = fetch_one(
-                    conn,
-                    "SELECT bound_files_snapshot_json, input_files_json, user_id, caller_is_admin "
-                    "FROM general_runs WHERE run_id = %s",
-                    (run_id,),
-                )
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
                 # Resolve runtime files from input_files_json (file IDs stored at queue time)
                 runtime_files = []
@@ -1065,18 +1133,16 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         import json as _jmod
                         file_ids = _jmod.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
                         if file_ids:
-                            task_user = run_row.get("user_id", "system")
-                            task_is_admin = bool(run_row.get("caller_is_admin"))
                             runtime_files = _resolve_runtime_files(
                                 conn, file_ids, task_user, is_admin=task_is_admin,
                             )
                     except (ValueError, TypeError):
                         pass
-                result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files)
+                result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files, file_role_context=file_role_context, sample_data_context=sample_data_context)
             else:
                 runtime_tools, runtime_executors = _build_skill_runtime_tools(
                     conn,
-                    version.get("skill_id") or payload.get("skill_id", ""),
+                    task_skill_id,
                 )
                 result = _execute_default(
                     version,
@@ -1084,6 +1150,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     tools=runtime_tools,
                     tool_executors=runtime_executors,
                     run_id=run_id,
+                    file_role_context=file_role_context,
+                    sample_data_context=sample_data_context,
                 )
 
             duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -1153,6 +1221,126 @@ def _build_system_prompt(version: dict) -> str:
 
     # Final fallback
     return "You are a helpful assistant."
+
+
+def _build_file_role_context(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    include_data_tables: bool = True,
+) -> str:
+    """Build file-role context for a skill, grouped by role.
+
+    Returns {"system": str, "data": str}:
+    - system: metadata (file names, roles, data table info) for the system prompt
+    - data: sample file content for the user message (not system, to prevent
+      sample text from being elevated to system-level instructions)
+
+    Respects caller visibility — only includes files the caller can read.
+    Set include_data_tables=False for deep_agent mode (no SQL tool available).
+    """
+    from app.core.database import fetch_all as _fetch_all
+    from app.services.library_file_service import _visibility_where
+
+    vis_sql, vis_params = _visibility_where(
+        user_id=user_id, is_admin=is_admin, table_alias="f"
+    )
+
+    # KB bindings (reference + sample) — only files visible to caller
+    kb_rows = _fetch_all(
+        conn,
+        f"""
+        SELECT skb.binding_role,
+               COALESCE(f.original_name, d.doc_title, d.doc_id) AS display_name,
+               f.stored_path
+        FROM skill_kb_bindings skb
+        JOIN kb_documents d ON d.doc_id = skb.doc_id
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        WHERE skb.skill_id = %s AND skb.enabled IS TRUE
+          AND (
+            (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
+             AND f.lifecycle_status = 'active' AND {vis_sql})
+            OR
+            (d.source_file_id IS NULL AND %s)
+          )
+        ORDER BY skb.binding_role, skb.priority DESC
+        """,
+        (skill_id, *vis_params, is_admin),
+    )
+
+    # Data tables — owner_user_id check (skip for deep_agent: no SQL tool)
+    dt_rows: list = []
+    if include_data_tables:
+        dt_rows = _fetch_all(
+            conn,
+            """
+            SELECT original_name, pg_table_name, column_names, row_count
+            FROM skill_data_tables
+            WHERE skill_id = %s AND enabled = TRUE AND (owner_user_id = %s OR %s)
+            ORDER BY created_at
+            """,
+            (skill_id, user_id, is_admin),
+        )
+
+    if not kb_rows and not dt_rows:
+        return {"system": "", "data": "", "has_visible_samples": False}
+
+    lines = ["\n## 已绑定文件"]
+
+    ref_files = [r for r in kb_rows if not r.get("binding_role") or r["binding_role"] == "reference"]
+    sample_files = [r for r in kb_rows if r.get("binding_role") == "sample"]
+
+    if ref_files:
+        lines.append("\n### 参考依据（reference）— 运行时可通过知识库检索")
+        for r in ref_files:
+            lines.append(f"- {r['display_name']}")
+
+    if dt_rows:
+        lines.append("\n### 数据源（data_source）— 运行时可通过 SQL 查询")
+        for r in dt_rows:
+            cols = ""
+            if r.get("column_names"):
+                import json as _json
+                try:
+                    col_list = _json.loads(r["column_names"]) if isinstance(r["column_names"], str) else r["column_names"]
+                    cols = f" (列: {', '.join(col_list[:8])}{'...' if len(col_list) > 8 else ''})"
+                except Exception:
+                    pass
+            row_count = f", {r['row_count']} 行" if r.get("row_count") else ""
+            lines.append(f"- {r['original_name']} → 表 `{r['pg_table_name']}`{cols}{row_count}")
+
+    if sample_files:
+        lines.append("\n### 格式样例（sample）— 仅供参考数据格式，不参与检索")
+        for r in sample_files:
+            lines.append(f"- {r['display_name']}")
+
+    system_context = "\n".join(lines)
+
+    # Extract sample content separately — injected into user message (not system)
+    # to prevent sample text from being treated as system-level instructions.
+    data_parts: list[str] = []
+    if sample_files:
+        from app.services.ingest_service import extract_inline_context
+
+        for r in sample_files:
+            stored = r.get("stored_path")
+            if not stored:
+                continue
+            try:
+                content = extract_inline_context(stored, max_chars=4000)
+                if content:
+                    name = r["display_name"]
+                    data_parts.append(f'<sample_file name="{name}">\n{content}\n</sample_file>')
+            except Exception:
+                pass
+
+    return {
+        "system": system_context,
+        "data": "\n".join(data_parts),
+        "has_visible_samples": bool(sample_files),
+    }
 
 
 def _read_skill_md_safe(md_path_str: str) -> Optional[str]:

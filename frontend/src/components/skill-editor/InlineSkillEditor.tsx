@@ -473,6 +473,22 @@ export default function InlineSkillEditor({
                       </div>
                     )}
 
+                    {/* Deep Agent guidance */}
+                    {draft.runtime_mode === "deep_agent" && (
+                      <Card className="border-amber-200 bg-amber-50">
+                        <CardContent className="py-3 space-y-2">
+                          <p className="text-sm font-medium text-amber-800">
+                            Deep Agent 模式需要额外配置
+                          </p>
+                          <ul className="text-xs text-amber-700 space-y-1 list-disc pl-4">
+                            <li>确保至少绑定一个参考依据或操作对象文件</li>
+                            <li>配置 Agent Policy（沙箱参数、超时时间等）</li>
+                            <li>建议先在"测试"标签页验证运行效果</li>
+                          </ul>
+                        </CardContent>
+                      </Card>
+                    )}
+
                     {/* Runtime status */}
                     {draft.runtime_mode === "deep_agent" && (
                       <div className="rounded-md border border-zinc-200 p-3 space-y-2">

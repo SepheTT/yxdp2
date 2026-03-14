@@ -170,6 +170,13 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
             text = "\n".join(parts_xls)
         except Exception:
             text = ""
+    elif suffix == ".docx":
+        try:
+            import docx
+            doc = docx.Document(str(p))
+            text = "\n".join(para.text for para in doc.paragraphs if para.text.strip())
+        except Exception:
+            text = ""
     elif suffix in {".csv", ".tsv"}:
         import csv as csv_mod
         try:

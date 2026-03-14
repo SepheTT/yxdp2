@@ -146,6 +146,7 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
               AND f.lifecycle_status = 'active'
               AND (
                   f.visibility_scope = 'system'
+                  OR (f.visibility_scope = 'user' AND f.owner_user_id = 'default')
                   OR (f.visibility_scope = 'user' AND f.owner_user_id = %s
                       AND f.owner_user_id != 'legacy_default')
               )""",

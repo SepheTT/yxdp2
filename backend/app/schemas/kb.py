@@ -25,6 +25,7 @@ class BindExistingDocRequest(BaseModel):
     binding_scope: Literal["specific_skill", "global"] = "specific_skill"
     enabled: bool = True
     priority: int = 0
+    binding_role: Optional[Literal["reference", "sample"]] = None  # None = reference
 
 
 class UpdateBindingRequest(BaseModel):
@@ -39,4 +40,5 @@ class KbBindingMutationResult(BaseModel):
     binding_scope: str
     enabled: bool
     priority: int
+    binding_role: Optional[str] = None
     created_at: str

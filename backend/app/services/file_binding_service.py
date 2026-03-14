@@ -3,7 +3,7 @@
 Translates file_id → doc_id under the hood, reusing skill_kb_bindings.
 Enforces:
 - Caller can read the file (visibility model)
-- File has a kb_document with is_searchable=true
+- File has a kb_document with is_searchable=true (reference) or doc_id exists (sample)
 - 409 FILE_NOT_READY_FOR_BINDING when file exists but doc not ready
 """
 from __future__ import annotations
@@ -12,6 +12,8 @@ from app.core.database import fetch_all, fetch_one
 from app.services.kb_service import bind_existing_doc, delete_binding
 from app.services.library_file_service import _visibility_where
 
+_VALID_KB_BINDING_ROLES = {None, "reference", "sample"}
+
 
 def _resolve_file_doc(
     conn,
@@ -19,11 +21,14 @@ def _resolve_file_doc(
     file_id: str,
     user_id: str,
     is_admin: bool = False,
+    binding_role: str | None = None,
 ) -> dict:
     """Resolve file_id to a readable file + its kb_document.
 
     Returns dict with file + doc columns.
     Raises ValueError with semantic error codes.
+
+    For sample bindings, only requires doc_id to exist (not is_searchable).
     """
     vis_sql, vis_params = _visibility_where(
         user_id=user_id, is_admin=is_admin, table_alias="f"
@@ -50,8 +55,11 @@ def _resolve_file_doc(
     if not row.get("doc_id"):
         raise ValueError("FILE_NOT_READY_FOR_BINDING")
 
-    if not row.get("is_searchable"):
-        raise ValueError("FILE_NOT_READY_FOR_BINDING")
+    if binding_role == "sample":
+        pass  # sample: doc_id exists is enough, no need for is_searchable
+    else:
+        if not row.get("is_searchable"):
+            raise ValueError("FILE_NOT_READY_FOR_BINDING")
 
     return dict(row)
 
@@ -78,6 +86,7 @@ def list_file_bindings(
         f"""
         SELECT skb.binding_id, skb.skill_id, skb.doc_id,
                skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
+               skb.binding_role,
                d.doc_title, d.source_file_id AS file_id,
                f.original_name AS file_name
         FROM skill_kb_bindings skb
@@ -109,8 +118,12 @@ def create_file_binding(
     binding_scope: str = "specific_skill",
     enabled: bool = True,
     priority: int = 0,
+    binding_role: str | None = None,
 ) -> dict:
     """Bind a file to a skill. Translates file_id → doc_id internally.
+
+    Args:
+        binding_role: "reference", "sample", or None (treated as "reference").
 
     Raises:
         ValueError("FILE_NOT_FOUND") — file not visible to caller
@@ -118,8 +131,12 @@ def create_file_binding(
         ValueError("already_bound: ...") — duplicate binding
         ValueError("skill not found") — skill_id invalid
     """
+    if binding_role not in _VALID_KB_BINDING_ROLES:
+        raise ValueError(f"invalid binding_role: {binding_role}")
+
     file_doc = _resolve_file_doc(
-        conn, file_id=file_id, user_id=user_id, is_admin=is_admin
+        conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+        binding_role=binding_role,
     )
     doc_id = file_doc["doc_id"]
 
@@ -130,6 +147,7 @@ def create_file_binding(
         binding_scope=binding_scope,
         enabled=enabled,
         priority=priority,
+        binding_role=binding_role or "reference",
     )
 
     # Enrich response with file semantics
@@ -175,7 +193,7 @@ def delete_file_binding(
         owner = row.get("owner_user_id", "")
         if scope == "system":
             pass  # visible to all
-        elif owner == "legacy_default":
+        elif owner in ("default", "legacy_default"):
             if not is_admin:
                 raise ValueError("PERMISSION_DENIED")
         elif owner != user_id and not is_admin:

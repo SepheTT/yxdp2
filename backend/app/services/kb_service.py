@@ -198,7 +198,8 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         # Check if document is bound to any skill
         bound_row = fetch_one(
             conn,
-            "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s LIMIT 1",
+            "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
+            " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1",
             (doc_id,),
         )
         is_skill_bound = bool(bound_row)
@@ -657,6 +658,7 @@ def list_bound_doc_ids_for_skills(
             FROM skill_kb_bindings skb
             JOIN kb_documents d ON d.doc_id = skb.doc_id
             WHERE ({where_sql}){lifecycle_clause}
+              AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
             GROUP BY skb.doc_id
         ) t
         ORDER BY max_priority DESC, latest_created DESC
@@ -670,19 +672,20 @@ def _build_binding_scope_filter(*, skill_ids: list[str], include_all_bound: bool
     """Build a SQL filter for selecting bound KB docs.
 
     Rules:
-    - Only enabled bindings are considered (skb.enabled IS TRUE injected everywhere).
+    - Only enabled reference bindings are considered (sample bindings excluded).
     - include_all_bound=True: return all enabled bound docs (cross-skill fallback).
     - include_all_bound=False and skill_ids provided:
       include selected skills (specific/global) plus globally scoped docs.
     - include_all_bound=False and no skill_ids:
       include globally scoped docs only.
     """
+    role_filter = " AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')"
     if include_all_bound:
-        return ("skb.enabled IS TRUE", [])
+        return (f"skb.enabled IS TRUE{role_filter}", [])
     if skill_ids:
         placeholders = ",".join("%s" for _ in skill_ids)
-        return (f"(skb.binding_scope = 'global' OR skb.skill_id IN ({placeholders})) AND skb.enabled IS TRUE", list(skill_ids))
-    return ("skb.binding_scope = 'global' AND skb.enabled IS TRUE", [])
+        return (f"(skb.binding_scope = 'global' OR skb.skill_id IN ({placeholders})) AND skb.enabled IS TRUE{role_filter}", list(skill_ids))
+    return (f"skb.binding_scope = 'global' AND skb.enabled IS TRUE{role_filter}", [])
 
 
 def _table_exists(conn, table_name: str) -> bool:
@@ -717,7 +720,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
         # Check 1: enabled bindings exist?
         row = fetch_one(
             conn,
-            f"SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id IN ({placeholders}) AND enabled IS TRUE",
+            f"SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id IN ({placeholders}) AND enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')",
             tuple(skill_ids),
         )
         binding_count = int((row or {}).get("cnt", 0))
@@ -738,6 +741,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
             WHERE skb.skill_id IN ({placeholders})
               AND d.index_status = 'success'
               AND skb.enabled IS TRUE
+              AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
             """,
             tuple(skill_ids),
         )
@@ -758,6 +762,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
                 FROM retrieval_chunks rc
                 JOIN skill_kb_bindings skb ON rc.doc_id = skb.doc_id
                   AND skb.enabled IS TRUE
+                  AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
                 WHERE skb.skill_id IN ({placeholders})
                   AND rc.source_scope = 'kb'
                 LIMIT 1
@@ -1019,6 +1024,7 @@ def list_skill_bindings(conn, skill_id: str) -> list[dict]:
         """
         SELECT skb.binding_id, skb.skill_id, skb.doc_id,
                skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
+               skb.binding_role,
                d.doc_title, d.doc_type, d.version_label, d.index_status
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
@@ -1037,6 +1043,7 @@ def bind_existing_doc(
     binding_scope: str = "specific_skill",
     enabled: bool = True,
     priority: int = 0,
+    binding_role: str = "reference",
 ) -> dict:
     """Bind an existing KB document to a skill. DB unique constraint prevents duplicates."""
     if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
@@ -1050,10 +1057,10 @@ def bind_existing_doc(
         execute(
             conn,
             """
-            INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, enabled, priority, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
-            (binding_id, skill_id, doc_id, binding_scope, enabled, priority, now),
+            (binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, now),
         )
     except Exception as exc:
         already_bound_msg = f"already_bound: doc {doc_id} already bound to skill {skill_id}"
@@ -1084,6 +1091,7 @@ def bind_existing_doc(
         "binding_scope": binding_scope,
         "enabled": enabled,
         "priority": priority,
+        "binding_role": binding_role,
         "created_at": now,
     }
 

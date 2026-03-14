@@ -155,6 +155,7 @@ skill_kb_bindings = Table(
     Column("binding_scope", String, nullable=False),
     Column("enabled", Boolean, server_default="true"),
     Column("priority", Integer, server_default="0"),
+    Column("binding_role", String, nullable=True),  # NULL/"reference"/"sample"; data_source uses skill_data_tables
     Column("created_at", String, nullable=False),
 )
 
@@ -294,6 +295,7 @@ general_runs = Table(
     Column("agent_trace_json", Text),
     Column("output_artifacts_json", Text),
     Column("warnings_json", Text),
+    Column("file_role_context_snapshot", Text),
     Column("error_stage", String),
     Column("started_at", String),
     Column("ended_at", String),
@@ -616,6 +618,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
+        "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"
         # Deep Agents runtime: skill_versions
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS agent_policy_json TEXT",
@@ -630,6 +633,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_artifacts_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS error_stage VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS warnings_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         # MCP: owner tracking for object ACL

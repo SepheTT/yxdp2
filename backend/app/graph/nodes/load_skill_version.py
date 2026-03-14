@@ -321,7 +321,7 @@ def _find_selected_published_skill(
         LEFT JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
-          WHERE enabled IS TRUE
+          WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
@@ -346,7 +346,7 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
         LEFT JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
-          WHERE enabled IS TRUE
+          WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
@@ -370,7 +370,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
         JOIN (
           SELECT skill_id, COUNT(1) AS bound_doc_count
           FROM skill_kb_bindings
-          WHERE enabled IS TRUE
+          WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE sv.is_published = 1 AND s.applicable_review_type = %s

@@ -117,7 +117,8 @@ def bind_kb(
     conn=Depends(get_db),
     _admin: str = Depends(require_admin),
 ):
-    """Legacy batch binding endpoint. Delegates to bind_existing_doc for unified semantics."""
+    """Legacy batch binding endpoint. Always creates reference bindings.
+    For sample bindings, use POST /kb-bindings/bind with binding_role."""
     document_ids = payload.get("document_ids", [])
     binding_scope = payload.get("binding_scope", "specific_skill")
 
@@ -173,6 +174,7 @@ def bind_existing_doc_api(
             binding_scope=payload.binding_scope,
             enabled=payload.enabled,
             priority=payload.priority,
+            binding_role=payload.binding_role or "reference",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -27,6 +27,8 @@ def _visibility_where(
     """
     parts = [
         f"{table_alias}.visibility_scope = 'system'",
+        # 'default' owner is treated as shared (web UI uploads)
+        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'default')",
         f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = %s"
         f" AND {table_alias}.owner_user_id != 'legacy_default')",
     ]
@@ -202,11 +204,16 @@ def _check_write_permission(
     """Enforce write authorization on a file.
 
     - system files: only admins can mutate
+    - shared 'default'/'legacy_default' files: only admins can mutate
     - user files: only the owner can mutate
     """
     scope = row.get("visibility_scope", "user")
     owner = row.get("owner_user_id", "")
     if scope == "system":
+        if not is_admin:
+            raise ValueError("PERMISSION_DENIED")
+    elif owner in ("default", "legacy_default"):
+        # Shared pseudo-owners — admin-only write access
         if not is_admin:
             raise ValueError("PERMISSION_DENIED")
     else:

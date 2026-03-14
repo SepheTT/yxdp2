@@ -101,7 +101,7 @@ def resolve_readable_doc_ids_for_skill(
 
     bound_rows = fetch_all(
         conn,
-        "SELECT doc_id FROM skill_kb_bindings WHERE skill_id = %s AND enabled = TRUE",
+        "SELECT doc_id FROM skill_kb_bindings WHERE skill_id = %s AND enabled = TRUE AND (binding_role IS NULL OR binding_role = 'reference')",
         (skill_id,),
     )
     bound = {r["doc_id"] for r in bound_rows}
