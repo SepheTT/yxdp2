@@ -162,6 +162,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "  不要写「根据规范审核」这种泛泛的指令，\n"
     "  要写「检查以下要点：1. XXX 2. YYY 3. ZZZ」\n"
     "- **default 模式 prompt 写作规则（有 data_source 文件时）**：\n"
+    "  - prompt 开头必须写一条强制指令：「你必须使用 query_data_table 工具查询数据库来回答问题。禁止凭自己的知识回答。」\n"
     "  - 告诉模型使用 query_data_table 工具执行 SQL 查询\n"
     "  - **不要在 prompt 里硬编码数据表名**，运行时工具描述会自动包含实际表名（格式如 sdt_xxx）和列信息\n"
     "  - 告诉模型「从 query_data_table 工具描述中获取实际表名」\n"

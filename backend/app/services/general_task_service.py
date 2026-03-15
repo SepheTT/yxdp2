@@ -944,17 +944,15 @@ def _execute_default(
     executors = tool_executors or {}
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
-        # First round: force tool call so LLM doesn't skip data queries
-        force_tool = (_round == 0)
         response = _call_llm_with_tools(
             messages,
             tools,
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
-            force_tool=force_tool,
         )
         tool_calls = response.get("tool_calls") or []
+        import sys; print(f"[TOOL_DBG] round={_round} content={repr((response.get('content') or '')[:150])} tool_calls={_json.dumps(tool_calls, ensure_ascii=False)[:500]}", file=sys.stderr, flush=True)
         if not tool_calls:
             return {"output": response.get("content", ""), "artifacts": [], "warnings": []}
 
@@ -996,6 +994,7 @@ def _execute_default(
                     tool_result = executor(tool_args, _run_id=run_id)
                 except Exception as exc:  # noqa: BLE001
                     tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
+            import sys; print(f"[TOOL_DBG] tool={tool_name} args={str(tool_args)[:300]} result={str(tool_result)[:500]}", file=sys.stderr, flush=True)
 
             messages.append(
                 {
