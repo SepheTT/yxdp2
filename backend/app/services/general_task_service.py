@@ -856,7 +856,8 @@ def _call_llm_with_tools(
         payload["extra_body"] = {"reasoning_split": True}
     if tools:
         payload["tools"] = tools
-        payload["tool_choice"] = "required" if force_tool else "auto"
+        payload["tool_choice"] = "auto"
+        payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
 
     attempts = max(1, settings.llm_retry_attempts + 1)
     resp: Optional[httpx.Response] = None
@@ -892,14 +893,74 @@ def _call_llm_with_tools(
     if last_error is not None or resp is None:
         raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 
-    body = resp.json()
-    message = body.get("choices", [{}])[0].get("message", {})
-    content = _coerce_message_content(message.get("content", ""))
+    if not payload.get("stream"):
+        body = resp.json()
+        message = body.get("choices", [{}])[0].get("message", {})
+        content = _coerce_message_content(message.get("content", ""))
+        if settings.llm_reasoning_split:
+            content = _strip_think(content)
+        return {
+            "content": content.strip(),
+            "tool_calls": message.get("tool_calls") or None,
+        }
+
+    # ── Streaming: assemble SSE chunks into a complete message ──
+    content_parts: list[str] = []
+    tool_calls_map: dict[int, dict] = {}  # index → {id, name, arguments_parts[]}
+
+    for line in resp.text.split("\n"):
+        line = line.strip()
+        if not line.startswith("data: "):
+            continue
+        data_str = line[6:]
+        if data_str == "[DONE]":
+            break
+        try:
+            chunk = _json.loads(data_str)
+        except (_json.JSONDecodeError, TypeError):
+            continue
+        delta = chunk.get("choices", [{}])[0].get("delta", {})
+
+        # Content
+        c = delta.get("content")
+        if c:
+            content_parts.append(c)
+
+        # Tool calls
+        for tc in delta.get("tool_calls", []):
+            idx = tc.get("index", 0)
+            if idx not in tool_calls_map:
+                tool_calls_map[idx] = {
+                    "id": tc.get("id", ""),
+                    "type": "function",
+                    "function": {"name": "", "arguments": ""},
+                    "_arg_parts": [],
+                }
+            entry = tool_calls_map[idx]
+            if tc.get("id"):
+                entry["id"] = tc["id"]
+            fn = tc.get("function", {})
+            if fn.get("name"):
+                entry["function"]["name"] = fn["name"]
+            if fn.get("arguments") is not None:
+                entry["_arg_parts"].append(fn["arguments"])
+
+    # Assemble
+    full_content = "".join(content_parts)
     if settings.llm_reasoning_split:
-        content = _strip_think(content)
+        full_content = _strip_think(full_content)
+
+    assembled_tools = None
+    if tool_calls_map:
+        assembled_tools = []
+        for idx in sorted(tool_calls_map):
+            entry = tool_calls_map[idx]
+            entry["function"]["arguments"] = "".join(entry.pop("_arg_parts"))
+            assembled_tools.append(entry)
+
     return {
-        "content": content.strip(),
-        "tool_calls": message.get("tool_calls") or None,
+        "content": full_content.strip(),
+        "tool_calls": assembled_tools,
     }
 
 
