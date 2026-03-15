@@ -15,10 +15,29 @@ import { listLibraryFiles } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import FolderNav from "./FolderNav";
 
+export type FileRole = "reference" | "data_source" | "sample";
+
+export type SelectedFileWithRole = {
+  file: LibraryFile;
+  role: FileRole;
+};
+
+export const ROLE_LABELS: Record<FileRole, string> = {
+  reference: "参考依据",
+  data_source: "数据源",
+  sample: "格式样例",
+};
+
+const ROLE_OPTIONS: { value: FileRole; label: string; hint: string }[] = [
+  { value: "reference", label: "参考依据", hint: "知识库检索" },
+  { value: "data_source", label: "数据源", hint: "CSV/XLSX 建表" },
+  { value: "sample", label: "格式样例", hint: "输出格式参考" },
+];
+
 type EnhancedFilePickerProps = {
   open: boolean;
   onClose: () => void;
-  onConfirm: (files: LibraryFile[]) => void;
+  onConfirm: (files: SelectedFileWithRole[]) => void;
   /** Already attached file IDs — shown as disabled, counted toward limit */
   excludeFileIds?: Set<string>;
   /** Max total files (including exclude), default 8 */
@@ -37,7 +56,7 @@ export default function EnhancedFilePicker({
   maxFiles = DEFAULT_MAX_FILES,
 }: EnhancedFilePickerProps) {
   // ── Selection state (persists across pages/folders) ──
-  const [selectedFiles, setSelectedFiles] = useState<Map<string, LibraryFile>>(new Map());
+  const [selectedFiles, setSelectedFiles] = useState<Map<string, SelectedFileWithRole>>(new Map());
 
   // ── Navigation state ──
   const [scope, setScope] = useState<string | null>(null);
@@ -141,8 +160,18 @@ export default function EnhancedFilePicker({
       if (next.has(file.file_id)) {
         next.delete(file.file_id);
       } else if (excludeFileIds.size + next.size < maxFiles) {
-        next.set(file.file_id, file);
+        next.set(file.file_id, { file, role: "reference" });
       }
+      return next;
+    });
+  }
+
+  function setFileRole(fileId: string, role: FileRole) {
+    setSelectedFiles((prev) => {
+      const entry = prev.get(fileId);
+      if (!entry) return prev;
+      const next = new Map(prev);
+      next.set(fileId, { ...entry, role });
       return next;
     });
   }
@@ -337,7 +366,7 @@ export default function EnhancedFilePicker({
                           )}
                         </Tooltip>
 
-                        {/* Badges */}
+                        {/* Badges + Role selector */}
                         <div className="flex items-center gap-1.5 shrink-0">
                           {file.visibility_scope === "system" ? (
                             <Badge variant="secondary" className="text-[10px] px-1.5 py-0">系统</Badge>
@@ -347,6 +376,23 @@ export default function EnhancedFilePicker({
                           {renderStatus(file)}
                           {isExcluded && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-green-600 border-green-300">已附加</Badge>
+                          )}
+                          {isSelected && (
+                            <select
+                              className="text-[11px] h-5 px-1 rounded border border-blue-200 bg-blue-50 text-blue-700 focus:outline-none cursor-pointer"
+                              value={selectedFiles.get(file.file_id)?.role || "reference"}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                setFileRole(file.file_id, e.target.value as FileRole);
+                              }}
+                            >
+                              {ROLE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
                           )}
                         </div>
                       </button>
@@ -385,21 +431,22 @@ export default function EnhancedFilePicker({
             已选 {selectedFiles.size} (总 {totalSelected}/{maxFiles}):
           </span>
           <div className="flex-1 flex flex-wrap gap-1 min-w-0 overflow-hidden">
-            {Array.from(selectedFiles.values()).map((f) => (
-              <Tooltip key={f.file_id}>
+            {Array.from(selectedFiles.values()).map((sel) => (
+              <Tooltip key={sel.file.file_id}>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="text-xs gap-1 pr-1 max-w-[200px]">
-                    <span className="truncate">{f.original_name}</span>
+                  <Badge variant="secondary" className="text-xs gap-1 pr-1 max-w-[250px]">
+                    <span className="truncate">{sel.file.original_name}</span>
+                    <span className="text-[10px] text-blue-600 shrink-0">{ROLE_LABELS[sel.role]}</span>
                     <button
                       className="ml-0.5 rounded-full p-0.5 hover:bg-zinc-300/50"
-                      onClick={() => removeSelected(f.file_id)}
+                      onClick={() => removeSelected(sel.file.file_id)}
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </Badge>
                 </TooltipTrigger>
-                {f.original_name.length > 20 && (
-                  <TooltipContent>{f.original_name}</TooltipContent>
+                {sel.file.original_name.length > 20 && (
+                  <TooltipContent>{sel.file.original_name}</TooltipContent>
                 )}
               </Tooltip>
             ))}

@@ -29,7 +29,7 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
-import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
+import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/components/skill-editor/EnhancedFilePicker";
 import { Header } from "@/components/layout/header";
 
 // ─── Constants ────────────────────────────────────────────────────
@@ -178,8 +178,8 @@ function AICreatePageInner() {
     getFeatureFlags().then((f) => setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES)).catch(() => {});
   }, []);
 
-  // Attached files — selected before skill creation
-  const [attachedFiles, setAttachedFiles] = useState<LibraryFile[]>([]);
+  // Attached files — selected before skill creation (with role tags)
+  const [attachedFiles, setAttachedFiles] = useState<SelectedFileWithRole[]>([]);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
 
   // Pending note for AI: file change notification
@@ -247,7 +247,7 @@ function AICreatePageInner() {
       return {
         messages: normalizeStudioMessages(msgs),
         ...(creationToken ? { creation_token: creationToken } : {}),
-        ...(attachedFiles.length > 0 ? { file_ids: attachedFiles.map(f => f.file_id) } : {}),
+        ...(attachedFiles.length > 0 ? { file_ids: attachedFiles.map(f => f.file.file_id) } : {}),
       };
     },
     onFinish: (_message, options) => {
@@ -341,8 +341,8 @@ function AICreatePageInner() {
   // Only depends on attachedFiles and lastConfirmedFileIds (NOT messages)
   // to avoid re-triggering on every assistant reply.
   useEffect(() => {
-    const currentIds = new Set(attachedFiles.map(f => f.file_id));
-    attachedFiles.forEach(f => prevFilesRef.current.set(f.file_id, f));
+    const currentIds = new Set(attachedFiles.map(s => s.file.file_id));
+    attachedFiles.forEach(s => prevFilesRef.current.set(s.file.file_id, s.file));
 
     if (lastConfirmedFileIds === null) {
       // Never confirmed
@@ -351,7 +351,7 @@ function AICreatePageInner() {
         return;
       }
       if (hasAssistantReplyRef.current) {
-        const fileList = attachedFiles.map(f => `${f.original_name} (${f.file_id})`).join(", ");
+        const fileList = attachedFiles.map(s => `${s.file.original_name} (${s.file.file_id}) → ${ROLE_LABELS[s.role]}`).join(", ");
         setPendingNote(`[附件已添加] 当前附件: ${fileList}。请确认文件角色。`);
       }
       return;
@@ -369,8 +369,8 @@ function AICreatePageInner() {
     const addedIds = [...currentIds].filter(id => !lastConfirmedFileIds.has(id));
     const removedIds = [...lastConfirmedFileIds].filter(id => !currentIds.has(id));
     const addedNames = attachedFiles
-      .filter(f => addedIds.includes(f.file_id))
-      .map(f => `${f.original_name} (${f.file_id})`);
+      .filter(s => addedIds.includes(s.file.file_id))
+      .map(s => `${s.file.original_name} (${s.file.file_id}) → ${ROLE_LABELS[s.role]}`);
     const removedNames = removedIds.map(id => {
       const prev = prevFilesRef.current.get(id);
       return prev ? `${prev.original_name} (${id})` : id;
@@ -378,7 +378,7 @@ function AICreatePageInner() {
     const parts: string[] = [];
     if (addedNames.length) parts.push(`新增: ${addedNames.join(", ")}`);
     if (removedNames.length) parts.push(`移除: ${removedNames.join(", ")}`);
-    const currentList = attachedFiles.map(f => `${f.original_name} (${f.file_id})`).join(", ") || "无";
+    const currentList = attachedFiles.map(s => `${s.file.original_name} (${s.file.file_id}) → ${ROLE_LABELS[s.role]}`).join(", ") || "无";
     setPendingNote(
       `[附件已更新] ${parts.join("；")}。当前附件: ${currentList}。请重新确认文件角色。`
     );
@@ -425,14 +425,28 @@ function AICreatePageInner() {
     }
   }, [status, pendingNote]);
 
+  // Build role context string for AI
+  const fileRoleContext = useMemo(() => {
+    if (attachedFiles.length === 0) return "";
+    return attachedFiles
+      .map(s => `- ${s.file.original_name} (${s.file.file_id}) → ${ROLE_LABELS[s.role]}`)
+      .join("\n");
+  }, [attachedFiles]);
+
+  // Track if we've sent the initial role context (first message with files)
+  const initialRoleSentRef = useRef(false);
+  useEffect(() => { initialRoleSentRef.current = false; }, [attachedFiles]);
+
   const submitWithNote = useCallback(async (userText: string) => {
     let content = userText.trim();
     // Prepend note only once — subsequent sends won't include it again.
-    // The banner stays until lastConfirmedFileIds matches current attachments
-    // (handled by the confirm scan + attachment change effects).
     if (pendingNote && !noteSentRef.current) {
       content = content ? `${pendingNote}\n\n${content}` : pendingNote;
       noteSentRef.current = true;
+    } else if (fileRoleContext && !initialRoleSentRef.current && messages.length === 0) {
+      // First message with files: include role context so AI knows file purposes
+      content = `[用户已标注文件角色]\n${fileRoleContext}\n\n${content}`;
+      initialRoleSentRef.current = true;
     }
     if (!content) return;
     setStreamError(null);
@@ -541,23 +555,24 @@ function AICreatePageInner() {
 
         {/* Input */}
         <div className="border-t border-zinc-200 bg-white p-4 space-y-2">
-          {/* Attached files chips */}
+          {/* Attached files chips with role labels */}
           {attachedFiles.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {attachedFiles.map((f) => (
+              {attachedFiles.map((sel) => (
                 <Badge
-                  key={f.file_id}
+                  key={sel.file.file_id}
                   variant="secondary"
                   className="text-xs flex items-center gap-1 pr-1"
                 >
-                  <span className="max-w-[140px] truncate">{f.original_name}</span>
+                  <span className="max-w-[140px] truncate">{sel.file.original_name}</span>
+                  <span className="text-[10px] text-blue-600">{ROLE_LABELS[sel.role]}</span>
                   {!skillId && !isLocked && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       className="ml-0.5 h-4 w-4 p-0 rounded-full hover:bg-zinc-300/50"
-                      onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.file_id !== f.file_id))}
+                      onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.file.file_id !== sel.file.file_id))}
                     >
                       <X className="h-3 w-3" />
                     </Button>
@@ -607,15 +622,15 @@ function AICreatePageInner() {
         <EnhancedFilePicker
           open={filePickerOpen}
           onClose={() => setFilePickerOpen(false)}
-          onConfirm={(files) => {
+          onConfirm={(selections) => {
             setAttachedFiles((prev) => {
-              const existingIds = new Set(prev.map(f => f.file_id));
-              const newFiles = files.filter(f => !existingIds.has(f.file_id));
-              return [...prev, ...newFiles];
+              const existingIds = new Set(prev.map(s => s.file.file_id));
+              const newSelections = selections.filter(s => !existingIds.has(s.file.file_id));
+              return [...prev, ...newSelections];
             });
             setFilePickerOpen(false);
           }}
-          excludeFileIds={new Set(attachedFiles.map(f => f.file_id))}
+          excludeFileIds={new Set(attachedFiles.map(s => s.file.file_id))}
           maxFiles={maxFiles}
         />
       </div>
