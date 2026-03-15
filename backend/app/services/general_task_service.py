@@ -831,6 +831,7 @@ def _call_llm_with_tools(
     model: str = "",
     temperature: float | None = None,
     max_tokens: int | None = None,
+    force_tool: bool = False,
 ) -> dict[str, Any]:
     """Call LLM with optional tools, aligned with _call_llm_raw retry behavior."""
     settings = get_settings()
@@ -855,7 +856,7 @@ def _call_llm_with_tools(
         payload["extra_body"] = {"reasoning_split": True}
     if tools:
         payload["tools"] = tools
-        payload["tool_choice"] = "auto"
+        payload["tool_choice"] = "required" if force_tool else "auto"
 
     attempts = max(1, settings.llm_retry_attempts + 1)
     resp: Optional[httpx.Response] = None
@@ -943,12 +944,15 @@ def _execute_default(
     executors = tool_executors or {}
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
+        # First round: force tool call so LLM doesn't skip data queries
+        force_tool = (_round == 0)
         response = _call_llm_with_tools(
             messages,
             tools,
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
+            force_tool=force_tool,
         )
         tool_calls = response.get("tool_calls") or []
         if not tool_calls:
