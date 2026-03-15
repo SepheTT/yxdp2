@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Header } from '@/components/layout/header';
-import { Main } from '@/components/layout/main';
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 
 const QUICK_LINKS = [
   {
@@ -38,36 +40,48 @@ const QUICK_LINKS = [
 export default function HomePage() {
   return (
     <>
-      <Header breadcrumbs={[{ label: '工作台' }]} />
+      <Header breadcrumbs={[{ label: "工作台" }]} />
       <Main>
-        <div className="stat-grid" style={{ marginBottom: "var(--sp-8)" }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           {QUICK_LINKS.map((item) => (
-            <Link key={item.href} href={item.href} style={{ textDecoration: "none", color: "inherit" }}>
-              <div className="stat-card" style={{ cursor: "pointer" }}>
-                <div className="flex items-center gap-3" style={{ marginBottom: "var(--sp-3)" }}>
-                  <span style={{ fontSize: 28 }}>{item.icon}</span>
-                  <span className="font-semibold" style={{ fontSize: 16, color: "var(--text-primary)" }}>
-                    {item.title}
-                  </span>
-                </div>
-                <p className="text-sm text-secondary">{item.desc}</p>
-              </div>
+            <Link
+              key={item.href}
+              href={item.href}
+              className="no-underline text-inherit"
+            >
+              <Card className="cursor-pointer hover:shadow-md transition-shadow h-full">
+                <CardContent className="pt-5">
+                  <div className="flex items-center gap-3 mb-3">
+                    <span className="text-[28px]">{item.icon}</span>
+                    <span className="font-semibold text-base">
+                      {item.title}
+                    </span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{item.desc}</p>
+                </CardContent>
+              </Card>
             </Link>
           ))}
         </div>
 
-        <div className="card">
-          <div className="card-header">
-            <span className="card-title">快速导航</span>
-          </div>
-          <div className="card-body">
+        <Card>
+          <CardHeader>
+            <CardTitle>快速导航</CardTitle>
+          </CardHeader>
+          <CardContent>
             <div className="flex gap-3 flex-wrap">
-              <Link href="/sandbox" className="btn btn-secondary btn-sm">沙箱测试</Link>
-              <Link href="/releases" className="btn btn-secondary btn-sm">发布中心</Link>
-              <Link href="/audits" className="btn btn-secondary btn-sm">运行审计</Link>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/sandbox">沙箱测试</Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/releases">发布中心</Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/audits">运行审计</Link>
+              </Button>
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </Main>
     </>
   );

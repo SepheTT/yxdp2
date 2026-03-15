@@ -2,26 +2,55 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, Card, Input, Select, Space, Table, Tag, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import {
+  type ReviewType,
+  type RunStatus,
   ReviewListItem,
   ReviewQuery,
   downloadReviewReport,
   listReviews,
   retryReview,
-  reviewTypeLabel
+  reviewTypeLabel,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
 
-const STATUS_COLOR: Record<string, string> = {
-  queued: "default",
-  running: "processing",
-  success: "success",
-  failed: "error",
-  blocked: "warning"
+const STATUS_BADGE: Record<string, string> = {
+  queued: "bg-zinc-100 text-zinc-700",
+  running: "bg-blue-100 text-blue-700",
+  success: "bg-green-100 text-green-700",
+  failed: "bg-red-100 text-red-700",
+  blocked: "bg-amber-100 text-amber-700",
 };
+
+const OUTCOME_BADGE: Record<string, string> = {
+  insufficient_info: "bg-yellow-100 text-yellow-700",
+  blocked: "bg-amber-100 text-amber-700",
+};
+
+const ALL_VALUE = "__all__";
 
 export default function ReviewListPage(): JSX.Element {
   const [items, setItems] = useState<ReviewListItem[]>([]);
@@ -29,7 +58,6 @@ export default function ReviewListPage(): JSX.Element {
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
   const [total, setTotal] = useState(0);
-  const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
     void load();
@@ -42,7 +70,7 @@ export default function ReviewListPage(): JSX.Element {
       setItems(result.items);
       setTotal(result.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载点评列表失败");
+      toast.error(error instanceof Error ? error.message : "加载点评列表失败");
     } finally {
       setLoading(false);
     }
@@ -51,14 +79,17 @@ export default function ReviewListPage(): JSX.Element {
   async function onRetry(runId: string): Promise<void> {
     try {
       const result = await retryReview(runId);
-      messageApi.success(`重跑已创建：${result.run_id}`);
+      toast.success(`重跑已创建：${result.run_id}`);
       await load();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "重跑失败");
+      toast.error(error instanceof Error ? error.message : "重跑失败");
     }
   }
 
-  async function onDownload(runId: string, format: "markdown" | "pdf" | "doctor_markdown"): Promise<void> {
+  async function onDownload(
+    runId: string,
+    format: "markdown" | "pdf" | "doctor_markdown"
+  ): Promise<void> {
     try {
       const blob = await downloadReviewReport(runId, format);
       const url = URL.createObjectURL(blob);
@@ -76,134 +107,248 @@ export default function ReviewListPage(): JSX.Element {
       document.body.removeChild(anchor);
       URL.revokeObjectURL(url);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "导出失败");
+      toast.error(error instanceof Error ? error.message : "导出失败");
     }
   }
 
-  const columns: ColumnsType<ReviewListItem> = [
-    { title: "Run ID", dataIndex: "run_id", key: "run_id", width: 240 },
-    { title: "病例", dataIndex: "case_name", key: "case_name" },
-    { title: "患者ID", dataIndex: "patient_id_masked", key: "patient_id_masked", width: 160 },
-    {
-      title: "点评类型",
-      dataIndex: "review_types",
-      key: "review_types",
-      render: (types: string[]) => (
-        <Space wrap>
-          {types.map((type) => (
-            <Tag key={type}>{reviewTypeLabel(type)}</Tag>
-          ))}
-        </Space>
-      )
-    },
-    {
-      title: "状态",
-      dataIndex: "status",
-      key: "status",
-      width: 120,
-      render: (value: string) => <Tag color={STATUS_COLOR[value] ?? "default"}>{value}</Tag>
-    },
-    {
-      title: "结果",
-      dataIndex: "final_outcome",
-      key: "final_outcome",
-      width: 140,
-      render: (value: string) => {
-        const color = value === "insufficient_info" ? "gold" : value === "blocked" ? "warning" : "blue";
-        return <Tag color={color}>{value}</Tag>;
-      }
-    },
-    { title: "创建时间", dataIndex: "created_at", key: "created_at", width: 240 },
-    {
-      title: "操作",
-      key: "actions",
-      width: 420,
-      render: (_, record) => (
-        <Space wrap>
-          <Link href={`/reviews/${record.run_id}`}>查看详情</Link>
-          <Button size="small" onClick={() => void onDownload(record.run_id, "markdown")}>
-            导出MD
-          </Button>
-          <Button size="small" onClick={() => void onDownload(record.run_id, "doctor_markdown")}>
-            医生版
-          </Button>
-          <Button size="small" onClick={() => void onRetry(record.run_id)}>
-            重跑
-          </Button>
-        </Space>
-      )
-    }
-  ];
-
   return (
     <>
-      <Header breadcrumbs={[{ label: '任务看板' }]} />
+      <Header breadcrumbs={[{ label: "任务看板" }]} />
       <Main>
-      {contextHolder}
-      <Card title="任务看板">
-        <Space wrap style={{ marginBottom: 16 }}>
-          <Select
-            allowClear
-            placeholder="状态"
-            style={{ width: 160 }}
-            options={[
-              { label: "queued", value: "queued" },
-              { label: "running", value: "running" },
-              { label: "success", value: "success" },
-              { label: "failed", value: "failed" },
-              { label: "blocked", value: "blocked" }
-            ]}
-            onChange={(value) => setQuery((prev) => ({ ...prev, status: value ?? "", page: 1 }))}
-          />
-          <Select
-            allowClear
-            placeholder="点评类型"
-            style={{ width: 220 }}
-            options={[
-              { label: "脑卒中", value: "stroke_medication_review" },
-              { label: "肺炎", value: "pneumonia_medication_review" },
-              { label: "PPI", value: "ppi_medication_review" },
-              { label: "抗菌药", value: "antibiotic_medication_review" }
-            ]}
-            onChange={(value) => setQuery((prev) => ({ ...prev, review_type: value ?? "", page: 1 }))}
-          />
-          <Input
-            placeholder="关键词：Run ID/病例/患者ID"
-            style={{ width: 260 }}
-            value={keywordInput}
-            onChange={(event) => setKeywordInput(event.target.value)}
-            onPressEnter={() => setQuery((prev) => ({ ...prev, keyword: keywordInput.trim(), page: 1 }))}
-          />
-          <Input
-            placeholder="开始日期"
-            type="date"
-            style={{ width: 180 }}
-            onChange={(event) => setQuery((prev) => ({ ...prev, date_from: event.target.value || undefined, page: 1 }))}
-          />
-          <Input
-            placeholder="结束日期"
-            type="date"
-            style={{ width: 180 }}
-            onChange={(event) => setQuery((prev) => ({ ...prev, date_to: event.target.value || undefined, page: 1 }))}
-          />
-          <Button onClick={() => setQuery((prev) => ({ ...prev, keyword: keywordInput.trim(), page: 1 }))}>查询</Button>
-        </Space>
+        <Card>
+          <CardHeader>
+            <CardTitle>任务看板</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {/* Filters */}
+            <div className="flex flex-wrap gap-3 mb-4">
+              <Select
+                onValueChange={(v) =>
+                  setQuery((prev) => ({
+                    ...prev,
+                    status: (v === ALL_VALUE ? "" : v) as RunStatus | "",
+                    page: 1,
+                  }))
+                }
+              >
+                <SelectTrigger className="w-[160px]">
+                  <SelectValue placeholder="状态" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>全部</SelectItem>
+                  <SelectItem value="queued">queued</SelectItem>
+                  <SelectItem value="running">running</SelectItem>
+                  <SelectItem value="success">success</SelectItem>
+                  <SelectItem value="failed">failed</SelectItem>
+                  <SelectItem value="blocked">blocked</SelectItem>
+                </SelectContent>
+              </Select>
 
-        <Table<ReviewListItem>
-          rowKey="run_id"
-          dataSource={items}
-          columns={columns}
-          loading={loading}
-          scroll={{ x: 1500 }}
-          pagination={{
-            current: query.page ?? 1,
-            pageSize: query.page_size ?? 10,
-            total,
-            showSizeChanger: true,
-            onChange: (page, pageSize) => setQuery((prev) => ({ ...prev, page, page_size: pageSize }))
-          }}
-        />
-      </Card>
+              <Select
+                onValueChange={(v) =>
+                  setQuery((prev) => ({
+                    ...prev,
+                    review_type: (v === ALL_VALUE ? "" : v) as ReviewType | "",
+                    page: 1,
+                  }))
+                }
+              >
+                <SelectTrigger className="w-[220px]">
+                  <SelectValue placeholder="点评类型" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>全部</SelectItem>
+                  <SelectItem value="stroke_medication_review">脑卒中</SelectItem>
+                  <SelectItem value="pneumonia_medication_review">肺炎</SelectItem>
+                  <SelectItem value="ppi_medication_review">PPI</SelectItem>
+                  <SelectItem value="antibiotic_medication_review">抗菌药</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Input
+                placeholder="关键词：Run ID/病例/患者ID"
+                className="w-[260px]"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter")
+                    setQuery((prev) => ({
+                      ...prev,
+                      keyword: keywordInput.trim(),
+                      page: 1,
+                    }));
+                }}
+              />
+
+              <Input
+                type="date"
+                className="w-[180px]"
+                placeholder="开始日期"
+                onChange={(e) =>
+                  setQuery((prev) => ({
+                    ...prev,
+                    date_from: e.target.value || undefined,
+                    page: 1,
+                  }))
+                }
+              />
+
+              <Input
+                type="date"
+                className="w-[180px]"
+                placeholder="结束日期"
+                onChange={(e) =>
+                  setQuery((prev) => ({
+                    ...prev,
+                    date_to: e.target.value || undefined,
+                    page: 1,
+                  }))
+                }
+              />
+
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setQuery((prev) => ({
+                    ...prev,
+                    keyword: keywordInput.trim(),
+                    page: 1,
+                  }))
+                }
+              >
+                查询
+              </Button>
+            </div>
+
+            {/* Table */}
+            <div className="overflow-x-auto">
+              <Table className="min-w-[1500px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[240px]">Run ID</TableHead>
+                    <TableHead>病例</TableHead>
+                    <TableHead className="w-[160px]">患者ID</TableHead>
+                    <TableHead>点评类型</TableHead>
+                    <TableHead className="w-[120px]">状态</TableHead>
+                    <TableHead className="w-[140px]">结果</TableHead>
+                    <TableHead className="w-[240px]">创建时间</TableHead>
+                    <TableHead className="w-[420px]">操作</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center py-8">
+                        <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
+                      </TableCell>
+                    </TableRow>
+                  ) : items.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={8}
+                        className="text-center py-8 text-muted-foreground"
+                      >
+                        暂无数据
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    items.map((record) => (
+                      <TableRow key={record.run_id}>
+                        <TableCell className="font-mono text-sm">
+                          {record.run_id}
+                        </TableCell>
+                        <TableCell>{record.case_name}</TableCell>
+                        <TableCell>{record.patient_id_masked}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {record.review_types.map((type) => (
+                              <Badge key={type} variant="outline" className="text-xs">
+                                {reviewTypeLabel(type)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="secondary"
+                            className={STATUS_BADGE[record.status] ?? ""}
+                          >
+                            {record.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {record.final_outcome && (
+                            <Badge
+                              variant="secondary"
+                              className={
+                                OUTCOME_BADGE[record.final_outcome] ??
+                                "bg-blue-100 text-blue-700"
+                              }
+                            >
+                              {record.final_outcome}
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {record.created_at}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            <Button variant="link" size="sm" className="h-auto p-0" asChild>
+                              <Link href={`/reviews/${record.run_id}`}>
+                                查看详情
+                              </Link>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void onDownload(record.run_id, "markdown")
+                              }
+                            >
+                              导出MD
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void onDownload(
+                                  record.run_id,
+                                  "doctor_markdown"
+                                )
+                              }
+                            >
+                              医生版
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void onRetry(record.run_id)}
+                            >
+                              重跑
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            <DataTablePagination
+              page={query.page ?? 1}
+              pageSize={query.page_size ?? 10}
+              total={total}
+              onPageChange={(page) =>
+                setQuery((prev) => ({ ...prev, page }))
+              }
+              onPageSizeChange={(size) =>
+                setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))
+              }
+            />
+          </CardContent>
+        </Card>
       </Main>
     </>
   );
