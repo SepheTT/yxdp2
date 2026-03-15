@@ -663,3 +663,163 @@ def delete_file_binding_api(
             raise HTTPException(status_code=403, detail=msg)
         raise HTTPException(status_code=404, detail=msg)
     return ok(result)
+
+
+# ─── Skill Scripts CRUD ─────────────────────────────────────────────
+
+_ALLOWED_SCRIPT_EXTENSIONS = {".py", ".sh", ".js", ".mjs"}
+_MAX_SCRIPT_SIZE = 1 * 1024 * 1024  # 1MB per script
+_MAX_SCRIPTS_PER_SKILL = 20
+
+
+def _secure_script_filename(name: str) -> str:
+    """Sanitize script filename: keep only alphanum, dash, underscore, dot."""
+    name = name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    name = re.sub(r"[^\w.\-]", "_", name)
+    if not name or name.startswith("."):
+        raise ValueError("INVALID_FILENAME")
+    return name
+
+
+def _resolve_bundle_dir(conn, skill_id: str):
+    """Resolve bundle directory for a skill's latest published version."""
+    from pathlib import Path
+    from app.core.config import get_settings
+    from app.core.database import fetch_one, execute as db_execute
+
+    version = fetch_one(
+        conn,
+        "SELECT skill_version_id, bundle_root_path FROM skill_versions "
+        "WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="NO_PUBLISHED_VERSION")
+
+    vid = version["skill_version_id"]
+    settings = get_settings()
+    bundle_root = version.get("bundle_root_path")
+
+    if not bundle_root:
+        bundle_root = str(settings.storage_root / "bundles" / skill_id / vid)
+        db_execute(
+            conn,
+            "UPDATE skill_versions SET bundle_root_path = %s, bundle_status = 'ready' "
+            "WHERE skill_version_id = %s",
+            (bundle_root, vid),
+        )
+
+    scripts_dir = Path(bundle_root) / "scripts"
+    return vid, bundle_root, scripts_dir
+
+
+@router.get("/skills/{skill_id}/scripts")
+def list_skill_scripts(
+    skill_id: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    """List script files for a skill's latest published version."""
+    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+
+    if not scripts_dir.is_dir():
+        return ok({"scripts": [], "total": 0})
+
+    scripts = []
+    for f in sorted(scripts_dir.iterdir()):
+        if f.is_file() and f.suffix in _ALLOWED_SCRIPT_EXTENSIONS:
+            scripts.append({
+                "filename": f.name,
+                "size_bytes": f.stat().st_size,
+                "extension": f.suffix,
+            })
+
+    return ok({"scripts": scripts, "total": len(scripts)})
+
+
+@router.post("/skills/{skill_id}/scripts")
+def upload_skill_script(
+    skill_id: str,
+    file: UploadFile = File(...),
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    """Upload a script file to a skill's bundle."""
+    from app.core.database import execute as db_execute
+
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="filename is required")
+
+    filename = _secure_script_filename(file.filename)
+    ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in _ALLOWED_SCRIPT_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的文件类型 {ext}，仅允许 {', '.join(sorted(_ALLOWED_SCRIPT_EXTENSIONS))}",
+        )
+
+    content = file.file.read()
+    if len(content) > _MAX_SCRIPT_SIZE:
+        raise HTTPException(status_code=400, detail=f"脚本文件不能超过 {_MAX_SCRIPT_SIZE // 1024}KB")
+
+    vid, bundle_root, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+
+    existing = sum(1 for f in scripts_dir.iterdir() if f.is_file() and f.suffix in _ALLOWED_SCRIPT_EXTENSIONS)
+    if existing >= _MAX_SCRIPTS_PER_SKILL:
+        raise HTTPException(status_code=400, detail=f"每个技能最多 {_MAX_SCRIPTS_PER_SKILL} 个脚本")
+
+    dest = scripts_dir / filename
+    dest.write_bytes(content)
+
+    db_execute(
+        conn,
+        "UPDATE skill_versions SET bundle_root_path = %s, bundle_status = 'ready' "
+        "WHERE skill_version_id = %s AND (bundle_root_path IS NULL OR bundle_root_path = '')",
+        (bundle_root, vid),
+    )
+    conn.commit()
+
+    return ok({"filename": filename, "size_bytes": len(content), "message": f"脚本 {filename} 已上传"})
+
+
+@router.delete("/skills/{skill_id}/scripts/{filename}")
+def delete_skill_script(
+    skill_id: str,
+    filename: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    """Delete a script file from a skill's bundle."""
+    filename = _secure_script_filename(filename)
+    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+
+    target = scripts_dir / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"脚本不存在: {filename}")
+
+    target.unlink()
+    return ok({"filename": filename, "message": f"脚本 {filename} 已删除"})
+
+
+@router.get("/skills/{skill_id}/scripts/{filename}/content")
+def read_skill_script(
+    skill_id: str,
+    filename: str,
+    conn=Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
+    """Read the content of a script file."""
+    filename = _secure_script_filename(filename)
+    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+
+    target = scripts_dir / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"脚本不存在: {filename}")
+
+    try:
+        content = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="脚本文件不是有效的文本文件")
+
+    return ok({"filename": filename, "content": content, "size_bytes": target.stat().st_size})
