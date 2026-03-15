@@ -880,6 +880,105 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
 
         executors["read_reference_file"] = _exec_read_ref
 
+    # ── run_script: execute pre-uploaded scripts in the skill's bundle ──
+    from app.core.database import fetch_one as _fetch_one_db
+    version_row = _fetch_one_db(
+        conn,
+        "SELECT bundle_root_path FROM skill_versions "
+        "WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    bundle_root = (version_row or {}).get("bundle_root_path")
+    if bundle_root:
+        from pathlib import Path as _Path
+        scripts_dir = _Path(bundle_root) / "scripts"
+        from app.core.config import normalize_stored_path as _norm
+        scripts_dir = _Path(_norm(str(scripts_dir)))
+        if scripts_dir.is_dir():
+            available_scripts = [
+                f.name for f in sorted(scripts_dir.iterdir())
+                if f.is_file() and f.suffix in {".py", ".sh", ".js", ".mjs"}
+            ]
+            if available_scripts:
+                script_list = ", ".join(available_scripts)
+                tools.append(
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "run_script",
+                            "description": (
+                                "执行技能预置的脚本。脚本在受限环境中运行，可接收参数。\n"
+                                f"可用脚本：{script_list}"
+                            ),
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "script_name": {
+                                        "type": "string",
+                                        "description": f"脚本文件名，可选值：{script_list}",
+                                    },
+                                    "args": {
+                                        "type": "string",
+                                        "description": "传给脚本的命令行参数（可选）",
+                                    },
+                                    "stdin": {
+                                        "type": "string",
+                                        "description": "传给脚本的标准输入内容（可选）",
+                                    },
+                                },
+                                "required": ["script_name"],
+                            },
+                        },
+                    }
+                )
+
+                def _exec_run_script(args: dict, *, _run_id: str | None = None) -> str:
+                    import subprocess
+                    script_name = str(args.get("script_name", "")).strip()
+                    if script_name not in available_scripts:
+                        return _json.dumps(
+                            {"error": f"脚本不存在: {script_name}，可用: {script_list}"},
+                            ensure_ascii=False,
+                        )
+                    script_path = scripts_dir / script_name
+                    # Determine interpreter
+                    suffix = script_path.suffix
+                    if suffix == ".py":
+                        cmd = ["python3", str(script_path)]
+                    elif suffix == ".sh":
+                        cmd = ["bash", str(script_path)]
+                    elif suffix in {".js", ".mjs"}:
+                        cmd = ["node", str(script_path)]
+                    else:
+                        return _json.dumps({"error": f"不支持的脚本类型: {suffix}"}, ensure_ascii=False)
+
+                    cli_args = str(args.get("args", "")).strip()
+                    if cli_args:
+                        cmd.extend(cli_args.split())
+
+                    stdin_data = args.get("stdin")
+                    try:
+                        result = subprocess.run(
+                            cmd,
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                            input=stdin_data,
+                            cwd=str(scripts_dir),
+                        )
+                        output = {
+                            "stdout": result.stdout[:8000] if result.stdout else "",
+                            "stderr": result.stderr[:2000] if result.stderr else "",
+                            "returncode": result.returncode,
+                        }
+                        return _json.dumps(output, ensure_ascii=False)
+                    except subprocess.TimeoutExpired:
+                        return _json.dumps({"error": "脚本执行超时（30秒）"}, ensure_ascii=False)
+                    except Exception as exc:
+                        return _json.dumps({"error": f"脚本执行失败: {exc}"}, ensure_ascii=False)
+
+                executors["run_script"] = _exec_run_script
+
     return tools, executors
 
 

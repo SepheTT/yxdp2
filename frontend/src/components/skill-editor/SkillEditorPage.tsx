@@ -25,6 +25,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import ScriptPanel from "./ScriptPanel";
 import { Loader2 } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -261,6 +262,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 {isGeneralFlexible && (
                   <TabsTrigger value="runtime">运行时</TabsTrigger>
                 )}
+                {isGeneralFlexible && (
+                  <TabsTrigger value="scripts">脚本</TabsTrigger>
+                )}
                 {isMedicalStrict && (
                   <TabsTrigger value="rules">规则</TabsTrigger>
                 )}
@@ -489,6 +493,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   showToast={showToast}
                 />
               </TabsContent>
+
+              {/* Scripts Tab */}
+              {isGeneralFlexible && (
+                <TabsContent value="scripts" className="mt-4">
+                  <ScriptPanel skillId={skillId} />
+                </TabsContent>
+              )}
             </Tabs>
           </div>
         </div>

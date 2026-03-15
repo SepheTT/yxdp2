@@ -26,6 +26,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import ScriptPanel from "./ScriptPanel";
 import { Loader2, Save, Upload, ExternalLink } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -367,6 +368,9 @@ export default function InlineSkillEditor({
               {isGeneralFlexible && (
                 <TabsTrigger value="runtime" className="text-xs">运行时</TabsTrigger>
               )}
+              {isGeneralFlexible && (
+                <TabsTrigger value="scripts" className="text-xs">脚本</TabsTrigger>
+              )}
               <TabsTrigger value="test" className="text-xs">测试</TabsTrigger>
             </TabsList>
 
@@ -534,6 +538,13 @@ export default function InlineSkillEditor({
                     />
                   </CardContent>
                 </Card>
+              </TabsContent>
+            )}
+
+            {/* Scripts Tab */}
+            {isGeneralFlexible && (
+              <TabsContent value="scripts" className="mt-3">
+                <ScriptPanel skillId={skillId} />
               </TabsContent>
             )}
 

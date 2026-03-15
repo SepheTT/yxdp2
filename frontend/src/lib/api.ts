@@ -2064,6 +2064,50 @@ export async function deleteFileBinding(
   });
 }
 
+// ─── Skill Scripts ──────────────────────────────────────────────────
+
+export type SkillScript = {
+  filename: string;
+  size_bytes: number;
+  extension: string;
+};
+
+export async function listSkillScripts(
+  skillId: string
+): Promise<{ scripts: SkillScript[]; total: number }> {
+  return requestJson(`/library/skills/${skillId}/scripts`, {
+    headers: libraryHeaders(),
+  });
+}
+
+export async function uploadSkillScript(
+  skillId: string,
+  file: File
+): Promise<{ filename: string; size_bytes: number; message: string }> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return requestFormData(`/library/skills/${skillId}/scripts`, formData, libraryHeaders());
+}
+
+export async function readSkillScript(
+  skillId: string,
+  filename: string
+): Promise<{ filename: string; content: string; size_bytes: number }> {
+  return requestJson(`/library/skills/${skillId}/scripts/${encodeURIComponent(filename)}/content`, {
+    headers: libraryHeaders(),
+  });
+}
+
+export async function deleteSkillScript(
+  skillId: string,
+  filename: string
+): Promise<{ filename: string; message: string }> {
+  return requestJson(`/library/skills/${skillId}/scripts/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+    headers: libraryHeaders(),
+  });
+}
+
 // ─── Skill Eval Types ────────────────────────────────────────────────
 
 export type EvalAssertion = {
