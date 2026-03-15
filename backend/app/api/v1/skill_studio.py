@@ -166,6 +166,8 @@ _STUDIO_SYSTEM_PROMPT = (
     "  - **不要在 prompt 里硬编码数据表名**，运行时工具描述会自动包含实际表名（格式如 sdt_xxx）和列信息\n"
     "  - 只需描述表间关联关系（如「处室表.id = 联系人.business_id」）和查询规则\n"
     "  - 告诉模型「从 query_data_table 工具描述中获取实际表名」\n"
+    "  - 明确要求「必须用 JOIN 一次查出所有需要的信息，不要分多次单表查询」\n"
+    "  - 提供一个多表 JOIN 的 SQL 模板作为参考\n"
     "  - 不要写沙箱路径（/input/）或 duckdb/pandas 相关内容\n"
     "- **deep_agent 模式 prompt 写作规则**：\n"
     "  - 描述沙箱环境（/input/ /work/ /output/）\n"
