@@ -1,0 +1,470 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, Search, Upload, X } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { listLibraryFiles } from "@/lib/api";
+import type { LibraryFile } from "@/lib/api";
+import FolderNav from "./FolderNav";
+
+type EnhancedFilePickerProps = {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (files: LibraryFile[]) => void;
+  /** Already attached file IDs — shown as disabled, counted toward limit */
+  excludeFileIds?: Set<string>;
+  /** Max total files (including exclude), default 8 */
+  maxFiles?: number;
+};
+
+const DEFAULT_MAX_FILES = 8;
+const PAGE_SIZE = 20;
+const POLL_INTERVAL_MS = 5000; // refresh file list every 5s when pending files exist
+
+export default function EnhancedFilePicker({
+  open,
+  onClose,
+  onConfirm,
+  excludeFileIds = new Set(),
+  maxFiles = DEFAULT_MAX_FILES,
+}: EnhancedFilePickerProps) {
+  // ── Selection state (persists across pages/folders) ──
+  const [selectedFiles, setSelectedFiles] = useState<Map<string, LibraryFile>>(new Map());
+
+  // ── Navigation state ──
+  const [scope, setScope] = useState<string | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [page, setPage] = useState(1);
+  const [folderRefreshKey, setFolderRefreshKey] = useState(0);
+  const [listRefreshKey, setListRefreshKey] = useState(0);
+
+  // ── File list state ──
+  const [files, setFiles] = useState<LibraryFile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // ── Upload dialog ──
+  const [uploadOpen, setUploadOpen] = useState(false);
+
+  // ── Keyboard navigation ──
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const totalSelected = excludeFileIds.size + selectedFiles.size;
+  const atLimit = totalSelected >= maxFiles;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  // ── Reset on open ──
+  useEffect(() => {
+    if (open) {
+      setSelectedFiles(new Map());
+      setScope(null);
+      setFolderId(null);
+      setSearchText("");
+      setSearchInput("");
+      setPage(1);
+    }
+  }, [open]);
+
+  // ── Load files ──
+  const loadFiles = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await listLibraryFiles({
+        scope: scope as "system" | "user" | undefined,
+        folder_id: folderId ?? undefined,
+        q: searchText || undefined,
+        lifecycle_status: "active",
+        page,
+        page_size: PAGE_SIZE,
+      });
+      setFiles(res.items);
+      setTotal(res.total);
+    } catch (err) {
+      setFiles([]);
+      setTotal(0);
+      setLoadError(err instanceof Error ? err.message : "加载文件列表失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [scope, folderId, searchText, page, listRefreshKey]);
+
+  useEffect(() => {
+    if (open) void loadFiles();
+  }, [open, loadFiles]);
+
+  // ── Poll when pending files exist ──
+  useEffect(() => {
+    if (!open) return;
+    const hasPending = files.some(
+      (f) => !f.is_searchable && (f.index_status === "pending" || f.index_status === "running")
+    );
+    if (!hasPending) return;
+    const timer = setInterval(() => void loadFiles(), POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [open, files, loadFiles]);
+
+  // ── Reset focused index on file list change ──
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [files]);
+
+  // ── Handlers ──
+  function handleFolderSelect(newFolderId: string | null, newScope: string | null) {
+    setFolderId(newFolderId);
+    setScope(newScope);
+    setSearchText("");
+    setSearchInput("");
+    setPage(1);
+  }
+
+  function handleSearch() {
+    setPage(1);
+    setSearchText(searchInput);
+  }
+
+  function toggleFile(file: LibraryFile) {
+    setSelectedFiles((prev) => {
+      const next = new Map(prev);
+      if (next.has(file.file_id)) {
+        next.delete(file.file_id);
+      } else if (excludeFileIds.size + next.size < maxFiles) {
+        next.set(file.file_id, file);
+      }
+      return next;
+    });
+  }
+
+  function removeSelected(fileId: string) {
+    setSelectedFiles((prev) => {
+      const next = new Map(prev);
+      next.delete(fileId);
+      return next;
+    });
+  }
+
+  function handleConfirm() {
+    onConfirm(Array.from(selectedFiles.values()));
+  }
+
+  function handleUploadComplete() {
+    // Don't close the upload dialog — let the user review results
+    // (skipped/failed files) and close manually.
+    setPage(1);
+    setSearchText("");
+    setSearchInput("");
+    setFolderRefreshKey((k) => k + 1);
+    setListRefreshKey((k) => k + 1);  // force file list reload even if page/search unchanged
+  }
+
+  // ── Index status badge ──
+  function renderStatus(file: LibraryFile) {
+    if (file.is_searchable) {
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-green-50 text-green-700 border-green-200">已索引</Badge>;
+    }
+    if (file.index_status === "pending" || file.index_status === "running") {
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-700 border-amber-200">处理中</Badge>;
+    }
+    if (file.index_status === "failed") {
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-red-50 text-red-700 border-red-200">索引失败</Badge>;
+    }
+    return null;
+  }
+
+  // ── Keyboard navigation for file list ──
+  const handleListKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (files.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setFocusedIndex((prev) => Math.min(prev + 1, files.length - 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setFocusedIndex((prev) => Math.max(prev - 1, 0));
+      } else if (e.key === " " && focusedIndex >= 0) {
+        e.preventDefault();
+        const file = files[focusedIndex];
+        if (file && !excludeFileIds.has(file.file_id)) {
+          toggleFile(file);
+        }
+      }
+    },
+    [files, focusedIndex, excludeFileIds, toggleFile]
+  );
+
+  // Scroll focused item into view
+  useEffect(() => {
+    if (focusedIndex < 0 || !listRef.current) return;
+    const items = listRef.current.querySelectorAll("[data-file-row]");
+    items[focusedIndex]?.scrollIntoView({ block: "nearest" });
+  }, [focusedIndex]);
+
+  // ── Upload target ──
+  const uploadScope = useMemo(() => {
+    if (scope === "system" || scope === "user") return scope as "system" | "user";
+    return "user";
+  }, [scope]);
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col p-0 gap-0">
+        {/* Header */}
+        <DialogHeader className="px-4 py-3 border-b border-zinc-200 shrink-0">
+          <DialogTitle className="flex items-center justify-between">
+            <span>选择资料文件</span>
+            <Badge variant="outline" className="text-xs font-normal">
+              {totalSelected}/{maxFiles}
+            </Badge>
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Body: sidebar + main */}
+        <div className="flex flex-1 min-h-0">
+          {/* Left: folder nav */}
+          <div className="w-[180px] shrink-0 border-r border-zinc-200 overflow-y-auto py-1">
+            <FolderNav
+              onSelect={handleFolderSelect}
+              selectedFolderId={folderId}
+              selectedScope={scope}
+              refreshKey={folderRefreshKey}
+            />
+          </div>
+
+          {/* Right: file list */}
+          <div className="flex-1 flex flex-col min-w-0">
+            {/* Toolbar */}
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-100">
+              <div className="relative flex-1">
+                <Search className="absolute left-2.5 top-2 h-4 w-4 text-zinc-400" />
+                <input
+                  className="w-full rounded-md border border-zinc-200 pl-8 pr-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                  placeholder="搜索文件名..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                />
+              </div>
+              <Button size="sm" variant="outline" onClick={handleSearch}>
+                搜索
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={atLimit}
+                onClick={() => setUploadOpen(true)}
+              >
+                <Upload className="h-3.5 w-3.5 mr-1" />
+                上传
+              </Button>
+            </div>
+
+            {/* File list */}
+            <div
+              ref={listRef}
+              className="flex-1 overflow-y-auto focus:outline-none"
+              tabIndex={0}
+              onKeyDown={handleListKeyDown}
+            >
+              {loading ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
+                </div>
+              ) : loadError ? (
+                <div className="text-center py-12 space-y-2">
+                  <p className="text-sm text-red-500">{loadError}</p>
+                  <Button size="sm" variant="outline" onClick={() => void loadFiles()}>
+                    重试
+                  </Button>
+                </div>
+              ) : files.length === 0 ? (
+                <p className="text-center text-sm text-zinc-400 py-12">
+                  {searchText ? "未找到匹配文件" : "暂无可用文件"}
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-50">
+                  {files.map((file, idx) => {
+                    const isExcluded = excludeFileIds.has(file.file_id);
+                    const isSelected = selectedFiles.has(file.file_id);
+                    const canSelect = !isExcluded && (isSelected || !atLimit);
+                    const isFocused = idx === focusedIndex;
+                    const notReady = !file.is_searchable;
+
+                    return (
+                      <div key={file.file_id} data-file-row>
+                      <button
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left transition-colors ${
+                          isExcluded
+                            ? "opacity-40 cursor-not-allowed"
+                            : isSelected
+                              ? "bg-blue-50/50"
+                              : canSelect
+                                ? "hover:bg-zinc-50 cursor-pointer"
+                                : "opacity-50 cursor-not-allowed"
+                        } ${isFocused ? "ring-1 ring-inset ring-blue-400" : ""}`}
+                        disabled={!canSelect}
+                        onClick={() => toggleFile(file)}
+                      >
+                        {/* Checkbox */}
+                        <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? "bg-blue-600 border-blue-600 text-white"
+                            : "border-zinc-300"
+                        }`}>
+                          {isSelected && <span className="text-[10px]">✓</span>}
+                        </span>
+
+                        {/* File name with tooltip for truncated names */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="truncate flex-1 font-medium">{file.original_name}</span>
+                          </TooltipTrigger>
+                          {file.original_name.length > 30 && (
+                            <TooltipContent side="top" className="max-w-xs">
+                              {file.original_name}
+                            </TooltipContent>
+                          )}
+                        </Tooltip>
+
+                        {/* Badges */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {file.visibility_scope === "system" ? (
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">系统</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0">个人</Badge>
+                          )}
+                          {renderStatus(file)}
+                          {isExcluded && (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-green-600 border-green-300">已附加</Badge>
+                          )}
+                        </div>
+                      </button>
+                      {notReady && isSelected && (
+                        <p className="text-[11px] text-amber-600 px-3 pb-1 -mt-1">
+                          文件尚未完成索引，作为参考依据时可能无法检索
+                        </p>
+                      )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between px-3 py-1.5 border-t border-zinc-100 text-xs text-zinc-500">
+                <span>共 {total} 个文件，第 {page}/{totalPages} 页</span>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                    上一页
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                    下一页
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer: selection summary */}
+        <div className="px-4 py-2.5 border-t border-zinc-200 flex items-center gap-2 shrink-0 bg-zinc-50/50">
+          <span className="text-xs text-zinc-500 shrink-0">
+            已选 {selectedFiles.size} (总 {totalSelected}/{maxFiles}):
+          </span>
+          <div className="flex-1 flex flex-wrap gap-1 min-w-0 overflow-hidden">
+            {Array.from(selectedFiles.values()).map((f) => (
+              <Tooltip key={f.file_id}>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary" className="text-xs gap-1 pr-1 max-w-[200px]">
+                    <span className="truncate">{f.original_name}</span>
+                    <button
+                      className="ml-0.5 rounded-full p-0.5 hover:bg-zinc-300/50"
+                      onClick={() => removeSelected(f.file_id)}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                </TooltipTrigger>
+                {f.original_name.length > 20 && (
+                  <TooltipContent>{f.original_name}</TooltipContent>
+                )}
+              </Tooltip>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            disabled={selectedFiles.size === 0}
+            onClick={handleConfirm}
+          >
+            确认附加
+          </Button>
+        </div>
+
+        {/* Upload dialog (nested) */}
+        {uploadOpen && (
+          <UploadDialogWrapper
+            open={uploadOpen}
+            onClose={() => setUploadOpen(false)}
+            onComplete={handleUploadComplete}
+            targetScope={uploadScope}
+            targetFolderId={folderId}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Lazy-load UploadDialog to avoid circular dependency with antd
+function UploadDialogWrapper({
+  open,
+  onClose,
+  onComplete,
+  targetScope,
+  targetFolderId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onComplete: () => void;
+  targetScope: "system" | "user";
+  targetFolderId: string | null;
+}) {
+  const [UploadDialog, setUploadDialog] = useState<React.ComponentType<{
+    open: boolean;
+    onClose: () => void;
+    onUploadComplete: () => void;
+    targetScope: "system" | "user";
+    targetFolderId: string | null;
+  }> | null>(null);
+
+  useEffect(() => {
+    import("@/components/library/UploadDialog").then((mod) => {
+      setUploadDialog(() => mod.default);
+    });
+  }, []);
+
+  if (!UploadDialog) return null;
+
+  return (
+    <UploadDialog
+      open={open}
+      onClose={onClose}
+      onUploadComplete={onComplete}
+      targetScope={targetScope}
+      targetFolderId={targetFolderId}
+    />
+  );
+}

@@ -21,6 +21,7 @@ import {
   STUDIO_AI_CREATE_API,
   getUserId,
   getAuthToken,
+  getFeatureFlags,
 } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
@@ -28,8 +29,13 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
-import FileBindingPicker from "@/components/skill-editor/FileBindingPicker";
+import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
 import { Header } from "@/components/layout/header";
+
+// ─── Constants ────────────────────────────────────────────────────
+
+/** Fallback if /features hasn't loaded yet. Must match backend default. */
+const DEFAULT_MAX_FILES = 8;
 
 // ─── Session Storage helpers ───────────────────────────────────────
 
@@ -166,9 +172,20 @@ function AICreatePageInner() {
   const [editorRefreshTrigger, setEditorRefreshTrigger] = useState(0);
   const processedToolCallIdsRef = useRef<Set<string>>(new Set());
 
+  // Max files from backend config
+  const [maxFiles, setMaxFiles] = useState(DEFAULT_MAX_FILES);
+  useEffect(() => {
+    getFeatureFlags().then((f) => setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES)).catch(() => {});
+  }, []);
+
   // Attached files — selected before skill creation
   const [attachedFiles, setAttachedFiles] = useState<LibraryFile[]>([]);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+
+  // Pending note for AI: file change notification
+  const [pendingNote, setPendingNote] = useState<string | null>(null);
+  const [lastConfirmedFileIds, setLastConfirmedFileIds] = useState<Set<string> | null>(null);
+  const prevFilesRef = useRef<Map<string, LibraryFile>>(new Map());
 
   // Artifact panel — used only before skill creation (after that, editor replaces it)
   const { artifactData, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
@@ -214,6 +231,7 @@ function AICreatePageInner() {
     setInput,
     data,
     handleSubmit,
+    append,
     status,
     reload,
     error,
@@ -285,6 +303,87 @@ function AICreatePageInner() {
     }
   }, [messages, updateSkillSession]);
 
+  // ─── Scan for confirm_requirements complete → update confirmed snapshot ──
+  useEffect(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg.role !== "assistant" || !msg.parts) continue;
+      for (let j = msg.parts.length - 1; j >= 0; j--) {
+        const part = msg.parts[j];
+        if (part.type !== "tool-invocation" || !("toolInvocation" in part)) continue;
+        const inv = part.toolInvocation;
+        if (inv.toolName !== "confirm_requirements" || inv.state !== "result") continue;
+        try {
+          const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
+          if (result?.status === "complete") {
+            const roles = result?.confirmed_args?.file_roles;
+            const ids = Array.isArray(roles)
+              ? new Set<string>((roles as Array<{ file_id: string }>).map(f => f.file_id))
+              : new Set<string>();  // no file_roles = confirmed with zero files
+            setLastConfirmedFileIds(ids);
+            setPendingNote(null);
+            return;
+          }
+        } catch { /* ignore */ }
+      }
+    }
+  }, [messages]);
+
+  // Track whether the conversation has any assistant reply (for first-time note)
+  const hasAssistantReplyRef = useRef(false);
+  useEffect(() => {
+    if (messages.some(m => m.role === "assistant")) {
+      hasAssistantReplyRef.current = true;
+    }
+  }, [messages]);
+
+  // ─── Attachment change → generate pending note ──
+  // Only depends on attachedFiles and lastConfirmedFileIds (NOT messages)
+  // to avoid re-triggering on every assistant reply.
+  useEffect(() => {
+    const currentIds = new Set(attachedFiles.map(f => f.file_id));
+    attachedFiles.forEach(f => prevFilesRef.current.set(f.file_id, f));
+
+    if (lastConfirmedFileIds === null) {
+      // Never confirmed
+      if (currentIds.size === 0) {
+        setPendingNote(null);
+        return;
+      }
+      if (hasAssistantReplyRef.current) {
+        const fileList = attachedFiles.map(f => `${f.original_name} (${f.file_id})`).join(", ");
+        setPendingNote(`[附件已添加] 当前附件: ${fileList}。请确认文件角色。`);
+      }
+      return;
+    }
+
+    // Has confirmed → compare
+    const eq = currentIds.size === lastConfirmedFileIds.size &&
+      [...currentIds].every(id => lastConfirmedFileIds.has(id));
+    if (eq) {
+      setPendingNote(null);
+      return;
+    }
+
+    // Mismatch → generate "re-confirm" note
+    const addedIds = [...currentIds].filter(id => !lastConfirmedFileIds.has(id));
+    const removedIds = [...lastConfirmedFileIds].filter(id => !currentIds.has(id));
+    const addedNames = attachedFiles
+      .filter(f => addedIds.includes(f.file_id))
+      .map(f => `${f.original_name} (${f.file_id})`);
+    const removedNames = removedIds.map(id => {
+      const prev = prevFilesRef.current.get(id);
+      return prev ? `${prev.original_name} (${id})` : id;
+    });
+    const parts: string[] = [];
+    if (addedNames.length) parts.push(`新增: ${addedNames.join(", ")}`);
+    if (removedNames.length) parts.push(`移除: ${removedNames.join(", ")}`);
+    const currentList = attachedFiles.map(f => `${f.original_name} (${f.file_id})`).join(", ") || "无";
+    setPendingNote(
+      `[附件已更新] ${parts.join("；")}。当前附件: ${currentList}。请重新确认文件角色。`
+    );
+  }, [attachedFiles, lastConfirmedFileIds]);
+
   // Check data parts for error events
   const dataLen = data?.length ?? 0;
   useEffect(() => {
@@ -307,24 +406,66 @@ function AICreatePageInner() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  const isLocked = status === "submitted" || status === "streaming";
+
+  // Track whether the current pendingNote has already been sent,
+  // so we don't prepend it to every subsequent message.
+  const noteSentRef = useRef(false);
+
+  // Reset noteSentRef when pendingNote changes (new attachment diff)
+  useEffect(() => {
+    noteSentRef.current = false;
+  }, [pendingNote]);
+
+  // useChat keeps the optimistic user message on request errors, so append()
+  // does not throw here. Reset the note marker to allow an explicit retry.
+  useEffect(() => {
+    if (status === "error" && pendingNote) {
+      noteSentRef.current = false;
+    }
+  }, [status, pendingNote]);
+
+  const submitWithNote = useCallback(async (userText: string) => {
+    let content = userText.trim();
+    // Prepend note only once — subsequent sends won't include it again.
+    // The banner stays until lastConfirmedFileIds matches current attachments
+    // (handled by the confirm scan + attachment change effects).
+    if (pendingNote && !noteSentRef.current) {
+      content = content ? `${pendingNote}\n\n${content}` : pendingNote;
+      noteSentRef.current = true;
+    }
+    if (!content) return;
+    setStreamError(null);
+    setInput("");
+    try {
+      await append({ role: "user", content });
+    } catch {
+      // network error — allow re-sending the note
+      noteSentRef.current = false;
+    }
+  }, [pendingNote, append, setInput]);
+
+  // Note-only send is allowed only if note hasn't been sent yet.
+  // After note is sent, user needs to type something to send again.
+  const hasUnsent = !!pendingNote && !noteSentRef.current;
+  const canSubmit = (input.trim().length > 0 || hasUnsent) && !isLocked;
+
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
-      setStreamError(null);
-      handleSubmit(e);
+      e.preventDefault();
+      void submitWithNote(input);
     },
-    [handleSubmit]
+    [submitWithNote, input]
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && canSubmit) {
         e.preventDefault();
-        if (input.trim()) {
-          wrappedHandleSubmit(e as unknown as React.FormEvent);
-        }
+        void submitWithNote(input);
       }
     },
-    [wrappedHandleSubmit, input]
+    [submitWithNote, input, canSubmit]
   );
 
   const hasEditor = !!skillId;
@@ -391,6 +532,13 @@ function AICreatePageInner() {
           </div>
         )}
 
+        {/* Pending note banner */}
+        {pendingNote && (
+          <div className="px-4 py-1.5 bg-amber-50 border-t border-amber-200 text-xs text-amber-700">
+            附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
+          </div>
+        )}
+
         {/* Input */}
         <div className="border-t border-zinc-200 bg-white p-4 space-y-2">
           {/* Attached files chips */}
@@ -403,7 +551,7 @@ function AICreatePageInner() {
                   className="text-xs flex items-center gap-1 pr-1"
                 >
                   <span className="max-w-[140px] truncate">{f.original_name}</span>
-                  {!skillId && (
+                  {!skillId && !isLocked && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -420,13 +568,14 @@ function AICreatePageInner() {
           )}
 
           <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
-            {/* Attach files button — hidden after skill creation (files already bound) */}
+            {/* Attach files button — hidden after skill creation, disabled during streaming */}
             {!skillId && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={() => setFilePickerOpen(true)}
+                disabled={isLocked || attachedFiles.length >= maxFiles}
                 className="h-[44px] w-[44px] shrink-0 text-zinc-400 hover:text-zinc-600"
                 title="附加数据文件"
               >
@@ -445,9 +594,8 @@ function AICreatePageInner() {
             />
             <Button
               type="submit"
-              variant="outline"
               size="icon"
-              disabled={(status === "submitted" || status === "streaming") || !input.trim()}
+              disabled={!canSubmit}
               className="h-[44px] w-[44px] shrink-0"
             >
               <Send className="h-4 w-4" />
@@ -455,17 +603,20 @@ function AICreatePageInner() {
           </form>
         </div>
 
-        {/* File picker dialog */}
-        <FileBindingPicker
+        {/* Enhanced file picker dialog */}
+        <EnhancedFilePicker
           open={filePickerOpen}
           onClose={() => setFilePickerOpen(false)}
-          onSelect={(file) => {
+          onConfirm={(files) => {
             setAttachedFiles((prev) => {
-              if (prev.some((f) => f.file_id === file.file_id)) return prev;
-              return [...prev, file];
+              const existingIds = new Set(prev.map(f => f.file_id));
+              const newFiles = files.filter(f => !existingIds.has(f.file_id));
+              return [...prev, ...newFiles];
             });
+            setFilePickerOpen(false);
           }}
-          boundFileIds={new Set(attachedFiles.map((f) => f.file_id))}
+          excludeFileIds={new Set(attachedFiles.map(f => f.file_id))}
+          maxFiles={maxFiles}
         />
       </div>
 
@@ -762,7 +913,6 @@ function ToolResultCard({
             </div>
           ) : (
             <Button
-              variant="outline"
               size="sm"
               className="h-7 text-xs mt-1"
               onClick={() => window.open(

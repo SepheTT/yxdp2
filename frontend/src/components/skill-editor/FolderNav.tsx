@@ -1,0 +1,156 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, ChevronDown, Folder, FolderOpen, Loader2 } from "lucide-react";
+import { listLibraryFolders, type LibraryFolder } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+type FolderNavProps = {
+  onSelect: (folderId: string | null, scope: string | null) => void;
+  selectedFolderId: string | null;
+  selectedScope: string | null;
+  refreshKey?: number;
+};
+
+type NavNode = {
+  key: string;
+  label: string;
+  count?: number;
+  children?: NavNode[];
+  isScope?: boolean;
+};
+
+export default function FolderNav({
+  onSelect,
+  selectedFolderId,
+  selectedScope,
+  refreshKey,
+}: FolderNavProps) {
+  const [folders, setFolders] = useState<LibraryFolder[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(["scope:system", "scope:user"]));
+
+  const loadFolders = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await listLibraryFolders();
+      setFolders(res.folders);
+    } catch {
+      // silently ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFolders();
+  }, [loadFolders, refreshKey]);
+
+  function buildChildren(parentId: string | null, scopeFilter?: "system" | "user"): NavNode[] {
+    return folders
+      .filter((f) => f.parent_folder_id === parentId)
+      .filter((f) => !scopeFilter || f.visibility_scope === scopeFilter)
+      .map((f) => ({
+        key: `folder:${f.folder_id}`,
+        label: f.folder_name,
+        count: f.file_count,
+        children: buildChildren(f.folder_id),
+      }));
+  }
+
+  const systemChildren = buildChildren(null, "system");
+  const userChildren = buildChildren(null, "user");
+
+  const tree: NavNode[] = [
+    { key: "all", label: "全部文件", isScope: true },
+    { key: "scope:system", label: "系统文件", isScope: true, children: systemChildren },
+    { key: "scope:user", label: "个人文件", isScope: true, children: userChildren },
+  ];
+
+  const selectedKey = selectedFolderId
+    ? `folder:${selectedFolderId}`
+    : selectedScope
+      ? `scope:${selectedScope}`
+      : "all";
+
+  function handleClick(key: string) {
+    if (key === "all") {
+      onSelect(null, null);
+    } else if (key === "scope:system") {
+      onSelect(null, "system");
+    } else if (key === "scope:user") {
+      onSelect(null, "user");
+    } else if (key.startsWith("folder:")) {
+      const fid = key.replace("folder:", "");
+      const folder = folders.find((f) => f.folder_id === fid);
+      onSelect(fid, folder?.visibility_scope ?? null);
+    }
+  }
+
+  function toggleExpand(key: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function renderNode(node: NavNode, depth: number = 0) {
+    const isSelected = node.key === selectedKey;
+    const hasChildren = node.children && node.children.length > 0;
+    const isExpanded = expanded.has(node.key);
+
+    return (
+      <div key={node.key}>
+        <button
+          className={cn(
+            "w-full flex items-center gap-1 px-2 py-1 text-xs rounded transition-colors text-left",
+            isSelected
+              ? "bg-zinc-200/80 text-zinc-900 font-medium"
+              : "text-zinc-600 hover:bg-zinc-100",
+          )}
+          style={{ paddingLeft: depth * 12 + 8 }}
+          onClick={() => {
+            handleClick(node.key);
+            if (hasChildren) toggleExpand(node.key);
+          }}
+        >
+          {hasChildren ? (
+            isExpanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />
+          ) : (
+            <span className="w-3 shrink-0" />
+          )}
+          {node.isScope ? null : isExpanded ? (
+            <FolderOpen className="h-3 w-3 shrink-0 text-zinc-400" />
+          ) : (
+            <Folder className="h-3 w-3 shrink-0 text-zinc-400" />
+          )}
+          <span className="truncate">{node.label}</span>
+          {node.count != null && (
+            <span className="text-zinc-400 ml-auto shrink-0">({node.count})</span>
+          )}
+        </button>
+        {hasChildren && isExpanded && (
+          <div>
+            {node.children!.map((child) => renderNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (loading && folders.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="py-1 space-y-0.5">
+      {tree.map((node) => renderNode(node, 0))}
+    </div>
+  );
+}

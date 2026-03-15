@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_user_id
@@ -801,6 +801,27 @@ def _has_confirmed_requirements(messages: list[dict]) -> bool:
     return _extract_confirmed_requirements(messages) is not None
 
 
+def _validate_confirmed_vs_current(messages: list[dict], context: dict) -> str | None:
+    """When files are involved, validate confirmed file_roles match current file_ids."""
+    confirmed = _extract_confirmed_requirements(messages)
+    if not confirmed:
+        return None  # gate 1 handles "no confirm at all"
+
+    current_ids = set((context or {}).get("file_ids", []))
+    confirmed_ids = {f["file_id"] for f in confirmed.get("file_roles", [])}
+
+    if current_ids != confirmed_ids:
+        parts = []
+        if current_ids - confirmed_ids:
+            parts.append(f"新增文件未分类: {list(current_ids - confirmed_ids)}")
+        if confirmed_ids - current_ids:
+            parts.append(f"已确认文件已被移除: {list(confirmed_ids - current_ids)}")
+        if not current_ids and confirmed_ids:
+            parts.append("所有附件已移除，请以空 file_roles 重新确认")
+        return f"附件已变更，请重新调用 confirm_requirements。{'；'.join(parts)}"
+    return None
+
+
 def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
     """Validate collected requirements. Returns status=complete or status=incomplete."""
     missing = []
@@ -997,6 +1018,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     max_retries = 5
     skill_id = version_id = None
     warnings: list[str] = []
+    binding_results: list[dict] = []
     for attempt in range(max_retries):
         skill_code = _generate_skill_code(skill_name)
         try:
@@ -1029,30 +1051,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                 if "agent_policy" in args:
                     version_payload["agent_policy"] = args["agent_policy"]
                 version_id = create_skill_version(conn, skill_id, version_payload)
-                warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
                 now = utc_now_iso()
-                listing_id = uuid.uuid4().hex
-                execute(
-                    conn,
-                    """INSERT INTO skill_market_listings
-                       (listing_id, skill_id, version_id, publisher_id,
-                        source_type, status, created_at, updated_at)
-                       VALUES (%s, %s, %s, %s, 'studio', 'published', %s, %s)
-                    """,
-                    (listing_id, skill_id, version_id, user_id, now, now),
-                )
-                install_id = uuid.uuid4().hex
-                execute(
-                    conn,
-                    """INSERT INTO skill_installs
-                       (install_id, user_id, listing_id, installed_skill_id,
-                        installed_version_id, pin_version, status, installed_at, updated_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
-                       ON CONFLICT ON CONSTRAINT uq_installs_user_listing
-                       DO UPDATE SET status = 'active', updated_at = EXCLUDED.updated_at
-                    """,
-                    (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
-                )
 
                 # Role-based file binding (from confirmed requirements)
                 messages = (context or {}).get("_llm_messages", [])
@@ -1080,9 +1079,11 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                     is_admin=False,
                                     binding_role="reference",
                                 )
+                                binding_results.append({"file_id": fid, "role": "reference", "status": "ok"})
                             except Exception as bind_exc:  # noqa: BLE001
                                 logger.warning("KB-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
                                 warnings.append(f"reference 文件绑定失败（{fid}）: {bind_exc}")
+                                binding_results.append({"file_id": fid, "role": "reference", "status": "failed", "reason": str(bind_exc)})
                         elif fid in ds_ids:
                             # data_source → PG table import (Stage II)
                             try:
@@ -1114,6 +1115,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                     raise ValueError(f"不支持的 data_source 格式: {suffix or 'unknown'}")
                                 if not imported:
                                     raise ValueError(f"文件 {original_name} 未导入任何数据表")
+                                binding_results.append({"file_id": fid, "role": "data_source", "status": "ok"})
                             except Exception as ds_exc:  # noqa: BLE001
                                 raise ValueError(f"data_source 文件导入失败（{fid}）: {ds_exc}") from ds_exc
                         elif fid in sample_ids:
@@ -1127,9 +1129,11 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                     is_admin=False,
                                     binding_role="sample",
                                 )
+                                binding_results.append({"file_id": fid, "role": "sample", "status": "ok"})
                             except Exception as bind_exc:  # noqa: BLE001
                                 logger.warning("Sample-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
                                 warnings.append(f"sample 文件绑定失败（{fid}）: {bind_exc}")
+                                binding_results.append({"file_id": fid, "role": "sample", "status": "failed", "reason": str(bind_exc)})
                         else:
                             # unclassified → skip
                             logger.info("Skipping unclassified file %s", fid)
@@ -1145,9 +1149,36 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                 user_id=user_id,
                                 is_admin=False,
                             )
+                            binding_results.append({"file_id": fid, "role": "reference", "status": "ok"})
                         except Exception as bind_exc:  # noqa: BLE001
                             logger.warning("Auto-bind file %s to skill %s failed: %s", fid, skill_id, bind_exc)
                             warnings.append(f"文件自动绑定失败（{fid}）: {bind_exc}")
+                            binding_results.append({"file_id": fid, "role": "reference", "status": "failed", "reason": str(bind_exc)})
+
+                # Publish after file binding so bindings are part of the published version
+                warnings.extend(publish_version(conn, skill_id, version_id, release_note="AI 对话创建"))
+                listing_id = uuid.uuid4().hex
+                execute(
+                    conn,
+                    """INSERT INTO skill_market_listings
+                       (listing_id, skill_id, version_id, publisher_id,
+                        source_type, status, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, 'studio', 'published', %s, %s)
+                    """,
+                    (listing_id, skill_id, version_id, user_id, now, now),
+                )
+                install_id = uuid.uuid4().hex
+                execute(
+                    conn,
+                    """INSERT INTO skill_installs
+                       (install_id, user_id, listing_id, installed_skill_id,
+                        installed_version_id, pin_version, status, installed_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
+                       ON CONFLICT ON CONSTRAINT uq_installs_user_listing
+                       DO UPDATE SET status = 'active', updated_at = EXCLUDED.updated_at
+                    """,
+                    (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
+                )
 
                 conn.commit()
             break
@@ -1182,6 +1213,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             "editor_url": f"/skill-studio/prompt/{skill_id}",
             "activation_hint": "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。",
             "warnings": warnings,
+            "binding_results": binding_results,
         },
         ensure_ascii=False,
     )
@@ -1322,11 +1354,18 @@ async def api_studio_ai_create(
 
     # ── Resolve attached file structures for context injection ──
     system_prompt = _STUDIO_SYSTEM_PROMPT
+
+    if settings.studio_file_limit and len(req.file_ids) > settings.studio_max_files:
+        raise HTTPException(
+            status_code=400,
+            detail=f"最多支持 {settings.studio_max_files} 个文件，当前 {len(req.file_ids)} 个",
+        )
+
     file_structures: list[dict] = []
     if req.file_ids:
         from app.services.file_preview_service import format_file_context, read_file_structure
         with get_conn() as conn:
-            for fid in req.file_ids[:8]:
+            for fid in req.file_ids[:settings.studio_max_files]:
                 try:
                     file_info = _resolve_file_for_preview(conn, file_id=fid, user_id=user_id)
                     structure = read_file_structure(file_info["stored_path"])
@@ -1427,6 +1466,18 @@ async def api_studio_ai_create(
                                 "content": result,
                             })
                             continue
+
+                        if settings.studio_file_role_gate:
+                            stale_err = _validate_confirmed_vs_current(llm_messages, tool_context)
+                            if stale_err:
+                                result = json.dumps({"error": stale_err}, ensure_ascii=False)
+                                yield format_tool_result(tc["id"], result)
+                                llm_messages.append({
+                                    "role": "tool",
+                                    "tool_call_id": tc["id"],
+                                    "content": result,
+                                })
+                                continue
 
                     executor = STUDIO_TOOL_EXECUTORS.get(tc["name"])
                     if executor is None:

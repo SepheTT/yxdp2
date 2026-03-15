@@ -429,7 +429,7 @@ function withQuery(path: string, query?: Record<string, string | number | undefi
 
 function adminHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("admin_token");
+  const token = localStorage.getItem("admin_token") || "";
   return token ? { "X-Admin-Token": token } : {};
 }
 
@@ -1667,11 +1667,14 @@ export type FeatureFlags = {
   chat: boolean;
   mcp: boolean;
   skill_studio: boolean;
+  studio_max_files: number;
 };
+
+const DEFAULT_FLAGS: FeatureFlags = { chat: false, mcp: false, skill_studio: false, studio_max_files: 8 };
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`);
-  if (!resp.ok) return { chat: false, mcp: false, skill_studio: false };
+  if (!resp.ok) return DEFAULT_FLAGS;
   return resp.json();
 }
 
@@ -1680,10 +1683,10 @@ export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
   try {
     const base = (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
     const resp = await fetch(`${base}/features`, { cache: "no-store" });
-    if (!resp.ok) return { chat: false, mcp: false, skill_studio: false };
+    if (!resp.ok) return DEFAULT_FLAGS;
     return resp.json();
   } catch {
-    return { chat: false, mcp: false, skill_studio: false };
+    return DEFAULT_FLAGS;
   }
 }
 

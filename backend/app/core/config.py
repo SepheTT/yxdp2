@@ -82,6 +82,9 @@ class Settings:
     # Skill Studio
     feature_skill_studio: bool
     studio_token_secret: str
+    studio_file_limit: bool  # enforce max file count per AI Create request
+    studio_file_role_gate: bool  # enforce confirmed file_roles match current file_ids
+    studio_max_files: int  # max files per AI Create request (default 8)
     # Chat feature
     feature_chat: bool
     chat_max_history_messages: int
@@ -164,7 +167,7 @@ def get_settings() -> Settings:
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
 
-    return Settings(
+    s = Settings(
         app_name="Pharmacy Review MVP API",
         api_prefix="/api/v1",
         repo_root=repo_root,
@@ -239,6 +242,9 @@ def get_settings() -> Settings:
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
         feature_skill_studio=os.getenv("FEATURE_SKILL_STUDIO", "false").lower() in {"1", "true", "yes", "on"},
         studio_token_secret=os.getenv("STUDIO_TOKEN_SECRET", "").strip() or os.getenv("MCP_HMAC_SECRET", "").strip(),
+        studio_file_limit=os.getenv("STUDIO_FILE_LIMIT", "false").lower() in {"1", "true", "yes", "on"},
+        studio_file_role_gate=os.getenv("STUDIO_FILE_ROLE_GATE", "false").lower() in {"1", "true", "yes", "on"},
+        studio_max_files=int(os.getenv("STUDIO_MAX_FILES", "8")),
         feature_mcp=os.getenv("FEATURE_MCP", "false").lower() in {"1", "true", "yes", "on"},
         mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
         mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),
@@ -257,6 +263,15 @@ def get_settings() -> Settings:
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )
+
+    # Flag dependency: STUDIO_FILE_ROLE_GATE requires STUDIO_FILE_LIMIT
+    if s.studio_file_role_gate and not s.studio_file_limit:
+        raise RuntimeError(
+            "STUDIO_FILE_ROLE_GATE=true requires STUDIO_FILE_LIMIT=true. "
+            "Enable STUDIO_FILE_LIMIT first, or disable STUDIO_FILE_ROLE_GATE."
+        )
+
+    return s
 
 
 def normalize_stored_path(raw_path: str) -> str:
