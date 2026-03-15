@@ -709,9 +709,10 @@ _DEFAULT_MAX_TOOL_ROUNDS = 5
 def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Build runtime tools for default-mode general skills.
 
-    Two optional tool chains are supported:
+    Three optional tool chains are supported:
     - query_data_table: SQL over data_source files imported into PG
     - search_skill_kb: semantic retrieval over reference files bound to KB
+    - read_reference_file: on-demand full-text read of bound reference files
     """
     from app.services.data_table_service import list_skill_data_tables, query_data_table
     from app.services.kb_service import list_bound_doc_ids_for_skills
@@ -802,6 +803,82 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
                 return _json.dumps({"error": f"检索失败: {exc}"}, ensure_ascii=False)
 
         executors["search_skill_kb"] = _exec_search_kb
+
+    # ── read_reference_file: on-demand full-text read of bound reference files ──
+    ref_files = fetch_all(
+        conn,
+        """
+        SELECT f.file_id, f.original_name, f.stored_path, f.file_size_bytes
+        FROM skill_kb_bindings skb
+        JOIN kb_documents d ON d.doc_id = skb.doc_id
+        JOIN files f ON f.file_id = d.source_file_id
+        WHERE skb.skill_id = %s AND skb.enabled IS TRUE
+          AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+          AND f.lifecycle_status = 'active'
+        ORDER BY f.original_name
+        """,
+        (skill_id,),
+    )
+    if ref_files:
+        file_list = "\n".join(
+            f'- "{rf["original_name"]}" (file_id={rf["file_id"]}, '
+            f'{(rf.get("file_size_bytes") or 0) // 1024}KB)'
+            for rf in ref_files
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_reference_file",
+                    "description": (
+                        "按需读取技能绑定的参考文件全文内容。"
+                        "当需要查阅具体条款、指标定义、规范细节时调用此工具。\n"
+                        "可用文件：\n" + file_list
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "file_id": {
+                                "type": "string",
+                                "description": "要读取的文件 ID（从可用文件列表中获取）",
+                            },
+                        },
+                        "required": ["file_id"],
+                    },
+                },
+            }
+        )
+
+        def _exec_read_ref(args: dict, *, _run_id: str | None = None) -> str:
+            fid = str(args.get("file_id", "")).strip()
+            if not fid:
+                return _json.dumps({"error": "file_id 不能为空"}, ensure_ascii=False)
+            match = next((rf for rf in ref_files if rf["file_id"] == fid), None)
+            if not match:
+                return _json.dumps(
+                    {"error": f"文件不存在或无权访问: {fid}"},
+                    ensure_ascii=False,
+                )
+            from app.services.ingest_service import extract_inline_context
+            from app.core.config import normalize_stored_path
+
+            stored = normalize_stored_path(match["stored_path"])
+            content = extract_inline_context(stored, max_chars=16000)
+            if not content:
+                return _json.dumps(
+                    {"error": f"文件内容为空或无法解析: {match['original_name']}"},
+                    ensure_ascii=False,
+                )
+            return _json.dumps(
+                {
+                    "file_name": match["original_name"],
+                    "content": content,
+                    "chars": len(content),
+                },
+                ensure_ascii=False,
+            )
+
+        executors["read_reference_file"] = _exec_read_ref
 
     return tools, executors
 
