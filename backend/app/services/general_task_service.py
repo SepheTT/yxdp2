@@ -703,7 +703,7 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
 
 # ─── Execution dispatch ──────────────────────────────────────────────
 
-_DEFAULT_MAX_TOOL_ROUNDS = 3
+_DEFAULT_MAX_TOOL_ROUNDS = 8
 
 
 def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
