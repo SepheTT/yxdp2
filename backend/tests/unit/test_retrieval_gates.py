@@ -423,7 +423,7 @@ class TestBoundDocIdsLifecycleFilter(unittest.TestCase):
         )
 
         sql = mock_fetch.call_args[0][1]
-        self.assertIn("lifecycle_status = 'active'", sql)
+        # lifecycle_status is on files table, not kb_documents; only is_searchable is checked
         self.assertIn("is_searchable = TRUE", sql)
 
     @patch("app.services.kb_service.fetch_all")
@@ -437,7 +437,6 @@ class TestBoundDocIdsLifecycleFilter(unittest.TestCase):
         )
 
         sql = mock_fetch.call_args[0][1]
-        self.assertNotIn("lifecycle_status = 'active'", sql)
         self.assertNotIn("is_searchable = TRUE", sql)
 
 

@@ -117,9 +117,21 @@ _STUDIO_SYSTEM_PROMPT = (
     "问：「期望输出是什么格式？（表格、列表、JSON、自然语言等）」\n\n"
 
     "**步骤 1.6 — 数据来源与运行模式**\n"
-    "运行模式判断：\n"
-    "- 只需检索知识库 + 查询数据表 → default\n"
-    "- 需要读取用户运行时上传的文件并执行代码 → deep_agent\n"
+    "运行模式判断规则（严格遵守）：\n\n"
+    "**default 模式** — 适用场景：\n"
+    "- 所有文件都是 reference（知识库检索）或 data_source（SQL 查询）\n"
+    "- 用户需求是查数据、问问题、生成文本回答\n"
+    "- data_source 的 CSV/XLSX 会被系统自动建表，运行时通过内置 SQL 工具查询，不需要写代码\n"
+    "- 不需要用户每次运行时上传新文件\n"
+    "- 不需要生成可下载文件（Excel/PDF/图表）\n\n"
+    "**deep_agent 模式** — 仅当以下任一条件成立时才选择：\n"
+    "- 用户运行时需要上传文件让技能处理（如「上传一份病历让我分析」）\n"
+    "- 需要生成可下载文件（Excel/PDF/图表等）\n"
+    "- 需要复杂多步数据处理（数据清洗、格式转换、交叉比对）\n"
+    "- 需要调用 Python 库做 SQL 无法完成的计算\n\n"
+    "**关键区分（常见误判）**：\n"
+    "- ✗ 有 CSV/XLSX 数据需要查询 → 不要选 deep_agent，data_source + default 即可\n"
+    "- ✓ 用户每次运行时上传不同的文件让技能处理 → 这才需要 deep_agent\n\n"
     "交付物：运行模式 + 数据来源。\n\n"
 
     "**步骤 1.7 — 边界情况**\n"
@@ -148,7 +160,17 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 等用户确认后再创建\n"
     "- **写 prompt 时必须利用参考文档中的具体内容**：\n"
     "  不要写「根据规范审核」这种泛泛的指令，\n"
-    "  要写「检查以下要点：1. XXX 2. YYY 3. ZZZ」\n\n"
+    "  要写「检查以下要点：1. XXX 2. YYY 3. ZZZ」\n"
+    "- **default 模式 prompt 写作规则（有 data_source 文件时）**：\n"
+    "  - 告诉模型使用 query_data_table 工具执行 SQL 查询\n"
+    "  - 列出每张数据表的表名和列名（从文件结构中获取）\n"
+    "  - 描述表间关联关系\n"
+    "  - 给出示例 SQL 查询\n"
+    "  - 不要写沙箱路径（/input/）或 duckdb/pandas 相关内容\n"
+    "- **deep_agent 模式 prompt 写作规则**：\n"
+    "  - 描述沙箱环境（/input/ /work/ /output/）\n"
+    "  - 列出可用的 Python 库\n"
+    "  - 描述输入文件的路径和格式\n\n"
 
     "### 阶段 3 — 创建\n"
     "- 调用 create_skill_from_chat 创建\n"
@@ -893,6 +915,17 @@ def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
                     f"仅支持 CSV/TSV/XLSX。{hint}"
                     "请修改该文件的角色为 reference 或 sample，或上传支持的格式。"
                 )
+
+    # ── Runtime mode vs file roles consistency ──
+    if runtime_mode == "deep_agent" and file_roles:
+        roles_set = {f.get("role") for f in file_roles}
+        if roles_set and roles_set <= {"reference", "data_source"}:
+            warnings.append(
+                "runtime_mode 建议改为 default：所有文件都是 reference 或 data_source，"
+                "default 模式即可通过知识库检索和 SQL 查询工具处理，"
+                "不需要 deep_agent 沙箱执行代码。"
+                "如果确实需要生成文件或执行复杂计算才保留 deep_agent。"
+            )
 
     # ── Quality warnings ──
     if args.get("core_function", "") and len(args["core_function"]) < 10:

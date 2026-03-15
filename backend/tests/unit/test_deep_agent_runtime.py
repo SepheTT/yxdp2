@@ -295,6 +295,7 @@ class TestNoBoundFiles(unittest.TestCase):
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
                 "is_published": 1,
             },
+            None,  # has_data_tables check
         ]
 
         with self.assertRaises(ValueError) as ctx:
@@ -324,6 +325,7 @@ class TestNoBoundFiles(unittest.TestCase):
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
                 "is_published": 1,
             },
+            None,  # has_data_tables check
         ]
 
         result = create_general_task(
@@ -1001,6 +1003,7 @@ class TestCallerIdentityPropagation(unittest.TestCase):
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
                 "is_published": 1,
             },
+            None,  # has_data_tables check
         ]
 
         create_general_task(
