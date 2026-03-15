@@ -239,7 +239,12 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     file_role_context_snapshot = dumps_json(frc) if (frc.get("system") or frc.get("data")) else None
 
     if runtime_mode == "deep_agent":
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples"):
+        has_data_tables = bool(fetch_one(
+            conn,
+            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
+            (skill_id,),
+        ))
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -406,7 +411,12 @@ def run_skill_sync(
     sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
 
     if runtime_mode == "deep_agent":
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples"):
+        has_data_tables = bool(fetch_one(
+            conn,
+            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
+            (skill_id,),
+        ))
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)

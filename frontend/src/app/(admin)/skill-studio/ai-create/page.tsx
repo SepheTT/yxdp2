@@ -304,6 +304,8 @@ function AICreatePageInner() {
   }, [messages, updateSkillSession]);
 
   // ─── Scan for confirm_requirements complete → update confirmed snapshot ──
+  // Uses a ref to avoid setting state with a new Set every render (prevents infinite loop).
+  const lastConfirmedSnapshotRef = useRef<string>("");
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const msg = messages[i];
@@ -317,11 +319,16 @@ function AICreatePageInner() {
           const result = typeof inv.result === "string" ? JSON.parse(inv.result) : inv.result;
           if (result?.status === "complete") {
             const roles = result?.confirmed_args?.file_roles;
-            const ids = Array.isArray(roles)
-              ? new Set<string>((roles as Array<{ file_id: string }>).map(f => f.file_id))
-              : new Set<string>();  // no file_roles = confirmed with zero files
-            setLastConfirmedFileIds(ids);
-            setPendingNote(null);
+            const idList = Array.isArray(roles)
+              ? (roles as Array<{ file_id: string }>).map(f => f.file_id).sort()
+              : [];
+            const snapshot = idList.join(",");
+            // Only update state if the confirmed set actually changed
+            if (snapshot !== lastConfirmedSnapshotRef.current) {
+              lastConfirmedSnapshotRef.current = snapshot;
+              setLastConfirmedFileIds(new Set(idList));
+              setPendingNote(null);
+            }
             return;
           }
         } catch { /* ignore */ }

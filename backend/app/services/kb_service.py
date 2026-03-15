@@ -646,7 +646,7 @@ def list_bound_doc_ids_for_skills(
     # PR5: optionally filter to active + searchable docs only
     lifecycle_clause = ""
     if require_searchable:
-        lifecycle_clause = " AND d.lifecycle_status = 'active' AND d.is_searchable = TRUE"
+        lifecycle_clause = " AND d.is_searchable = TRUE"
 
     rows = fetch_all(
         conn,
