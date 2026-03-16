@@ -85,6 +85,7 @@ class Settings:
     studio_file_limit: bool  # enforce max file count per AI Create request
     studio_file_role_gate: bool  # enforce confirmed file_roles match current file_ids
     studio_max_files: int  # max files per AI Create request (default 8)
+    studio_eval_skill_enabled: bool  # kill switch for eval_skill tool
     # Chat feature
     feature_chat: bool
     chat_max_history_messages: int
@@ -245,6 +246,7 @@ def get_settings() -> Settings:
         studio_file_limit=os.getenv("STUDIO_FILE_LIMIT", "false").lower() in {"1", "true", "yes", "on"},
         studio_file_role_gate=os.getenv("STUDIO_FILE_ROLE_GATE", "false").lower() in {"1", "true", "yes", "on"},
         studio_max_files=int(os.getenv("STUDIO_MAX_FILES", "8")),
+        studio_eval_skill_enabled=os.getenv("STUDIO_EVAL_SKILL_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         feature_mcp=os.getenv("FEATURE_MCP", "false").lower() in {"1", "true", "yes", "on"},
         mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
         mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),

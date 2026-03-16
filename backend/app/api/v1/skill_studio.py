@@ -49,6 +49,12 @@ from app.schemas.skill_studio import (
 )
 
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+logger.propagate = False  # Don't propagate — uvicorn's root has no handler for app.*
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
+    logger.addHandler(_handler)
 
 router = APIRouter(prefix="/skill-studio", tags=["skill-studio"])
 
@@ -62,6 +68,7 @@ TOOL_TIMEOUTS: dict[str, int | None] = {
     "create_skill_from_chat": 30, # DB operations
     "update_skill_prompt": 30,    # DB operations
     "test_skill_prompt": None,    # Derived from settings.llm_timeout_seconds + margin
+    "eval_skill": None,            # Derived from settings.llm_timeout_seconds + margin (same as test_skill_prompt)
 }
 
 # ─── System prompt ──────────────────────────────────────────────────
@@ -203,6 +210,17 @@ _STUDIO_SYSTEM_PROMPT = (
     "  - data_source → 建表存入 PG\n"
     "  - sample → 绑定到技能，运行时作为格式参考注入 prompt\n\n"
 
+    "### 阶段 3.5 — 验证（可选）\n\n"
+    "技能创建成功后，询问用户是否要测试效果。\n\n"
+    "如果用户同意且技能是 default 模式：\n"
+    "1. 从步骤 1.8 的样例输入构造 1 个测试输入\n"
+    "2. 调用 eval_skill 工具执行（真实运行时环境）\n"
+    "3. 展示执行结果，分析是否符合预期\n"
+    "4. 如果不满意，进入阶段 4 迭代优化\n\n"
+    "如果技能是 deep_agent 模式：\n"
+    "- 告诉用户「deep_agent 技能暂不支持对话内测试，请在 Chat 中手动调用测试」\n\n"
+    "验证是 opt-in 的，用户可以跳过。\n\n"
+
     "### 阶段 4 — 迭代优化\n\n"
     "当用户对技能效果不满意时：\n\n"
     "**4.1 定位问题**\n"
@@ -216,8 +234,10 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 数据关联关系遗漏 → 补充关联说明\n"
     "- 输出格式不对 → 调整格式模板\n"
     "修改后调用 update_skill_prompt，向用户说明改了什么。\n\n"
-    "**4.3 请用户重新测试**\n"
-    "告诉用户：「prompt 已更新，请在 Chat 中重新调用技能测试效果。」\n"
+    "**4.3 修改后验证（default 模式）**\n"
+    "调用 update_skill_prompt 修改后，可以用 eval_skill 重新测试相同输入，\n"
+    "基于当前会话中的上一次结果进行人工比较。\n"
+    "如果技能是 deep_agent 模式，告诉用户去 Chat 中手动测试。\n"
     "等用户反馈后决定是否继续优化。\n\n"
     "**重要**：\n"
     "- 不要用 test_skill_prompt 验证有工具依赖的技能——它不带运行时工具链，结果不真实。\n"
@@ -620,6 +640,27 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                         "description": "新的 deep_agent 运行策略（可选，不传则保留原有）",
                     },
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "eval_skill",
+            "description": (
+                "用真实运行时环境测试已创建的 default 模式技能"
+                "（带 SQL 查询、知识库检索、参考文件读取等工具链）。"
+                "不支持 deep_agent 模式。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "test_input": {
+                        "type": "string",
+                        "description": "测试输入文本",
+                    },
+                },
+                "required": ["test_input"],
             },
         },
     },
@@ -1431,13 +1472,187 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
     }, ensure_ascii=False)
 
 
+def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
+    """Execute a skill in real runtime environment for testing."""
+    settings = get_settings()
+
+    if not settings.studio_eval_skill_enabled:
+        return json.dumps({"ok": False, "error": "eval_skill 已临时禁用"})
+
+    skill_id = (context or {}).get("created_skill_id")
+    if not skill_id:
+        return json.dumps({"ok": False, "error": "请先创建技能再测试"})
+
+    test_input = str(args.get("test_input", "")).strip()
+    if not test_input:
+        return json.dumps({"ok": False, "error": "test_input 不能为空"})
+
+    user_id = (context or {}).get("user_id", "system")
+    tcid = (context or {}).get("_tool_call_id", "")
+    start_ts = time.monotonic()
+
+    try:
+        from app.core.database import fetch_one
+        from app.services.general_task_service import run_skill_sync
+
+        with get_conn() as conn:
+            # Resolve version via caller's install (pin_version aware),
+            # matching the real execution path in chat_tools.execute_run_skill.
+            _install = fetch_one(
+                conn,
+                "SELECT installed_version_id, pin_version FROM skill_installs "
+                "WHERE installed_skill_id = %s AND user_id IN ('system', %s) "
+                "AND status = 'active' "
+                "ORDER BY (user_id = %s) DESC LIMIT 1",
+                (skill_id, user_id, user_id),
+            )
+            if not _install:
+                return json.dumps({
+                    "ok": False,
+                    "error": "技能未安装，无法测试。请先在技能市场安装后再试。",
+                })
+            _pinned_vid = (
+                _install.get("installed_version_id")
+                if _install.get("pin_version") else None
+            )
+            if _pinned_vid:
+                version = fetch_one(
+                    conn,
+                    "SELECT * FROM skill_versions WHERE skill_version_id = %s "
+                    "AND (bundle_status IS NULL OR bundle_status = 'ready')",
+                    (_pinned_vid,),
+                )
+            else:
+                version = fetch_one(
+                    conn,
+                    "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
+                    "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+                    (skill_id,),
+                )
+            if not version:
+                return json.dumps({"ok": False, "error": "未找到已发布版本"})
+
+            if (version.get("runtime_mode") or "default") == "deep_agent":
+                return json.dumps({
+                    "ok": False,
+                    "error": "eval_skill 暂不支持 deep_agent 模式。请在 Chat 中手动测试。",
+                })
+
+            result = run_skill_sync(
+                conn, skill_id=skill_id, version=dict(version),
+                input_text=test_input, user_id=user_id, is_admin=False,
+            )
+
+        elapsed_ms = int((time.monotonic() - start_ts) * 1000)
+        output = result.get("output") or ""
+        truncated = len(output) > 4000
+
+        logger.info(
+            "eval_skill_detail tcid=%s skill_id=%s run_id=%s "
+            "elapsed_ms=%d truncated=%s output_chars=%d",
+            tcid, skill_id, result.get("run_id"), elapsed_ms, truncated, len(output),
+        )
+
+        return json.dumps({
+            "ok": True,
+            "output": output[:4000],
+            "truncated": truncated,
+            "output_chars": len(output),
+            "warnings": result.get("warnings", []),
+            "runtime_mode": result.get("runtime_mode"),
+            "run_id": result.get("run_id"),
+        }, ensure_ascii=False)
+
+    except Exception as exc:
+        elapsed_ms = int((time.monotonic() - start_ts) * 1000)
+        logger.info(
+            "eval_skill_detail tcid=%s skill_id=%s elapsed_ms=%d error=%s",
+            tcid, skill_id, elapsed_ms, str(exc)[:200],
+        )
+        return json.dumps({
+            "ok": False, "error": f"执行失败: {str(exc)[:300]}",
+        }, ensure_ascii=False)
+
+
 STUDIO_TOOL_EXECUTORS = {
     "confirm_requirements": _execute_confirm_requirements,
     "create_skill_from_chat": _execute_create_skill,
     "preview_skill": _execute_preview_skill,
     "test_skill_prompt": _execute_test_skill_prompt,
     "update_skill_prompt": _execute_update_skill_prompt,
+    "eval_skill": _execute_eval_skill,
 }
+
+
+# ─── Call context & timeout helpers ───────────────────────────────
+
+def _build_call_context(tool_context: dict, tool_call_id: str) -> dict:
+    """Create a call-scoped shallow copy with _tool_call_id.
+
+    Each tool invocation gets its own snapshot so timeout-ed background
+    threads keep their original _tool_call_id even after the dispatcher
+    moves on to the next tool call.
+    """
+    return {**tool_context, "_tool_call_id": tool_call_id}
+
+
+async def _run_tool_with_timeout(
+    executor,
+    tool_name: str,
+    tool_call_id: str,
+    args: dict,
+    context: dict,
+    timeout_seconds: int | float,
+    pool: ThreadPoolExecutor,
+) -> str:
+    """Execute a studio tool in a thread pool with timeout.
+
+    Returns JSON string: tool result on success,
+    {"error": "工具执行超时"} on timeout,
+    {"error": "工具执行失败: ..."} on exception.
+
+    This is the SINGLE source of truth for terminal-state logging.
+    Executor functions use INFO-level diagnostic logs only.
+    """
+    loop = asyncio.get_running_loop()
+    skill_id = context.get("created_skill_id", "")
+    t0 = time.monotonic()
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(
+                pool,
+                partial(executor, args, context=context),
+            ),
+            timeout=timeout_seconds,
+        )
+        elapsed_s = time.monotonic() - t0
+        try:
+            ok = json.loads(result).get("ok", True)
+        except (json.JSONDecodeError, AttributeError):
+            ok = True
+        logger.log(
+            logging.INFO if ok else logging.WARNING,
+            "%s tool_name=%s tcid=%s elapsed_s=%.1f skill_id=%s",
+            "studio_tool_ok" if ok else "studio_tool_fail",
+            tool_name, tool_call_id, elapsed_s, skill_id,
+        )
+        return result
+    except asyncio.TimeoutError:
+        elapsed = time.monotonic() - t0
+        logger.warning(
+            "studio_tool_timeout tool_name=%s tcid=%s elapsed_s=%.1f limit_s=%d skill_id=%s",
+            tool_name, tool_call_id, elapsed, timeout_seconds, skill_id,
+        )
+        return json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
+    except Exception as exc:
+        logger.exception(
+            "studio_tool_error tool_name=%s tcid=%s skill_id=%s error=%s",
+            tool_name, tool_call_id, skill_id, type(exc).__name__,
+        )
+        return json.dumps(
+            {"error": f"工具执行失败: {type(exc).__name__}"},
+            ensure_ascii=False,
+        )
 
 
 # ─── Streaming endpoint ────────────────────────────────────────────
@@ -1585,33 +1800,12 @@ async def api_studio_ai_create(
                         )
                     else:
                         configured = TOOL_TIMEOUTS.get(tc["name"], tool_timeout)
-                        # None means derive from LLM timeout (for LLM-bound tools)
                         per_tool_timeout = (settings.llm_timeout_seconds + 10) if configured is None else configured
-                        t0 = time.monotonic()
-                        try:
-                            result = await asyncio.wait_for(
-                                loop.run_in_executor(
-                                    _TOOL_EXECUTOR_POOL,
-                                    partial(executor, tc["args"], context=tool_context),
-                                ),
-                                timeout=per_tool_timeout,
-                            )
-                        except asyncio.TimeoutError:
-                            elapsed = time.monotonic() - t0
-                            result = json.dumps(
-                                {"error": "工具执行超时"},
-                                ensure_ascii=False,
-                            )
-                            logger.warning(
-                                "Studio tool %s timed out after %.1fs (limit=%ds)",
-                                tc["name"], elapsed, per_tool_timeout,
-                            )
-                        except Exception as exc:
-                            result = json.dumps(
-                                {"error": f"工具执行失败: {type(exc).__name__}"},
-                                ensure_ascii=False,
-                            )
-                            logger.exception("Studio tool %s failed", tc["name"])
+                        call_ctx = _build_call_context(tool_context, tc["id"])
+                        result = await _run_tool_with_timeout(
+                            executor, tc["name"], tc["id"], tc["args"], call_ctx,
+                            per_tool_timeout, _TOOL_EXECUTOR_POOL,
+                        )
 
                     yield format_tool_result(tc["id"], result)
 
