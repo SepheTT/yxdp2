@@ -414,8 +414,19 @@ function ChatView({
                 开始对话吧
               </div>
             )}
-            {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} onOpenArtifact={openArtifact} autoOpenedRef={autoOpenedRef} hydratedRef={hydratedRef} />
+            {messages.map((message, idx) => (
+              <MessageBubble
+                key={message.id}
+                message={message}
+                onOpenArtifact={openArtifact}
+                autoOpenedRef={autoOpenedRef}
+                hydratedRef={hydratedRef}
+                isStreaming={
+                  status === "streaming" &&
+                  message.role === "assistant" &&
+                  idx === messages.length - 1
+                }
+              />
             ))}
             {(status === "submitted" || status === "streaming") &&
               messages[messages.length - 1]?.role === "user" && (
@@ -497,7 +508,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean> }) {
+const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean }) {
   const isUser = message.role === "user";
 
   return (
@@ -517,12 +528,16 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 return isUser ? (
                   <span key={i}>{part.text}</span>
                 ) : (
-                  <MarkdownRenderer
-                    key={i}
-                    content={part.text}
-                    enableArtifactPanel={!!onOpenArtifact}
-                    onOpenArtifact={onOpenArtifact}
-                  />
+                  <React.Fragment key={i}>
+                    <MarkdownRenderer
+                      content={part.text}
+                      enableArtifactPanel={!!onOpenArtifact}
+                      onOpenArtifact={onOpenArtifact}
+                    />
+                    {isStreaming && i === message.parts!.length - 1 && (
+                      <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
+                    )}
+                  </React.Fragment>
                 );
               }
               if (part.type === "tool-invocation" && "toolInvocation" in part) {
@@ -542,7 +557,12 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
             isUser ? (
               <span>{message.content}</span>
             ) : (
-              <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
+              <>
+                <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
+                {isStreaming && (
+                  <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
+                )}
+              </>
             )}
       </div>
 
@@ -580,6 +600,9 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
 
   // Fallback content field
   if (prev.message.content !== next.message.content) return false;
+
+  // Streaming cursor state
+  if (prev.isStreaming !== next.isStreaming) return false;
 
   return true;
 });

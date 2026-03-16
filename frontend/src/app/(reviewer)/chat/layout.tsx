@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { Menu } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import {
   getFeatureFlags,
   listChatSessions,
@@ -12,6 +12,7 @@ import {
   type ChatSession,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import {
@@ -29,6 +30,13 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredSessions = useMemo(() => {
+    if (!searchQuery.trim()) return sessions;
+    const q = searchQuery.trim().toLowerCase();
+    return sessions.filter((s) => s.title.toLowerCase().includes(q));
+  }, [sessions, searchQuery]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -90,17 +98,31 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   // Shared session list content (reused in desktop sidebar and mobile sheet)
   const sessionListContent = (
     <>
-      <div className="p-3 pb-2">
+      <div className="p-3 pb-2 flex flex-col gap-2">
         <Button variant="default" className="w-full" onClick={handleNew}>
           + 新建对话
         </Button>
+        {sessions.length > 3 && (
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              placeholder="搜索会话..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 pl-8 text-[13px]"
+            />
+          </div>
+        )}
       </div>
       <ScrollArea className="flex-1">
         <div className="px-2 py-1">
           {loading && sessions.length === 0 && (
             <div className="p-4 text-muted-foreground text-[13px]">加载中...</div>
           )}
-          {sessions.map((s) => {
+          {filteredSessions.length === 0 && sessions.length > 0 && searchQuery.trim() && (
+            <div className="p-4 text-muted-foreground text-[13px] text-center">无匹配会话</div>
+          )}
+          {filteredSessions.map((s) => {
             const isActive = pathname.includes(s.session_id);
             return (
               <Link
