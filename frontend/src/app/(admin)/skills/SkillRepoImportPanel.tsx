@@ -2,19 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
-  Button,
-  Drawer,
-  Empty,
-  Input,
-  message,
-  Select,
-  Skeleton,
-  Space,
-  Tag,
-  Tooltip,
-} from "antd";
-import {
   ApiRequestError,
   type ImportResult,
   type MarketListing,
@@ -27,6 +14,32 @@ import {
   listMarketListings,
   parseImportUrl,
 } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { AlertCircle, AlertTriangle, Info, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import SkillPreviewModal from "./SkillPreviewModal";
 
 const ADMIN_TOKEN_KEY = "admin_token";
@@ -44,8 +57,6 @@ type Props = {
 };
 
 export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }: Props) {
-  const [messageApi, contextHolder] = message.useMessage();
-
   // State
   const [tokenInput, setTokenInput] = useState("");
   const [tokenReady, setTokenReady] = useState(!!getAdminToken().trim());
@@ -159,7 +170,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     async (entry: SkillEntry) => {
       const token = getAdminToken();
       if (!token) {
-        messageApi.error("请先配置管理员 Token");
+        toast.error("请先配置管理员 Token");
         return;
       }
       setImportingPath(entry.skill_path);
@@ -171,12 +182,12 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
         showImportResult(result);
         onImportSuccess();
       } catch (err) {
-        messageApi.error(err instanceof Error ? err.message : "导入失败");
+        toast.error(err instanceof Error ? err.message : "导入失败");
       } finally {
         setImportingPath(null);
       }
     },
-    [selectedSourceId, existingListings, messageApi, onImportSuccess]
+    [selectedSourceId, existingListings, onImportSuccess]
   );
 
   // URL import handler
@@ -185,14 +196,14 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     if (!url) return;
     const token = getAdminToken();
     if (!token) {
-      messageApi.error("请先配置管理员 Token");
+      toast.error("请先配置管理员 Token");
       return;
     }
 
     // Pre-validate URL format before making API call
     const parsed = parseImportUrl(url, sources);
     if (!parsed) {
-      messageApi.error("不支持的 URL 格式，请输入 ClawHub 或 GitHub 仓库技能链接");
+      toast.error("不支持的 URL 格式，请输入 ClawHub 或 GitHub 仓库技能链接");
       return;
     }
 
@@ -203,11 +214,11 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
       setUrlInput("");
       onImportSuccess();
     } catch (err) {
-      messageApi.error(err instanceof Error ? err.message : "URL 导入失败");
+      toast.error(err instanceof Error ? err.message : "URL 导入失败");
     } finally {
       setImportingUrl(false);
     }
-  }, [urlInput, sources, existingListings, messageApi, onImportSuccess]);
+  }, [urlInput, sources, existingListings, onImportSuccess]);
 
   // Show import result with new/update distinction and partial success warnings
   function showImportResult(result: ImportResult) {
@@ -215,20 +226,20 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     const verb = isUpdate ? "已更新" : "已导入";
 
     if (result.post_commit_error) {
-      messageApi.warning(`${verb}技能，但 bundle/runtime 尚未就绪：${result.post_commit_error}`);
+      toast.warning(`${verb}技能，但 bundle/runtime 尚未就绪：${result.post_commit_error}`);
     } else if (result.auto_publish_failed) {
-      messageApi.warning(
+      toast.warning(
         `${verb}技能，但未自动发布${result.auto_publish_failure_reason ? `：${result.auto_publish_failure_reason}` : ""}`
       );
     } else {
-      messageApi.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）`);
+      toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）`);
     }
   }
 
   function saveToken() {
     const token = tokenInput.trim();
     if (!token) {
-      messageApi.error("请输入有效的管理员 Token");
+      toast.error("请输入有效的管理员 Token");
       return;
     }
     if (typeof window !== "undefined") {
@@ -237,174 +248,209 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     setError(null);
     setRateLimited(false);
     setTokenReady(true);
-    messageApi.success("Token 已保存");
+    toast.success("Token 已保存");
   }
 
   return (
-    <Drawer
-      title="从技能仓库导入"
-      placement="right"
-      width={560}
-      open={open}
-      onClose={onClose}
-      destroyOnClose
-    >
-      {contextHolder}
+    <Sheet open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
+      <SheetContent className="w-[560px] sm:max-w-[560px] overflow-y-auto" side="right">
+        <SheetHeader>
+          <SheetTitle>从技能仓库导入</SheetTitle>
+        </SheetHeader>
 
-      {!tokenReady ? (
-        <Space direction="vertical" size={12} style={{ width: "100%" }}>
-          <Alert
-            type="warning"
-            message="需要管理员权限"
-            description="请输入 Admin Token 以使用仓库导入功能。"
-            showIcon
-          />
-          <Space.Compact style={{ width: "100%" }}>
-            <Input.Password
-              placeholder="ADMIN_TOKEN"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              onPressEnter={saveToken}
-            />
-            <Button type="primary" onClick={saveToken}>
-              保存
-            </Button>
-          </Space.Compact>
-        </Space>
-      ) : featureDisabled ? (
-        <Alert
-          type="info"
-          message="技能市场功能未启用"
-          description="后端未配置 FEATURE_SKILL_MARKET=true，仓库导入不可用。"
-          showIcon
-        />
-      ) : (
-        <Space direction="vertical" size={16} style={{ width: "100%" }}>
-          {/* Source selector */}
-          <div>
-            <div style={{ marginBottom: 8, fontWeight: 500 }}>技能源</div>
-            {loadingSources ? (
-              <Skeleton.Input active style={{ width: "100%" }} />
-            ) : (
-              <Select
-                style={{ width: "100%" }}
-                value={selectedSourceId || undefined}
-                onChange={setSelectedSourceId}
-                placeholder="选择技能源"
-                options={sources.map((s) => ({
-                  label: `${s.label || `${s.owner}/${s.repo}`}${s.builtin ? "（内置）" : ""}`,
-                  value: s.source_id,
-                }))}
-              />
-            )}
-          </div>
-
-          {/* URL quick import */}
-          <div>
-            <div style={{ marginBottom: 8, color: "#888", fontSize: 12 }}>
-              或粘贴 URL 直接导入
-            </div>
-            <Space.Compact style={{ width: "100%" }}>
-              <Input
-                placeholder="https://clawhub.ai/owner/skill 或 GitHub 仓库技能链接"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                onPressEnter={handleUrlImport}
-              />
-              <Button type="primary" loading={importingUrl} onClick={handleUrlImport}>
-                导入
-              </Button>
-            </Space.Compact>
-          </div>
-
-          {/* Search */}
-          <Input.Search
-            placeholder="搜索 skill 路径或 slug..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            allowClear
-          />
-
-          {/* Error states */}
-          {error && (
-            <Alert
-              type="error"
-              message={error}
-              showIcon
-              closable
-              onClose={() => setError(null)}
-              action={
-                <Button
-                  size="small"
-                  onClick={() => {
-                    void loadSourcesAndListings();
-                    if (selectedSourceId) {
-                      void loadSkillsForSource(selectedSourceId);
-                    }
-                  }}
-                >
-                  重试
-                </Button>
-              }
-            />
-          )}
-          {rateLimited && (
-            <Alert
-              type="warning"
-              message="GitHub API 请求频率超限"
-              description="请在 .env 中配置 GITHUB_TOKEN 以提高配额（5000 次/小时）"
-              showIcon
-            />
-          )}
-
-          {/* Skill list */}
-          {loadingSkills ? (
-            <Space direction="vertical" style={{ width: "100%" }}>
-              <Skeleton active paragraph={{ rows: 2 }} />
-              <Skeleton active paragraph={{ rows: 2 }} />
-              <Skeleton active paragraph={{ rows: 2 }} />
-            </Space>
-          ) : filteredSkills.length === 0 && !error && !rateLimited ? (
-            <Empty description={skills.length === 0 ? "该源暂无可用技能" : "无匹配结果"} />
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {filteredSkills.map((entry) => (
-                <SkillCard
-                  key={entry.skill_path}
-                  entry={entry}
-                  importing={importingPath === entry.skill_path}
-                  onPreview={() => {
-                    setPreviewSourceId(selectedSourceId);
-                    setPreviewSkillPath(entry.skill_path);
-                    setPreviewOpen(true);
-                  }}
-                  onImport={() => handleQuickImport(entry)}
+        <div className="mt-4">
+          {!tokenReady ? (
+            <div className="flex flex-col gap-3">
+              <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>
+                  <p className="font-medium">需要管理员权限</p>
+                  <p className="text-sm">请输入 Admin Token 以使用仓库导入功能。</p>
+                </AlertDescription>
+              </Alert>
+              <div className="flex">
+                <Input
+                  type="password"
+                  placeholder="ADMIN_TOKEN"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveToken(); }}
+                  className="rounded-r-none"
                 />
-              ))}
+                <Button onClick={saveToken} className="rounded-l-none">
+                  保存
+                </Button>
+              </div>
+            </div>
+          ) : featureDisabled ? (
+            <Alert className="border-blue-200 bg-blue-50 text-blue-800">
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                <p className="font-medium">技能市场功能未启用</p>
+                <p className="text-sm">后端未配置 FEATURE_SKILL_MARKET=true，仓库导入不可用。</p>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {/* Source selector */}
+              <div>
+                <div className="mb-2 font-medium text-sm">技能源</div>
+                {loadingSources ? (
+                  <Skeleton className="h-9 w-full" />
+                ) : (
+                  <Select
+                    value={selectedSourceId || undefined}
+                    onValueChange={setSelectedSourceId}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="选择技能源" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sources.map((s) => (
+                        <SelectItem key={s.source_id} value={s.source_id}>
+                          {s.label || `${s.owner}/${s.repo}`}{s.builtin ? "（内置）" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              {/* URL quick import */}
+              <div>
+                <div className="mb-2 text-muted-foreground text-xs">
+                  或粘贴 URL 直接导入
+                </div>
+                <div className="flex">
+                  <Input
+                    placeholder="https://clawhub.ai/owner/skill 或 GitHub 仓库技能链接"
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") void handleUrlImport(); }}
+                    className="rounded-r-none"
+                  />
+                  <Button
+                    disabled={importingUrl}
+                    onClick={() => void handleUrlImport()}
+                    className="rounded-l-none"
+                  >
+                    {importingUrl && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    导入
+                  </Button>
+                </div>
+              </div>
+
+              {/* Search */}
+              <Input
+                placeholder="搜索 skill 路径或 slug..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+
+              {/* Error states */}
+              {error && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription className="flex items-center justify-between">
+                    <span>{error}</span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setError(null);
+                          void loadSourcesAndListings();
+                          if (selectedSourceId) {
+                            void loadSkillsForSource(selectedSourceId);
+                          }
+                        }}
+                      >
+                        重试
+                      </Button>
+                      <button
+                        className="text-sm underline"
+                        onClick={() => setError(null)}
+                      >
+                        关闭
+                      </button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {rateLimited && (
+                <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    <p className="font-medium">GitHub API 请求频率超限</p>
+                    <p className="text-sm">请在 .env 中配置 GITHUB_TOKEN 以提高配额（5000 次/小时）</p>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {/* Skill list */}
+              {loadingSkills ? (
+                <div className="flex flex-col gap-3">
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-5/6" />
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-5/6" />
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-5/6" />
+                  </div>
+                </div>
+              ) : filteredSkills.length === 0 && !error && !rateLimited ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  {skills.length === 0 ? "该源暂无可用技能" : "无匹配结果"}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {filteredSkills.map((entry) => (
+                    <SkillCard
+                      key={entry.skill_path}
+                      entry={entry}
+                      importing={importingPath === entry.skill_path}
+                      onPreview={() => {
+                        setPreviewSourceId(selectedSourceId);
+                        setPreviewSkillPath(entry.skill_path);
+                        setPreviewOpen(true);
+                      }}
+                      onImport={() => handleQuickImport(entry)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </Space>
-      )}
+        </div>
 
-      {/* Preview modal */}
-      <SkillPreviewModal
-        open={previewOpen}
-        sourceId={previewSourceId}
-        skillPath={previewSkillPath}
-        existingListings={existingListings}
-        onClose={() => setPreviewOpen(false)}
-        onImportSuccess={() => {
-          onImportSuccess();
-          // Refresh existing listings for subsequent new/update detection
-          const token = getAdminToken();
-          if (token) {
-            listMarketListings({ include_all: true }, token)
-              .then(setExistingListings)
-              .catch(() => {});
-          }
-        }}
-      />
-    </Drawer>
+        {/* Preview modal */}
+        <SkillPreviewModal
+          open={previewOpen}
+          sourceId={previewSourceId}
+          skillPath={previewSkillPath}
+          existingListings={existingListings}
+          onClose={() => setPreviewOpen(false)}
+          onImportSuccess={() => {
+            onImportSuccess();
+            // Refresh existing listings for subsequent new/update detection
+            const token = getAdminToken();
+            if (token) {
+              listMarketListings({ include_all: true }, token)
+                .then(setExistingListings)
+                .catch(() => {});
+            }
+          }}
+        />
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -426,40 +472,41 @@ function SkillCard({
   if (entry.has_assets) bundleTags.push("assets");
 
   return (
-    <div
-      style={{
-        border: "1px solid #f0f0f0",
-        borderRadius: 8,
-        padding: "12px 16px",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 15, fontWeight: 500 }}>
+    <div className="border rounded-lg px-4 py-3 flex justify-between items-center">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-[15px] font-medium">
             {entry.is_bundle ? "\u{1F4E6}" : "\u{1F4C4}"} {entry.name}
           </span>
-          {entry.is_bundle && <Tag color="blue">Bundle</Tag>}
+          {entry.is_bundle && (
+            <Badge variant="secondary" className="bg-blue-100 text-blue-700">
+              Bundle
+            </Badge>
+          )}
         </div>
-        <div style={{ color: "#888", fontSize: 12, marginTop: 2 }}>{entry.skill_path}</div>
-        <div style={{ color: "#aaa", fontSize: 12, marginTop: 2 }}>
+        <div className="text-muted-foreground text-xs mt-0.5">{entry.skill_path}</div>
+        <div className="text-muted-foreground/60 text-xs mt-0.5">
           {entry.is_bundle ? "Bundle" : "单文件"} · {entry.file_count} file
           {entry.file_count > 1 ? "s" : ""}
           {bundleTags.length > 0 && ` · ${bundleTags.join(" · ")}`}
         </div>
       </div>
-      <Space>
-        <Tooltip title="查看详情和兼容性">
-          <Button size="small" onClick={onPreview}>
-            预览
-          </Button>
-        </Tooltip>
-        <Button size="small" type="primary" loading={importing} onClick={onImport}>
+      <div className="flex gap-2 items-center">
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="sm" variant="outline" onClick={onPreview}>
+                预览
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>查看详情和兼容性</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        <Button size="sm" disabled={importing} onClick={onImport}>
+          {importing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           导入
         </Button>
-      </Space>
+      </div>
     </div>
   );
 }
