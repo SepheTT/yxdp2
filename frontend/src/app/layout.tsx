@@ -1,4 +1,3 @@
-import "antd/dist/reset.css";
 import "./globals.css";
 import type { Metadata } from "next";
 import { ClientLayout } from "./client-layout";
