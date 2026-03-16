@@ -19,6 +19,8 @@ type FileBindingPickerProps = {
   onSelect: (file: LibraryFile) => void;
   /** file_ids already bound — shown as disabled */
   boundFileIds: Set<string>;
+  /** Binding role — affects title, disable rules, and hint text */
+  bindingRole?: "reference" | "sample";
 };
 
 export default function FileBindingPicker({
@@ -26,6 +28,7 @@ export default function FileBindingPicker({
   onClose,
   onSelect,
   boundFileIds,
+  bindingRole = "reference",
 }: FileBindingPickerProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
@@ -82,7 +85,7 @@ export default function FileBindingPicker({
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-xl max-h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>选择资料文件</DialogTitle>
+          <DialogTitle>{bindingRole === "sample" ? "选择样例文件" : "选择参考文档"}</DialogTitle>
         </DialogHeader>
 
         {/* Search */}
@@ -123,7 +126,9 @@ export default function FileBindingPicker({
             <div className="space-y-1 px-1">
               {files.map((file) => {
                 const alreadyBound = boundFileIds.has(file.file_id);
-                const notReady = !file.is_searchable;
+                const notReady = bindingRole === "sample"
+                  ? !file.doc_id   // sample only needs doc_id to exist
+                  : !file.is_searchable;  // reference needs full indexing
                 const disabled = alreadyBound || notReady;
 
                 return (
@@ -158,14 +163,16 @@ export default function FileBindingPicker({
                         )}
                         {notReady && !alreadyBound && (
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-600 border-amber-300">
-                            未就绪
+                            {bindingRole === "sample" ? "文件未就绪" : "未就绪"}
                           </Badge>
                         )}
                       </div>
                     </div>
                     {notReady && !alreadyBound && (
                       <p className="text-[11px] text-amber-500 mt-0.5">
-                        文件正在处理中，完成索引后可绑定
+                        {bindingRole === "sample"
+                          ? "文件未就绪，处理完成后可绑定"
+                          : "文件正在处理中，完成索引后可绑定"}
                       </p>
                     )}
                   </button>

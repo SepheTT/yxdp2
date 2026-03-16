@@ -24,8 +24,7 @@ import SchemaEditor from "./SchemaEditor";
 import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
-import FileBindingsPanel from "./FileBindingsPanel";
-import ScriptPanel from "./ScriptPanel";
+import SkillResourcePanel from "./SkillResourcePanel";
 import { Loader2 } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -258,12 +257,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <TabsTrigger value="prompt">Prompt</TabsTrigger>
                 <TabsTrigger value="fields">输入字段</TabsTrigger>
                 <TabsTrigger value="model">模型配置</TabsTrigger>
-                <TabsTrigger value="files">资料</TabsTrigger>
+                <TabsTrigger value="resources">资源</TabsTrigger>
                 {isGeneralFlexible && (
                   <TabsTrigger value="runtime">运行时</TabsTrigger>
-                )}
-                {isGeneralFlexible && (
-                  <TabsTrigger value="scripts">脚本</TabsTrigger>
                 )}
                 {isMedicalStrict && (
                   <TabsTrigger value="rules">规则</TabsTrigger>
@@ -486,20 +482,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 </TabsContent>
               )}
 
-              {/* Files Tab — file bindings via facade */}
-              <TabsContent value="files" className="mt-4">
-                <FileBindingsPanel
+              {/* Resources Tab — unified resource tree */}
+              <TabsContent value="resources" className="mt-4">
+                <SkillResourcePanel
                   skillId={skillId}
+                  executionProfile={skill?.execution_profile}
                   showToast={showToast}
                 />
               </TabsContent>
-
-              {/* Scripts Tab */}
-              {isGeneralFlexible && (
-                <TabsContent value="scripts" className="mt-4">
-                  <ScriptPanel skillId={skillId} />
-                </TabsContent>
-              )}
             </Tabs>
           </div>
         </div>
