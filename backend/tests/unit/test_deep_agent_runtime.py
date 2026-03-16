@@ -1064,7 +1064,8 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
             else:
                 return "查询完成，联系人：王芳 13800138000"
 
-        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
                    return_value=mock_session):
             with patch("app.services.general_task_service.call_llm_raw",
                        side_effect=mock_llm):
@@ -1118,7 +1119,8 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
                 # LLM fabricates
                 return "查询结果：张伟（处长），李娜（副处长）"
 
-        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession",
                    return_value=mock_session):
             with patch("app.services.general_task_service.call_llm_raw",
                        side_effect=mock_llm):
@@ -1173,7 +1175,8 @@ class TestAgentInstructionFileListing(unittest.TestCase):
                 llm_calls.append({"system": system, "user": user})
                 return "任务完成"
 
-            with patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session):
+            with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session):
                 with patch("app.services.general_task_service.call_llm_raw", side_effect=mock_llm):
                     run_deep_agent(
                         run_id="run-collision-listing",
@@ -1259,7 +1262,8 @@ class TestCodeBlockCommandDispatch(unittest.TestCase):
         mock_session.execute_command.return_value = (0, "ok", "")
         mock_session.collect_output_artifacts.return_value = []
 
-        with patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
              patch("app.services.general_task_service.call_llm_raw", return_value=llm_response), \
              patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged")), \
              patch(f"{_AGENT_SVC}.cleanup_staged_dir"), \
@@ -1423,54 +1427,52 @@ class TestPreflightNodeProbe(unittest.TestCase):
 # ─── DinD path mapping tests ─────────────────────────────────────────
 
 
+_ADAPTER_MOD = "app.core.config"
+
 class TestToHostPath(unittest.TestCase):
-    """Tests for _to_host_path DinD path translation."""
+    """Tests for _to_host_path DinD path translation (now in sandbox_backend_adapter)."""
 
     def test_noop_when_no_host_root(self):
-        """Without SANDBOX_HOST_STORAGE_ROOT, paths pass through unchanged."""
-        from app.services.general_agent_runtime_service import _to_host_path
+        from app.services.sandbox_backend_adapter import _to_host_path
 
         mock_settings = MagicMock()
         mock_settings.sandbox_host_storage_root = ""
         mock_settings.storage_root = Path("/data/storage")
 
-        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+        with patch(f"{_ADAPTER_MOD}.get_settings", return_value=mock_settings):
             result = _to_host_path("/data/storage/sandbox_staged/run-1/input")
             self.assertEqual(result, "/data/storage/sandbox_staged/run-1/input")
 
     def test_translates_storage_prefix(self):
-        """Container path is rebased to host path."""
-        from app.services.general_agent_runtime_service import _to_host_path
+        from app.services.sandbox_backend_adapter import _to_host_path
 
         mock_settings = MagicMock()
         mock_settings.sandbox_host_storage_root = "/Users/ryan/project/storage"
         mock_settings.storage_root = Path("/data/storage")
 
-        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+        with patch(f"{_ADAPTER_MOD}.get_settings", return_value=mock_settings):
             result = _to_host_path("/data/storage/sandbox_staged/run-1/input")
             self.assertEqual(result, "/Users/ryan/project/storage/sandbox_staged/run-1/input")
 
     def test_noop_for_non_storage_path(self):
-        """Paths outside storage_root are not translated."""
-        from app.services.general_agent_runtime_service import _to_host_path
+        from app.services.sandbox_backend_adapter import _to_host_path
 
         mock_settings = MagicMock()
         mock_settings.sandbox_host_storage_root = "/host/storage"
         mock_settings.storage_root = Path("/data/storage")
 
-        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+        with patch(f"{_ADAPTER_MOD}.get_settings", return_value=mock_settings):
             result = _to_host_path("/tmp/other/path")
             self.assertEqual(result, "/tmp/other/path")
 
     def test_trailing_slash_normalization(self):
-        """Host root with trailing slash doesn't produce double slashes."""
-        from app.services.general_agent_runtime_service import _to_host_path
+        from app.services.sandbox_backend_adapter import _to_host_path
 
         mock_settings = MagicMock()
         mock_settings.sandbox_host_storage_root = "/host/storage/"
         mock_settings.storage_root = Path("/data/storage")
 
-        with patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings):
+        with patch(f"{_ADAPTER_MOD}.get_settings", return_value=mock_settings):
             result = _to_host_path("/data/storage/sandbox_staged/run-1")
             self.assertNotIn("//", result)
             self.assertEqual(result, "/host/storage/sandbox_staged/run-1")

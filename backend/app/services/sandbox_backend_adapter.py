@@ -1,14 +1,11 @@
-"""Docker sandbox backend adapter for deep agent execution.
+"""Pluggable sandbox backend adapter for deep agent execution.
 
-Provides isolated container execution with:
-- /input bind mount (read-only)
-- /work writable workspace
-- /output writable results directory
-- No network access
-- Resource limits (CPU, memory, wall-clock timeout)
+Supports two backends:
+  - docker (default): Full container lifecycle, supports gVisor runtime.
+  - nsjail: Lightweight process-level isolation, multi-tenant friendly.
 
-v1: Docker backend only. Kubernetes planned for v2.
-Production: use gVisor runtime (--runtime=runsc).
+Selected via SANDBOX_BACKEND env var. Non-Linux or missing nsjail
+auto-falls-back to Docker (unless SANDBOX_NSJAIL_STRICT=true).
 """
 from __future__ import annotations
 
@@ -16,20 +13,67 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
+import time
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
-class DockerSandboxSession:
-    """Context manager for a Docker sandbox session.
+# ─── Path mapping (DinD support) ──────────────────────────────────
 
-    Usage:
-        with DockerSandboxSession(image="skill-runtime:latest", input_dir="/tmp/run123/input") as s:
-            exit_code, stdout, stderr = s.execute_command("python3 /work/script.py")
-            artifacts = s.collect_output_artifacts("/tmp/run123/output")
+def _to_host_path(container_path: str) -> str:
+    """Translate container-internal path to host path for Docker volume mounts.
+
+    When the backend runs inside a Docker container, paths like
+    /data/storage/sandbox_staged/... need to be mapped to the host.
+    No-op when SANDBOX_HOST_STORAGE_ROOT is empty (native deployment).
     """
+    from app.core.config import get_settings
+    settings = get_settings()
+    host_root = settings.sandbox_host_storage_root
+    if not host_root:
+        return container_path
+    storage_root = str(settings.storage_root)
+    if container_path.startswith(storage_root):
+        return host_root.rstrip("/") + "/" + container_path[len(storage_root):].lstrip("/")
+    return container_path
+
+
+# ─── Base class ───────────────────────────────────────────────────
+
+class SandboxSession:
+    """Sandbox session interface."""
+
+    # Set by subclass for trace reporting
+    backend_name: str = "unknown"
+    start_ms: int = 0  # adapter-level startup time (ms)
+
+    def __enter__(self) -> "SandboxSession":
+        raise NotImplementedError
+
+    def __exit__(self, *args) -> None:
+        raise NotImplementedError
+
+    def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
+        raise NotImplementedError
+
+    def collect_output_artifacts(self, host_output_dir: str) -> list[dict]:
+        raise NotImplementedError
+
+    def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
+        raise NotImplementedError
+
+
+# ─── Docker backend ──────────────────────────────────────────────
+
+class DockerSandboxSession(SandboxSession):
+    """Docker-based sandbox. Path mapping (DinD) handled internally."""
+
+    backend_name = "docker"
 
     def __init__(
         self,
@@ -43,8 +87,9 @@ class DockerSandboxSession:
         cpu_limit: float = 1.0,
     ):
         self.image = image
-        self.input_dir = input_dir
-        self.skill_dir = skill_dir
+        # Path mapping inside adapter — caller passes raw paths
+        self.input_dir = _to_host_path(input_dir)
+        self.skill_dir = _to_host_path(skill_dir) if skill_dir else None
         self.timeout = timeout
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
@@ -52,7 +97,7 @@ class DockerSandboxSession:
         self.container_id: Optional[str] = None
 
     def __enter__(self) -> "DockerSandboxSession":
-        """Create and start the Docker container."""
+        t0 = time.monotonic()
         cmd = [
             "docker", "run", "-d",
             "--name", f"skill-sandbox-{os.getpid()}-{id(self)}",
@@ -61,40 +106,24 @@ class DockerSandboxSession:
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
-
-        # Mount bundle directory as /skill (read-only)
         if self.skill_dir:
             cmd.extend(["-v", f"{self.skill_dir}:/skill:ro"])
-
         if self.network_disabled:
             cmd.extend(["--network", "none"])
-
-        # Use gVisor if available
         gvisor_runtime = os.getenv("SANDBOX_RUNTIME", "")
         if gvisor_runtime:
             cmd.extend(["--runtime", gvisor_runtime])
+        cmd.extend([self.image, "sleep", str(self.timeout + 30)])
 
-        cmd.extend([
-            self.image,
-            "sleep", str(self.timeout + 30),  # Keep container alive
-        ])
-
-        result = subprocess.run(
-            cmd,
-            capture_output=True, text=True, timeout=30,
-        )
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
             raise RuntimeError(f"Failed to create sandbox container: {result.stderr}")
-
         self.container_id = result.stdout.strip()
-
-        # Create /work and /output inside container
         self._exec_raw("mkdir -p /work /output")
-
+        self.start_ms = int((time.monotonic() - t0) * 1000)
         return self
 
     def __exit__(self, *args) -> None:
-        """Stop and remove the container."""
         if self.container_id:
             try:
                 subprocess.run(
@@ -105,23 +134,16 @@ class DockerSandboxSession:
                 logger.warning("Failed to cleanup container %s", self.container_id)
 
     def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
-        """Execute a command inside the sandbox container.
-
-        Returns (exit_code, stdout, stderr).
-        """
         if not self.container_id:
             raise RuntimeError("Sandbox session not started")
-
         result = subprocess.run(
             ["docker", "exec", self.container_id, "sh", "-c", command],
             capture_output=True, text=True,
             timeout=min(timeout, self.timeout),
         )
-
         return result.returncode, result.stdout[:16000], result.stderr[:4000]
 
     def _exec_raw(self, command: str) -> None:
-        """Execute a command inside the container (no output capture)."""
         if not self.container_id:
             return
         subprocess.run(
@@ -130,14 +152,10 @@ class DockerSandboxSession:
         )
 
     def collect_output_artifacts(self, host_output_dir: str) -> list[dict]:
-        """Copy files from /output in container to host and return artifact list."""
         if not self.container_id:
             return []
-
         output_path = Path(host_output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
-
-        # Use docker cp to copy /output contents
         try:
             result = subprocess.run(
                 ["docker", "cp", f"{self.container_id}:/output/.", str(output_path)],
@@ -149,8 +167,6 @@ class DockerSandboxSession:
         except Exception:
             logger.warning("Failed to collect output artifacts", exc_info=True)
             return []
-
-        # List collected files
         artifacts = []
         for f in output_path.rglob("*"):
             if f.is_file():
@@ -159,11 +175,9 @@ class DockerSandboxSession:
                     "path": str(f.relative_to(output_path)),
                     "size_bytes": f.stat().st_size,
                 })
-
         return artifacts
 
     def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
-        """Copy a file from the container to the host. Only for /output."""
         if not self.container_id:
             return False
         if not container_path.startswith("/output"):
@@ -177,3 +191,312 @@ class DockerSandboxSession:
             return result.returncode == 0
         except Exception:
             return False
+
+
+# ─── nsjail backend ──────────────────────────────────────────────
+
+class NsjailSandboxSession(SandboxSession):
+    """nsjail-based sandbox — lightweight, multi-tenant friendly.
+
+    Each execute_command spawns a new nsjail process sharing the same
+    _work_dir and _output_dir (host tempdirs bind-mounted into sandbox).
+    """
+
+    backend_name = "nsjail"
+
+    def __init__(
+        self,
+        *,
+        image: str = "",  # ignored, compat with Docker interface
+        input_dir: str,
+        skill_dir: Optional[str] = None,
+        timeout: int = 120,
+        network_disabled: bool = True,
+        memory_limit: str = "512m",
+        cpu_limit: float = 1.0,
+    ):
+        from app.core.config import get_settings
+        settings = get_settings()
+        self.nsjail_bin = settings.nsjail_bin
+        self.nsjail_cfg = settings.nsjail_cfg
+        self.rootfs = settings.nsjail_rootfs
+        # Raw paths — nsjail runs natively, no DinD mapping needed
+        self.input_dir = input_dir
+        self.skill_dir = skill_dir
+        self.timeout = timeout
+        self.network_disabled = network_disabled
+        self.memory_limit = memory_limit
+        self.cpu_limit = cpu_limit
+        self._work_dir: Optional[Path] = None
+        self._output_dir: Optional[Path] = None
+
+    def __enter__(self) -> "NsjailSandboxSession":
+        t0 = time.monotonic()
+        self._work_dir = Path(tempfile.mkdtemp(prefix="sandbox-work-"))
+        self._output_dir = Path(tempfile.mkdtemp(prefix="sandbox-output-"))
+        self.start_ms = int((time.monotonic() - t0) * 1000)
+        return self
+
+    def __exit__(self, *args) -> None:
+        for d in (self._work_dir, self._output_dir):
+            if d and d.exists():
+                shutil.rmtree(str(d), ignore_errors=True)
+
+    def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
+        effective_timeout = min(timeout, self.timeout)
+        cmd = [
+            self.nsjail_bin,
+            "--config", self.nsjail_cfg,
+            "--time_limit", str(effective_timeout),
+            # rootfs — injected at runtime, not hardcoded in cfg
+            "--bindmount_ro", f"{self.rootfs}:/",
+            # data mounts
+            "--bindmount_ro", f"{self.input_dir}:/input",
+            "--bindmount", f"{str(self._work_dir)}:/work",
+            "--bindmount", f"{str(self._output_dir)}:/output",
+        ]
+        if self.skill_dir:
+            cmd.extend(["--bindmount_ro", f"{self.skill_dir}:/skill"])
+        if not self.network_disabled:
+            cmd.extend(["--disable_clone_newnet"])
+        mem_bytes = self._parse_memory(self.memory_limit)
+        if mem_bytes:
+            cmd.extend(["--cgroup_mem_max", str(mem_bytes)])
+        cpu_ms = int(self.cpu_limit * 1000)
+        cmd.extend(["--cgroup_cpu_ms_per_sec", str(cpu_ms)])
+        cmd.extend(["--", "sh", "-c", command])
+
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, text=True,
+                timeout=effective_timeout + 5,
+            )
+            # Keep both head and tail of stderr so nsjail's trailing
+            # "time limit" message is not truncated away by the 4KB cap.
+            raw_stderr = result.stderr
+            if len(raw_stderr) > 4000:
+                stderr_out = raw_stderr[:2000] + "\n...(truncated)...\n" + raw_stderr[-2000:]
+            else:
+                stderr_out = raw_stderr
+            return result.returncode, result.stdout[:16000], stderr_out
+        except subprocess.TimeoutExpired:
+            return _WRAPPER_TIMEOUT_CODE, "", "nsjail: wrapper timeout (subprocess.TimeoutExpired)"
+        except FileNotFoundError:
+            raise RuntimeError(
+                f"nsjail not found at {self.nsjail_bin}. "
+                f"Install: apt install nsjail"
+            )
+
+    def collect_output_artifacts(self, host_output_dir: str) -> list[dict]:
+        if not self._output_dir:
+            return []
+        output_path = Path(host_output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
+        artifacts = []
+        for f in self._output_dir.rglob("*"):
+            if f.is_file():
+                rel = f.relative_to(self._output_dir)
+                dest = output_path / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f), str(dest))
+                artifacts.append({
+                    "name": dest.name,
+                    "path": str(rel),
+                    "size_bytes": dest.stat().st_size,
+                })
+        return artifacts
+
+    def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
+        if not container_path.startswith("/output"):
+            return False
+        rel = container_path[len("/output"):].lstrip("/")
+        src = self._output_dir / rel if self._output_dir else None
+        if src and src.is_file():
+            shutil.copy2(str(src), host_path)
+            return True
+        return False
+
+    @staticmethod
+    def _parse_memory(mem_str: str) -> Optional[int]:
+        mem_str = mem_str.strip().lower()
+        if mem_str.endswith("g"):
+            return int(float(mem_str[:-1]) * 1024 * 1024 * 1024)
+        if mem_str.endswith("m"):
+            return int(float(mem_str[:-1]) * 1024 * 1024)
+        if mem_str.isdigit():
+            return int(mem_str)
+        return None
+
+
+# ─── Exit classification ─────────────────────────────────────────
+
+# Distinct code for Python-level wrapper timeout (subprocess.TimeoutExpired).
+_WRAPPER_TIMEOUT_CODE = 124
+
+
+def classify_exit(returncode: int, stderr: str = "") -> str:
+    """Map sandbox exit code to structured reason.
+
+    nsjail enforces time_limit by sending SIGKILL (exit 137), same as
+    cgroup OOM. We disambiguate using stderr: nsjail logs "time limit"
+    when the timer fires.
+    """
+    if returncode == 0:
+        return "success"
+    if returncode == _WRAPPER_TIMEOUT_CODE:
+        return "timeout"  # Python subprocess.TimeoutExpired
+    if returncode == 137:
+        # SIGKILL — could be OOM or nsjail time_limit
+        if "time limit" in stderr.lower() or "timed out" in stderr.lower():
+            return "timeout"
+        return "oom"
+    return "error"
+
+
+# ─── Backend resolution ──────────────────────────────────────────
+
+_effective_backend: Optional[str] = None
+
+
+def _check_nsjail_runnable() -> bool:
+    """Actually run nsjail with the full runtime contract to verify it works.
+
+    Exercises: rootfs, /input (ro), /work (rw), /output (rw), sh -c,
+    AND cgroup resource limits (same flags as execute_command()).
+    """
+    from app.core.config import get_settings
+    settings = get_settings()
+    try:
+        # Create real tempdirs to exercise writable bind mounts
+        work = Path(tempfile.mkdtemp(prefix="nsjail-probe-work-"))
+        output = Path(tempfile.mkdtemp(prefix="nsjail-probe-output-"))
+        inp = Path(tempfile.mkdtemp(prefix="nsjail-probe-input-"))
+        try:
+            r = subprocess.run(
+                [
+                    settings.nsjail_bin,
+                    "--config", settings.nsjail_cfg,
+                    "--bindmount_ro", f"{settings.nsjail_rootfs}:/",
+                    "--bindmount_ro", f"{str(inp)}:/input",
+                    "--bindmount", f"{str(work)}:/work",
+                    "--bindmount", f"{str(output)}:/output",
+                    "--time_limit", "5",
+                    # Include cgroup flags — same as execute_command() uses
+                    "--cgroup_mem_max", "536870912",   # 512MB
+                    "--cgroup_cpu_ms_per_sec", "1000",  # 1 core
+                    "--", "sh", "-c",
+                    "touch /work/probe && echo ok > /output/probe",
+                ],
+                capture_output=True, timeout=10,
+            )
+            if r.returncode != 0:
+                logger.warning("nsjail probe failed: rc=%d stderr=%s", r.returncode, r.stderr[:200])
+                return False
+            # Verify writable mounts actually worked
+            if not (work / "probe").exists() or not (output / "probe").exists():
+                logger.warning("nsjail probe: mount writes not visible on host")
+                return False
+            return True
+        finally:
+            shutil.rmtree(str(work), ignore_errors=True)
+            shutil.rmtree(str(output), ignore_errors=True)
+            shutil.rmtree(str(inp), ignore_errors=True)
+    except Exception as exc:
+        logger.warning("nsjail probe exception: %s", exc)
+        return False
+
+
+def _check_docker_available() -> bool:
+    """Check if Docker daemon is reachable."""
+    try:
+        r = subprocess.run(
+            ["docker", "info"],
+            capture_output=True, timeout=10,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def resolve_effective_backend() -> str:
+    """Resolve actual sandbox backend.
+
+    Successful results ("nsjail" or "docker") are cached per process.
+    "none" is NOT cached — transient failures (e.g. Docker not ready
+    at boot) will be re-probed on the next call.
+    """
+    global _effective_backend
+    if _effective_backend is not None:
+        return _effective_backend
+
+    from app.core.config import get_settings
+    settings = get_settings()
+
+    if settings.sandbox_backend == "nsjail":
+        if sys.platform == "linux" and _check_nsjail_runnable():
+            _effective_backend = "nsjail"
+            return "nsjail"
+        # nsjail unavailable — verify Docker works before caching it as fallback
+        if _check_docker_available():
+            logger.warning(
+                "nsjail unavailable (platform=%s), falling back to Docker",
+                sys.platform,
+            )
+            _effective_backend = "docker"
+            return "docker"
+        # Neither backend works — do NOT cache, allow re-probe
+        logger.error("Neither nsjail nor Docker is available")
+        return "none"
+
+    # Configured as docker — verify it's available
+    if not _check_docker_available():
+        logger.error("Docker configured but not available")
+        return "none"  # do NOT cache, allow re-probe
+    _effective_backend = "docker"
+    return "docker"
+
+
+def create_sandbox_session(**kwargs) -> SandboxSession:
+    """Create sandbox session using resolved backend.
+
+    Raises RuntimeError if configured=nsjail, effective=docker, and strict=true.
+    """
+    from app.core.config import get_settings
+    settings = get_settings()
+    backend = resolve_effective_backend()
+
+    # No usable backend
+    if backend == "none":
+        raise RuntimeError("No sandbox backend available (neither nsjail nor Docker)")
+
+    # Configured nsjail but fell back to docker
+    if (
+        settings.sandbox_backend == "nsjail"
+        and backend == "docker"
+        and settings.sandbox_nsjail_strict
+    ):
+        raise RuntimeError(
+            "nsjail unavailable and SANDBOX_NSJAIL_STRICT=true prevents Docker fallback"
+        )
+
+    if backend == "nsjail":
+        requested_image = kwargs.get("image", "skill-runtime:latest")
+        if requested_image and requested_image != "skill-runtime:latest":
+            # Non-default image can't run on shared rootfs — need Docker
+            if settings.sandbox_nsjail_strict:
+                raise RuntimeError(
+                    f"Non-default sandbox_image '{requested_image}' requires Docker, "
+                    f"but SANDBOX_NSJAIL_STRICT=true prevents Docker fallback"
+                )
+            if not _check_docker_available():
+                raise RuntimeError(
+                    f"Non-default sandbox_image '{requested_image}' requires Docker, "
+                    f"but Docker is not available on this host"
+                )
+            logger.info(
+                "Non-default sandbox_image '%s' requested, routing to Docker for this run",
+                requested_image,
+            )
+            return DockerSandboxSession(**kwargs)
+        return NsjailSandboxSession(**kwargs)
+    return DockerSandboxSession(**kwargs)

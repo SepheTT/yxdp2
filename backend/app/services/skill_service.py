@@ -1104,18 +1104,50 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
             policy = {}
 
     image = policy.get("sandbox_image") or settings.sandbox_image
-    try:
-        import subprocess
-        result = subprocess.run(
-            ["docker", "image", "inspect", image],
-            capture_output=True, timeout=15,
+
+    # Determine effective sandbox backend
+    from app.services.sandbox_backend_adapter import resolve_effective_backend
+    effective_backend = resolve_effective_backend()
+
+    # 1. Strict-mode guard: if configured=nsjail but effective!=nsjail, reject early
+    #    (matches create_sandbox_session runtime behavior — no Docker fallback in strict)
+    if (
+        settings.sandbox_backend == "nsjail"
+        and effective_backend != "nsjail"
+        and settings.sandbox_nsjail_strict
+    ):
+        errors.append(
+            "nsjail 不可用且 SANDBOX_NSJAIL_STRICT=true，无法执行 deep_agent preflight"
         )
-        if result.returncode != 0:
-            errors.append(f"sandbox image '{image}' not found locally")
-    except FileNotFoundError:
-        errors.append("docker command not available")
-    except Exception as exc:
-        errors.append(f"docker inspect failed: {exc}")
+
+    # 2. Non-default image routing (only when not already rejected by strict guard)
+    if not errors and effective_backend == "nsjail" and image != "skill-runtime:latest":
+        if settings.sandbox_nsjail_strict:
+            errors.append(
+                f"nsjail strict 模式仅支持默认运行时 (skill-runtime:latest)，当前为 '{image}'。"
+            )
+        else:
+            effective_backend = "docker"  # will run Docker preflight below
+
+    # 3. Backend-specific runtime check
+    if not errors and effective_backend == "nsjail":
+        from pathlib import Path as _Path
+        rootfs = settings.nsjail_rootfs
+        if not _Path(rootfs).is_dir():
+            errors.append(f"nsjail rootfs 不存在: {rootfs}")
+    elif not errors and effective_backend in ("docker", "none"):
+        try:
+            import subprocess
+            result = subprocess.run(
+                ["docker", "image", "inspect", image],
+                capture_output=True, timeout=15,
+            )
+            if result.returncode != 0:
+                errors.append(f"sandbox image '{image}' not found locally")
+        except FileNotFoundError:
+            errors.append("docker command not available")
+        except Exception as exc:
+            errors.append(f"docker inspect failed: {exc}")
 
     # 2. Validate agent_policy_json structure
     if not policy_raw:
@@ -1130,7 +1162,6 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
             errors.append("agent_policy_json.max_steps must be > 0")
 
     # 3. Probe Node.js availability — only when the skill requires node_runtime.
-    #    Pure-Python skills (including those on python:3.11-slim) skip this probe.
     compat_raw = version.get("compatibility_report_json")
     needs_node = False
     if compat_raw:
@@ -1140,18 +1171,46 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
         except (ValueError, TypeError):
             pass
     if not errors and needs_node:
-        try:
-            probe = subprocess.run(
-                ["docker", "run", "--rm", "--network", "none", image, "node", "--version"],
-                capture_output=True, timeout=30,
-            )
-            if probe.returncode != 0:
-                errors.append(
-                    f"sandbox image '{image}' does not have Node.js installed. "
-                    f"Rebuild with: cd infra/skill-runtime && docker build -t {image} ."
+        if effective_backend == "nsjail":
+            # nsjail: actually execute node inside rootfs (not just file check)
+            import subprocess as _sp, tempfile as _tf
+            try:
+                _w = _tf.mkdtemp(prefix="nsjail-node-probe-")
+                probe = _sp.run(
+                    [
+                        settings.nsjail_bin, "--config", settings.nsjail_cfg,
+                        "--bindmount_ro", f"{settings.nsjail_rootfs}:/",
+                        "--bindmount", f"{_w}:/work",
+                        "--bindmount", f"{_w}:/output",
+                        "--bindmount_ro", f"{_w}:/input",
+                        "--time_limit", "10",
+                        "--", "node", "--version",
+                    ],
+                    capture_output=True, text=True, timeout=15,
                 )
-        except Exception as exc:
-            errors.append(f"Node.js probe failed: {exc}")
+                import shutil as _sh
+                _sh.rmtree(_w, ignore_errors=True)
+                if probe.returncode != 0:
+                    errors.append(
+                        f"nsjail rootfs Node.js 不可用 (exit={probe.returncode}): {probe.stderr[:200]}"
+                    )
+            except Exception as exc:
+                errors.append(f"nsjail Node.js probe failed: {exc}")
+        else:
+            # Docker: probe via docker run
+            try:
+                import subprocess
+                probe = subprocess.run(
+                    ["docker", "run", "--rm", "--network", "none", image, "node", "--version"],
+                    capture_output=True, timeout=30,
+                )
+                if probe.returncode != 0:
+                    errors.append(
+                        f"sandbox image '{image}' does not have Node.js installed. "
+                        f"Rebuild with: cd infra/skill-runtime && docker build -t {image} ."
+                    )
+            except Exception as exc:
+                errors.append(f"Node.js probe failed: {exc}")
 
     if errors:
         error_text = "; ".join(errors)

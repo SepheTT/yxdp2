@@ -93,10 +93,15 @@ class Settings:
     chat_stream_timeout_seconds: int
     chat_available_models: str
     # Deep Agents sandbox
+    sandbox_backend: str  # "docker" | "nsjail"
+    sandbox_nsjail_strict: bool  # True = no fallback to Docker (for gray/prod)
     sandbox_image: str
     sandbox_staged_dir: str
     sandbox_timeout_seconds: int
     sandbox_host_storage_root: str
+    nsjail_bin: str
+    nsjail_cfg: str
+    nsjail_rootfs: str
     # Auth
     auth_user_tokens: str  # format: "user1:token1,user2:token2"
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
@@ -258,10 +263,15 @@ def get_settings() -> Settings:
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
+        sandbox_backend=os.getenv("SANDBOX_BACKEND", "docker").strip().lower(),
+        sandbox_nsjail_strict=os.getenv("SANDBOX_NSJAIL_STRICT", "false").lower() in {"1", "true", "yes", "on"},
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
         sandbox_staged_dir=os.getenv("SANDBOX_STAGED_DIR", str(storage_root / "sandbox_staged")),
         sandbox_timeout_seconds=int(os.getenv("SANDBOX_TIMEOUT_SECONDS", "120")),
         sandbox_host_storage_root=os.getenv("SANDBOX_HOST_STORAGE_ROOT", "").strip(),
+        nsjail_bin=os.getenv("NSJAIL_BIN", "/usr/local/bin/nsjail").strip(),
+        nsjail_cfg=os.getenv("NSJAIL_CFG", "/etc/nsjail/skill-sandbox.cfg").strip(),
+        nsjail_rootfs=os.getenv("NSJAIL_ROOTFS", "/opt/skill-runtime").strip(),
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
     )
@@ -271,6 +281,12 @@ def get_settings() -> Settings:
         raise RuntimeError(
             "STUDIO_FILE_ROLE_GATE=true requires STUDIO_FILE_LIMIT=true. "
             "Enable STUDIO_FILE_LIMIT first, or disable STUDIO_FILE_ROLE_GATE."
+        )
+
+    if s.sandbox_backend not in ("docker", "nsjail"):
+        raise RuntimeError(
+            f"SANDBOX_BACKEND='{s.sandbox_backend}' is not valid. "
+            f"Must be 'docker' or 'nsjail'."
         )
 
     return s
