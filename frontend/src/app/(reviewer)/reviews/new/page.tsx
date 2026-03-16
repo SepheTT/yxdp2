@@ -2,26 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Alert,
-  Button,
-  Card,
-  Form,
-  Input,
-  Select,
-  Space,
-  Steps,
-  Switch,
-  Tag,
-  Typography,
-  message,
-} from "antd";
-import { CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod/v4";
+import { CheckCircle2, Clock, XCircle, Loader2, Info } from "lucide-react";
 import {
   CreateReviewPayload,
   PHASE_GROUPS,
   type PhaseGroup,
   type ProgressEvent,
+  type ReviewType,
   REVIEW_TYPE_OPTIONS,
   type SkillItem,
   createReview,
@@ -31,22 +21,49 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { MultiSelect } from "@/components/ui/multi-select";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Form,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormControl,
+  FormMessage,
+} from "@/components/ui/form";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
-type NewReviewValues = {
-  case_name: string;
-  patient_id_masked: string;
-  source_type: "outpatient" | "inpatient" | "other";
-  visit_date?: string;
-  review_types: CreateReviewPayload["review_types"];
-  chief_complaint?: string;
-  known_allergies?: string;
-  comorbidities: string[];
-  manual_notes?: string;
-  strict_mode: boolean;
-  evidence_detail_level: "brief" | "full";
-  allow_insufficient_judgement: boolean;
-  selected_skill_ids: string[];
-};
+const newReviewSchema = z.object({
+  case_name: z.string(),
+  patient_id_masked: z.string(),
+  source_type: z.enum(["outpatient", "inpatient", "other"]),
+  visit_date: z.string(),
+  review_types: z.array(z.string()).min(1, "请至少选择一个点评类型"),
+  chief_complaint: z.string(),
+  known_allergies: z.string(),
+  comorbidities: z.array(z.string()),
+  manual_notes: z.string(),
+  strict_mode: z.boolean(),
+  evidence_detail_level: z.enum(["brief", "full"]),
+  allow_insufficient_judgement: z.boolean(),
+  selected_skill_ids: z.array(z.string()),
+});
+
+type NewReviewValues = z.infer<typeof newReviewSchema>;
 
 const REVIEW_DRAFT_KEY = "phase1_review_draft_v1";
 
@@ -88,26 +105,13 @@ type PhaseState = {
 function getPhaseIcon(status: PhaseStatus) {
   switch (status) {
     case "running":
-      return <Loader2 className="w-4 h-4 animate-spin" />;
+      return <Loader2 className="w-4 h-4 animate-spin text-primary" />;
     case "done":
-      return <CheckCircle2 className="w-4 h-4" />;
+      return <CheckCircle2 className="w-4 h-4 text-green-600" />;
     case "error":
-      return <XCircle className="w-4 h-4" />;
+      return <XCircle className="w-4 h-4 text-destructive" />;
     default:
-      return <Clock className="w-4 h-4" />;
-  }
-}
-
-function getStepStatus(status: PhaseStatus): "wait" | "process" | "finish" | "error" {
-  switch (status) {
-    case "running":
-      return "process";
-    case "done":
-      return "finish";
-    case "error":
-      return "error";
-    default:
-      return "wait";
+      return <Clock className="w-4 h-4 text-muted-foreground" />;
   }
 }
 
@@ -129,57 +133,73 @@ function ProgressPanel({
   onRetry: () => void;
 }) {
   return (
-    <Card
-      title="点评进行中"
-      style={{ maxWidth: 920 }}
-      extra={
-        <Typography.Text type="secondary">
-          {doneNodes}/{totalNodes} 节点完成
-        </Typography.Text>
-      }
-    >
-      <div style={{ marginBottom: 8 }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          任务 ID: {runId}
-        </Typography.Text>
-      </div>
-
-      <Steps
-        direction="vertical"
-        size="small"
-        items={PHASE_GROUPS.map((group: PhaseGroup, idx: number) => {
-          const ps = phases[idx] || { status: "waiting" as PhaseStatus };
-          return {
-            title: group.label,
-            status: getStepStatus(ps.status),
-            icon: getPhaseIcon(ps.status),
-            description:
-              ps.status === "running" && ps.currentNodeLabel
-                ? `正在${ps.currentNodeLabel}...`
-                : ps.status === "done" && ps.elapsed_s != null
-                  ? `已完成 (${ps.elapsed_s.toFixed(1)}s)`
-                  : ps.status === "error"
-                    ? "执行出错"
-                    : undefined,
-          };
-        })}
-      />
-
-      {errorMessage && (
-        <div style={{ marginTop: 16 }}>
-          <Alert
-            type="error"
-            showIcon
-            message="执行失败"
-            description={errorMessage}
-            action={
-              <Button size="small" onClick={onRetry}>
-                重试
-              </Button>
-            }
-          />
+    <Card className="max-w-[920px]">
+      <CardHeader>
+        <CardTitle>点评进行中</CardTitle>
+        <CardAction>
+          <span className="text-sm text-muted-foreground">
+            {doneNodes}/{totalNodes} 节点完成
+          </span>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <div className="mb-2">
+          <span className="text-xs text-muted-foreground">
+            任务 ID: {runId}
+          </span>
         </div>
-      )}
+
+        <div className="flex flex-col gap-1">
+          {PHASE_GROUPS.map((group: PhaseGroup, idx: number) => {
+            const ps = phases[idx] || { status: "waiting" as PhaseStatus };
+            return (
+              <div key={idx} className="flex items-start gap-3 py-2">
+                <div className="flex-shrink-0 mt-0.5">{getPhaseIcon(ps.status)}</div>
+                <div>
+                  <div
+                    className={cn(
+                      "text-sm font-medium",
+                      ps.status === "running" && "text-primary",
+                      ps.status === "done" && "text-green-600",
+                      ps.status === "error" && "text-destructive",
+                      ps.status === "waiting" && "text-muted-foreground",
+                    )}
+                  >
+                    {group.label}
+                  </div>
+                  {ps.status === "running" && ps.currentNodeLabel && (
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      正在{ps.currentNodeLabel}...
+                    </div>
+                  )}
+                  {ps.status === "done" && ps.elapsed_s != null && (
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      已完成 ({ps.elapsed_s.toFixed(1)}s)
+                    </div>
+                  )}
+                  {ps.status === "error" && (
+                    <div className="text-xs text-destructive mt-0.5">执行出错</div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {errorMessage && (
+          <div className="mt-4">
+            <Alert variant="destructive">
+              <XCircle className="h-4 w-4" />
+              <AlertDescription className="flex items-center justify-between">
+                <span>{errorMessage}</span>
+                <Button size="sm" variant="outline" onClick={onRetry}>
+                  重试
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }
@@ -187,13 +207,30 @@ function ProgressPanel({
 // ─── Main Page Component ─────────────────────────────────────────────
 
 export default function NewReviewPage(): JSX.Element {
-  const [form] = Form.useForm<NewReviewValues>();
+  const form = useForm<NewReviewValues>({
+    resolver: zodResolver(newReviewSchema),
+    defaultValues: {
+      case_name: "",
+      patient_id_masked: "",
+      source_type: "inpatient",
+      visit_date: "",
+      review_types: [],
+      chief_complaint: "",
+      known_allergies: "",
+      comorbidities: [],
+      manual_notes: "",
+      strict_mode: true,
+      evidence_detail_level: "full",
+      allow_insufficient_judgement: true,
+      selected_skill_ids: [],
+    },
+  });
+
   const [uploadFilesState, setUploadFilesState] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const router = useRouter();
-  const [messageApi, contextHolder] = message.useMessage();
 
   // Progress tracking state
   const [trackingRunId, setTrackingRunId] = useState<string | null>(null);
@@ -208,7 +245,7 @@ export default function NewReviewPage(): JSX.Element {
   const phaseElapsedRef = useRef<number[]>(PHASE_GROUPS.map(() => 0));
 
   const selectedFileNames = useMemo(() => uploadFilesState.map((file) => file.name), [uploadFilesState]);
-  const selectedReviewTypes = Form.useWatch("review_types", form) ?? [];
+  const selectedReviewTypes = form.watch("review_types") ?? [];
   const skillOptions = useMemo(() => {
     const reviewTypeSet = new Set(selectedReviewTypes);
     const scoped = reviewTypeSet.size
@@ -237,16 +274,18 @@ export default function NewReviewPage(): JSX.Element {
       if (!parsed?.values) {
         return;
       }
-      form.setFieldsValue(parsed.values);
+      Object.entries(parsed.values).forEach(([key, value]) => {
+        form.setValue(key as keyof NewReviewValues, value as never);
+      });
       if (parsed.saved_at) {
-        messageApi.info(`已恢复草稿（${new Date(parsed.saved_at).toLocaleString()}）`);
+        toast.info(`已恢复草稿（${new Date(parsed.saved_at).toLocaleString()}）`);
       } else {
-        messageApi.info("已恢复草稿");
+        toast.info("已恢复草稿");
       }
     } catch {
       // Ignore malformed drafts.
     }
-  }, [form, messageApi]);
+  }, [form]);
 
   useEffect(() => {
     let active = true;
@@ -262,7 +301,7 @@ export default function NewReviewPage(): JSX.Element {
         if (!active) {
           return;
         }
-        messageApi.error(error instanceof Error ? error.message : "加载已发布 Skill 失败");
+        toast.error(error instanceof Error ? error.message : "加载已发布 Skill 失败");
       } finally {
         if (active) {
           setSkillsLoading(false);
@@ -273,7 +312,7 @@ export default function NewReviewPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [messageApi]);
+  }, []);
 
   useEffect(() => {
     const reviewTypeSet = new Set(selectedReviewTypes);
@@ -283,12 +322,12 @@ export default function NewReviewPage(): JSX.Element {
     const allowedIds = new Set(
       skills.filter((item) => reviewTypeSet.has(item.applicable_review_type)).map((item) => item.skill_id),
     );
-    const selectedIds: string[] = Array.isArray(form.getFieldValue("selected_skill_ids"))
-      ? form.getFieldValue("selected_skill_ids")
+    const selectedIds: string[] = Array.isArray(form.getValues("selected_skill_ids"))
+      ? form.getValues("selected_skill_ids")
       : [];
     const nextSelected = selectedIds.filter((id) => allowedIds.has(id));
     if (nextSelected.length !== selectedIds.length) {
-      form.setFieldValue("selected_skill_ids", nextSelected);
+      form.setValue("selected_skill_ids", nextSelected);
     }
   }, [form, selectedReviewTypes, skills]);
 
@@ -368,7 +407,7 @@ export default function NewReviewPage(): JSX.Element {
 
   function onSaveDraft(): void {
     try {
-      const values = form.getFieldsValue();
+      const values = form.getValues();
       window.localStorage.setItem(
         REVIEW_DRAFT_KEY,
         JSON.stringify({
@@ -377,27 +416,27 @@ export default function NewReviewPage(): JSX.Element {
         }),
       );
       if (!uploadFilesState.length) {
-        messageApi.success("草稿已保存");
+        toast.success("草稿已保存");
       } else {
-        messageApi.success("草稿已保存（文件需再次选择）");
+        toast.success("草稿已保存（文件需再次选择）");
       }
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "草稿保存失败");
+      toast.error(error instanceof Error ? error.message : "草稿保存失败");
     }
   }
 
   async function onFinish(values: NewReviewValues): Promise<void> {
     const caseName = (values?.case_name ?? "").trim() || buildAutoCaseName(uploadFilesState);
     const patientIdMasked = (values?.patient_id_masked ?? "").trim() || buildAutoPatientId();
-    const reviewTypes = Array.isArray(values?.review_types) ? values.review_types : [];
+    const reviewTypes = (Array.isArray(values?.review_types) ? values.review_types : []) as ReviewType[];
     const sourceType = values?.source_type ?? "other";
 
     if (!reviewTypes.length) {
-      messageApi.error("请至少选择一个点评类型");
+      toast.error("请至少选择一个点评类型");
       return;
     }
     if (!uploadFilesState.length) {
-      messageApi.error("请先上传至少一个病历文件（支持 PDF/Word/文本）");
+      toast.error("请先上传至少一个病历文件（支持 PDF/Word/文本）");
       return;
     }
 
@@ -428,14 +467,14 @@ export default function NewReviewPage(): JSX.Element {
 
       const run = await createReview(payload);
       window.localStorage.removeItem(REVIEW_DRAFT_KEY);
-      messageApi.success(`点评任务已提交：${run.run_id}`);
+      toast.success(`点评任务已提交：${run.run_id}`);
 
       // Switch to progress tracking view
       startProgressTracking(run.run_id);
     } catch (error) {
       console.error("create review failed", error);
       const text = error instanceof Error ? error.message : "创建点评失败";
-      messageApi.error(text);
+      toast.error(text);
     } finally {
       setSubmitting(false);
     }
@@ -458,15 +497,14 @@ export default function NewReviewPage(): JSX.Element {
       <>
         <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '开始任务' }]} />
         <Main>
-        {contextHolder}
-        <ProgressPanel
-          runId={trackingRunId}
-          phases={phaseStates}
-          doneNodes={doneNodeCount}
-          totalNodes={totalNodes}
-          errorMessage={progressError}
-          onRetry={handleRetry}
-        />
+          <ProgressPanel
+            runId={trackingRunId}
+            phases={phaseStates}
+            doneNodes={doneNodeCount}
+            totalNodes={totalNodes}
+            errorMessage={progressError}
+            onRetry={handleRetry}
+          />
         </Main>
       </>
     );
@@ -477,130 +515,279 @@ export default function NewReviewPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '开始任务' }]} />
       <Main>
-      {contextHolder}
-      <Card title="开始任务" style={{ maxWidth: 920 }}>
-        <Alert
-          style={{ marginBottom: 16 }}
-          type="info"
-          showIcon
-          message={"先上传病历，再发起点评。系统会执行\u201c无证据不出结论\u201d的硬门禁。"}
-        />
-        <Form<NewReviewValues>
-          form={form}
-          layout="vertical"
-          onFinish={onFinish}
-          initialValues={{
-            source_type: "inpatient",
-            review_types: [],
-            comorbidities: [],
-            strict_mode: true,
-            evidence_detail_level: "full",
-            allow_insufficient_judgement: true,
-            selected_skill_ids: [],
-          }}
-        >
-          <Form.Item label="病例名称（可选，留空自动生成）" name="case_name">
-            <Input placeholder="例如：张三住院病历（不填则按文件名生成）" />
-          </Form.Item>
-          <Form.Item label="患者脱敏ID（可选，留空自动生成）" name="patient_id_masked">
-            <Input placeholder="P-2026-001（不填则自动生成）" />
-          </Form.Item>
-          <Form.Item label="病历来源" name="source_type" rules={[{ required: true, message: "请选择病历来源" }]}>
-            <Select
-              options={[
-                { label: "住院", value: "inpatient" },
-                { label: "门诊", value: "outpatient" },
-                { label: "其他", value: "other" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label="就诊日期" name="visit_date">
-            <Input type="date" />
-          </Form.Item>
-          <Form.Item label="病历文件（支持 PDF/Word/文本）" required>
-            <input
-              type="file"
-              accept=".pdf,.doc,.docx,.txt,.md,.rtf"
-              multiple
-              onChange={(event) => {
-                const files = event.target.files ? Array.from(event.target.files) : [];
-                setUploadFilesState(files);
-                const existingCaseName = String(form.getFieldValue("case_name") || "").trim();
-                if (!existingCaseName && files.length) {
-                  form.setFieldValue("case_name", buildAutoCaseName(files));
-                }
-                const existingPatientId = String(form.getFieldValue("patient_id_masked") || "").trim();
-                if (!existingPatientId) {
-                  form.setFieldValue("patient_id_masked", buildAutoPatientId());
-                }
-              }}
-            />
-            <div style={{ marginTop: 8 }}>
-              {selectedFileNames.length ? (
-                selectedFileNames.map((name) => <Tag key={name}>{name}</Tag>)
-              ) : (
-                <Typography.Text type="secondary">尚未选择文件</Typography.Text>
-              )}
-            </div>
-          </Form.Item>
-          <Form.Item
-            label="点评类型"
-            name="review_types"
-            rules={[{ required: true, type: "array", min: 1, message: "请至少选择一个点评类型" }]}
-          >
-            <Select mode="multiple" options={REVIEW_TYPE_OPTIONS} />
-          </Form.Item>
-          <Form.Item label="指定点评 Skill（可选）" name="selected_skill_ids">
-            <Select
-              mode="multiple"
-              allowClear
-              loading={skillsLoading}
-              placeholder={
-                skillOptions.length
-                  ? "选择要使用的已发布 Skill（不选则自动匹配）"
-                  : "暂无可用 Skill，请先在 Skill 管理中发布"
-              }
-              options={skillOptions}
-            />
-          </Form.Item>
-          <Form.Item label="主诉" name="chief_complaint">
-            <Input.TextArea rows={3} placeholder="可选" />
-          </Form.Item>
-          <Form.Item label="已知过敏史" name="known_allergies">
-            <Input placeholder="可选" />
-          </Form.Item>
-          <Form.Item label="合并症" name="comorbidities">
-            <Select mode="tags" placeholder="输入后回车" />
-          </Form.Item>
-          <Form.Item label="补充备注" name="manual_notes">
-            <Input.TextArea rows={4} placeholder="可选" />
-          </Form.Item>
-          <Form.Item
-            label="证据详情级别"
-            name="evidence_detail_level"
-            rules={[{ required: true, message: "请选择证据详情级别" }]}
-          >
-            <Select
-              options={[
-                { label: "简略", value: "brief" },
-                { label: "完整", value: "full" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label="严格模式" name="strict_mode" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Form.Item label="允许信息不足结论" name="allow_insufficient_judgement" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Space>
-            <Button type="primary" htmlType="submit" loading={submitting}>
-              开始点评
-            </Button>
-            <Button onClick={() => onSaveDraft()}>保存草稿</Button>
-          </Space>
-        </Form>
-      </Card>
+        <Card className="max-w-[920px]">
+          <CardHeader>
+            <CardTitle>开始任务</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                先上传病历，再发起点评。系统会执行{"\u201c"}无证据不出结论{"\u201d"}的硬门禁。
+              </AlertDescription>
+            </Alert>
+
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onFinish)} className="space-y-4">
+                <FormField
+                  control={form.control}
+                  name="case_name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>病例名称（可选，留空自动生成）</FormLabel>
+                      <FormControl>
+                        <Input placeholder="例如：张三住院病历（不填则按文件名生成）" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="patient_id_masked"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>患者脱敏ID（可选，留空自动生成）</FormLabel>
+                      <FormControl>
+                        <Input placeholder="P-2026-001（不填则自动生成）" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="source_type"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>病历来源</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="请选择病历来源" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="inpatient">住院</SelectItem>
+                          <SelectItem value="outpatient">门诊</SelectItem>
+                          <SelectItem value="other">其他</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="visit_date"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>就诊日期</FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <div className="space-y-2">
+                  <FormLabel>病历文件（支持 PDF/Word/文本）</FormLabel>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,.md,.rtf"
+                    multiple
+                    onChange={(event) => {
+                      const files = event.target.files ? Array.from(event.target.files) : [];
+                      setUploadFilesState(files);
+                      const existingCaseName = String(form.getValues("case_name") || "").trim();
+                      if (!existingCaseName && files.length) {
+                        form.setValue("case_name", buildAutoCaseName(files));
+                      }
+                      const existingPatientId = String(form.getValues("patient_id_masked") || "").trim();
+                      if (!existingPatientId) {
+                        form.setValue("patient_id_masked", buildAutoPatientId());
+                      }
+                    }}
+                  />
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {selectedFileNames.length ? (
+                      selectedFileNames.map((name) => <Badge key={name} variant="secondary">{name}</Badge>)
+                    ) : (
+                      <span className="text-sm text-muted-foreground">尚未选择文件</span>
+                    )}
+                  </div>
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name="review_types"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>点评类型</FormLabel>
+                      <FormControl>
+                        <MultiSelect
+                          options={REVIEW_TYPE_OPTIONS}
+                          value={field.value}
+                          onChange={field.onChange}
+                          placeholder="选择点评类型"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="selected_skill_ids"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>指定点评 Skill（可选）</FormLabel>
+                      <FormControl>
+                        <MultiSelect
+                          options={skillOptions}
+                          value={field.value}
+                          onChange={field.onChange}
+                          disabled={skillsLoading}
+                          placeholder={
+                            skillOptions.length
+                              ? "选择要使用的已发布 Skill（不选则自动匹配）"
+                              : "暂无可用 Skill，请先在 Skill 管理中发布"
+                          }
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="chief_complaint"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>主诉</FormLabel>
+                      <FormControl>
+                        <Textarea rows={3} placeholder="可选" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="known_allergies"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>已知过敏史</FormLabel>
+                      <FormControl>
+                        <Input placeholder="可选" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="comorbidities"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>合并症</FormLabel>
+                      <FormControl>
+                        <MultiSelect
+                          options={[]}
+                          value={field.value}
+                          onChange={field.onChange}
+                          placeholder="输入后回车"
+                          allowCreate
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="manual_notes"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>补充备注</FormLabel>
+                      <FormControl>
+                        <Textarea rows={4} placeholder="可选" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="evidence_detail_level"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>证据详情级别</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="请选择证据详情级别" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="brief">简略</SelectItem>
+                          <SelectItem value="full">完整</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="strict_mode"
+                  render={({ field }) => (
+                    <FormItem className="flex items-center gap-3">
+                      <FormLabel>严格模式</FormLabel>
+                      <FormControl>
+                        <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="allow_insufficient_judgement"
+                  render={({ field }) => (
+                    <FormItem className="flex items-center gap-3">
+                      <FormLabel>允许信息不足结论</FormLabel>
+                      <FormControl>
+                        <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={submitting}>
+                    {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    开始点评
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => onSaveDraft()}>
+                    保存草稿
+                  </Button>
+                </div>
+              </form>
+            </Form>
+          </CardContent>
+        </Card>
       </Main>
     </>
   );
