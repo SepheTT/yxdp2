@@ -55,12 +55,6 @@
   border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.06));
 }
 
-.folder-tree-container .ant-tree {
-  flex: 1;
-  padding: 8px 4px;
-  background: transparent;
-}
-
 .folder-tree-create {
   padding: 8px 12px 12px;
   border-top: 1px solid var(--border, rgba(0, 0, 0, 0.06));
@@ -155,15 +149,6 @@
 
 .file-detail-close:hover {
   color: var(--text-primary);
-}
-
-.file-detail-desc .ant-descriptions-item-label {
-  color: var(--text-secondary, #6b6b65) !important;
-  font-size: 12px !important;
-}
-
-.file-detail-desc .ant-descriptions-item-content {
-  font-size: 13px !important;
 }
 
 .file-detail-section {

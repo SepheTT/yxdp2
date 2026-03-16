@@ -1,8 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { Button, Modal, Radio, Space, Tag, message, Progress } from "antd";
 import { Upload, FolderOpen } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { toast } from "sonner";
 import {
   getUserId,
   listLibraryFolders,
@@ -37,7 +46,6 @@ export default function UploadDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const allFilesRef = useRef<FileWithPath[]>([]) as MutableRefObject<FileWithPath[]>;
-  const [messageApi, contextHolder] = message.useMessage();
 
   const MAX_FILES = 20;
   const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
@@ -104,17 +112,17 @@ export default function UploadDialog({
     async (files: File[], relativePaths?: string[]) => {
       if (files.length === 0) return;
       if (files.length > MAX_FILES) {
-        messageApi.error(`单批最多 ${MAX_FILES} 个文件`);
+        toast.error(`单批最多 ${MAX_FILES} 个文件`);
         return;
       }
       const totalSize = files.reduce((s, f) => s + f.size, 0);
       if (totalSize > MAX_TOTAL_BYTES) {
-        messageApi.error(`总大小不能超过 200MB`);
+        toast.error(`总大小不能超过 200MB`);
         return;
       }
       const oversize = files.find((f) => f.size > MAX_FILE_BYTES);
       if (oversize) {
-        messageApi.error(`文件 ${oversize.name} 超过 100MB 限制`);
+        toast.error(`文件 ${oversize.name} 超过 100MB 限制`);
         return;
       }
 
@@ -172,20 +180,20 @@ export default function UploadDialog({
         setResult(combined);
 
         if (allFiles.length > 0) {
-          messageApi.success(`成功上传 ${allFiles.length} 个文件`);
+          toast.success(`成功上传 ${allFiles.length} 个文件`);
           onUploadComplete();
         } else if (allSkipped.length > 0) {
-          messageApi.info("所有文件已跳过（重复或不支持）");
+          toast.info("所有文件已跳过（重复或不支持）");
         } else {
-          messageApi.error("上传失败");
+          toast.error("上传失败");
         }
       } catch (err: unknown) {
-        messageApi.error(err instanceof Error ? err.message : "上传失败");
+        toast.error(err instanceof Error ? err.message : "上传失败");
       } finally {
         setUploading(false);
       }
     },
-    [targetScope, targetFolderId, docType, messageApi, onUploadComplete]
+    [targetScope, targetFolderId, docType, onUploadComplete]
   );
 
   const handleFileSelect = useCallback(
@@ -223,140 +231,181 @@ export default function UploadDialog({
     }
   };
 
+  const progressPercent = Math.round((progress.done / Math.max(progress.total, 1)) * 100);
+
   return (
-    <Modal
-      title="上传文件"
-      open={open}
-      onCancel={handleClose}
-      footer={null}
-      width={520}
-      destroyOnClose
-    >
-      {contextHolder}
+    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
+      <DialogContent className="sm:max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle>上传文件</DialogTitle>
+        </DialogHeader>
 
-      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-        {/* Target info */}
-        <div>
-          <strong>上传目标：</strong>
-          <Tag color={targetScope === "system" ? "blue" : "green"}>
-            {targetScope === "system" ? "系统文件" : "个人文件"}
-          </Tag>
-          <span style={{ color: "var(--text-secondary)", marginLeft: 8 }}>
-            {targetFolderLabel}
-          </span>
-        </div>
-
-        {/* Doc type selector */}
-        <div>
-          <strong>文件类型：</strong>
-          <Radio.Group
-            value={docType}
-            onChange={(e) => setDocType(e.target.value)}
-            disabled={uploading}
-          >
-            <Radio.Button value="other">通用文件</Radio.Button>
-            <Radio.Button value="paper">医疗文献</Radio.Button>
-          </Radio.Group>
-        </div>
-
-        {/* Upload buttons */}
-        <Space>
-          <Button
-            icon={<Upload className="w-4 h-4" />}
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-          >
-            选择文件
-          </Button>
-          <Button
-            icon={<FolderOpen className="w-4 h-4" />}
-            onClick={() => folderInputRef.current?.click()}
-            disabled={uploading}
-          >
-            选择文件夹
-          </Button>
-        </Space>
-
-        {/* Hidden file inputs */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
-          style={{ display: "none" }}
-          onChange={handleFileSelect}
-        />
-        <input
-          ref={folderInputRef}
-          type="file"
-          // @ts-expect-error webkitdirectory is not in standard types
-          webkitdirectory=""
-          multiple
-          style={{ display: "none" }}
-          onChange={handleFolderSelect}
-        />
-
-        {/* Upload progress */}
-        {uploading && (
+        <div className="flex flex-col gap-4">
+          {/* Target info */}
           <div>
-            <Progress
-              percent={Math.round((progress.done / Math.max(progress.total, 1)) * 100)}
-              format={() => `${progress.done} / ${progress.total}`}
-            />
+            <strong className="text-sm">上传目标：</strong>
+            <Badge
+              variant="secondary"
+              className={cn(
+                "ml-1",
+                targetScope === "system" ? "border-blue-200 bg-blue-50 text-blue-700" : "border-green-200 bg-green-50 text-green-700"
+              )}
+            >
+              {targetScope === "system" ? "系统文件" : "个人文件"}
+            </Badge>
+            <span className="text-muted-foreground ml-2 text-sm">
+              {targetFolderLabel}
+            </span>
           </div>
-        )}
 
-        {/* Results */}
-        {result && (
-          <div style={{ maxHeight: 300, overflow: "auto" }}>
-            <div style={{ marginBottom: 8 }}>
-              <Tag color="green">成功 {result.summary.uploaded}</Tag>
-              {result.summary.skipped_duplicate > 0 && (
-                <Tag color="orange">重复跳过 {result.summary.skipped_duplicate}</Tag>
+          {/* Doc type selector */}
+          <div>
+            <strong className="text-sm">文件类型：</strong>
+            <div className="inline-flex border rounded-lg overflow-hidden ml-2">
+              <button
+                type="button"
+                className={cn(
+                  "px-3 py-1.5 text-sm transition-colors",
+                  docType === "other"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background hover:bg-muted"
+                )}
+                onClick={() => setDocType("other")}
+                disabled={uploading}
+              >
+                通用文件
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  "px-3 py-1.5 text-sm border-l transition-colors",
+                  docType === "paper"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background hover:bg-muted"
+                )}
+                onClick={() => setDocType("paper")}
+                disabled={uploading}
+              >
+                医疗文献
+              </button>
+            </div>
+          </div>
+
+          {/* Upload buttons */}
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+            >
+              <Upload className="mr-2 h-4 w-4" />
+              选择文件
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => folderInputRef.current?.click()}
+              disabled={uploading}
+            >
+              <FolderOpen className="mr-2 h-4 w-4" />
+              选择文件夹
+            </Button>
+          </div>
+
+          {/* Hidden file inputs */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
+            style={{ display: "none" }}
+            onChange={handleFileSelect}
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            // @ts-expect-error webkitdirectory is not in standard types
+            webkitdirectory=""
+            multiple
+            style={{ display: "none" }}
+            onChange={handleFolderSelect}
+          />
+
+          {/* Upload progress */}
+          {uploading && (
+            <div>
+              <div className="flex justify-between text-sm text-muted-foreground mb-1">
+                <span>上传进度</span>
+                <span>{progress.done} / {progress.total}</span>
+              </div>
+              <div className="h-2 bg-muted rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Results */}
+          {result && (
+            <div className="max-h-[300px] overflow-auto">
+              <div className="flex flex-wrap gap-1 mb-2">
+                <Badge variant="secondary" className="border-green-200 bg-green-50 text-green-700">
+                  成功 {result.summary.uploaded}
+                </Badge>
+                {result.summary.skipped_duplicate > 0 && (
+                  <Badge variant="secondary" className="border-orange-200 bg-orange-50 text-orange-700">
+                    重复跳过 {result.summary.skipped_duplicate}
+                  </Badge>
+                )}
+                {result.summary.skipped_unsupported > 0 && (
+                  <Badge variant="secondary">
+                    不支持 {result.summary.skipped_unsupported}
+                  </Badge>
+                )}
+                {result.summary.failed > 0 && (
+                  <Badge variant="secondary" className="border-red-200 bg-red-50 text-red-700">
+                    失败 {result.summary.failed}
+                  </Badge>
+                )}
+              </div>
+
+              {allFilesRef.current.length > 0 && (
+                <div className="mb-2">
+                  <strong className="text-sm">成功文件：</strong>
+                  {allFilesRef.current.map((f, i) => (
+                    <div key={i} className="text-xs text-green-600">
+                      {f._relative_path || f.original_name}
+                    </div>
+                  ))}
+                </div>
               )}
-              {result.summary.skipped_unsupported > 0 && (
-                <Tag color="default">不支持 {result.summary.skipped_unsupported}</Tag>
+
+              {result.skipped.length > 0 && (
+                <div className="mb-2">
+                  <strong className="text-sm">跳过文件：</strong>
+                  {result.skipped.map((s, i) => (
+                    <div key={i} className="text-xs text-muted-foreground">
+                      {s.relative_path || s.original_name} — {s.reason === "skipped_duplicate" ? "重复" : s.reason === "skipped_unsupported" ? "不支持" : "空文件"}
+                    </div>
+                  ))}
+                </div>
               )}
-              {result.summary.failed > 0 && (
-                <Tag color="red">失败 {result.summary.failed}</Tag>
+
+              {result.failed.length > 0 && (
+                <div>
+                  <strong className="text-sm">失败文件：</strong>
+                  {result.failed.map((f, i) => (
+                    <div key={i} className="text-xs text-red-600">
+                      {f.relative_path || f.original_name} — {f.reason}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
-
-            {allFilesRef.current.length > 0 && (
-              <div style={{ marginBottom: 8 }}>
-                <strong>成功文件：</strong>
-                {allFilesRef.current.map((f, i) => (
-                  <div key={i} style={{ fontSize: 12, color: "#52c41a" }}>
-                    {f._relative_path || f.original_name}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {result.skipped.length > 0 && (
-              <div style={{ marginBottom: 8 }}>
-                <strong>跳过文件：</strong>
-                {result.skipped.map((s, i) => (
-                  <div key={i} style={{ fontSize: 12, color: "#888" }}>
-                    {s.relative_path || s.original_name} — {s.reason === "skipped_duplicate" ? "重复" : s.reason === "skipped_unsupported" ? "不支持" : "空文件"}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {result.failed.length > 0 && (
-              <div>
-                <strong>失败文件：</strong>
-                {result.failed.map((f, i) => (
-                  <div key={i} style={{ fontSize: 12, color: "red" }}>
-                    {f.relative_path || f.original_name} — {f.reason}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </Space>
-    </Modal>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

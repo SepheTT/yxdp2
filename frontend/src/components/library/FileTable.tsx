@@ -1,8 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, Space, Table, Tag, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { useCallback, useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import { toast } from "sonner";
 import type { LibraryFile, LibraryFileQuery } from "@/lib/api";
 import { listLibraryFiles } from "@/lib/api";
 
@@ -14,17 +34,20 @@ type FileTableProps = {
   refreshKey: number;
 };
 
-function statusColor(status: string | null): string {
+function statusBadgeClass(status: string | null): string {
   switch (status) {
-    case "success": return "green";
-    case "active": return "green";
-    case "pending": return "orange";
-    case "running": return "blue";
-    case "failed": return "red";
-    case "error": return "red";
-    case "archived": return "default";
-    case "deleted": return "default";
-    default: return "default";
+    case "success":
+    case "active":
+      return "border-green-200 bg-green-50 text-green-700";
+    case "pending":
+      return "border-orange-200 bg-orange-50 text-orange-700";
+    case "running":
+      return "border-blue-200 bg-blue-50 text-blue-700";
+    case "failed":
+    case "error":
+      return "border-red-200 bg-red-50 text-red-700";
+    default:
+      return "";
   }
 }
 
@@ -56,7 +79,6 @@ export default function FileTable({
   const [lifecycleFilter, setLifecycleFilter] = useState<string | undefined>(undefined);
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
-  const [messageApi, contextHolder] = message.useMessage();
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -87,11 +109,11 @@ export default function FileTable({
       setFiles(res.items);
       setTotal(res.total);
     } catch {
-      messageApi.error("加载文件列表失败");
+      toast.error("加载文件列表失败");
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, messageApi, refreshKey]);
+  }, [page, pageSize, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -102,148 +124,145 @@ export default function FileTable({
     setPage(1);
   }, [folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter]);
 
-  const columns: ColumnsType<LibraryFile> = useMemo(
-    () => [
-      {
-        title: "文件名",
-        dataIndex: "original_name",
-        key: "original_name",
-        ellipsis: true,
-        render: (name: string, record) => (
-          <span style={{ cursor: "pointer" }}>
-            {name}
-            {record.visibility_scope === "system" && (
-              <Tag color="blue" style={{ marginLeft: 6, fontSize: 10 }}>系统</Tag>
-            )}
-          </span>
-        ),
-      },
-      {
-        title: "类型",
-        dataIndex: "doc_type",
-        key: "doc_type",
-        width: 80,
-        render: (v: string | null) => {
-          if (v === "paper") return <Tag color="purple" style={{ fontSize: 11 }}>医疗文献</Tag>;
-          if (v === "other") return <Tag style={{ fontSize: 11 }}>通用</Tag>;
-          return <Tag style={{ fontSize: 11 }}>{v || "-"}</Tag>;
-        },
-      },
-      {
-        title: "大小",
-        dataIndex: "file_size_bytes",
-        key: "size",
-        width: 90,
-        render: (v: number) => formatBytes(v),
-      },
-      {
-        title: "状态",
-        key: "status",
-        width: 160,
-        render: (_: unknown, record) => (
-          <Space size={2} wrap>
-            <Tag color={statusColor(record.lifecycle_status)} style={{ fontSize: 11 }}>
-              {record.lifecycle_status}
-            </Tag>
-            {record.index_status && (
-              <Tag color={statusColor(record.index_status)} style={{ fontSize: 11 }}>
-                索引:{record.index_status}
-              </Tag>
-            )}
-          </Space>
-        ),
-      },
-      {
-        title: "时间",
-        dataIndex: "created_at",
-        key: "created_at",
-        width: 120,
-        render: (v: string) => formatDate(v),
-      },
-    ],
-    []
-  );
-
   return (
     <div className="file-table-container">
-      {contextHolder}
       <div className="file-table-toolbar">
-        <Input.Search
+        <Input
           placeholder="搜索文件名"
-          size="small"
-          allowClear
-          onSearch={(v) => setSearchText(v)}
-          style={{ width: 180 }}
+          className="h-8 w-[180px] text-sm"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
         />
         <Select
-          size="small"
-          placeholder="生命周期"
-          allowClear
-          value={lifecycleFilter}
-          onChange={(v) => setLifecycleFilter(v)}
-          style={{ width: 110 }}
-          options={[
-            { label: "活跃", value: "active" },
-            { label: "已归档", value: "archived" },
-            { label: "已删除", value: "deleted" },
-          ]}
-        />
+          value={lifecycleFilter ?? "__all__"}
+          onValueChange={(v) => setLifecycleFilter(v === "__all__" ? undefined : v)}
+        >
+          <SelectTrigger className="h-8 w-[110px] text-sm">
+            <SelectValue placeholder="生命周期" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">全部</SelectItem>
+            <SelectItem value="active">活跃</SelectItem>
+            <SelectItem value="archived">已归档</SelectItem>
+            <SelectItem value="deleted">已删除</SelectItem>
+          </SelectContent>
+        </Select>
         <Select
-          size="small"
-          placeholder="索引状态"
-          allowClear
-          value={indexFilter}
-          onChange={(v) => setIndexFilter(v)}
-          style={{ width: 110 }}
-          options={[
-            { label: "成功", value: "success" },
-            { label: "待处理", value: "pending" },
-            { label: "失败", value: "failed" },
-          ]}
-        />
+          value={indexFilter ?? "__all__"}
+          onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
+        >
+          <SelectTrigger className="h-8 w-[110px] text-sm">
+            <SelectValue placeholder="索引状态" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">全部</SelectItem>
+            <SelectItem value="success">成功</SelectItem>
+            <SelectItem value="pending">待处理</SelectItem>
+            <SelectItem value="failed">失败</SelectItem>
+          </SelectContent>
+        </Select>
         <Select
-          size="small"
-          placeholder="文档类型"
-          allowClear
-          value={docTypeFilter}
-          onChange={(v) => setDocTypeFilter(v)}
-          style={{ width: 110 }}
-          options={[
-            { label: "通用", value: "other" },
-            { label: "医疗文献", value: "paper" },
-          ]}
-        />
-        <Button size="small" onClick={() => void loadFiles()}>
+          value={docTypeFilter ?? "__all__"}
+          onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
+        >
+          <SelectTrigger className="h-8 w-[110px] text-sm">
+            <SelectValue placeholder="文档类型" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">全部</SelectItem>
+            <SelectItem value="other">通用</SelectItem>
+            <SelectItem value="paper">医疗文献</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="outline" size="sm" onClick={() => void loadFiles()}>
           刷新
         </Button>
       </div>
 
-      <Table<LibraryFile>
-        rowKey="file_id"
-        dataSource={files}
-        columns={columns}
-        loading={loading}
-        size="small"
-        pagination={{
-          current: page,
-          pageSize,
-          total,
-          showSizeChanger: true,
-          pageSizeOptions: ["10", "20", "50"],
-          showTotal: (t) => `共 ${t} 个文件`,
-          onChange: (p, ps) => {
-            setPage(p);
-            setPageSize(ps);
-          },
-        }}
-        onRow={(record) => ({
-          onClick: () => onSelectFile(record),
-          className: record.file_id === selectedFileId ? "file-row-selected" : "",
-          style: { cursor: "pointer" },
-        })}
-        scroll={{ x: 500 }}
-        locale={{ emptyText: "暂无文件" }}
-      />
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : files.length === 0 ? (
+        <div className="flex justify-center py-12 text-sm text-muted-foreground">
+          暂无文件
+        </div>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <Table className="text-sm min-w-[500px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>文件名</TableHead>
+                  <TableHead className="w-[80px]">类型</TableHead>
+                  <TableHead className="w-[90px]">大小</TableHead>
+                  <TableHead className="w-[160px]">状态</TableHead>
+                  <TableHead className="w-[120px]">时间</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {files.map((file) => (
+                  <TableRow
+                    key={file.file_id}
+                    className={cn(
+                      "cursor-pointer",
+                      file.file_id === selectedFileId && "bg-primary/5"
+                    )}
+                    onClick={() => onSelectFile(file)}
+                  >
+                    <TableCell className="max-w-[200px] truncate">
+                      <span className="cursor-pointer">
+                        {file.original_name}
+                        {file.visibility_scope === "system" && (
+                          <Badge variant="secondary" className="ml-1.5 text-[10px] px-1 py-0 h-4 border-blue-200 bg-blue-50 text-blue-700">
+                            系统
+                          </Badge>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {file.doc_type === "paper" ? (
+                        <Badge variant="secondary" className="text-[11px] px-1.5 py-0 h-5 border-purple-200 bg-purple-50 text-purple-700">
+                          医疗文献
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-[11px] px-1.5 py-0 h-5">
+                          {file.doc_type === "other" ? "通用" : file.doc_type || "-"}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>{formatBytes(file.file_size_bytes)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant="secondary" className={cn("text-[11px] px-1.5 py-0 h-5", statusBadgeClass(file.lifecycle_status))}>
+                          {file.lifecycle_status}
+                        </Badge>
+                        {file.index_status && (
+                          <Badge variant="secondary" className={cn("text-[11px] px-1.5 py-0 h-5", statusBadgeClass(file.index_status))}>
+                            索引:{file.index_status}
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>{formatDate(file.created_at)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <DataTablePagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            onPageChange={setPage}
+            onPageSizeChange={(ps) => {
+              setPageSize(ps);
+              setPage(1);
+            }}
+            pageSizeOptions={[10, 20, 50]}
+          />
+        </>
+      )}
     </div>
   );
 }

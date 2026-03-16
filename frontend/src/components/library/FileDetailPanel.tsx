@@ -1,17 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import {
-  Button,
-  Descriptions,
-  Input,
-  Popconfirm,
   Select,
-  Space,
-  Spin,
-  Tag,
-  message,
-} from "antd";
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
 import type {
   FileReferences,
   LibraryFile,
@@ -32,17 +45,20 @@ type FileDetailPanelProps = {
   onFileChanged: () => void;
 };
 
-function statusColor(status: string | null): string {
+function statusBadgeClass(status: string | null): string {
   switch (status) {
-    case "success": return "green";
-    case "active": return "green";
-    case "pending": return "orange";
-    case "running": return "blue";
-    case "failed": return "red";
-    case "error": return "red";
-    case "archived": return "default";
-    case "deleted": return "default";
-    default: return "default";
+    case "success":
+    case "active":
+      return "border-green-200 bg-green-50 text-green-700";
+    case "pending":
+      return "border-orange-200 bg-orange-50 text-orange-700";
+    case "running":
+      return "border-blue-200 bg-blue-50 text-blue-700";
+    case "failed":
+    case "error":
+      return "border-red-200 bg-red-50 text-red-700";
+    default:
+      return "";
   }
 }
 
@@ -65,7 +81,6 @@ export default function FileDetailPanel({
   const [newName, setNewName] = useState("");
   const [moving, setMoving] = useState(false);
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
-  const [messageApi, contextHolder] = message.useMessage();
 
   const loadRefs = useCallback(async () => {
     setLoadingRefs(true);
@@ -99,11 +114,11 @@ export default function FileDetailPanel({
     setActionLoading("rename");
     try {
       await patchLibraryFile(file.file_id, { display_name: name });
-      messageApi.success("已重命名");
+      toast.success("已重命名");
       setRenaming(false);
       onFileChanged();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "重命名失败");
+      toast.error(e instanceof Error ? e.message : "重命名失败");
     } finally {
       setActionLoading(null);
     }
@@ -113,11 +128,11 @@ export default function FileDetailPanel({
     setActionLoading("move");
     try {
       await patchLibraryFile(file.file_id, { folder_id: targetFolder });
-      messageApi.success("已移动");
+      toast.success("已移动");
       setMoving(false);
       onFileChanged();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "移动失败");
+      toast.error(e instanceof Error ? e.message : "移动失败");
     } finally {
       setActionLoading(null);
     }
@@ -127,10 +142,10 @@ export default function FileDetailPanel({
     setActionLoading(action);
     try {
       await patchLibraryFile(file.file_id, { lifecycle_action: action });
-      messageApi.success(action === "archive" ? "已归档" : "已恢复");
+      toast.success(action === "archive" ? "已归档" : "已恢复");
       onFileChanged();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "操作失败");
+      toast.error(e instanceof Error ? e.message : "操作失败");
     } finally {
       setActionLoading(null);
     }
@@ -140,11 +155,11 @@ export default function FileDetailPanel({
     setActionLoading("delete");
     try {
       await deleteLibraryFile(file.file_id);
-      messageApi.success("已删除");
+      toast.success("已删除");
       onFileChanged();
       onClose();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "删除失败");
+      toast.error(e instanceof Error ? e.message : "删除失败");
     } finally {
       setActionLoading(null);
     }
@@ -154,10 +169,10 @@ export default function FileDetailPanel({
     setActionLoading("reprocess");
     try {
       await reprocessLibraryFile(file.file_id);
-      messageApi.success("已触发重新处理");
+      toast.success("已触发重新处理");
       onFileChanged();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "重新处理失败");
+      toast.error(e instanceof Error ? e.message : "重新处理失败");
     } finally {
       setActionLoading(null);
     }
@@ -167,208 +182,298 @@ export default function FileDetailPanel({
     ? folders.find((f) => f.folder_id === file.folder_id)?.folder_name || file.folder_id.slice(0, 8)
     : "根目录";
 
+  const moveOptions = [
+    { label: "根目录", value: "__root__" },
+    ...folders
+      .filter((f) => f.visibility_scope === file.visibility_scope)
+      .filter((f) => f.visibility_scope !== "user" || f.owner_user_id === getUserId())
+      .map((f) => {
+        const parts: string[] = [f.folder_name];
+        let pid = f.parent_folder_id;
+        while (pid) {
+          const parent = folders.find((p) => p.folder_id === pid);
+          if (parent) { parts.unshift(parent.folder_name); pid = parent.parent_folder_id; }
+          else break;
+        }
+        return { label: parts.join(" / "), value: f.folder_id };
+      }),
+  ];
+
   return (
     <div className="file-detail-panel">
-      {contextHolder}
       <div className="file-detail-header">
         <h3 className="file-detail-title" title={file.original_name}>
           {file.original_name}
         </h3>
-        <Button type="text" className="file-detail-close" onClick={onClose} title="关闭">
+        <Button variant="ghost" className="file-detail-close h-6 w-6 p-0" onClick={onClose} title="关闭">
           ×
         </Button>
       </div>
 
-      <Descriptions column={1} size="small" className="file-detail-desc" labelStyle={{ width: 80 }}>
-        <Descriptions.Item label="文件大小">{formatBytes(file.file_size_bytes)}</Descriptions.Item>
-        <Descriptions.Item label="可见范围">
-          <Tag color={file.visibility_scope === "system" ? "blue" : "default"}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        <dt className="text-muted-foreground text-xs">文件大小</dt>
+        <dd className="text-[13px]">{formatBytes(file.file_size_bytes)}</dd>
+
+        <dt className="text-muted-foreground text-xs">可见范围</dt>
+        <dd>
+          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", file.visibility_scope === "system" ? "border-blue-200 bg-blue-50 text-blue-700" : "")}>
             {file.visibility_scope === "system" ? "系统" : "个人"}
-          </Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="所有者">{file.owner_user_id}</Descriptions.Item>
-        <Descriptions.Item label="文件夹">{folderName}</Descriptions.Item>
-        <Descriptions.Item label="文档类型">
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">所有者</dt>
+        <dd className="text-[13px]">{file.owner_user_id}</dd>
+
+        <dt className="text-muted-foreground text-xs">文件夹</dt>
+        <dd className="text-[13px]">{folderName}</dd>
+
+        <dt className="text-muted-foreground text-xs">文档类型</dt>
+        <dd>
           {file.doc_type === "paper" ? (
-            <Tag color="purple">医疗文献</Tag>
+            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5 border-purple-200 bg-purple-50 text-purple-700">医疗文献</Badge>
           ) : file.doc_type ? (
-            <Tag>{file.doc_type}</Tag>
+            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">{file.doc_type}</Badge>
           ) : (
-            "-"
+            <span className="text-[13px]">-</span>
           )}
-        </Descriptions.Item>
-        <Descriptions.Item label="生命周期">
-          <Tag color={statusColor(file.lifecycle_status)}>{file.lifecycle_status}</Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="解析状态">
-          <Tag color={statusColor(file.parse_status)}>{file.parse_status || "-"}</Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="索引状态">
-          <Tag color={statusColor(file.index_status)}>{file.index_status || "-"}</Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="可检索">
-          {file.is_searchable ? <Tag color="green">是</Tag> : <Tag>否</Tag>}
-        </Descriptions.Item>
-        <Descriptions.Item label="图谱状态">
-          <Tag color={statusColor(file.graph_status)}>{file.graph_status || "-"}</Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="创建时间">{file.created_at}</Descriptions.Item>
-      </Descriptions>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">生命周期</dt>
+        <dd>
+          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.lifecycle_status))}>
+            {file.lifecycle_status}
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">解析状态</dt>
+        <dd>
+          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.parse_status))}>
+            {file.parse_status || "-"}
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">索引状态</dt>
+        <dd>
+          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.index_status))}>
+            {file.index_status || "-"}
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">可检索</dt>
+        <dd>
+          {file.is_searchable ? (
+            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5 border-green-200 bg-green-50 text-green-700">是</Badge>
+          ) : (
+            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">否</Badge>
+          )}
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">图谱状态</dt>
+        <dd>
+          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.graph_status))}>
+            {file.graph_status || "-"}
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-xs">创建时间</dt>
+        <dd className="text-[13px]">{file.created_at}</dd>
+      </dl>
 
       {/* References */}
       <div className="file-detail-section">
         <div className="file-detail-section-title">引用统计</div>
         {loadingRefs ? (
-          <Spin size="small" />
+          <Loader2 className="h-4 w-4 animate-spin" />
         ) : refs ? (
-          <Space size={12}>
+          <div className="flex gap-3 text-sm">
             <span>技能: <strong>{refs.skill_count}</strong></span>
             <span>对话: <strong>{refs.chat_count}</strong></span>
             <span>点评: <strong>{refs.review_count}</strong></span>
-          </Space>
+          </div>
         ) : (
-          <span style={{ color: "var(--text-tertiary)" }}>加载失败</span>
+          <span className="text-muted-foreground text-sm">加载失败</span>
         )}
       </div>
 
       {/* Actions — only shown for writable files (system=admin, user=owner) */}
-      {(file.visibility_scope === "system" || file.owner_user_id === getUserId()) && <div className="file-detail-section">
-        <div className="file-detail-section-title">操作</div>
-        <Space direction="vertical" size={8} style={{ width: "100%" }}>
-          {/* Rename */}
-          {renaming ? (
-            <Space.Compact style={{ width: "100%" }}>
-              <Input
-                size="small"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onPressEnter={() => void handleRename()}
-                placeholder="新文件名"
-              />
+      {(file.visibility_scope === "system" || file.owner_user_id === getUserId()) && (
+        <div className="file-detail-section">
+          <div className="file-detail-section-title">操作</div>
+          <div className="flex flex-col gap-2 w-full">
+            {/* Rename */}
+            {renaming ? (
+              <div className="flex">
+                <Input
+                  className="h-7 text-xs rounded-r-none flex-1"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleRename();
+                  }}
+                  placeholder="新文件名"
+                />
+                <Button
+                  size="sm"
+                  className="h-7 rounded-none px-2"
+                  disabled={actionLoading === "rename"}
+                  onClick={() => void handleRename()}
+                >
+                  {actionLoading === "rename" ? <Loader2 className="h-3 w-3 animate-spin" /> : "确定"}
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setRenaming(false)}>
+                  取消
+                </Button>
+              </div>
+            ) : (
               <Button
-                size="small"
-                type="primary"
-                loading={actionLoading === "rename"}
-                onClick={() => void handleRename()}
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => { setRenaming(true); setNewName(file.original_name); }}
               >
-                确定
+                重命名
               </Button>
-              <Button size="small" onClick={() => setRenaming(false)}>取消</Button>
-            </Space.Compact>
-          ) : (
-            <Button
-              size="small"
-              block
-              onClick={() => { setRenaming(true); setNewName(file.original_name); }}
-            >
-              重命名
-            </Button>
-          )}
+            )}
 
-          {/* Move */}
-          {moving ? (
-            <Space.Compact style={{ width: "100%" }}>
-              <Select
-                size="small"
-                style={{ flex: 1 }}
-                placeholder="选择目标文件夹"
-                allowClear
-                value={targetFolder}
-                onChange={(v) => setTargetFolder(v ?? null)}
-                options={[
-                  { label: "根目录", value: null as unknown as string },
-                  ...folders
-                    .filter((f) => f.visibility_scope === file.visibility_scope)
-                    .filter((f) => f.visibility_scope !== "user" || f.owner_user_id === getUserId())
-                    .map((f) => {
-                      // Build path label: parent / name
-                      const parts: string[] = [f.folder_name];
-                      let pid = f.parent_folder_id;
-                      while (pid) {
-                        const parent = folders.find((p) => p.folder_id === pid);
-                        if (parent) { parts.unshift(parent.folder_name); pid = parent.parent_folder_id; }
-                        else break;
-                      }
-                      return { label: parts.join(" / "), value: f.folder_id };
-                    }),
-                ]}
-              />
+            {/* Move */}
+            {moving ? (
+              <div className="flex">
+                <Select
+                  value={targetFolder ?? "__root__"}
+                  onValueChange={(v) => setTargetFolder(v === "__root__" ? null : v)}
+                >
+                  <SelectTrigger className="h-7 text-xs rounded-r-none flex-1">
+                    <SelectValue placeholder="选择目标文件夹" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {moveOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  className="h-7 rounded-none px-2"
+                  disabled={actionLoading === "move"}
+                  onClick={() => void handleMove()}
+                >
+                  {actionLoading === "move" ? <Loader2 className="h-3 w-3 animate-spin" /> : "移动"}
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setMoving(false)}>
+                  取消
+                </Button>
+              </div>
+            ) : (
               <Button
-                size="small"
-                type="primary"
-                loading={actionLoading === "move"}
-                onClick={() => void handleMove()}
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => { setMoving(true); setTargetFolder(file.folder_id); }}
               >
-                移动
+                移动到文件夹
               </Button>
-              <Button size="small" onClick={() => setMoving(false)}>取消</Button>
-            </Space.Compact>
-          ) : (
-            <Button size="small" block onClick={() => { setMoving(true); setTargetFolder(file.folder_id); }}>
-              移动到文件夹
-            </Button>
-          )}
+            )}
 
-          {/* Archive / Restore */}
-          {file.lifecycle_status === "active" && (
-            <Popconfirm
-              title="确定归档此文件？"
-              description="归档后文件将不会出现在默认列表中"
-              onConfirm={() => void handleLifecycle("archive")}
-              okText="归档"
-              cancelText="取消"
-            >
-              <Button size="small" block loading={actionLoading === "archive"}>
-                归档
-              </Button>
-            </Popconfirm>
-          )}
-          {file.lifecycle_status === "archived" && (
-            <Button
-              size="small"
-              block
-              loading={actionLoading === "restore"}
-              onClick={() => void handleLifecycle("restore")}
-            >
-              恢复
-            </Button>
-          )}
-
-          {/* Reprocess */}
-          <Popconfirm
-            title="确定重新处理此文件？"
-            description="将重新触发解析和索引"
-            onConfirm={() => void handleReprocess()}
-            okText="确定"
-            cancelText="取消"
-          >
-            <Button size="small" block loading={actionLoading === "reprocess"}>
-              重新处理
-            </Button>
-          </Popconfirm>
-
-          {/* Delete */}
-          {file.lifecycle_status !== "deleted" && (
-            <Popconfirm
-              title="确定删除此文件？"
-              description="删除后文件将被标记为已删除"
-              onConfirm={() => void handleDelete()}
-              okText="删除"
-              cancelText="取消"
-              okButtonProps={{ danger: true }}
-            >
+            {/* Archive / Restore */}
+            {file.lifecycle_status === "active" && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "archive"}
+                  >
+                    {actionLoading === "archive" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    归档
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>确定归档此文件？</AlertDialogTitle>
+                    <AlertDialogDescription>归档后文件将不会出现在默认列表中</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void handleLifecycle("archive")}>归档</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+            {file.lifecycle_status === "archived" && (
               <Button
-                size="small"
-                block
-                danger
-                loading={actionLoading === "delete"}
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={actionLoading === "restore"}
+                onClick={() => void handleLifecycle("restore")}
               >
-                删除
+                {actionLoading === "restore" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                恢复
               </Button>
-            </Popconfirm>
-          )}
-        </Space>
-      </div>}
+            )}
+
+            {/* Reprocess */}
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  disabled={actionLoading === "reprocess"}
+                >
+                  {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                  重新处理
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>确定重新处理此文件？</AlertDialogTitle>
+                  <AlertDialogDescription>将重新触发解析和索引</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Delete */}
+            {file.lifecycle_status !== "deleted" && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "delete"}
+                  >
+                    {actionLoading === "delete" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    删除
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
+                    <AlertDialogDescription>删除后文件将被标记为已删除</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      onClick={() => void handleDelete()}
+                    >
+                      删除
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

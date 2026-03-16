@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Drawer } from "antd";
 import { Upload as UploadIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import FolderTree from "@/components/library/FolderTree";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
@@ -89,14 +95,13 @@ export default function LibraryPage() {
 
       {/* Center: File table */}
       <main className="library-main">
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+        <div className="flex justify-end mb-3">
           <Button
-            type="primary"
-            icon={<UploadIcon className="w-4 h-4" />}
             disabled={!canUpload}
             onClick={() => setUploadOpen(true)}
             title={canUpload ? "上传文件" : "请先选择系统文件或个人文件"}
           >
+            <UploadIcon className="mr-2 h-4 w-4" />
             上传
           </Button>
         </div>
@@ -109,24 +114,22 @@ export default function LibraryPage() {
         />
       </main>
 
-      {/* Right: Detail panel (desktop) or Drawer (mobile) */}
+      {/* Right: Detail panel (desktop) or Sheet (mobile) */}
       {isMobile ? (
-        <Drawer
-          open={!!selectedFile}
-          onClose={() => setSelectedFile(null)}
-          placement="bottom"
-          height="70vh"
-          title={selectedFile?.original_name}
-          destroyOnClose
-        >
-          {selectedFile && (
-            <FileDetailPanel
-              file={selectedFile}
-              onClose={() => setSelectedFile(null)}
-              onFileChanged={handleFileChanged}
-            />
-          )}
-        </Drawer>
+        <Sheet open={!!selectedFile} onOpenChange={(v) => { if (!v) setSelectedFile(null); }}>
+          <SheetContent side="bottom" className="h-[70vh]">
+            <SheetHeader>
+              <SheetTitle>{selectedFile?.original_name}</SheetTitle>
+            </SheetHeader>
+            {selectedFile && (
+              <FileDetailPanel
+                file={selectedFile}
+                onClose={() => setSelectedFile(null)}
+                onFileChanged={handleFileChanged}
+              />
+            )}
+          </SheetContent>
+        </Sheet>
       ) : (
         <aside className="library-detail">{detailPanel}</aside>
       )}
