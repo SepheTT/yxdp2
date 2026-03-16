@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
+import { Menu } from "lucide-react";
 import {
   getFeatureFlags,
   listChatSessions,
@@ -13,6 +14,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 
 export default function ChatLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -20,18 +28,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getFeatureFlags()
-      .then((flags) => {
-        setEnabled(flags.chat);
-        if (!flags.chat) return;
-        loadSessions();
-      })
-      .catch(() => {
-        setEnabled(false);
-      });
-  }, []);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -43,9 +40,30 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
+  useEffect(() => {
+    getFeatureFlags()
+      .then((flags) => {
+        setEnabled(flags.chat);
+        if (!flags.chat) return;
+        loadSessions();
+      })
+      .catch(() => {
+        setEnabled(false);
+      });
+  }, [loadSessions]);
+
+  // Refresh session list when pathname changes and periodically for auto-generated titles
+  useEffect(() => {
+    if (!enabled) return;
+    loadSessions();
+    const timer = setTimeout(() => loadSessions(), 3000);
+    return () => clearTimeout(timer);
+  }, [pathname, enabled, loadSessions]);
+
   const handleNew = useCallback(async () => {
     const session = await createChatSession();
     await loadSessions();
+    setMobileOpen(false);
     router.push(`/chat/${session.session_id}`);
   }, [loadSessions, router]);
 
@@ -69,84 +87,79 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     return <div className="flex items-center justify-center h-full text-zinc-400">Chat 功能未启用</div>;
   }
 
-  return (
-    <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
-      {/* Left sidebar */}
-      <div
-        style={{
-          width: 280,
-          minWidth: 280,
-          borderRight: "1px solid rgba(0,0,0,0.08)",
-          display: "flex",
-          flexDirection: "column",
-          background: "#fafaf8",
-        }}
-      >
-        <div className="md:hidden" style={{ padding: "12px 12px 0" }}>
-          <SidebarTrigger className="h-8 w-8" />
-        </div>
-        <div style={{ padding: "16px 12px 8px" }}>
-          <Button
-            variant="default"
-            className="w-full"
-            onClick={handleNew}
-          >
-            + 新建对话
-          </Button>
-        </div>
-        <ScrollArea className="flex-1">
-          <div style={{ padding: "4px 8px" }}>
-            {loading && sessions.length === 0 && (
-              <div style={{ padding: 16, color: "#9a9a95", fontSize: 13 }}>加载中...</div>
-            )}
-            {sessions.map((s) => {
-              const isActive = pathname.includes(s.session_id);
-              return (
-                <Link
-                  key={s.session_id}
-                  href={`/chat/${s.session_id}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "10px 12px",
-                    borderRadius: 8,
-                    textDecoration: "none",
-                    color: isActive ? "#1a1a18" : "#6b6b65",
-                    background: isActive ? "rgba(174, 86, 48, 0.08)" : "transparent",
-                    fontSize: 13,
-                    marginBottom: 2,
-                    transition: "background 0.15s",
-                  }}
+  // Shared session list content (reused in desktop sidebar and mobile sheet)
+  const sessionListContent = (
+    <>
+      <div className="p-3 pb-2">
+        <Button variant="default" className="w-full" onClick={handleNew}>
+          + 新建对话
+        </Button>
+      </div>
+      <ScrollArea className="flex-1">
+        <div className="px-2 py-1">
+          {loading && sessions.length === 0 && (
+            <div className="p-4 text-muted-foreground text-[13px]">加载中...</div>
+          )}
+          {sessions.map((s) => {
+            const isActive = pathname.includes(s.session_id);
+            return (
+              <Link
+                key={s.session_id}
+                href={`/chat/${s.session_id}`}
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors"
+                style={{
+                  color: isActive ? "#1a1a18" : "#6b6b65",
+                  background: isActive ? "rgba(174, 86, 48, 0.08)" : "transparent",
+                }}
+              >
+                <span className="overflow-hidden text-ellipsis whitespace-nowrap flex-1">
+                  {s.title}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 w-5 p-0 text-zinc-400 opacity-60 hover:opacity-100 shrink-0"
+                  onClick={(e) => handleDelete(e, s.session_id)}
+                  title="删除"
                 >
-                  <span
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      flex: 1,
-                    }}
-                  >
-                    {s.title}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 w-5 p-0 text-zinc-400 opacity-60 hover:opacity-100 shrink-0"
-                    onClick={(e) => handleDelete(e, s.session_id)}
-                    title="删除"
-                  >
-                    ×
-                  </Button>
-                </Link>
-              );
-            })}
-          </div>
-        </ScrollArea>
+                  ×
+                </Button>
+              </Link>
+            );
+          })}
+        </div>
+      </ScrollArea>
+    </>
+  );
+
+  return (
+    <div className="flex h-full overflow-hidden">
+      {/* Desktop sidebar (hidden on mobile) */}
+      <div className="hidden md:flex w-[280px] min-w-[280px] border-r flex-col bg-[#fafaf8]">
+        {sessionListContent}
       </div>
 
+      {/* Mobile: hamburger + sheet drawer */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <div className="md:hidden absolute top-3 left-3 z-20 flex items-center gap-2">
+          <SidebarTrigger className="h-8 w-8" />
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <Menu className="h-5 w-5" />
+            </Button>
+          </SheetTrigger>
+        </div>
+        <SheetContent side="left" className="w-[280px] p-0 flex flex-col">
+          <SheetHeader className="sr-only">
+            <SheetTitle>会话列表</SheetTitle>
+          </SheetHeader>
+          {sessionListContent}
+        </SheetContent>
+      </Sheet>
+
       {/* Right content */}
-      <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+      <div className="flex-1 overflow-hidden flex flex-col">
         {children}
       </div>
     </div>

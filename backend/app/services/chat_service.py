@@ -4,9 +4,60 @@ import logging
 import uuid
 from typing import Any, Dict, List, Optional
 
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+
+def auto_generate_title(session_id: str, first_message: str) -> None:
+    """Fire-and-forget: generate a short title from the first user message via LLM.
+
+    Runs in a background thread. Failures are silently logged — never blocks the main flow.
+    """
+    try:
+        from app.llm.client import LLMClient
+
+        client = LLMClient()
+        prompt = (
+            "根据用户的第一条消息，生成一个简短的对话标题（不超过10个字）。\n"
+            "只输出标题文本，不要加引号、句号或其他格式。\n\n"
+            f"用户消息：{first_message[:200]}"
+        )
+
+        if client.settings.llm_mock_mode or not client.settings.llm_enabled:
+            title = first_message[:10].strip() or "新对话"
+        else:
+            import httpx
+            from app.llm.client import _chat_completions_url
+
+            url = _chat_completions_url(client.settings.llm_api_base)
+            resp = httpx.post(
+                url,
+                json={
+                    "model": client.settings.llm_model_name,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 30,
+                    "temperature": 0.3,
+                },
+                headers={"Authorization": f"Bearer {client.settings.llm_api_key}"},
+                timeout=15.0,
+            )
+            resp.raise_for_status()
+            title = resp.json()["choices"][0]["message"]["content"].strip()
+
+        # Sanitize: strip quotes, limit length
+        title = title.strip("\"'""''「」").strip()
+        if not title:
+            return
+        if len(title) > 30:
+            title = title[:30]
+
+        with get_conn() as conn:
+            update_session(conn, session_id, title=title)
+
+        logger.info("Auto-generated title for session %s: %s", session_id, title)
+    except Exception:
+        logger.debug("Failed to auto-generate title for session %s", session_id, exc_info=True)
 
 
 def create_session(
