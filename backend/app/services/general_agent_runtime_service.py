@@ -71,25 +71,6 @@ def freeze_bound_files_snapshot(files: list[dict]) -> str:
 
 # ─── DinD path mapping ───────────────────────────────────────────────
 
-def _to_host_path(container_path: str) -> str:
-    """Translate container-internal path to host path for Docker volume mounts.
-
-    When the backend runs inside a Docker container, paths like
-    /data/storage/sandbox_staged/... are valid inside the container but not on
-    the Docker host.  SANDBOX_HOST_STORAGE_ROOT provides the host-side prefix
-    so that `docker run -v` resolves correctly.
-
-    No-op when SANDBOX_HOST_STORAGE_ROOT is empty (native deployment).
-    """
-    settings = get_settings()
-    host_root = settings.sandbox_host_storage_root
-    if not host_root:
-        return container_path
-    storage_root = str(settings.storage_root)
-    if container_path.startswith(storage_root):
-        return host_root.rstrip("/") + "/" + container_path[len(storage_root):].lstrip("/")
-    return container_path
-
 
 # ─── Host staging ────────────────────────────────────────────────────
 
@@ -224,21 +205,18 @@ def run_deep_agent(
     warnings: list[str] = []
     artifacts: list[dict] = []
     output_text = ""
+    last_stderr = ""  # for classify_exit disambiguation
     total_start = time.monotonic()
 
     try:
-        from app.services.sandbox_backend_adapter import DockerSandboxSession
+        from app.services.sandbox_backend_adapter import create_sandbox_session, classify_exit
 
         # Mount bundle directory if available
         skill_dir = version_meta.get("bundle_root_path") if version_meta else None
-        # DinD path mapping: translate container paths to host paths for volume mounts
-        host_input_dir = _to_host_path(str(input_dir))
-        if skill_dir:
-            skill_dir = _to_host_path(skill_dir)
-
-        with DockerSandboxSession(
+        # Path mapping is handled inside the adapter — pass raw paths
+        with create_sandbox_session(
             image=image,
-            input_dir=host_input_dir,
+            input_dir=str(input_dir),
             skill_dir=skill_dir,
             timeout=timeout,
             network_disabled=True,
@@ -343,6 +321,7 @@ def run_deep_agent(
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
                     exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
+                    last_stderr = stderr  # for classify_exit
                     duration_ms = int((time.monotonic() - step_start) * 1000)
 
                     trace_steps.append({
@@ -380,10 +359,17 @@ def run_deep_agent(
 
     total_duration_ms = int((time.monotonic() - total_start) * 1000)
 
+    # Classify final sandbox exit reason from last execute_command
+    last_exit_code = trace_steps[-1].get("exit_code", 0) if trace_steps else 0
+    sandbox_exit_reason = classify_exit(last_exit_code, last_stderr)
+
     trace = {
         "steps": trace_steps,
         "total_llm_calls": llm_call_count,
         "total_duration_ms": total_duration_ms,
+        "sandbox_start_ms": session.start_ms,
+        "sandbox_exit_reason": sandbox_exit_reason,
+        "sandbox_backend": session.backend_name,
     }
 
     return {

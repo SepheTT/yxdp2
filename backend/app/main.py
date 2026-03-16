@@ -105,6 +105,26 @@ async def startup() -> None:
     cleanup_stale_uploads()
     from app.services.general_agent_runtime_service import janitor_cleanup_stale
     janitor_cleanup_stale()
+    # Sandbox backend readiness check
+    if settings.sandbox_backend == "nsjail":
+        from app.services.sandbox_backend_adapter import resolve_effective_backend
+        effective = resolve_effective_backend()
+        if effective == "none":
+            if settings.sandbox_nsjail_strict:
+                raise RuntimeError(
+                    "No sandbox backend available (neither nsjail nor Docker). "
+                    "SANDBOX_NSJAIL_STRICT=true prevents startup."
+                )
+            logger.error("No sandbox backend available, deep_agent tasks will fail")
+        elif effective == "docker" and settings.sandbox_nsjail_strict:
+            raise RuntimeError(
+                "nsjail readiness check failed at startup. "
+                "SANDBOX_NSJAIL_STRICT=true prevents Docker fallback."
+            )
+        elif effective == "docker":
+            logger.warning("nsjail not available, deep_agent will use Docker fallback")
+        else:
+            logger.info("Sandbox backend: nsjail (effective)")
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
 
