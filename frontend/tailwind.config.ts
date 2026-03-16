@@ -3,9 +3,7 @@ import type { Config } from "tailwindcss";
 const config: Config = {
   darkMode: "class",
   content: ["./src/**/*.{ts,tsx}"],
-  corePlugins: {
-    preflight: false, // Disable Tailwind base reset — prevents breaking Ant Design
-  },
+  // preflight re-enabled — Ant Design fully removed
   theme: {
     extend: {
       colors: {
