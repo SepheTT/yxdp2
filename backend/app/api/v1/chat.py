@@ -26,6 +26,7 @@ from app.llm.data_stream_format import (
     data_stream_headers,
     format_data_part,
     format_finish,
+    format_keepalive,
     format_text_delta,
     format_tool_call,
     format_tool_call_delta,
@@ -410,6 +411,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
             )
         append_message(conn, session_id, "user", req.content, **meta_kwargs)
 
+    # Auto-generate title on first user message (fire-and-forget)
+    if session.get("message_count", 0) == 0 and req.content.strip():
+        from app.services.chat_service import auto_generate_title
+
+        loop = asyncio.get_running_loop()
+        loop.run_in_executor(None, auto_generate_title, session_id, req.content)
+
     # Build LLM messages — inject current-turn attachments into last user message
     with get_conn() as conn:
         core_history = get_session_messages_core(
@@ -515,7 +523,8 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 if not tool_calls_collected:
                     break
 
-                # Execute tools with context, timeout, and bounded thread pool
+                # Execute tools with context, timeout, and bounded thread pool.
+                # Send keepalive heartbeats every 15s to prevent client/proxy timeout.
                 loop = asyncio.get_running_loop()
                 for tc in tool_calls_collected:
                     executor = TOOL_EXECUTORS.get(tc["name"])
@@ -523,23 +532,34 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         result = json.dumps({"error": f"未知工具: {tc['name']}"}, ensure_ascii=False)
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:
-                        try:
-                            result = await asyncio.wait_for(
-                                loop.run_in_executor(
-                                    _TOOL_EXECUTOR_POOL,
-                                    partial(executor, tc["args"], context=tool_context),
-                                ),
-                                timeout=tool_timeout,
+                        tool_future = asyncio.ensure_future(
+                            loop.run_in_executor(
+                                _TOOL_EXECUTOR_POOL,
+                                partial(executor, tc["args"], context=tool_context),
                             )
-                        except asyncio.TimeoutError:
-                            result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
-                            logger.warning("Tool %s timed out after %ss", tc["name"], tool_timeout)
-                        except Exception as exc:
-                            result = json.dumps(
-                                {"error": f"工具执行失败: {type(exc).__name__}"},
-                                ensure_ascii=False,
-                            )
-                            logger.exception("Tool %s execution failed", tc["name"])
+                        )
+                        deadline = time.time() + tool_timeout
+                        while not tool_future.done():
+                            remaining = deadline - time.time()
+                            if remaining <= 0:
+                                tool_future.cancel()
+                                result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
+                                logger.warning("Tool %s timed out after %ss", tc["name"], tool_timeout)
+                                break
+                            wait_time = min(15.0, remaining)
+                            done, _ = await asyncio.wait({tool_future}, timeout=wait_time)
+                            if not done:
+                                # Tool still running — emit keepalive
+                                yield format_keepalive()
+                        else:
+                            try:
+                                result = tool_future.result()
+                            except Exception as exc:
+                                result = json.dumps(
+                                    {"error": f"工具执行失败: {type(exc).__name__}"},
+                                    ensure_ascii=False,
+                                )
+                                logger.exception("Tool %s execution failed", tc["name"])
 
                     yield format_tool_result(tc["id"], result)
 

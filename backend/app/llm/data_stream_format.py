@@ -57,6 +57,11 @@ def format_tool_call_delta(tool_call_id: str, args_text_delta: str) -> str:
     return f"c:{json.dumps({'toolCallId': tool_call_id, 'argsTextDelta': args_text_delta})}\n"
 
 
+def format_keepalive() -> str:
+    """2: keepalive — prevent client/proxy timeout during long tool execution."""
+    return f'2:{json.dumps([{"type": "keepalive"}])}\n'
+
+
 def data_stream_headers() -> dict[str, str]:
     return {
         "Content-Type": "text/plain; charset=utf-8",
