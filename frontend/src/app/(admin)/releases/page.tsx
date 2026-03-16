@@ -2,45 +2,65 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, Card, Empty, Form, Input, Select, Space, Table, Tag, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 import {
   SkillItem,
   SkillVersion,
   listSkillVersions,
   listSkills,
   publishSkillVersion,
-  rollbackSkillVersion
+  rollbackSkillVersion,
 } from "@/lib/api";
-import { Header } from '@/components/layout/header';
-import { Main } from '@/components/layout/main';
-
-type PublishValues = {
-  skill_id: string;
-  version_id: string;
-  release_note?: string;
-};
-
-type RollbackValues = {
-  skill_id: string;
-  target_version: string;
-  rollback_reason?: string;
-};
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 
 export default function ReleasesPage(): JSX.Element {
-  const [publishForm] = Form.useForm<PublishValues>();
-  const [rollbackForm] = Form.useForm<RollbackValues>();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [selectedSkillId, setSelectedSkillId] = useState<string>("");
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // Publish form state
+  const [pubSkillId, setPubSkillId] = useState<string>("");
+  const [pubVersionId, setPubVersionId] = useState<string>("");
+  const [pubReleaseNote, setPubReleaseNote] = useState<string>("");
   const [publishing, setPublishing] = useState(false);
+
+  // Rollback form state
+  const [rbSkillId, setRbSkillId] = useState<string>("");
+  const [rbTargetVersion, setRbTargetVersion] = useState<string>("");
+  const [rbReason, setRbReason] = useState<string>("");
   const [rollingBack, setRollingBack] = useState(false);
-  const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
     void loadSkills();
   }, []);
+
+  function selectSkillEverywhere(skillId: string) {
+    setSelectedSkillId(skillId);
+    setPubSkillId(skillId);
+    setRbSkillId(skillId);
+  }
 
   async function loadSkills(): Promise<void> {
     setLoading(true);
@@ -49,13 +69,13 @@ export default function ReleasesPage(): JSX.Element {
       setSkills(skillList);
       const firstSkillId = skillList[0]?.skill_id ?? "";
       if (firstSkillId) {
-        setSelectedSkillId(firstSkillId);
-        publishForm.setFieldsValue({ skill_id: firstSkillId });
-        rollbackForm.setFieldsValue({ skill_id: firstSkillId });
+        selectSkillEverywhere(firstSkillId);
         await loadVersions(firstSkillId);
       }
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载发布中心数据失败");
+      toast.error(
+        error instanceof Error ? error.message : "加载发布中心数据失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -65,180 +85,340 @@ export default function ReleasesPage(): JSX.Element {
     try {
       const items = await listSkillVersions(skillId);
       setVersions(items);
-      publishForm.setFieldsValue({ version_id: items[0]?.skill_version_id });
-      rollbackForm.setFieldsValue({
-        target_version: items.find((item) => item.is_published)?.version_label || items[0]?.version_label
-      });
+      setPubVersionId(items[0]?.skill_version_id ?? "");
+      setRbTargetVersion(
+        items.find((item) => item.is_published)?.version_label ||
+          items[0]?.version_label ||
+          ""
+      );
     } catch (error) {
       setVersions([]);
-      messageApi.error(error instanceof Error ? error.message : "加载版本失败");
+      toast.error(
+        error instanceof Error ? error.message : "加载版本失败"
+      );
     }
   }
 
-  async function onPublish(values: PublishValues): Promise<void> {
+  async function onPublish(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!pubSkillId || !pubVersionId) return;
     setPublishing(true);
     try {
-      await publishSkillVersion(values.skill_id, values.version_id, values.release_note?.trim());
-      messageApi.success("发布成功");
-      await loadVersions(values.skill_id);
+      await publishSkillVersion(
+        pubSkillId,
+        pubVersionId,
+        pubReleaseNote.trim() || undefined
+      );
+      toast.success("发布成功");
+      await loadVersions(pubSkillId);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "发布失败");
+      toast.error(
+        error instanceof Error ? error.message : "发布失败"
+      );
     } finally {
       setPublishing(false);
     }
   }
 
-  async function onRollback(values: RollbackValues): Promise<void> {
+  async function onRollback(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!rbSkillId || !rbTargetVersion) return;
     setRollingBack(true);
     try {
-      await rollbackSkillVersion(values.skill_id, values.target_version, values.rollback_reason?.trim());
-      messageApi.success(`已回滚到 ${values.target_version}`);
-      await loadVersions(values.skill_id);
+      await rollbackSkillVersion(
+        rbSkillId,
+        rbTargetVersion,
+        rbReason.trim() || undefined
+      );
+      toast.success(`已回滚到 ${rbTargetVersion}`);
+      await loadVersions(rbSkillId);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "回滚失败");
+      toast.error(
+        error instanceof Error ? error.message : "回滚失败"
+      );
     } finally {
       setRollingBack(false);
     }
   }
 
-  const versionColumns: ColumnsType<SkillVersion> = [
-    { title: "Version ID", dataIndex: "skill_version_id", key: "skill_version_id", width: 300 },
-    { title: "版本", dataIndex: "version_label", key: "version_label", width: 120 },
-    {
-      title: "校验结果",
-      dataIndex: "validation_result",
-      key: "validation_result",
-      width: 140,
-      render: (value: string | null) => <Tag color={value === "pass" ? "success" : value === "error" ? "error" : "gold"}>{value || "-"}</Tag>
-    },
-    {
-      title: "发布状态",
-      dataIndex: "is_published",
-      key: "is_published",
-      width: 120,
-      render: (value: boolean) => (value ? <Tag color="success">published</Tag> : <Tag>draft</Tag>)
-    },
-    { title: "发布说明", dataIndex: "release_note", key: "release_note" },
-    { title: "创建时间", dataIndex: "created_at", key: "created_at", width: 220 },
-    {
-      title: "操作",
-      key: "actions",
-      width: 140,
-      render: (_, record) => <Link href={`/skills/${record.skill_id}/edit`}>进入编辑器</Link>
+  function ValidationBadge({ value }: { value: string | null | undefined }) {
+    if (value === "pass") {
+      return (
+        <Badge variant="secondary" className="bg-green-100 text-green-700">
+          {value}
+        </Badge>
+      );
     }
-  ];
+    if (value === "error") {
+      return <Badge variant="destructive">{value}</Badge>;
+    }
+    return (
+      <Badge variant="secondary" className="bg-yellow-100 text-yellow-700">
+        {value || "-"}
+      </Badge>
+    );
+  }
 
   return (
     <>
-      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '发布中心' }]} />
+      <Header
+        breadcrumbs={[
+          { label: "管理", href: "/skills" },
+          { label: "发布中心" },
+        ]}
+      />
       <Main>
-        {contextHolder}
-        <Space direction="vertical" size={16} style={{ width: "100%" }}>
-          <Card title="发布中心">
-          <Space wrap style={{ marginBottom: 16 }}>
-            <Select
-              style={{ width: 380 }}
-              value={selectedSkillId || undefined}
-              placeholder="选择 Skill"
-              options={skills.map((item) => ({
-                label: `${item.skill_name} (${item.skill_code})`,
-                value: item.skill_id
-              }))}
-              onChange={(value) => {
-                setSelectedSkillId(value);
-                publishForm.setFieldsValue({ skill_id: value });
-                rollbackForm.setFieldsValue({ skill_id: value });
-                void loadVersions(value);
-              }}
-            />
-          </Space>
+        <div className="flex flex-col gap-4">
+          {/* Skill selector + version table */}
+          <Card>
+            <CardHeader>
+              <CardTitle>发布中心</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-3 mb-4">
+                <Select
+                  value={selectedSkillId || undefined}
+                  onValueChange={(value) => {
+                    selectSkillEverywhere(value);
+                    void loadVersions(value);
+                  }}
+                >
+                  <SelectTrigger className="w-[380px]">
+                    <SelectValue placeholder="选择 Skill" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {skills.map((item) => (
+                      <SelectItem key={item.skill_id} value={item.skill_id}>
+                        {item.skill_name} ({item.skill_code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          {versions.length ? (
-            <Table<SkillVersion>
-              rowKey="skill_version_id"
-              loading={loading}
-              dataSource={versions}
-              columns={versionColumns}
-              pagination={false}
-              scroll={{ x: 1400 }}
-            />
-          ) : (
-            <Empty description="当前 Skill 暂无版本" />
-          )}
-        </Card>
+              {versions.length ? (
+                <div className="overflow-x-auto">
+                  <Table className="min-w-[1400px]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-[300px]">Version ID</TableHead>
+                        <TableHead className="w-[120px]">版本</TableHead>
+                        <TableHead className="w-[140px]">校验结果</TableHead>
+                        <TableHead className="w-[120px]">发布状态</TableHead>
+                        <TableHead>发布说明</TableHead>
+                        <TableHead className="w-[220px]">创建时间</TableHead>
+                        <TableHead className="w-[140px]">操作</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {versions.map((row) => (
+                        <TableRow key={row.skill_version_id}>
+                          <TableCell>{row.skill_version_id}</TableCell>
+                          <TableCell>{row.version_label}</TableCell>
+                          <TableCell>
+                            <ValidationBadge value={row.validation_result} />
+                          </TableCell>
+                          <TableCell>
+                            {row.is_published ? (
+                              <Badge
+                                variant="secondary"
+                                className="bg-green-100 text-green-700"
+                              >
+                                published
+                              </Badge>
+                            ) : (
+                              <Badge variant="secondary">draft</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell>{row.release_note}</TableCell>
+                          <TableCell>{row.created_at}</TableCell>
+                          <TableCell>
+                            <Link href={`/skills/${row.skill_id}/edit`}>
+                              进入编辑器
+                            </Link>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              ) : (
+                <div className="text-center py-8 text-muted-foreground">
+                  当前 Skill 暂无版本
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-        <Card title="发布版本">
-          <Form<PublishValues> form={publishForm} layout="inline" onFinish={onPublish}>
-            <Form.Item label="Skill" name="skill_id" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 320 }}
-                options={skills.map((item) => ({
-                  label: `${item.skill_name} (${item.skill_code})`,
-                  value: item.skill_id
-                }))}
-                onChange={(value) => {
-                  setSelectedSkillId(value);
-                  rollbackForm.setFieldsValue({ skill_id: value });
-                  void loadVersions(value);
-                }}
-              />
-            </Form.Item>
-            <Form.Item label="版本" name="version_id" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 420 }}
-                options={versions.map((item) => ({
-                  label: `${item.version_label} (${item.skill_version_id.slice(0, 8)})`,
-                  value: item.skill_version_id
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="发布说明" name="release_note">
-              <Input style={{ width: 280 }} placeholder="可选" />
-            </Form.Item>
-            <Form.Item>
-              <Button type="primary" htmlType="submit" loading={publishing}>
-                发布
-              </Button>
-            </Form.Item>
-          </Form>
-        </Card>
+          {/* Publish form */}
+          <Card>
+            <CardHeader>
+              <CardTitle>发布版本</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                className="flex flex-wrap gap-3 items-end"
+                onSubmit={(e) => void onPublish(e)}
+              >
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    Skill
+                  </label>
+                  <Select
+                    value={pubSkillId || undefined}
+                    onValueChange={(value) => {
+                      setPubSkillId(value);
+                      setSelectedSkillId(value);
+                      setRbSkillId(value);
+                      void loadVersions(value);
+                    }}
+                  >
+                    <SelectTrigger className="w-[320px]">
+                      <SelectValue placeholder="选择 Skill" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {skills.map((item) => (
+                        <SelectItem key={item.skill_id} value={item.skill_id}>
+                          {item.skill_name} ({item.skill_code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-        <Card title="回滚版本">
-          <Form<RollbackValues> form={rollbackForm} layout="inline" onFinish={onRollback}>
-            <Form.Item label="Skill" name="skill_id" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 320 }}
-                options={skills.map((item) => ({
-                  label: `${item.skill_name} (${item.skill_code})`,
-                  value: item.skill_id
-                }))}
-                onChange={(value) => {
-                  setSelectedSkillId(value);
-                  publishForm.setFieldsValue({ skill_id: value });
-                  void loadVersions(value);
-                }}
-              />
-            </Form.Item>
-            <Form.Item label="目标版本" name="target_version" rules={[{ required: true, message: "必选" }]}>
-              <Select
-                style={{ width: 220 }}
-                options={versions.map((item) => ({
-                  label: item.version_label,
-                  value: item.version_label
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="回滚原因" name="rollback_reason">
-              <Input style={{ width: 360 }} placeholder="可选" />
-            </Form.Item>
-            <Form.Item>
-              <Button danger htmlType="submit" loading={rollingBack}>
-                回滚
-              </Button>
-            </Form.Item>
-          </Form>
-        </Card>
-        </Space>
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    版本
+                  </label>
+                  <Select
+                    value={pubVersionId || undefined}
+                    onValueChange={setPubVersionId}
+                  >
+                    <SelectTrigger className="w-[420px]">
+                      <SelectValue placeholder="选择版本" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {versions.map((item) => (
+                        <SelectItem
+                          key={item.skill_version_id}
+                          value={item.skill_version_id}
+                        >
+                          {item.version_label} (
+                          {item.skill_version_id.slice(0, 8)})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    发布说明
+                  </label>
+                  <Input
+                    className="w-[280px]"
+                    placeholder="可选"
+                    value={pubReleaseNote}
+                    onChange={(e) => setPubReleaseNote(e.target.value)}
+                  />
+                </div>
+
+                <Button type="submit" disabled={publishing}>
+                  {publishing && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
+                  发布
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* Rollback form */}
+          <Card>
+            <CardHeader>
+              <CardTitle>回滚版本</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                className="flex flex-wrap gap-3 items-end"
+                onSubmit={(e) => void onRollback(e)}
+              >
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    Skill
+                  </label>
+                  <Select
+                    value={rbSkillId || undefined}
+                    onValueChange={(value) => {
+                      setRbSkillId(value);
+                      setSelectedSkillId(value);
+                      setPubSkillId(value);
+                      void loadVersions(value);
+                    }}
+                  >
+                    <SelectTrigger className="w-[320px]">
+                      <SelectValue placeholder="选择 Skill" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {skills.map((item) => (
+                        <SelectItem key={item.skill_id} value={item.skill_id}>
+                          {item.skill_name} ({item.skill_code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    目标版本
+                  </label>
+                  <Select
+                    value={rbTargetVersion || undefined}
+                    onValueChange={setRbTargetVersion}
+                  >
+                    <SelectTrigger className="w-[220px]">
+                      <SelectValue placeholder="选择版本" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {versions.map((item) => (
+                        <SelectItem
+                          key={item.version_label}
+                          value={item.version_label}
+                        >
+                          {item.version_label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium mb-1.5 block">
+                    回滚原因
+                  </label>
+                  <Input
+                    className="w-[360px]"
+                    placeholder="可选"
+                    value={rbReason}
+                    onChange={(e) => setRbReason(e.target.value)}
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={rollingBack}
+                >
+                  {rollingBack && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
+                  回滚
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
       </Main>
     </>
   );
