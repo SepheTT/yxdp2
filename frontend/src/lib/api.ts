@@ -2024,6 +2024,7 @@ export type FileBinding = {
   created_at: string;
   doc_title: string | null;
   file_name: string | null;
+  binding_role: string | null; // "reference" | "sample" | null (= reference)
 };
 
 export async function listFileBindings(
@@ -2042,6 +2043,7 @@ export async function createFileBinding(
     binding_scope?: string;
     enabled?: boolean;
     priority?: number;
+    binding_role?: string | null;
   }
 ): Promise<FileBinding> {
   return requestJson<FileBinding>(
@@ -2074,7 +2076,7 @@ export type SkillScript = {
 
 export async function listSkillScripts(
   skillId: string
-): Promise<{ scripts: SkillScript[]; total: number }> {
+): Promise<{ scripts: SkillScript[]; total: number; published_version_id: string }> {
   return requestJson(`/library/skills/${skillId}/scripts`, {
     headers: libraryHeaders(),
   });
@@ -2104,6 +2106,29 @@ export async function deleteSkillScript(
 ): Promise<{ filename: string; message: string }> {
   return requestJson(`/library/skills/${skillId}/scripts/${encodeURIComponent(filename)}`, {
     method: "DELETE",
+    headers: libraryHeaders(),
+  });
+}
+
+// ─── Skill Data Tables ──────────────────────────────────────────────
+
+export type SkillDataTable = {
+  table_id: string;
+  skill_id: string;
+  source_file_id: string;
+  pg_table_name: string;
+  original_name: string;
+  sheet_name: string | null;
+  column_names: string[] | string; // may be JSON string from backend
+  row_count: number;
+  enabled: boolean;
+  created_at: string;
+};
+
+export async function listSkillDataTables(
+  skillId: string
+): Promise<{ tables: SkillDataTable[]; total: number }> {
+  return requestJson(`/library/skills/${skillId}/data-tables`, {
     headers: libraryHeaders(),
   });
 }

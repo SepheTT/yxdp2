@@ -665,6 +665,22 @@ def delete_file_binding_api(
     return ok(result)
 
 
+# ─── Skill Data Tables (read-only listing) ────────────────────────
+
+@router.get("/skills/{skill_id}/data-tables")
+def list_skill_data_tables_api(
+    skill_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    _admin: str = Depends(require_admin),
+):
+    """List data tables imported for a skill."""
+    from app.services.data_table_service import list_skill_data_tables
+
+    tables = list_skill_data_tables(conn, skill_id)
+    return ok({"tables": tables, "total": len(tables)})
+
+
 # ─── Skill Scripts CRUD ─────────────────────────────────────────────
 
 _ALLOWED_SCRIPT_EXTENSIONS = {".py", ".sh", ".js", ".mjs"}
@@ -720,10 +736,10 @@ def list_skill_scripts(
     _admin: str = Depends(require_admin),
 ):
     """List script files for a skill's latest published version."""
-    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    vid, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
 
     if not scripts_dir.is_dir():
-        return ok({"scripts": [], "total": 0})
+        return ok({"scripts": [], "total": 0, "published_version_id": vid})
 
     scripts = []
     for f in sorted(scripts_dir.iterdir()):
@@ -734,7 +750,7 @@ def list_skill_scripts(
                 "extension": f.suffix,
             })
 
-    return ok({"scripts": scripts, "total": len(scripts)})
+    return ok({"scripts": scripts, "total": len(scripts), "published_version_id": vid})
 
 
 @router.post("/skills/{skill_id}/scripts")
