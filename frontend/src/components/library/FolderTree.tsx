@@ -1,8 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Input, Popconfirm, Space, Spin, Tree, message } from "antd";
-import type { DataNode } from "antd/es/tree";
+import { Loader2, ChevronDown, ChevronRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
 import {
   LibraryFolder,
   createLibraryFolder,
@@ -19,6 +33,74 @@ type FolderTreeProps = {
   refreshKey?: number;
 };
 
+type TreeNodeData = {
+  key: string;
+  title: React.ReactNode;
+  children?: TreeNodeData[];
+  isLeaf?: boolean;
+};
+
+function TreeNode({
+  node,
+  level = 0,
+  selectedKey,
+  onSelect,
+}: {
+  node: TreeNodeData;
+  level?: number;
+  selectedKey: string;
+  onSelect: (key: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const isSelected = node.key === selectedKey;
+  const hasChildren = node.children && node.children.length > 0;
+
+  return (
+    <div>
+      <div
+        className={cn(
+          "flex items-center gap-1 px-2 py-1 rounded cursor-pointer text-[13px] hover:bg-muted",
+          isSelected && "bg-primary/10 text-primary font-medium"
+        )}
+        style={{ paddingLeft: `${level * 16 + 8}px` }}
+        onClick={() => onSelect(node.key)}
+      >
+        {hasChildren ? (
+          <button
+            className="p-0.5 hover:bg-muted rounded"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded(!expanded);
+            }}
+          >
+            {expanded ? (
+              <ChevronDown className="h-3 w-3" />
+            ) : (
+              <ChevronRight className="h-3 w-3" />
+            )}
+          </button>
+        ) : (
+          <span className="w-4" />
+        )}
+        <span className="flex-1 min-w-0">{node.title}</span>
+      </div>
+      {hasChildren && expanded && (
+        <div>
+          {node.children!.map((child) => (
+            <TreeNode
+              key={child.key}
+              node={child}
+              level={level + 1}
+              selectedKey={selectedKey}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function FolderTree({
   selectedFolderId,
   selectedScope,
@@ -31,7 +113,6 @@ export default function FolderTree({
   const [newFolderName, setNewFolderName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
-  const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
     void loadFolders();
@@ -43,7 +124,7 @@ export default function FolderTree({
       const res = await listLibraryFolders();
       setFolders(res.folders);
     } catch {
-      messageApi.error("加载文件夹失败");
+      toast.error("加载文件夹失败");
     } finally {
       setLoading(false);
     }
@@ -79,10 +160,10 @@ export default function FolderTree({
       }
       await createLibraryFolder(payload);
       setNewFolderName("");
-      messageApi.success("文件夹已创建");
+      toast.success("文件夹已创建");
       await loadFolders();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "创建失败");
+      toast.error(e instanceof Error ? e.message : "创建失败");
     } finally {
       setCreating(false);
     }
@@ -94,17 +175,17 @@ export default function FolderTree({
     try {
       await renameLibraryFolder(folderId, name);
       setEditingId(null);
-      messageApi.success("已重命名");
+      toast.success("已重命名");
       await loadFolders();
     } catch (e) {
-      messageApi.error(e instanceof Error ? e.message : "重命名失败");
+      toast.error(e instanceof Error ? e.message : "重命名失败");
     }
   }
 
   async function handleDelete(folderId: string) {
     try {
       await deleteLibraryFolder(folderId);
-      messageApi.success("文件夹已删除");
+      toast.success("文件夹已删除");
       if (selectedFolderId === folderId) {
         onSelect(null, null);
       }
@@ -112,9 +193,9 @@ export default function FolderTree({
     } catch (e) {
       const msg = e instanceof Error ? e.message : "删除失败";
       if (msg.includes("FOLDER_NOT_EMPTY") || msg.includes("409")) {
-        messageApi.error("文件夹不为空，请先移除其中的文件和子文件夹");
+        toast.error("文件夹不为空，请先移除其中的文件和子文件夹");
       } else {
-        messageApi.error(msg);
+        toast.error(msg);
       }
     }
   }
@@ -131,7 +212,7 @@ export default function FolderTree({
     selectedKeys.push("all");
   }
 
-  function buildFolderNodes(parentId: string | null, scopeFilter?: "system" | "user"): DataNode[] {
+  function buildFolderNodes(parentId: string | null, scopeFilter?: "system" | "user"): TreeNodeData[] {
     return folders
       .filter((f) => f.parent_folder_id === parentId)
       .filter((f) => !scopeFilter || f.visibility_scope === scopeFilter)
@@ -139,73 +220,77 @@ export default function FolderTree({
         // Folder is writable if system (admin page) or user-owned by current user
         const isWritable = f.visibility_scope === "system" || f.owner_user_id === currentUserId;
         return {
-        key: `folder:${f.folder_id}`,
-        title: editingId === f.folder_id ? (
-          <span onClick={(e) => e.stopPropagation()}>
-            <Input
-              size="small"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              onPressEnter={() => void handleRename(f.folder_id)}
-              onBlur={() => setEditingId(null)}
-              autoFocus
-              style={{ width: 120 }}
-            />
-          </span>
-        ) : (
-          <span
-            className="folder-tree-label"
-            onDoubleClick={isWritable ? (e) => {
-              e.stopPropagation();
-              setEditingId(f.folder_id);
-              setEditName(f.folder_name);
-            } : undefined}
-          >
-            <span>{f.folder_name}</span>
-            <span style={{ color: "var(--text-tertiary)", fontSize: 12, marginLeft: 4 }}>
-              ({f.file_count})
+          key: `folder:${f.folder_id}`,
+          title: editingId === f.folder_id ? (
+            <span onClick={(e) => e.stopPropagation()}>
+              <Input
+                className="h-6 w-[120px] text-xs"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleRename(f.folder_id);
+                }}
+                onBlur={() => setEditingId(null)}
+                autoFocus
+              />
             </span>
-            {isWritable && (
-            <Popconfirm
-              title="确定删除此文件夹？"
-              description="空文件夹才能删除"
-              onConfirm={(e) => {
-                e?.stopPropagation();
-                void handleDelete(f.folder_id);
-              }}
-              onCancel={(e) => e?.stopPropagation()}
-              okText="删除"
-              cancelText="取消"
+          ) : (
+            <span
+              className="folder-tree-label"
+              onDoubleClick={isWritable ? (e) => {
+                e.stopPropagation();
+                setEditingId(f.folder_id);
+                setEditName(f.folder_name);
+              } : undefined}
             >
-              <Button
-                type="text"
-                className="folder-delete-btn"
-                onClick={(e) => e.stopPropagation()}
-                title="删除文件夹"
-              >
-                ×
-              </Button>
-            </Popconfirm>
-            )}
-          </span>
-        ),
-        children: buildFolderNodes(f.folder_id),
-        isLeaf: folders.filter((c) => c.parent_folder_id === f.folder_id).length === 0,
-      };
+              <span>{f.folder_name}</span>
+              <span className="text-muted-foreground text-xs ml-1">
+                ({f.file_count})
+              </span>
+              {isWritable && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <button
+                      className="folder-delete-btn"
+                      onClick={(e) => e.stopPropagation()}
+                      title="删除文件夹"
+                    >
+                      ×
+                    </button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>确定删除此文件夹？</AlertDialogTitle>
+                      <AlertDialogDescription>空文件夹才能删除</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>取消</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => void handleDelete(f.folder_id)}>
+                        删除
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </span>
+          ),
+          children: buildFolderNodes(f.folder_id),
+          isLeaf: folders.filter((c) => c.parent_folder_id === f.folder_id).length === 0,
+        };
       });
   }
 
   const systemChildren = buildFolderNodes(null, "system");
   const userChildren = buildFolderNodes(null, "user");
 
-  const treeData: DataNode[] = [
+  const treeData: TreeNodeData[] = [
     { key: "all", title: "全部文件", isLeaf: true },
     { key: "scope:system", title: "系统文件", children: systemChildren, isLeaf: systemChildren.length === 0 },
     { key: "scope:user", title: "个人文件", children: userChildren, isLeaf: userChildren.length === 0 },
   ];
 
-  function handleTreeSelect(keys: React.Key[]) {
-    const key = keys[0] as string;
+  function handleTreeSelect(keys: string[]) {
+    const key = keys[0];
     if (!key) return;
     if (key === "all") {
       onSelect(null, null);
@@ -222,55 +307,57 @@ export default function FolderTree({
 
   return (
     <div className="folder-tree-container">
-      {contextHolder}
       <div className="folder-tree-header">
-        <span style={{ fontWeight: 600, fontSize: 13 }}>资料库</span>
+        <span className="font-semibold text-[13px]">资料库</span>
         <Button
-          type="text"
-          size="small"
+          variant="ghost"
+          size="sm"
           onClick={() => void loadFolders()}
           title="刷新"
-          style={{ fontSize: 12 }}
+          className="text-xs h-6 px-1.5"
         >
           ↻
         </Button>
       </div>
 
       {loading ? (
-        <div style={{ textAlign: "center", padding: 24 }}>
-          <Spin size="small" />
+        <div className="flex justify-center py-6">
+          <Loader2 className="h-4 w-4 animate-spin" />
         </div>
       ) : (
-        <Tree
-          treeData={treeData}
-          selectedKeys={selectedKeys}
-          onSelect={handleTreeSelect}
-          defaultExpandAll
-          blockNode
-          style={{ fontSize: 13 }}
-        />
+        <div className="flex-1 py-2 px-1">
+          {treeData.map((node) => (
+            <TreeNode
+              key={node.key}
+              node={node}
+              selectedKey={selectedKeys[0]}
+              onSelect={(key) => handleTreeSelect([key])}
+            />
+          ))}
+        </div>
       )}
 
       <div className="folder-tree-create">
-        <Space.Compact style={{ width: "100%" }}>
+        <div className="flex">
           <Input
-            size="small"
+            className="h-7 text-xs rounded-r-none"
             placeholder={canCreateFolder ? "新文件夹" : "先选择范围"}
             disabled={!canCreateFolder}
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
-            onPressEnter={() => void handleCreate()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void handleCreate();
+            }}
           />
           <Button
-            size="small"
-            type="primary"
-            loading={creating}
-            disabled={!canCreateFolder}
+            size="sm"
+            className="h-7 rounded-l-none px-2"
+            disabled={creating || !canCreateFolder}
             onClick={() => void handleCreate()}
           >
-            +
+            {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : "+"}
           </Button>
-        </Space.Compact>
+        </div>
       </div>
     </div>
   );
