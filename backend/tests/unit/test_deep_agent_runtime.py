@@ -1662,13 +1662,14 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 class TestReActLoop(unittest.TestCase):
     """Phase 0: ReAct multi-turn history, awaiting_final_answer, empty response, container crash."""
 
-    def _make_mocks(self):
+    def _make_mocks(self, planning=True):
         mock_settings = MagicMock(
             sandbox_image="python:3.11-slim",
             sandbox_timeout_seconds=30,
             sandbox_staged_dir="/tmp/staged",
             storage_root="/tmp/storage",
             sandbox_host_storage_root="",
+            deep_agent_planning=planning,
         )
         mock_session = MagicMock()
         mock_session.__enter__ = MagicMock(return_value=mock_session)
@@ -1714,10 +1715,10 @@ class TestReActLoop(unittest.TestCase):
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
     @patch(f"{_AGENT_SVC}.get_settings")
     def test_awaiting_final_answer_blocks_extra_code(self, mock_settings_fn, mock_stage, mock_cleanup):
-        """After successful execution, LLM returning more code gets blocked."""
+        """After successful execution in single-step mode, LLM returning more code gets blocked."""
         from app.services.general_agent_runtime_service import run_deep_agent
 
-        mock_settings_obj, mock_session = self._make_mocks()
+        mock_settings_obj, mock_session = self._make_mocks(planning=False)
         mock_settings_fn.return_value = mock_settings_obj
         mock_session.execute_command.return_value = (0, "data_output", "")
 
@@ -1817,6 +1818,114 @@ class TestReActLoop(unittest.TestCase):
         self.assertIn("sandbox execution failed", str(ctx.exception))
         self.assertIsNotNone(ctx.exception.partial_trace)
         self.assertIn("steps", ctx.exception.partial_trace)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_planning_allows_multistep_execution(self, mock_settings_fn, mock_stage, mock_cleanup):
+        """Planning mode: step 1 success → step 2 code → not blocked by awaiting_final_answer."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (0, "output_data", "")
+
+        call_count = [0]
+
+        def mock_llm(messages, **kwargs):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                return '```python\nprint("step1")\n```'
+            if call_count[0] == 2:
+                return '```python\nprint("step2")\n```'
+            return "最终结果"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-plan-multi", system_prompt="test", user_input="do complex task",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        # Both steps executed (not blocked)
+        self.assertEqual(mock_session.execute_command.call_count, 2)
+        self.assertEqual(call_count[0], 3)
+        # No "extra code" warning
+        self.assertFalse(any("extra code" in w for w in result["warnings"]))
+        # Trace has planning_enabled
+        self.assertTrue(result["trace"]["planning_enabled"])
+        self.assertEqual(result["trace"]["exec_count"], 2)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_plan_sentinel_detected_and_traced(self, mock_settings_fn, mock_stage, mock_cleanup):
+        """<<<PLAN>>> sentinel is detected, traced, and doesn't consume exec budget."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (0, "done", "")
+
+        call_count = [0]
+
+        def mock_llm(messages, **kwargs):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                return "<<<PLAN>>>\n1. 读取文件\n2. 分析数据\n<<<END_PLAN>>>"
+            if call_count[0] == 2:
+                return '```python\nprint("analysis")\n```'
+            return "分析完成"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-plan-sentinel", system_prompt="test", user_input="analyze",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        # Plan step traced
+        plan_steps = [s for s in result["trace"]["steps"] if s["tool"] == "plan"]
+        self.assertEqual(len(plan_steps), 1)
+        self.assertIn("读取文件", plan_steps[0]["plan_text"])
+        # Plan doesn't count as exec
+        self.assertEqual(result["trace"]["plan_count"], 1)
+        self.assertEqual(result["trace"]["exec_count"], 1)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_planning_disabled_uses_single_step(self, mock_settings_fn, mock_stage, mock_cleanup):
+        """DEEP_AGENT_PLANNING=false: no sentinel detection, single-step observation."""
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=False)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (0, "result", "")
+
+        captured = []
+
+        def mock_llm(messages, **kwargs):
+            captured.append(messages[:])
+            if len(captured) == 1:
+                return '```python\nprint("step")\n```'
+            return "答案"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-noplan", system_prompt="test", user_input="do it",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        # Single-step observation should say "请直接用文字回答"
+        observation = captured[1][-1]["content"]  # last message = observation
+        self.assertIn("请直接用文字回答", observation)
+        self.assertNotIn("继续执行下一步", observation)
+        self.assertFalse(result["trace"]["planning_enabled"])
 
 
 if __name__ == "__main__":

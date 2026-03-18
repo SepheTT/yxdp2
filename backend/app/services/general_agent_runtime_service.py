@@ -219,12 +219,17 @@ def run_deep_agent(
     llm_call_count = 0
     total_start = time.monotonic()
     last_success_output = ""
+
+    # Planning mode vs single-step mode (mutually exclusive)
+    planning_enabled = settings.deep_agent_planning
     awaiting_final_answer = False
+    use_await_guard = not planning_enabled
     allow_followup = bool(agent_policy.get("allow_followup_code_after_success", False))
 
     def _build_partial_trace() -> dict:
         return {
             "steps": trace_steps,
+            "planning_enabled": planning_enabled,
             "total_llm_calls": llm_call_count,
             "total_duration_ms": int((time.monotonic() - total_start) * 1000),
             "sandbox_backend": getattr(locals().get("session"), "backend_name", "unknown"),
@@ -290,8 +295,21 @@ def run_deep_agent(
                 f"- 最多 {max_steps} 步\n"
             )
 
+            # Planning instructions (v16 Phase 2)
+            if planning_enabled:
+                instructions += (
+                    "\n## 执行策略\n"
+                    "- 简单任务（单文件、单步骤可完成）：直接写代码执行\n"
+                    "- 复杂任务（多文件、需要分阶段、预计 >1 次执行、需要错误恢复）：\n"
+                    "  先输出 <<<PLAN>>>...<<<END_PLAN>>> 规划，再逐步执行\n"
+                )
+
             # ReAct-style agent loop: LLM sees full conversation history
+            import re as _re
             from app.services.general_task_service import call_llm_raw_messages
+
+            _PLAN_RE = _re.compile(r"<<<PLAN>>>(.*?)<<<END_PLAN>>>", _re.DOTALL)
+            _REPLAN_RE = _re.compile(r"<<<REPLAN>>>(.*?)<<<END_REPLAN>>>", _re.DOTALL)
 
             llm_kwargs: dict = {"max_tokens": 8000}
             if llm_config:
@@ -307,7 +325,15 @@ def run_deep_agent(
                 {"role": "user", "content": user_input},
             ]
 
-            for step_idx in range(max_steps):
+            # While state machine: plan/exec/forced-continue tracked independently
+            plan_used = 0
+            plan_budget = 3 if planning_enabled else 0
+            exec_count = 0
+            SAFETY_CAP = max_steps * 2 + 10
+            iteration = 0
+
+            while iteration < SAFETY_CAP:
+                iteration += 1
                 step_start = time.monotonic()
 
                 # Call LLM with full conversation history
@@ -323,11 +349,43 @@ def run_deep_agent(
 
                 messages.append({"role": "assistant", "content": llm_response})
 
-                # Check if LLM wants to execute code
+                # ── 1. Sentinel detection (planning mode only) ──
+                if planning_enabled:
+                    clean_text = _re.sub(r"```[\s\S]*?```", "", llm_response)
+                    plan_match = _PLAN_RE.search(clean_text)
+                    replan_match = _REPLAN_RE.search(clean_text)
+
+                    if plan_match or replan_match:
+                        if plan_budget <= 0:
+                            # Budget exhausted: strip sentinel, continue parsing
+                            stripped = _PLAN_RE.sub("", llm_response)
+                            stripped = _REPLAN_RE.sub("", stripped).strip()
+                            if not stripped:
+                                # Sentinel-only → forced continue
+                                messages.append({"role": "user", "content":
+                                    "[系统] 规划预算已耗尽，请直接执行代码或输出最终结果。"})
+                                warnings.append("plan_budget exhausted, forced continue")
+                                continue
+                            # Has remaining content → update and fall through
+                            llm_response = stripped
+                            messages[-1] = {"role": "assistant", "content": llm_response}
+                        else:
+                            plan_budget -= 1
+                            plan_used += 1
+                            plan_text = (plan_match or replan_match).group(1).strip()
+                            trace_steps.append({
+                                "step": iteration,
+                                "tool": "replan" if replan_match else "plan",
+                                "plan_text": plan_text[:2000],
+                                "timestamp": utc_now_iso(),
+                            })
+                            continue  # Does not consume exec_count
+
+                # ── 2. Code extraction + execution ──
                 extracted = _extract_code_block(llm_response)
                 if extracted:
-                    # awaiting_final_answer guard (single-step mode)
-                    if awaiting_final_answer and not allow_followup:
+                    # awaiting_final_answer guard (single-step mode only)
+                    if use_await_guard and awaiting_final_answer and not allow_followup:
                         warnings.append(
                             "Model returned extra code after successful execution; "
                             "falling back to last execution result"
@@ -335,9 +393,14 @@ def run_deep_agent(
                         output_text = last_success_output or output_text or llm_response
                         break
 
+                    exec_count += 1
+                    if exec_count > max_steps:
+                        warnings.append(f"max_steps ({max_steps}) reached")
+                        break
+
                     code_block, lang = extracted
                     if not agent_policy.get("allow_code_execution", True):
-                        warnings.append(f"Step {step_idx + 1}: code execution disabled by policy")
+                        warnings.append(f"Step {exec_count}: code execution disabled by policy")
                         output_text = llm_response
                         break
 
@@ -356,7 +419,7 @@ def run_deep_agent(
                     duration_ms = int((time.monotonic() - step_start) * 1000)
 
                     trace_steps.append({
-                        "step": step_idx + 1,
+                        "step": iteration,
                         "tool": "execute",
                         "command_summary": cmd_summary,
                         "exit_code": exit_code,
@@ -365,29 +428,41 @@ def run_deep_agent(
                     })
 
                     if exit_code != 0:
-                        warnings.append(f"Step {step_idx + 1}: command failed (exit={exit_code})")
+                        warnings.append(f"Step {exec_count}: command failed (exit={exit_code})")
                         observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
-                        # Container died — no point retrying
                         if "is not running" in stderr:
                             warnings.append("Sandbox container stopped, aborting remaining steps")
                             break
                     else:
                         last_success_output = stdout[:32000] if stdout else ""
                         output_text = last_success_output
-                        awaiting_final_answer = True
+                        if use_await_guard:
+                            awaiting_final_answer = True
                         truncated = stdout[:4000] if stdout else "(执行成功，无输出)"
-                        observation = (
-                            f"{truncated}\n\n"
-                            f"[系统] 代码执行成功。请直接用文字回答用户问题，不要再写代码块。"
-                            f"严禁编造数据，必须使用上述执行结果中的真实数据。"
-                        )
+                        # Dual-template observation
+                        if planning_enabled:
+                            observation = (
+                                f"{truncated}\n\n"
+                                f"[系统] 第 {exec_count} 步执行成功。如任务尚未完成，请继续执行下一步。"
+                                f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                            )
+                        else:
+                            observation = (
+                                f"{truncated}\n\n"
+                                f"[系统] 代码执行成功。请直接用文字回答用户问题，不要再写代码块。"
+                                f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                            )
 
-                    # Append execution result so LLM sees it in next turn
                     messages.append({"role": "user", "content": observation})
                 else:
-                    # No code block — LLM is providing final answer
+                    # ── 3. No code block → final answer ──
                     output_text = llm_response
                     break
+
+            # While normal exit (SAFETY_CAP) → fallback
+            if not output_text and last_success_output:
+                output_text = last_success_output
+                warnings.append("SAFETY_CAP reached, using last successful output")
 
             # Collect output artifacts
             artifacts = session.collect_output_artifacts(str(output_dir))
@@ -416,6 +491,9 @@ def run_deep_agent(
 
     trace = {
         "steps": trace_steps,
+        "plan_count": plan_used,
+        "exec_count": exec_count,
+        "planning_enabled": planning_enabled,
         "total_llm_calls": llm_call_count,
         "total_duration_ms": total_duration_ms,
         "sandbox_start_ms": session.start_ms,
