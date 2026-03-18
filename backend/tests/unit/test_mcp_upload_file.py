@@ -56,7 +56,7 @@ class TestUploadFileTool(unittest.TestCase):
                 im_platform="nanobot",
                 im_user_id="gateway",
                 platform_user_id="uploader-1",
-                role="reviewer",
+                role="member",
                 display_name="Uploader",
                 im_subject="nanobot:gateway",
             )
@@ -121,7 +121,7 @@ class TestUploadFileTool(unittest.TestCase):
                 im_platform="nanobot",
                 im_user_id="gateway",
                 platform_user_id="uploader-1",
-                role="reviewer",
+                role="member",
                 display_name="Uploader",
                 im_subject="nanobot:gateway",
             )

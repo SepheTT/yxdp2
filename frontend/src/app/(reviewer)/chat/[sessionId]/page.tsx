@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
+import { userHeaders } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import {
   Dialog,
@@ -210,10 +211,7 @@ function ChatView({
     error,
   } = useChat({
     api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/messages`,
-    headers: {
-      ...(getAuthToken() ? { "Authorization": `Bearer ${getAuthToken()}` } : {}),
-      "X-User-Id": getUserId(),
-    },
+    headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs }) => {
       const lastMsg = msgs[msgs.length - 1];

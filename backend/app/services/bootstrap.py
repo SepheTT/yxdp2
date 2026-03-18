@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import logging
 import uuid
 
+from app.core.config import get_settings
 from app.core.database import execute, fetch_one, utc_now_iso
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SKILLS = [
     ("stroke-med-v1", "脑卒中点评", "stroke_medication_review"),
@@ -14,6 +18,44 @@ DEFAULT_SKILLS = [
 
 def ensure_seed_data(conn) -> None:
     now = utc_now_iso()
+
+    # ── PR1-RBAC: Seed admin user if users table is empty ──
+    user_count = fetch_one(conn, "SELECT COUNT(*) AS cnt FROM users", ())
+    if user_count and user_count["cnt"] == 0:
+        import secrets as _secrets
+        from app.services.auth_service import create_user
+
+        settings = get_settings()
+        password = settings.initial_admin_password
+        generated = False
+        if not password:
+            password = _secrets.token_urlsafe(16)
+            generated = True
+        # Use "admin" as user_id to match hardcoded checks in skill_eval.py
+        # (_check_owner_or_admin uses user_id == "admin") and skills.py
+        # (updated_by = "admin" on import). PR2 will replace these with role checks.
+        create_user(
+            conn,
+            user_id="admin",
+            username=settings.initial_admin_username,
+            password=password,
+            role="admin",
+            display_name="系统管理员",
+        )
+        if generated:
+            logger.warning(
+                "Admin user '%s' created with generated password: %s  "
+                "— set INITIAL_ADMIN_PASSWORD to control this.",
+                settings.initial_admin_username,
+                password,
+            )
+        else:
+            logger.warning(
+                "Admin user '%s' created. Change password immediately!",
+                settings.initial_admin_username,
+            )
+
+    # ── Seed default skills ──
     for skill_code, skill_name, review_type in DEFAULT_SKILLS:
         skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
         if skill:
@@ -71,8 +113,8 @@ def ensure_seed_data(conn) -> None:
             ),
         )
 
-    # Nanobot gateway identity binding (for HMAC proxy fixed identity)
-    # UPSERT: insert or fix stale/inactive record
+    # ── Nanobot gateway identity binding ──
+    # UPSERT: insert or fix stale/inactive record. Role = 'member' (was 'reviewer').
     execute(
         conn,
         """
@@ -80,9 +122,9 @@ def ensure_seed_data(conn) -> None:
             binding_id, im_platform, im_user_id, platform_user_id,
             role, display_name, is_active, created_at, updated_at
         ) VALUES (%s, 'nanobot', 'gateway', 'nanobot-gateway',
-                  'reviewer', 'Nanobot Gateway', true, %s, %s)
+                  'member', 'Nanobot Gateway', true, %s, %s)
         ON CONFLICT (im_platform, im_user_id) DO UPDATE SET
-            role = 'reviewer',
+            role = 'member',
             is_active = true,
             platform_user_id = EXCLUDED.platform_user_id,
             display_name = EXCLUDED.display_name,

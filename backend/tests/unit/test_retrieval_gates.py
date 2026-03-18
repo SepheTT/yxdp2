@@ -69,7 +69,7 @@ class TestChatSearchKbUsesResolver(unittest.TestCase):
 class TestMcpSearchKbUsesResolver(unittest.TestCase):
     """MCP search_kb must intersect caller doc_ids with readable set."""
 
-    def _make_identity(self, platform_user_id="alice", role="reviewer"):
+    def _make_identity(self, platform_user_id="alice", role="member"):
         from app.mcp.identity import McpIdentity
         return McpIdentity(
             binding_id="b1",

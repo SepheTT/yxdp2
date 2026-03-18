@@ -6,6 +6,7 @@ import threading
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.auth import router as auth_router
 from app.api.v1.audits import router as audits_router
 from app.api.v1.general_tasks import router as general_tasks_router
 from app.api.v1.market import router as market_router
@@ -144,6 +145,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)

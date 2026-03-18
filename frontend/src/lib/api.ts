@@ -463,15 +463,22 @@ export function setAuthToken(token: string): void {
   }
 }
 
-function userHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
+/** Unified auth headers for all requests (SSE, fetch, etc). */
+export function authHeaders(): Record<string, string> {
   const token = getAuthToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  const uid = getUserId();
-  if (uid) {
-    headers["X-User-Id"] = uid;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function userHeaders(): Record<string, string> {
+  const headers = authHeaders();
+  // Only send X-User-Id when no JWT exists (debug/legacy mode).
+  // When JWT is present, backend derives user_id from the token —
+  // client-sent X-User-Id must NOT override it (prevents audit spoofing).
+  if (!headers.Authorization) {
+    const uid = getUserId();
+    if (uid) {
+      headers["X-User-Id"] = uid;
+    }
   }
   return headers;
 }

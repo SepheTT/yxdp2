@@ -216,7 +216,7 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
 
         mock_resolve.return_value = McpIdentity(
             binding_id="b1", im_platform="feishu", im_user_id="u1",
-            platform_user_id="p1", role="reviewer", display_name="Test",
+            platform_user_id="p1", role="member", display_name="Test",
             im_subject="feishu:u1",
         )
         mock_conn.return_value = MagicMock()

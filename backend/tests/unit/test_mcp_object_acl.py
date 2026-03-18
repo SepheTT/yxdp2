@@ -12,7 +12,7 @@ from app.mcp.acl import check_review_access
 from app.mcp.identity import McpIdentity
 
 
-def _make_identity(*, im_platform="feishu", im_user_id="user1", role="reviewer"):
+def _make_identity(*, im_platform="feishu", im_user_id="user1", role="member"):
     return McpIdentity(
         binding_id="b1",
         im_platform=im_platform,
@@ -55,7 +55,7 @@ class TestObjectACL(unittest.TestCase):
     @patch("app.mcp.acl.fetch_one")
     def test_null_owner_non_admin(self, mock_fetch):
         mock_fetch.return_value = {"run_id": "r1", "owner_im_subject": None}
-        identity = _make_identity(role="reviewer")
+        identity = _make_identity(role="member")
         result = check_review_access(MagicMock(), run_id="r1", identity=identity)
         self.assertEqual(result, "OWNER_MISMATCH")
 

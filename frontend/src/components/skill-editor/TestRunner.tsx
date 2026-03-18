@@ -6,7 +6,7 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
-import { getAuthToken, getUserId } from "@/lib/api";
+import { userHeaders } from "@/lib/api";
 import { Play, Square, Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -129,11 +129,8 @@ export default function TestRunner({
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
+        ...userHeaders(),
       };
-      const token = getAuthToken();
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const uid = getUserId();
-      if (uid) headers["X-User-Id"] = uid;
 
       if (runtimeMode === "deep_agent" && !skillId) {
         setError("Deep Agent 测试需要先保存 Skill，再绑定资料文件。");

@@ -412,6 +412,37 @@ trigraph_edges = Table(
     Index("idx_tg_edges_doc", "doc_id"),
 )
 
+# ─── User & Auth Tables ────────────────────────────────────────────
+
+users = Table(
+    "users",
+    metadata,
+    Column("user_id", String, primary_key=True),
+    Column("username", String, nullable=False, unique=True),
+    Column("display_name", String),
+    Column("email", String, unique=True),
+    Column("password_hash", String, nullable=False),
+    Column("role", String, nullable=False, server_default="member"),
+    Column("department", String),
+    Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+user_api_tokens = Table(
+    "user_api_tokens",
+    metadata,
+    Column("token_id", String, primary_key=True),
+    Column("user_id", String, ForeignKey("users.user_id"), nullable=False),
+    Column("token_prefix", String, nullable=False),
+    Column("token_hash", String, nullable=False),
+    Column("name", String, server_default="default"),
+    Column("last_used_at", String),
+    Column("created_at", String, nullable=False),
+    Column("revoked_at", String),
+    Index("idx_api_tokens_user", "user_id"),
+)
+
 # ─── MCP Tables ─────────────────────────────────────────────────────
 
 im_user_bindings = Table(
@@ -638,10 +669,18 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
+        # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
+        """CREATE INDEX IF NOT EXISTS idx_api_tokens_hash_active
+           ON user_api_tokens(token_hash) WHERE revoked_at IS NULL""",
     ]
     with engine.connect() as conn:
         for sql in _migrations:
             conn.execute(text(sql))
+
+        # PR1-RBAC: rename role 'reviewer' → 'member' in im_user_bindings
+        conn.execute(text(
+            "UPDATE im_user_bindings SET role = 'member' WHERE role = 'reviewer'"
+        ))
 
         # PR6: source_ref column + GitHub source dedup index
         conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS source_ref TEXT"))
