@@ -1032,11 +1032,14 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
             sandbox_staged_dir="/tmp/staged",
             storage_root="/tmp/storage",
             sandbox_host_storage_root="",
+            deep_agent_planning=True,
+            deep_agent_context_compression=False,
         )
         mock_session = MagicMock()
         mock_session.__enter__ = MagicMock(return_value=mock_session)
         mock_session.__exit__ = MagicMock(return_value=False)
         mock_session.collect_output_artifacts.return_value = []
+        mock_session.last_stdout_was_truncated = False
         return mock_settings, mock_session
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
@@ -1167,11 +1170,14 @@ class TestAgentInstructionFileListing(unittest.TestCase):
                 sandbox_staged_dir=str(Path(tmpdir) / "staged"),
                 storage_root=str(Path(tmpdir) / "storage"),
                 sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
             )
 
             mock_session = MagicMock()
             mock_session.__enter__ = MagicMock(return_value=mock_session)
             mock_session.__exit__ = MagicMock(return_value=False)
+            mock_session.last_stdout_was_truncated = False
             mock_session.collect_output_artifacts.return_value = []
 
             llm_calls = []
@@ -1268,6 +1274,7 @@ class TestCodeBlockCommandDispatch(unittest.TestCase):
         mock_session.__exit__ = MagicMock(return_value=False)
         mock_session.execute_command.return_value = (0, "ok", "")
         mock_session.collect_output_artifacts.return_value = []
+        mock_session.last_stdout_was_truncated = False
 
         call_count = [0]
 
@@ -1662,7 +1669,7 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 class TestReActLoop(unittest.TestCase):
     """Phase 0: ReAct multi-turn history, awaiting_final_answer, empty response, container crash."""
 
-    def _make_mocks(self, planning=True):
+    def _make_mocks(self, planning=True, context_compression=False):
         mock_settings = MagicMock(
             sandbox_image="python:3.11-slim",
             sandbox_timeout_seconds=30,
@@ -1670,6 +1677,7 @@ class TestReActLoop(unittest.TestCase):
             storage_root="/tmp/storage",
             sandbox_host_storage_root="",
             deep_agent_planning=planning,
+            deep_agent_context_compression=context_compression,
         )
         mock_session = MagicMock()
         mock_session.__enter__ = MagicMock(return_value=mock_session)
@@ -1677,6 +1685,7 @@ class TestReActLoop(unittest.TestCase):
         mock_session.collect_output_artifacts.return_value = []
         mock_session.backend_name = "docker"
         mock_session.start_ms = 10
+        mock_session.last_stdout_was_truncated = False
         return mock_settings, mock_session
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")

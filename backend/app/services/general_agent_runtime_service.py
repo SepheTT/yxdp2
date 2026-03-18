@@ -26,6 +26,49 @@ class DeepAgentError(RuntimeError):
         self.partial_trace = partial_trace
 
 
+# ─── Context compression helpers ─────────────────────────────────────
+
+_CONTEXT_CHAR_LIMIT = 48000
+_PROTECTED_COUNT = 2  # system + original user
+
+
+def _maybe_trim_history(messages: list[dict], trace_steps: list[dict]) -> None:
+    """Trim oldest turn units when total chars exceed limit.
+
+    Protects messages[0] (system) and messages[1] (original user request).
+    A turn unit is: assistant + following user = 2 msgs, or standalone assistant = 1 msg.
+    """
+    total = sum(len(m.get("content", "") or "") for m in messages)
+    trimmed = 0
+
+    while total > _CONTEXT_CHAR_LIMIT and len(messages) > _PROTECTED_COUNT:
+        idx = _PROTECTED_COUNT
+        if idx >= len(messages):
+            break
+        # Determine turn size: assistant + following user = 2, standalone = 1
+        turn_size = 1
+        if (messages[idx].get("role") == "assistant"
+                and idx + 1 < len(messages)
+                and messages[idx + 1].get("role") == "user"):
+            turn_size = 2
+
+        for _ in range(turn_size):
+            if len(messages) <= _PROTECTED_COUNT:
+                break
+            removed = messages.pop(_PROTECTED_COUNT)
+            total -= len(removed.get("content", "") or "")
+            trimmed += 1
+
+    if trimmed > 0:
+        trace_steps.append({
+            "tool": "context_trim",
+            "messages_removed": trimmed,
+            "remaining_messages": len(messages),
+            "remaining_chars": total,
+            "timestamp": utc_now_iso(),
+        })
+
+
 # ─── Bound file resolution ──────────────────────────────────────────
 
 def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is_admin: bool = False) -> list[dict]:
@@ -295,6 +338,21 @@ def run_deep_agent(
                 f"- 最多 {max_steps} 步\n"
             )
 
+            # Context compression instructions (v16 Phase 3)
+            if settings.deep_agent_context_compression and planning_enabled:
+                offload_hint = (
+                    "- 如果某步输出过长，系统会将完整输出保存到 /work/step_N_stdout.txt，\n"
+                    "  你可以在后续代码中读取该文件：\n"
+                    "  Python: data = open('/work/step_N_stdout.txt').read()\n"
+                    "  Bash:   cat /work/step_N_stdout.txt\n"
+                )
+                if has_node:
+                    offload_hint += (
+                        "  JavaScript (ESM): import { readFileSync } from 'node:fs'; "
+                        "const data = readFileSync('/work/step_N_stdout.txt', 'utf8')\n"
+                    )
+                instructions += offload_hint
+
             # Planning instructions (v16 Phase 2)
             if planning_enabled:
                 instructions += (
@@ -335,6 +393,10 @@ def run_deep_agent(
             while iteration < SAFETY_CAP:
                 iteration += 1
                 step_start = time.monotonic()
+
+                # Context compression: trim before LLM call
+                if settings.deep_agent_context_compression:
+                    _maybe_trim_history(messages, trace_steps)
 
                 # Call LLM with full conversation history
                 llm_response = call_llm_raw_messages(messages, **llm_kwargs)
@@ -438,17 +500,41 @@ def run_deep_agent(
                         output_text = last_success_output
                         if use_await_guard:
                             awaiting_final_answer = True
-                        truncated = stdout[:4000] if stdout else "(执行成功，无输出)"
-                        # Dual-template observation
+
+                        # Offload: only in planning mode when stdout was truncated
+                        offload_prefix = ""
+                        if (settings.deep_agent_context_compression
+                                and planning_enabled
+                                and session.last_stdout_was_truncated):
+                            offload_path = f"/work/step_{exec_count}_stdout.txt"
+                            ok = session.offload_last_stdout(offload_path)
+                            if ok:
+                                preview, line_count = session.get_last_stdout_preview(10)
+                                offload_prefix = (
+                                    f"输出过长（{line_count} 行），完整内容在 {offload_path}。\n"
+                                    f"前 10 行预览：\n{preview}\n"
+                                    f"如需完整数据，请在代码中读取该文件。\n\n"
+                                )
+                                trace_steps.append({
+                                    "tool": "offload",
+                                    "file": offload_path,
+                                    "line_count": line_count,
+                                    "timestamp": utc_now_iso(),
+                                })
+
+                        # Dual-template observation = offload prefix + mode-specific suffix
+                        content_preview = offload_prefix if offload_prefix else (
+                            (stdout[:4000] if stdout else "(执行成功，无输出)") + "\n\n"
+                        )
                         if planning_enabled:
                             observation = (
-                                f"{truncated}\n\n"
+                                f"{content_preview}"
                                 f"[系统] 第 {exec_count} 步执行成功。如任务尚未完成，请继续执行下一步。"
                                 f"严禁编造数据，必须使用上述执行结果中的真实数据。"
                             )
                         else:
                             observation = (
-                                f"{truncated}\n\n"
+                                f"{content_preview}"
                                 f"[系统] 代码执行成功。请直接用文字回答用户问题，不要再写代码块。"
                                 f"严禁编造数据，必须使用上述执行结果中的真实数据。"
                             )

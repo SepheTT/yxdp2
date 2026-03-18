@@ -52,6 +52,11 @@ class SandboxSession:
     backend_name: str = "unknown"
     start_ms: int = 0  # adapter-level startup time (ms)
 
+    # Stdout buffer for offload (Phase 3 context compression)
+    _last_raw_stdout: str = ""
+    _last_stdout_truncated: bool = False
+    _PREVIEW_SUFFIX: str = "\n...[预览截断]"
+
     def __enter__(self) -> "SandboxSession":
         raise NotImplementedError
 
@@ -66,6 +71,48 @@ class SandboxSession:
 
     def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
         raise NotImplementedError
+
+    # ─── Stdout offload (Phase 3) ─────────────────────────────────
+
+    @property
+    def last_stdout_was_truncated(self) -> bool:
+        """Whether the most recent execute_command() truncated stdout."""
+        return self._last_stdout_truncated
+
+    def offload_last_stdout(self, sandbox_path: str) -> bool:
+        """Write full stdout from last execute_command() to sandbox-internal path.
+
+        sandbox_path must start with /work/. Returns success.
+        Must be called before next execute_command() (which resets the buffer).
+        """
+        if not self._last_stdout_truncated or not self._last_raw_stdout:
+            return False
+        if not sandbox_path.startswith("/work/"):
+            return False
+        return self._do_offload(self._last_raw_stdout, sandbox_path)
+
+    def get_last_stdout_preview(self, lines: int = 10, max_chars: int = 1000) -> tuple[str, int]:
+        """Return (first N lines capped at max_chars, total line count)."""
+        if not self._last_raw_stdout:
+            return "", 0
+        all_lines = self._last_raw_stdout.split("\n")
+        preview = "\n".join(all_lines[:lines])
+        budget = max(0, max_chars - len(self._PREVIEW_SUFFIX))
+        if len(preview) > max_chars:
+            if budget <= 0:
+                preview = ""
+            else:
+                preview = preview[:budget] + self._PREVIEW_SUFFIX
+        return preview, len(all_lines)
+
+    def _do_offload(self, content: str, sandbox_path: str) -> bool:
+        """Write content to sandbox-internal path. Subclass must implement."""
+        raise NotImplementedError
+
+    def _reset_stdout_buffer(self) -> None:
+        """Must be called at the start of every execute_command()."""
+        self._last_raw_stdout = ""
+        self._last_stdout_truncated = False
 
 
 # ─── Docker backend ──────────────────────────────────────────────
@@ -134,6 +181,7 @@ class DockerSandboxSession(SandboxSession):
                 logger.warning("Failed to cleanup container %s", self.container_id)
 
     def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
+        self._reset_stdout_buffer()
         if not self.container_id:
             raise RuntimeError("Sandbox session not started")
         result = subprocess.run(
@@ -141,7 +189,33 @@ class DockerSandboxSession(SandboxSession):
             capture_output=True, text=True,
             timeout=min(timeout, self.timeout),
         )
+        self._last_raw_stdout = result.stdout
+        self._last_stdout_truncated = len(result.stdout) > 16000
         return result.returncode, result.stdout[:16000], result.stderr[:4000]
+
+    def _do_offload(self, content: str, sandbox_path: str) -> bool:
+        """Write content into the running container via docker cp."""
+        import tempfile as _tf
+        tmp = None
+        try:
+            with _tf.NamedTemporaryFile(mode="w", suffix=".txt",
+                                         encoding="utf-8", delete=False) as f:
+                f.write(content)
+                tmp = f.name
+            r = subprocess.run(
+                ["docker", "cp", tmp, f"{self.container_id}:{sandbox_path}"],
+                capture_output=True, timeout=15,
+            )
+            return r.returncode == 0
+        except Exception:
+            logger.warning("offload failed for container %s", self.container_id)
+            return False
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def _exec_raw(self, command: str) -> None:
         if not self.container_id:
@@ -243,6 +317,7 @@ class NsjailSandboxSession(SandboxSession):
                 shutil.rmtree(str(d), ignore_errors=True)
 
     def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
+        self._reset_stdout_buffer()
         effective_timeout = min(timeout, self.timeout)
         cmd = [
             self.nsjail_bin,
@@ -271,6 +346,8 @@ class NsjailSandboxSession(SandboxSession):
                 cmd, capture_output=True, text=True,
                 timeout=effective_timeout + 5,
             )
+            self._last_raw_stdout = result.stdout
+            self._last_stdout_truncated = len(result.stdout) > 16000
             # Keep both head and tail of stderr so nsjail's trailing
             # "time limit" message is not truncated away by the 4KB cap.
             raw_stderr = result.stderr
@@ -280,12 +357,26 @@ class NsjailSandboxSession(SandboxSession):
                 stderr_out = raw_stderr
             return result.returncode, result.stdout[:16000], stderr_out
         except subprocess.TimeoutExpired:
+            # buffer already reset at top
             return _WRAPPER_TIMEOUT_CODE, "", "nsjail: wrapper timeout (subprocess.TimeoutExpired)"
         except FileNotFoundError:
             raise RuntimeError(
                 f"nsjail not found at {self.nsjail_bin}. "
                 f"Install: apt install nsjail"
             )
+
+    def _do_offload(self, content: str, sandbox_path: str) -> bool:
+        """Write content to sandbox via bind-mounted _work_dir."""
+        if not sandbox_path.startswith("/work/") or not self._work_dir:
+            return False
+        rel = sandbox_path[len("/work/"):]
+        host_path = self._work_dir / rel
+        try:
+            host_path.write_text(content, encoding="utf-8")
+            return True  # bind-mount makes it visible inside sandbox
+        except OSError:
+            logger.warning("offload failed: %s", host_path)
+            return False
 
     def collect_output_artifacts(self, host_output_dir: str) -> list[dict]:
         if not self._output_dir:

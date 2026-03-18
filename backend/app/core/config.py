@@ -96,6 +96,7 @@ class Settings:
     chat_available_models: str
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
+    deep_agent_context_compression: bool  # stdout offload + sliding window trim
     # Deep Agents sandbox
     sandbox_backend: str  # "docker" | "nsjail"
     sandbox_nsjail_strict: bool  # True = no fallback to Docker (for gray/prod)
@@ -270,6 +271,7 @@ def get_settings() -> Settings:
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
+        deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         sandbox_backend=os.getenv("SANDBOX_BACKEND", "docker").strip().lower(),
         sandbox_nsjail_strict=os.getenv("SANDBOX_NSJAIL_STRICT", "false").lower() in {"1", "true", "yes", "on"},
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
