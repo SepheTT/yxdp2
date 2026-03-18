@@ -875,6 +875,7 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment_ids_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment_snapshot_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS referenced_ids_json TEXT",
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_json TEXT",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
         ]:
             conn.execute(text(col_sql))

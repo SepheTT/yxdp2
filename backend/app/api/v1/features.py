@@ -12,6 +12,7 @@ def get_features() -> dict:
     s = get_settings()
     return {
         "chat": s.feature_chat,
+        "chat_artifacts": s.feature_chat_artifacts,
         "mcp": s.feature_mcp,
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,
