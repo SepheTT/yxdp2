@@ -460,6 +460,7 @@ chat_sessions = Table(
     Column("status", String, nullable=False, server_default="active"),
     Column("message_count", Integer, server_default="0"),
     Column("last_message_at", String),
+    Column("metrics_json", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_chat_sessions_user", "user_id"),

@@ -122,17 +122,37 @@ def _flush_as_text(ui_messages: list[dict], row: dict) -> None:
         })
 
 
+def _truncate_tool_content_for_replay(content: str, max_chars: int = 4000) -> str:
+    """Truncate tool_result content during history replay to prevent context bloat."""
+    if len(content) <= max_chars:
+        return content
+    try:
+        from app.api.v1.chat import _truncate_tool_result
+        return _truncate_tool_result(content, max_chars)
+    except ImportError:
+        return content[:max_chars - 10] + "\n...[截断]"
+
+
 def build_core_messages_for_llm(
     system_prompt: str,
     core_history: list[dict[str, Any]],
     new_user_text: str,
 ) -> list[dict[str, str]]:
-    """Build OpenAI-compatible messages[] for LLM call."""
+    """Build OpenAI-compatible messages[] for LLM call.
+
+    When chat_orchestration_v2 is enabled:
+    - Assistant text preceding tool_calls is merged into the tool_calls message content
+    - Tool results are truncated to prevent context bloat across turns
+    """
+    from app.core.config import get_settings
+    orch_v2 = get_settings().chat_orchestration_v2
+
     messages: list[dict[str, str]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
 
     pending_tool_calls: list[dict] = []
+    pending_assistant_text: Optional[str] = None
 
     for row in core_history:
         role = row.get("role", "user")
@@ -140,14 +160,12 @@ def build_core_messages_for_llm(
         msg_type = row.get("message_type", "text")
 
         # Always summarize artifacts in LLM history regardless of feature flag.
-        # Prevents context bloat (50k→4k cap) and prompt injection via crafted content.
         artifact_raw = row.get("artifact_json")
         if artifact_raw:
             from app.services.chat_artifact_service import artifact_to_summary
             content = artifact_to_summary(content, artifact_raw)
 
         if msg_type == "tool_call":
-            # Buffer tool_call, emit as assistant message with tool_calls
             tool_call_id = row.get("tool_call_id") or row.get("message_id", "")
             tool_name = row.get("tool_name", "unknown")
             tool_args = row.get("tool_args_json") or "{}"
@@ -159,14 +177,15 @@ def build_core_messages_for_llm(
             continue
 
         if msg_type == "tool_result":
-            # Flush pending tool_calls as assistant message, then add tool result
             if pending_tool_calls:
+                # Merge pending assistant text into tool_calls message (v2)
+                merged_content = pending_assistant_text if orch_v2 else None
                 messages.append({
                     "role": "assistant",
-                    "content": None,
+                    "content": merged_content,
                     "tool_calls": pending_tool_calls,
                 })
-                # Add tool result for each pending call
+                pending_assistant_text = None
                 tool_call_id = row.get("tool_call_id") or (
                     pending_tool_calls[-1]["id"] if pending_tool_calls else ""
                 )
@@ -174,25 +193,39 @@ def build_core_messages_for_llm(
             else:
                 tool_call_id = row.get("tool_call_id", "")
 
+            # Truncate tool result on replay (v2)
+            tool_content = _truncate_tool_content_for_replay(content) if orch_v2 else content
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call_id,
-                "content": content,
+                "content": tool_content,
             })
             continue
 
-        # Flush any orphaned tool_calls
+        # Flush orphaned tool_calls
         if pending_tool_calls:
             messages.append({
                 "role": "assistant",
-                "content": None,
+                "content": pending_assistant_text if orch_v2 else None,
                 "tool_calls": pending_tool_calls,
             })
             pending_tool_calls = []
+            pending_assistant_text = None
+
+        if role == "assistant" and orch_v2:
+            # Buffer assistant text — may merge with following tool_calls
+            if pending_assistant_text is not None:
+                messages.append({"role": "assistant", "content": pending_assistant_text})
+            pending_assistant_text = content
+            continue
 
         if role in ("user", "assistant", "system"):
+            # Flush any pending assistant text first
+            if pending_assistant_text is not None:
+                messages.append({"role": "assistant", "content": pending_assistant_text})
+                pending_assistant_text = None
+
             msg_content = content or ""
-            # Annotate historical user messages that had attachments
             has_attachments = False
             if role == "user":
                 att_ids = row.get("attachment_ids_json")
@@ -204,9 +237,19 @@ def build_core_messages_for_llm(
                             msg_content += f"\n[此消息附带了 {len(ids_list)} 个文件]"
                     except (json.JSONDecodeError, TypeError):
                         pass
-            # Include message if it has content or attachments
             if msg_content or has_attachments:
                 messages.append({"role": role, "content": msg_content})
+
+    # EOF flush
+    if pending_tool_calls:
+        messages.append({
+            "role": "assistant",
+            "content": pending_assistant_text if orch_v2 else None,
+            "tool_calls": pending_tool_calls,
+        })
+        pending_assistant_text = None
+    elif pending_assistant_text is not None:
+        messages.append({"role": "assistant", "content": pending_assistant_text})
 
     if new_user_text:
         messages.append({"role": "user", "content": new_user_text})

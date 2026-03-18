@@ -123,7 +123,8 @@ def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
         conn,
         """
         SELECT session_id, title, user_id, model_name, status,
-               message_count, last_message_at, created_at, updated_at
+               message_count, last_message_at, metrics_json,
+               created_at, updated_at
         FROM chat_sessions
         WHERE session_id = %s
         """,
