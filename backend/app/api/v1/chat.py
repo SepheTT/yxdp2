@@ -467,7 +467,20 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
     # Tool-level timeout (slightly wider than httpx internal timeout)
     tool_timeout = settings.llm_timeout_seconds + 10
-    tool_context: dict = {"user_id": user_id}
+    # Resolve role for TOOL_ROLE_GATE (user_id already extracted from get_user_id)
+    _user_role = "admin"  # default for backward compat
+    try:
+        from app.api.deps import get_current_user as _gcu
+        # In non-debug mode, get_current_user was already called by get_user_id.
+        # We can't call it again easily here, so we look up the user's role.
+        from app.services.auth_service import get_user_by_id as _gubi
+        with get_conn() as _role_conn:
+            _u = _gubi(_role_conn, user_id)
+            if _u:
+                _user_role = _u.get("role", "admin")
+    except Exception:
+        pass
+    tool_context: dict = {"user_id": user_id, "role": _user_role}
     if referenced_doc_ids:
         tool_context["referenced_doc_ids"] = referenced_doc_ids
     # Pass uploaded file IDs so run_skill can stage them in the sandbox
@@ -526,9 +539,14 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 # Execute tools with context, timeout, and bounded thread pool.
                 # Send keepalive heartbeats every 15s to prevent client/proxy timeout.
                 loop = asyncio.get_running_loop()
+                from app.llm.chat_tools import check_chat_tool_access
                 for tc in tool_calls_collected:
-                    executor = TOOL_EXECUTORS.get(tc["name"])
-                    if executor is None:
+                    # PR2-RBAC: check role gate before executing tool
+                    gate_error = check_chat_tool_access(tc["name"], tool_context.get("role", "admin"))
+                    if gate_error:
+                        result = json.dumps({"error": gate_error}, ensure_ascii=False)
+                        logger.info("Chat tool %s blocked for role %s", tc["name"], tool_context.get("role"))
+                    elif (executor := TOOL_EXECUTORS.get(tc["name"])) is None:
                         result = json.dumps({"error": f"未知工具: {tc['name']}"}, ensure_ascii=False)
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:

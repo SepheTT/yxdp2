@@ -77,21 +77,28 @@ def _contents_response(text: str) -> dict:
     return {"content": _b64(text), "size": len(text)}
 
 
+def _mock_admin():
+    from app.schemas.auth import CurrentUser
+    return CurrentUser(user_id="admin", role="admin", display_name="Admin", auth_method="test")
+
+
+def _mock_viewer():
+    from app.schemas.auth import CurrentUser
+    return CurrentUser(user_id="viewer", role="viewer", display_name="Viewer", auth_method="test")
+
+
 class _GitHubTestBase(unittest.TestCase):
-    """Shared setup: TestClient + mock DB + feature flag on."""
+    """Shared setup: TestClient + mock DB + feature flag on + admin auth override."""
 
     def setUp(self):
+        from app.api.deps import get_db, get_current_user
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = MagicMock()
-        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+        app.dependency_overrides[get_db] = lambda: self.mock_conn
+        app.dependency_overrides[get_current_user] = _mock_admin
 
     def tearDown(self):
         app.dependency_overrides.clear()
-
-    @staticmethod
-    def _get_db_dep():
-        from app.api.deps import get_db
-        return get_db
 
 
 # ─── T-FM: Frontmatter Tests ───────────────────────────────────────
@@ -517,38 +524,29 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
         """T-API1: Feature flag off → 404."""
         mock_settings.return_value.feature_skill_market = False
 
-        resp = self.client.get(
-            "/api/v1/market/github-sources",
-            headers={"X-Admin-Token": "secret"},
-        )
+        resp = self.client.get("/api/v1/market/github-sources")
         self.assertEqual(resp.status_code, 404)
 
     @patch("app.api.v1.market.get_settings")
-    def test_api2_no_admin_token_returns_403(self, mock_settings):
-        """T-API2: No admin token → 403."""
+    def test_api2_non_admin_returns_403(self, mock_settings):
+        """T-API2: Viewer role → 403 (require_role('admin'))."""
         mock_settings.return_value.feature_skill_market = True
 
-        # Need deps.get_settings for require_admin
-        with patch("app.api.deps.get_settings") as mock_deps:
-            mock_deps.return_value.admin_token = "secret"
-            resp = self.client.get("/api/v1/market/github-sources")
+        from app.api.deps import get_current_user
+        app.dependency_overrides[get_current_user] = _mock_viewer
+        resp = self.client.get("/api/v1/market/github-sources")
         self.assertEqual(resp.status_code, 403)
 
     @patch("app.api.v1.market.get_sources")
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
-    def test_api3_github_sources_success(self, mock_deps, mock_settings, mock_get_sources):
+    def test_api3_github_sources_success(self, mock_settings, mock_get_sources):
         """T-API3: /github-sources returns list."""
         mock_settings.return_value.feature_skill_market = True
-        mock_deps.return_value.admin_token = "secret"
         mock_get_sources.return_value = [
             {"source_id": "official", "owner": "org", "repo": "repo", "branch": "main", "path": "skills", "label": "org/repo"},
         ]
 
-        resp = self.client.get(
-            "/api/v1/market/github-sources",
-            headers={"X-Admin-Token": "secret"},
-        )
+        resp = self.client.get("/api/v1/market/github-sources")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertTrue(data["success"])
@@ -557,20 +555,15 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
 
     @patch("app.api.v1.market.list_skills_in_source")
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
-    def test_api4_list_skills_nested_paths(self, mock_deps, mock_settings, mock_list):
+    def test_api4_list_skills_nested_paths(self, mock_settings, mock_list):
         """T-API4: /github-sources/{id}/skills lists nested paths."""
         mock_settings.return_value.feature_skill_market = True
-        mock_deps.return_value.admin_token = "secret"
         mock_list.return_value = [
             {"skill_path": "stroke", "name": "stroke"},
             {"skill_path": "context/foo", "name": "foo"},
         ]
 
-        resp = self.client.get(
-            "/api/v1/market/github-sources/official/skills",
-            headers={"X-Admin-Token": "secret"},
-        )
+        resp = self.client.get("/api/v1/market/github-sources/official/skills")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         paths = [e["skill_path"] for e in data["data"]]
@@ -578,11 +571,9 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
 
     @patch("app.api.v1.market.preview_skill")
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
-    def test_api5_preview_success(self, mock_deps, mock_settings, mock_preview):
+    def test_api5_preview_success(self, mock_settings, mock_preview):
         """T-API5: /preview with query skill_path returns preview."""
         mock_settings.return_value.feature_skill_market = True
-        mock_deps.return_value.admin_token = "secret"
         mock_preview.return_value = {
             "skill_path": "context/foo",
             "resolved_ref": "abc123",
@@ -593,7 +584,6 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
 
         resp = self.client.get(
             "/api/v1/market/github-sources/official/preview?skill_path=context/foo",
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -602,11 +592,9 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
 
     @patch("app.api.v1.market.import_skill_from_github")
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
-    def test_api6_import_success(self, mock_deps, mock_settings, mock_import):
+    def test_api6_import_success(self, mock_settings, mock_import):
         """T-API6: /import-from-github succeeds."""
         mock_settings.return_value.feature_skill_market = True
-        mock_deps.return_value.admin_token = "secret"
         mock_import.return_value = {
             "skill_id": "sk-1",
             "version_id": "v-1",
@@ -619,7 +607,6 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
         resp = self.client.post(
             "/api/v1/market/import-from-github",
             json={"source_id": "official", "skill_path": "stroke"},
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -629,16 +616,13 @@ class TestGitHubAPIEndpoints(_GitHubTestBase):
 
     @patch("app.api.v1.market.preview_skill")
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
-    def test_api7_preview_github_404_maps_404(self, mock_deps, mock_settings, mock_preview):
+    def test_api7_preview_github_404_maps_404(self, mock_settings, mock_preview):
         """T-API7: GitHub not found message should map to HTTP 404."""
         mock_settings.return_value.feature_skill_market = True
-        mock_deps.return_value.admin_token = "secret"
         mock_preview.side_effect = ValueError("github resource not found (404): https://api.github.com/repos/x/y")
 
         resp = self.client.get(
             "/api/v1/market/github-sources/official/preview?skill_path=missing/skill",
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 404)
 

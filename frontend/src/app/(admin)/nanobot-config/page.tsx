@@ -38,11 +38,6 @@ export default function NanobotConfigPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [editingEnv, setEditingEnv] = useState<Record<string, string>>({});
 
-  const adminToken =
-    typeof window !== "undefined"
-      ? localStorage.getItem("admin_token") || ""
-      : "";
-
   useEffect(() => {
     void loadAll();
   }, []);
@@ -52,8 +47,8 @@ export default function NanobotConfigPage(): JSX.Element {
     setError(null);
     try {
       const [s, c] = await Promise.all([
-        getNanobotStatus(adminToken),
-        getNanobotConfig(adminToken),
+        getNanobotStatus(),
+        getNanobotConfig(),
       ]);
       setStatus(s);
       setConfig(c);
@@ -68,7 +63,7 @@ export default function NanobotConfigPage(): JSX.Element {
 
   async function handleReload() {
     try {
-      await reloadNanobotConfig(adminToken);
+      await reloadNanobotConfig();
       toast.success("配置已应用，容器重启中...");
       setTimeout(() => void loadAll(), 3000);
     } catch (e: unknown) {
@@ -81,7 +76,7 @@ export default function NanobotConfigPage(): JSX.Element {
     const value = editingEnv[key];
     if (value === undefined) return;
     try {
-      await updateNanobotEnv(adminToken, key, value);
+      await updateNanobotEnv(key, value);
       toast.success(`${key} 已更新`);
       setEditingEnv((prev) => {
         const next = { ...prev };
@@ -97,7 +92,7 @@ export default function NanobotConfigPage(): JSX.Element {
 
   async function handleSaveAgent() {
     try {
-      await updateNanobotAgent(adminToken, agentMd);
+      await updateNanobotAgent(agentMd);
       toast.success("Agent 配置已保存");
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "unknown error";

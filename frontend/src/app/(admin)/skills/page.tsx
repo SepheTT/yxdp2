@@ -158,19 +158,16 @@ export default function SkillsPage(): JSX.Element {
     setImportingUrl(true);
     try {
       // Try GitHub repo import first (supports bundles with scripts/)
-      const adminToken = typeof window !== "undefined" ? localStorage.getItem("admin_token") ?? "" : "";
-      if (adminToken) {
-        const sources = await listGitHubSources(adminToken).catch(() => []);
-        const parsed = parseImportUrl(url, sources);
-        if (parsed) {
-          const result = await importRepoShortcutFromUrl(url, adminToken, sources);
-          const msg = result.post_commit_error
-            ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
-            : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
-          toast.success(msg);
-          await load();
-          return;
-        }
+      const sources = await listGitHubSources().catch(() => []);
+      const parsed = parseImportUrl(url, sources);
+      if (parsed) {
+        const result = await importRepoShortcutFromUrl(url, sources);
+        const msg = result.post_commit_error
+          ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
+          : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
+        toast.success(msg);
+        await load();
+        return;
       }
       // Fallback to legacy single-file URL import
       const result = await importSkillFromUrl(url);

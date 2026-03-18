@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 
 logger = logging.getLogger(__name__)
 
-from app.api.deps import get_db, get_user_id, require_admin
+from app.api.deps import get_db, require_role
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -58,10 +59,10 @@ def get_skills(
 
 
 @router.post("")
-def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), user_id: str = Depends(get_user_id)):
+def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
     try:
         data = payload.model_dump()
-        data["updated_by"] = user_id
+        data["updated_by"] = current_user.user_id
         skill_id = create_skill(conn, data)
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -89,9 +90,9 @@ async def import_markdown_to_skill(
     applicable_review_type: Optional[str] = Form(default=None),
     version_label: Optional[str] = Form(default=None),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
+    user_id = current_user.user_id
     file_name = str(file.filename or "").strip()
     if not file_name.lower().endswith(".md"):
         raise HTTPException(status_code=400, detail="only .md file is supported")
@@ -149,7 +150,7 @@ def get_skill_item(skill_id: str, conn=Depends(get_db)):
     return ok(item)
 
 
-@router.delete("/{skill_id}", dependencies=[Depends(require_admin)])
+@router.delete("/{skill_id}", dependencies=[Depends(require_role("admin"))])
 def delete_skill_item(skill_id: str, conn=Depends(get_db)):
     try:
         delete_skill(conn, skill_id)
@@ -329,7 +330,7 @@ def _check_url_safety(url: str) -> str:
 async def import_skill_from_url(
     url: str = Form(...),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Import a SKILL.md from a URL (admin only, SSRF-protected).
 
@@ -374,7 +375,7 @@ async def import_skill_from_url(
             conn,
             file_name=file_name,
             markdown_text=content,
-            overrides={"updated_by": "admin"},
+            overrides={"updated_by": current_user.user_id},
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

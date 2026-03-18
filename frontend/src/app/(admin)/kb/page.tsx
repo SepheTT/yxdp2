@@ -45,11 +45,6 @@ import {
 import { Header } from '@/components/layout/header';
 import { Main } from '@/components/layout/main';
 
-const ADMIN_TOKEN_KEY = "admin_token";
-function getAdminToken(): string {
-  return (typeof window !== "undefined" && localStorage.getItem(ADMIN_TOKEN_KEY)) || "";
-}
-
 export default function KbPage(): JSX.Element {
   // Upload form state
   const [uploadDocType, setUploadDocType] = useState<"guideline" | "paper" | "consensus">("guideline");
@@ -167,7 +162,7 @@ export default function KbPage(): JSX.Element {
       const result = await bindKbDocuments(bindSkillId, {
         document_ids: bindDocumentIds,
         binding_scope: bindScope
-      }, getAdminToken());
+      });
       toast.success(`绑定完成，共 ${result.bound_count} 条`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "绑定失败");

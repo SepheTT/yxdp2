@@ -6,6 +6,10 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.api.deps import get_current_user, get_db
+from app.schemas.auth import CurrentUser
+
+_ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
 
 
 class _SkillDeleteTestBase(unittest.TestCase):
@@ -13,10 +17,8 @@ class _SkillDeleteTestBase(unittest.TestCase):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = MagicMock()
 
-        from app.api.deps import get_db, require_admin
-
         app.dependency_overrides[get_db] = lambda: self.mock_conn
-        app.dependency_overrides[require_admin] = lambda: "admin"
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
     def tearDown(self):
         app.dependency_overrides.clear()

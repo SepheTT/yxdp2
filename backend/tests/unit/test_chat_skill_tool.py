@@ -87,15 +87,16 @@ class TestRunSkillTool(unittest.TestCase):
 
     # T1: skill found by name → returns LLM output (mock mode)
     @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
-    def test_run_skill_by_name_success(self, mock_execute, mock_fetch_one, mock_get_conn):
+    def test_run_skill_by_name_success(self, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, mock_conn = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "测试技能"},
-            {"installed_version_id": None},  # install record lookup
+            {"installed_version_id": None, "pin_version": False},
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",
@@ -104,7 +105,9 @@ class TestRunSkillTool(unittest.TestCase):
                 "clinical_intent": None,
                 "skill_md_path": None,
                 "runtime_mode": "default",
+                "bundle_root_path": None,
             },
+            None,  # bundle_root_path lookup in _build_file_role_context
         ]
 
         result = json.loads(execute_run_skill(
@@ -145,9 +148,10 @@ class TestRunSkillTool(unittest.TestCase):
 
     # T4: auto-match (no skill_name)
     @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
-    def test_auto_match(self, mock_execute, mock_fetch_one, mock_get_conn):
+    def test_auto_match(self, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, _ = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
@@ -155,7 +159,7 @@ class TestRunSkillTool(unittest.TestCase):
             mock_resolve.return_value = ("sk-auto", "auto_keyword")
             mock_fetch_one.side_effect = [
                 {"skill_id": "sk-auto", "skill_name": "自动匹配技能"},
-                {"installed_version_id": None},  # install record lookup
+                {"installed_version_id": None, "pin_version": False},
                 {
                     "skill_version_id": "sv-auto",
                     "skill_id": "sk-auto",
@@ -164,7 +168,9 @@ class TestRunSkillTool(unittest.TestCase):
                     "clinical_intent": None,
                     "skill_md_path": None,
                     "runtime_mode": "default",
+                    "bundle_root_path": None,
                 },
+                None,  # bundle_root_path lookup
             ]
 
             result = json.loads(execute_run_skill(
@@ -176,16 +182,17 @@ class TestRunSkillTool(unittest.TestCase):
 
     # T5: output truncation
     @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
     @patch("app.services.general_task_service._call_llm_raw")
-    def test_output_truncation(self, mock_llm, mock_execute, mock_fetch_one, mock_get_conn):
+    def test_output_truncation(self, mock_llm, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, mock_conn = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "长输出技能"},
-            {"installed_version_id": None},  # install record lookup
+            {"installed_version_id": None, "pin_version": False},
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",
@@ -194,7 +201,9 @@ class TestRunSkillTool(unittest.TestCase):
                 "clinical_intent": None,
                 "skill_md_path": None,
                 "runtime_mode": "default",
+                "bundle_root_path": None,
             },
+            None,  # bundle_root_path lookup
         ]
         mock_llm.return_value = "A" * 20000
 
@@ -225,17 +234,17 @@ class TestRunSkillTool(unittest.TestCase):
 
     # T7: LLM call failure
     @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
     @patch("app.services.general_task_service._call_llm_raw")
-    def test_llm_failure(self, mock_llm, mock_execute, mock_fetch_one, mock_get_conn):
+    def test_llm_failure(self, mock_llm, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, mock_conn = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
         mock_fetch_one.side_effect = [
             {"skill_id": "sk-1", "skill_name": "出错技能"},
-            # install record (version resolution now checks install first)
-            {"installed_version_id": None},
+            {"installed_version_id": None, "pin_version": False},
             {
                 "skill_version_id": "sv-1",
                 "skill_id": "sk-1",
@@ -244,7 +253,9 @@ class TestRunSkillTool(unittest.TestCase):
                 "clinical_intent": None,
                 "skill_md_path": None,
                 "runtime_mode": "default",
+                "bundle_root_path": None,
             },
+            None,  # bundle_root_path lookup
         ]
         mock_llm.side_effect = RuntimeError("Connection refused")
 

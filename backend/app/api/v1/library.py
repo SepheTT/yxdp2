@@ -14,10 +14,11 @@ import re
 from pathlib import PurePosixPath
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-from app.api.deps import get_db, get_user_id, require_admin
+from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
+from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 
 
@@ -26,16 +27,6 @@ def _is_unique_violation(exc: Exception) -> bool:
     import psycopg.errors
     cause = exc.__cause__ or exc
     return isinstance(cause, psycopg.errors.UniqueViolation) or isinstance(exc, psycopg.errors.UniqueViolation)
-
-
-def _is_admin(x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token")) -> bool:
-    """Check admin token without requiring it. Returns True if valid, False otherwise."""
-    from app.core.config import get_settings
-    import secrets as _secrets
-    expected = get_settings().admin_token
-    if not expected or not x_admin_token:
-        return False
-    return _secrets.compare_digest(x_admin_token, expected)
 from app.services.ingest_service import (
     enqueue_library_ingest,
     extract_inline_context,
@@ -141,7 +132,7 @@ def upload_library_files(
     relative_paths: Optional[list[str]] = Form(default=None, alias="relative_paths[]"),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     """Upload files to the unified library.
 
@@ -348,7 +339,7 @@ def list_files(
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     result = list_library_files(
         conn,
@@ -372,7 +363,7 @@ def get_file(
     file_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -396,7 +387,7 @@ def patch_file(
     body: FilePatchBody,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = patch_library_file(
@@ -426,7 +417,7 @@ def delete_file(
     file_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -448,7 +439,7 @@ def file_references(
     file_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = get_file_references(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -465,7 +456,7 @@ def file_reprocess(
     file_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -487,7 +478,7 @@ def get_folders(
     scope: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=scope)
     return ok({"folders": folders})
@@ -504,7 +495,7 @@ def create_folder_endpoint(
     body: FolderCreateBody,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = create_folder(
@@ -537,7 +528,7 @@ def rename_folder_endpoint(
     body: FolderRenameBody,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = rename_folder(
@@ -566,7 +557,7 @@ def delete_folder_endpoint(
     folder_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
+    is_admin: bool = Depends(get_is_admin),
 ):
     try:
         result = delete_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
@@ -598,8 +589,8 @@ def list_file_bindings_api(
     skill_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
-    _admin: str = Depends(require_admin),
+    is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List file-bindings for a skill, enriched with file_id and file name."""
     bindings = list_file_bindings(
@@ -614,8 +605,8 @@ def create_file_binding_api(
     body: FileBindingCreateBody,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
-    _admin: str = Depends(require_admin),
+    is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Bind a file to a skill. Accepts file_id, translates to doc_id internally."""
     try:
@@ -648,8 +639,8 @@ def delete_file_binding_api(
     binding_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    is_admin: bool = Depends(_is_admin),
-    _admin: str = Depends(require_admin),
+    is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Delete a file-binding."""
     try:
@@ -672,7 +663,7 @@ def list_skill_data_tables_api(
     skill_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    _admin: str = Depends(require_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List data tables imported for a skill."""
     from app.services.data_table_service import list_skill_data_tables
@@ -733,7 +724,7 @@ def _resolve_bundle_dir(conn, skill_id: str):
 def list_skill_scripts(
     skill_id: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List script files for a skill's latest published version."""
     vid, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
@@ -758,7 +749,7 @@ def upload_skill_script(
     skill_id: str,
     file: UploadFile = File(...),
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Upload a script file to a skill's bundle."""
     from app.core.database import execute as db_execute
@@ -804,7 +795,7 @@ def delete_skill_script(
     skill_id: str,
     filename: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Delete a script file from a skill's bundle."""
     filename = _secure_script_filename(filename)
@@ -823,7 +814,7 @@ def read_skill_script(
     skill_id: str,
     filename: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Read the content of a script file."""
     filename = _secure_script_filename(filename)

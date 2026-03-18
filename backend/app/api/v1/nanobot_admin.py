@@ -1,7 +1,8 @@
 """Nanobot admin API — container status + restart."""
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from app.api.deps import require_admin
+from app.api.deps import require_role
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok, fail
 
 router = APIRouter(prefix="/nanobot", tags=["nanobot-admin"])
@@ -14,13 +15,13 @@ _ERROR_MAP = {
 
 
 @router.get("/status")
-def nanobot_status(_admin: str = Depends(require_admin)):
+def nanobot_status(current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.nanobot_admin_service import get_nanobot_status
     return ok(get_nanobot_status())
 
 
 @router.post("/restart")
-def nanobot_restart(_admin: str = Depends(require_admin)):
+def nanobot_restart(current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.nanobot_admin_service import restart_nanobot
     try:
         return ok(restart_nanobot())

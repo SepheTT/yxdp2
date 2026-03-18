@@ -16,6 +16,28 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
+# ─── Tool Role Gate (PR2-RBAC) ─────────────────────────────────────
+# Minimum role required to use each chat tool.
+# viewer can search KB and list skills, but cannot run skills.
+TOOL_ROLE_GATE: Dict[str, str] = {
+    "search_knowledge_base": "viewer",
+    "list_review_skills": "viewer",
+    "run_skill": "member",
+}
+
+CHAT_ROLE_HIERARCHY: Dict[str, int] = {"viewer": 0, "member": 1, "admin": 2}
+
+
+def check_chat_tool_access(tool_name: str, role: str) -> Optional[str]:
+    """Check if role can use this chat tool. Returns error message or None."""
+    min_role = TOOL_ROLE_GATE.get(tool_name, "member")  # default: member
+    caller_level = CHAT_ROLE_HIERARCHY.get(role, -1)
+    required_level = CHAT_ROLE_HIERARCHY.get(min_role, 999)
+    if caller_level < required_level:
+        return f"权限不足：当前角色({role})无法使用此工具，需要 {min_role} 角色"
+    return None
+
+
 # ─── Tool Definitions (OpenAI function-calling format) ──────────────
 
 CHAT_TOOLS: List[Dict[str, Any]] = [

@@ -11,6 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi import HTTPException
 
+from app.schemas.auth import CurrentUser
+
+_MOCK_MEMBER = CurrentUser(user_id="u-1", role="member", display_name="Test", auth_method="test")
+
 
 class TestListSkillScripts(unittest.TestCase):
     @patch("app.api.v1.library._resolve_bundle_dir")
@@ -28,7 +32,7 @@ class TestListSkillScripts(unittest.TestCase):
             result = list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertTrue(result["success"])
@@ -47,7 +51,7 @@ class TestListSkillScripts(unittest.TestCase):
             list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertEqual(ctx.exception.status_code, 404)
@@ -65,7 +69,7 @@ class TestListSkillScripts(unittest.TestCase):
             result = list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertTrue(result["success"])

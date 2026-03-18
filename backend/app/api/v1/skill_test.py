@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_user_id
+from app.api.deps import get_user_id, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, get_conn, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
@@ -154,7 +155,11 @@ def _format_deep_agent_result(result: dict) -> str:
 # ─── POST /skill-editor/test-prompt ──────────────────────────────────
 
 @router.post("/test-prompt")
-async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_user_id)):
+async def api_test_prompt(
+    req: TestPromptRequest,
+    user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
     settings = get_settings()
 
     # Rate limit
@@ -322,7 +327,10 @@ async def api_test_prompt(req: TestPromptRequest, user_id: str = Depends(get_use
 # ─── GET /skill-editor/models ────────────────────────────────────────
 
 @router.get("/models")
-def api_list_models(user_id: str = Depends(get_user_id)):
+def api_list_models(
+    user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
     settings = get_settings()
     models = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
     default_model = settings.llm_model_name
@@ -332,7 +340,12 @@ def api_list_models(user_id: str = Depends(get_user_id)):
 # ─── PATCH /skill-editor/{skill_id} ──────────────────────────────────
 
 @router.patch("/{skill_id}")
-def api_update_skill(skill_id: str, req: UpdateSkillRequest, user_id: str = Depends(get_user_id)):
+def api_update_skill(
+    skill_id: str,
+    req: UpdateSkillRequest,
+    user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
     with get_conn() as conn:
         existing = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,))
         if not existing:

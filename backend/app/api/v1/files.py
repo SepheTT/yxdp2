@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from app.api.deps import get_db, get_user_id
+from app.api.deps import get_db, get_user_id, require_role
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.upload_service import save_uploaded_files
 
@@ -23,7 +24,12 @@ router = APIRouter(prefix="/files", tags=["files"])
 
 
 @router.post("")
-def upload_files(files: list[UploadFile] = File(...), conn=Depends(get_db), user_id: str = Depends(get_user_id)):
+def upload_files(
+    files: list[UploadFile] = File(...),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 

@@ -363,14 +363,16 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
 
         # Override dependencies
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -396,12 +398,14 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -409,16 +413,18 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.assertEqual(resp.status_code, 422)
 
     def test_system_scope_requires_admin(self):
-        """System scope upload without admin token should fail."""
+        """System scope upload without admin role should fail."""
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -451,12 +457,14 @@ class TestLegacyFilesEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.files import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -474,12 +482,14 @@ class TestLegacyFilesEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.files import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -518,13 +528,14 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.kb import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
-            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="admin", display_name="Admin", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -544,13 +555,14 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.kb import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
-            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="admin", display_name="Admin", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -568,13 +580,14 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.kb import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
-            __import__("app.api.deps", fromlist=["require_admin"]).require_admin: lambda: "admin",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="admin", display_name="Admin", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -594,18 +607,20 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
             "system",
         )
 
-    def test_rejects_without_admin_token(self):
+    def test_rejects_without_admin_role(self):
         """Non-admin users should get 403 on KB upload."""
         from fastapi.testclient import TestClient
         from app.api.v1.kb import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
-            # No require_admin override — uses real dependency which raises 403
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+            # member role → require_role("admin") will reject with 403
         }
 
         client = TestClient(app)
@@ -771,12 +786,14 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)
@@ -796,12 +813,14 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
         from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides = {
-            __import__("app.api.deps", fromlist=["get_db"]).get_db: lambda: MagicMock(),
-            __import__("app.api.deps", fromlist=["get_user_id"]).get_user_id: lambda: "test-user",
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
         }
 
         client = TestClient(app)

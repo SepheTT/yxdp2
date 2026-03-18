@@ -15,12 +15,9 @@ from app.schemas.auth import CurrentUser
 def require_admin(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ) -> str:
-    """Validate admin token from request header.
+    """DEPRECATED: Use require_role("admin") instead.
 
-    Returns "admin" role string on success.
-    Raises 403 if token is missing/invalid or ADMIN_TOKEN is not configured.
-
-    NOTE: This will be replaced by require_role("admin") in PR2.
+    Kept temporarily for backward compatibility during PR2 migration.
     """
     expected = get_settings().admin_token
     if not expected:
@@ -187,6 +184,40 @@ def get_current_user(
 
     # 5. No auth → 401
     raise HTTPException(401, "authentication required")
+
+
+# ── Role-based access control (PR2) ────────────────────────────────
+
+ROLE_HIERARCHY = {"viewer": 0, "member": 1, "admin": 2}
+
+
+def require_role(min_role: str):
+    """Factory: returns a FastAPI dependency that enforces minimum role.
+
+    Usage: `current_user: CurrentUser = Depends(require_role("member"))`
+    Returns CurrentUser on success, raises 403 if role insufficient.
+    """
+    if min_role not in ROLE_HIERARCHY:
+        raise ValueError(f"unknown role: {min_role}")
+
+    def _checker(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        caller_level = ROLE_HIERARCHY.get(current_user.role, -1)
+        required_level = ROLE_HIERARCHY[min_role]
+        if caller_level < required_level:
+            raise HTTPException(403, f"requires {min_role} role")
+        return current_user
+
+    return _checker
+
+
+def get_is_admin(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> bool:
+    """Dependency: True if current user is admin.
+
+    Useful for service layers that accept `is_admin: bool` parameter.
+    """
+    return current_user.role == "admin"
 
 
 def get_user_id(

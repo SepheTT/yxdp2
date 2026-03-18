@@ -28,34 +28,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
         );
     }
 
-    // Admin routes still authenticate via X-Admin-Token (PR2 migrates to JWT).
-    // They need SidebarLayout but NOT AuthGuard, so operators can reach them
-    // before establishing a JWT session.
-    const isAdminRoute = pathname.startsWith("/skills") ||
-        pathname.startsWith("/kb") ||
-        pathname.startsWith("/sandbox") ||
-        pathname.startsWith("/releases") ||
-        pathname.startsWith("/admin-market") ||
-        pathname.startsWith("/audits") ||
-        pathname.startsWith("/nanobot-config") ||
-        pathname.startsWith("/skill-studio");
-
-    if (isAdminRoute) {
-        return (
-            <QueryProvider>
-                <AppThemeProvider>
-                    <AuthProvider>
-                        <ToastProvider>
-                            <SidebarLayout>{children}</SidebarLayout>
-                            <Toaster richColors position="top-center" />
-                        </ToastProvider>
-                    </AuthProvider>
-                </AppThemeProvider>
-            </QueryProvider>
-        );
-    }
-
-    // All other routes: require auth (JWT or debug/legacy credential)
+    // All routes: require auth (JWT or debug/legacy credential) + sidebar
     return (
         <QueryProvider>
             <AppThemeProvider>

@@ -7,8 +7,9 @@ from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_db, get_user_id
+from app.api.deps import get_db, get_user_id, require_role
 from app.core.database import fetch_one
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services import skill_eval_service
 
@@ -91,6 +92,7 @@ def create_case(
     payload: CreateCaseRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -107,6 +109,7 @@ def update_case(
     payload: UpdateCaseRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -122,6 +125,7 @@ def deactivate_case(
     case_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -140,6 +144,7 @@ def run_eval(
     payload: RunEvalRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -183,6 +188,7 @@ def submit_feedback(
     payload: SubmitFeedbackRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -201,6 +207,7 @@ def improve_skill(
     iteration_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:
@@ -216,6 +223,7 @@ def complete_iteration(
     iteration_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     _check_owner_or_admin(conn, skill_id, user_id)
     try:

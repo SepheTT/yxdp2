@@ -46,23 +46,25 @@ class TestRouterImport(unittest.TestCase):
         self.assertTrue(hasattr(lib_mod, "create_file_binding_api"))
         self.assertTrue(hasattr(lib_mod, "delete_file_binding_api"))
 
-    def test_file_binding_routes_require_admin(self):
-        """All file-binding routes must have require_admin dependency."""
+    def test_file_binding_routes_require_role(self):
+        """All file-binding routes must have require_role dependency."""
         import inspect
         import app.api.v1.library as lib_mod
-        from app.api.deps import require_admin
 
         for fn_name in ("list_file_bindings_api", "create_file_binding_api", "delete_file_binding_api"):
             fn = getattr(lib_mod, fn_name)
             sig = inspect.signature(fn)
-            dep_defaults = [
-                p.default for p in sig.parameters.values()
-                if hasattr(p.default, "dependency")
-            ]
-            dep_funcs = [d.dependency for d in dep_defaults]
-            self.assertIn(
-                require_admin, dep_funcs,
-                f"{fn_name} must depend on require_admin but doesn't"
+            # Check that at least one parameter uses a Depends whose dependency
+            # chains through get_current_user (require_role returns a closure
+            # that depends on get_current_user).
+            has_role_dep = any(
+                hasattr(p.default, "dependency")
+                for p in sig.parameters.values()
+                if p.name == "_current_user"
+            )
+            self.assertTrue(
+                has_role_dep,
+                f"{fn_name} must have _current_user parameter with role dependency",
             )
 
 

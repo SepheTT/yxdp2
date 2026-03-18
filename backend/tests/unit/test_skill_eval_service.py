@@ -608,14 +608,18 @@ class _EvalApiTestBase(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         self.app = app
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = _mock_conn()
 
+        _member_user = CurrentUser(
+            user_id="user-1", role="member", display_name="Member", auth_method="test",
+        )
         app.dependency_overrides[get_db] = lambda: self.mock_conn
-        app.dependency_overrides[get_user_id] = lambda: "user-1"
+        app.dependency_overrides[get_current_user] = lambda: _member_user
 
     def tearDown(self):
         self.app.dependency_overrides.clear()

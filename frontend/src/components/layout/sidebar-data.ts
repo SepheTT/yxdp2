@@ -17,10 +17,12 @@ import {
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
-// Feature-flag–aware sidebar data is built at runtime by useSidebarData() hook.
+// Feature-flag + role–aware sidebar data is built at runtime by useSidebarData() hook.
 // This file exports the static structure; dynamic items are injected in the hook.
 
-export const REVIEWER_ITEMS = [
+// ─── Member-level items (member + admin) ──────────────────────────
+
+export const MEMBER_ITEMS = [
   {
     title: '开始任务',
     url: '/reviews/new',
@@ -48,6 +50,26 @@ export const REVIEWER_ITEMS = [
   },
 ]
 
+// ─── Viewer-level items (viewer can only browse, not create) ──────
+
+export const VIEWER_ITEMS = [
+  {
+    title: '任务看板',
+    url: '/reviews',
+    icon: FileText,
+  },
+  {
+    title: '技能市场',
+    url: '/market',
+    icon: ShoppingCart,
+  },
+  {
+    title: '资料库',
+    url: '/library',
+    icon: FolderOpen,
+  },
+]
+
 export const CHAT_ITEM = {
   title: 'AI 对话',
   url: '/chat',
@@ -59,6 +81,8 @@ export const SKILL_STUDIO_ITEM = {
   url: '/skill-studio',
   icon: Layers,
 }
+
+// ─── Admin-only items ─────────────────────────────────────────────
 
 export const ADMIN_ITEMS = [
   {
@@ -104,38 +128,56 @@ export const HOME_ITEM = {
   icon: Home,
 }
 
+// Backward compat: old name used by some components
+export const REVIEWER_ITEMS = MEMBER_ITEMS
+
 /**
- * Build sidebar data with feature flags applied.
+ * Build sidebar data with feature flags and role applied.
+ *
+ * Role filtering:
+ * - viewer: browse-only items (no create/edit), AI chat
+ * - member: all workspace items + chat + studio
+ * - admin: member + admin management items
  */
 export function buildSidebarData(flags: {
   chatEnabled: boolean
   studioEnabled: boolean
+  role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
-  const reviewerItems = [
-    ...REVIEWER_ITEMS,
+  const role = flags.role || 'member'
+  const isAdmin = role === 'admin'
+  const isMember = role === 'member' || isAdmin
+
+  // Workspace items based on role
+  const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
+  const workspaceItems = [
+    ...workspaceBase,
     ...(flags.chatEnabled ? [CHAT_ITEM] : []),
-    ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+    ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
   ]
 
-  const adminItems = [
-    ...ADMIN_ITEMS,
-    ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+  const groups = [
+    {
+      title: '工作台',
+      items: workspaceItems,
+    },
   ]
 
-  return {
-    navGroups: [
-      {
-        title: '工作台',
-        items: reviewerItems,
-      },
-      {
-        title: '管理',
-        items: adminItems,
-      },
-      {
-        title: '',
-        items: [HOME_ITEM],
-      },
-    ],
+  // Admin management group (admin only)
+  if (isAdmin) {
+    groups.push({
+      title: '管理',
+      items: [
+        ...ADMIN_ITEMS,
+        ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+      ],
+    })
   }
+
+  groups.push({
+    title: '',
+    items: [HOME_ITEM],
+  })
+
+  return { navGroups: groups }
 }

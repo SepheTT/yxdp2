@@ -45,7 +45,6 @@ export function useAuth(): AuthContextType {
 function hasAnyCredential(): boolean {
   if (typeof window === "undefined") return false;
   if (getAuthToken()) return true;
-  if (localStorage.getItem("admin_token")) return true;
   // A non-default user_id means someone has logged in before or explicitly set identity
   const uid = getUserId();
   if (uid && uid !== "default") return true;
@@ -60,14 +59,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const token = getAuthToken();
     if (!token) {
-      // No JWT — try debug/legacy path via X-User-Id + admin_token
+      // No JWT — try debug/legacy path via X-User-Id
       const headers: Record<string, string> = {};
       const uid = getUserId();
       if (uid) headers["X-User-Id"] = uid;
-      const adminToken = typeof window !== "undefined"
-        ? localStorage.getItem("admin_token")
-        : null;
-      if (adminToken) headers["X-Admin-Token"] = adminToken;
 
       fetch(`${API_BASE}/auth/me`, { headers })
         .then((r) => (r.ok ? r.json() : Promise.reject()))
@@ -103,18 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback((token: string, u: AuthUser) => {
     setAuthToken(token);
     setUserId(u.user_id);
-    // NOTE: Do NOT clear admin_token here — admin routes still use X-Admin-Token
-    // in PR1. PR2 will migrate admin routes to require_role("admin") and then
-    // admin_token can be cleared on login/logout.
     setUser(u);
   }, []);
 
   const logout = useCallback(() => {
     setAuthToken("");
     setUserId("");
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("admin_token");
-    }
     setUser(null);
     router.replace("/login");
   }, [router]);

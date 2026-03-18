@@ -18,27 +18,23 @@ from app.main import app
 _TEST_USER_ID = "test-user"
 
 
+def _mock_member():
+    from app.schemas.auth import CurrentUser
+    return CurrentUser(user_id=_TEST_USER_ID, role="member", display_name="Test", auth_method="test")
+
+
 class _GeneralTestBase(unittest.TestCase):
     """Shared setup: TestClient + mock DB + feature flag on + auth override."""
 
     def setUp(self):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = MagicMock()
-        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
-        app.dependency_overrides[self._get_user_id_dep()] = lambda: _TEST_USER_ID
+        from app.api.deps import get_db, get_current_user
+        app.dependency_overrides[get_db] = lambda: self.mock_conn
+        app.dependency_overrides[get_current_user] = _mock_member
 
     def tearDown(self):
         app.dependency_overrides.clear()
-
-    @staticmethod
-    def _get_db_dep():
-        from app.api.deps import get_db
-        return get_db
-
-    @staticmethod
-    def _get_user_id_dep():
-        from app.api.deps import get_user_id
-        return get_user_id
 
 
 # ─── API Tests ───────────────────────────────────────────────────────

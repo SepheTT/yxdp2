@@ -7,7 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.deps import get_db, get_user_id, require_admin
+from app.api.deps import get_db, get_current_user, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.database import fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
@@ -74,8 +75,9 @@ def create_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
+    user_id = current_user.user_id
     _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
     try:
         run_id, status = create_review_with_progress(conn, payload, user_id=user_id)
@@ -125,8 +127,9 @@ def create_batch_review(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
+    user_id = current_user.user_id
     if len(payload.file_ids) > 20:
         raise HTTPException(status_code=400, detail="单批最多 20 个文件")
     if not payload.file_ids:
@@ -147,7 +150,7 @@ def get_review_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     result = list_reviews(
         conn,
@@ -163,7 +166,7 @@ def get_review_jobs(
 
 
 @router.get("/{run_id}")
-def get_review_job_detail(run_id: str, conn=Depends(get_db), _admin=Depends(require_admin)):
+def get_review_job_detail(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
     detail = get_review_detail(conn, run_id)
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
@@ -171,7 +174,7 @@ def get_review_job_detail(run_id: str, conn=Depends(get_db), _admin=Depends(requ
 
 
 @router.get("/{run_id}/export")
-def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db), _admin=Depends(require_admin)):
+def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
     try:
         text, content_type = export_report(conn, run_id, format)
     except ValueError as exc:
@@ -188,8 +191,9 @@ def retry_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
+    user_id = current_user.user_id
     base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
     runtime_options_patch = None
     if base:

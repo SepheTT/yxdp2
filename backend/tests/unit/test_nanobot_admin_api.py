@@ -7,50 +7,49 @@ nanobot router mounted directly, bypassing main.py's module-level
 Part 2 (TestMainAppRouteRegistration): Reload app.main with different
 FEATURE_MCP values to verify conditional route registration at main.py:95.
 
-Mock path for auth: patch app.api.deps.get_settings (where require_admin
-reads admin_token at deps.py:10,22), NOT app.core.config.get_settings.
+Auth: override get_current_user to inject CurrentUser (admin role).
 """
 import importlib
 import os
 import unittest
+from typing import Optional
 from unittest.mock import patch, MagicMock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-# Shared mock settings: admin_token configured
-_MOCK_SETTINGS = MagicMock(admin_token="test-token")
+from app.api.deps import get_current_user
+from app.schemas.auth import CurrentUser
+
+_ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
 
 
-def _make_app() -> FastAPI:
+def _make_app(*, user: Optional[CurrentUser] = None) -> FastAPI:
     """Build a minimal FastAPI app with nanobot_admin router mounted."""
     from app.api.v1.nanobot_admin import router as nanobot_router
     app = FastAPI()
     app.include_router(nanobot_router, prefix="/api/v1")
+    if user is not None:
+        app.dependency_overrides[get_current_user] = lambda: user
     return app
 
 
 class TestNanobotAdminAPI(unittest.TestCase):
 
-    def setUp(self):
-        self.app = _make_app()
-        self.client = TestClient(self.app, raise_server_exceptions=False)
-
-    @patch("app.api.deps.get_settings", return_value=_MOCK_SETTINGS)
-    def test_no_token_returns_403(self, _mock_settings):
-        """Missing X-Admin-Token → 403."""
-        resp = self.client.get("/api/v1/nanobot/status")
-        self.assertEqual(resp.status_code, 403)
+    def test_no_auth_returns_401(self):
+        """No auth → get_current_user raises 401."""
+        app = _make_app()  # no user override
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get("/api/v1/nanobot/status")
+        self.assertEqual(resp.status_code, 401)
 
     @patch("app.services.nanobot_admin_service.restart_nanobot",
            side_effect=ValueError("CONTAINER_NOT_FOUND"))
-    @patch("app.api.deps.get_settings", return_value=_MOCK_SETTINGS)
-    def test_restart_not_found_returns_404(self, _mock_settings, _mock_restart):
+    def test_restart_not_found_returns_404(self, _mock_restart):
         """CONTAINER_NOT_FOUND → 404 + error_code."""
-        resp = self.client.post(
-            "/api/v1/nanobot/restart",
-            headers={"X-Admin-Token": "test-token"},
-        )
+        app = _make_app(user=_ADMIN_USER)
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.post("/api/v1/nanobot/restart")
         self.assertEqual(resp.status_code, 404)
         body = resp.json()
         self.assertFalse(body["success"])
@@ -58,13 +57,11 @@ class TestNanobotAdminAPI(unittest.TestCase):
 
     @patch("app.services.nanobot_admin_service.restart_nanobot",
            side_effect=ValueError("RESTART_FAILED"))
-    @patch("app.api.deps.get_settings", return_value=_MOCK_SETTINGS)
-    def test_restart_failed_returns_502(self, _mock_settings, _mock_restart):
+    def test_restart_failed_returns_502(self, _mock_restart):
         """RESTART_FAILED → 502 + error_code."""
-        resp = self.client.post(
-            "/api/v1/nanobot/restart",
-            headers={"X-Admin-Token": "test-token"},
-        )
+        app = _make_app(user=_ADMIN_USER)
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.post("/api/v1/nanobot/restart")
         self.assertEqual(resp.status_code, 502)
         body = resp.json()
         self.assertFalse(body["success"])

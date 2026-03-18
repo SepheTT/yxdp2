@@ -3,7 +3,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.api.deps import require_admin
+from app.api.deps import require_role
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok, fail
 
 router = APIRouter(prefix="/nanobot/config", tags=["nanobot-config"])
@@ -32,7 +33,7 @@ def _handle_error(e: ValueError):
 
 
 @router.get("")
-def get_config(_admin: str = Depends(require_admin)):
+def get_config(current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.nanobot_config_service import get_config_snapshot
     try:
         return ok(get_config_snapshot())
@@ -41,7 +42,7 @@ def get_config(_admin: str = Depends(require_admin)):
 
 
 @router.put("/env")
-def update_env(req: UpdateEnvRequest, _admin: str = Depends(require_admin)):
+def update_env(req: UpdateEnvRequest, current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.nanobot_config_service import update_env_var
     try:
         update_env_var(req.key, req.value)
@@ -51,7 +52,7 @@ def update_env(req: UpdateEnvRequest, _admin: str = Depends(require_admin)):
 
 
 @router.put("/agent")
-def update_agent(req: UpdateAgentMdRequest, _admin: str = Depends(require_admin)):
+def update_agent(req: UpdateAgentMdRequest, current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.nanobot_config_service import update_agent_md
     try:
         update_agent_md(req.content)
@@ -61,7 +62,7 @@ def update_agent(req: UpdateAgentMdRequest, _admin: str = Depends(require_admin)
 
 
 @router.post("/reload")
-def reload_config(_admin: str = Depends(require_admin)):
+def reload_config(current_user: CurrentUser = Depends(require_role("admin"))):
     """Restart nanobot container to apply config changes."""
     from app.services.nanobot_admin_service import restart_nanobot
     try:
