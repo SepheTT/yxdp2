@@ -1665,12 +1665,13 @@ export async function reloadNanobotConfig(adminToken: string) {
 
 export type FeatureFlags = {
   chat: boolean;
+  chat_artifacts: boolean;
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
 };
 
-const DEFAULT_FLAGS: FeatureFlags = { chat: false, mcp: false, skill_studio: false, studio_max_files: 8 };
+const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8 };
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`);
@@ -1697,6 +1698,7 @@ export type ChatSession = {
   title: string;
   user_id: string;
   model_name?: string | null;
+  artifactsEnabled?: boolean;
   status: string;
   message_count: number;
   last_message_at?: string | null;
@@ -1708,6 +1710,7 @@ export type ApiChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  hasArtifact?: boolean;
   parts: Array<
     | { type: "text"; text: string }
     | {

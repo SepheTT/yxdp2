@@ -145,7 +145,8 @@ def get_session_messages_core(
             SELECT message_id, session_id, seq, role, message_type, content,
                    tool_call_id, tool_name, tool_args_json, tool_result_json,
                    attachment_ids_json, attachment_snapshot_json, referenced_ids_json,
-                   token_count, duration_ms, model_name, created_at
+                   token_count, duration_ms, model_name, created_at,
+                   artifact_json
             FROM chat_messages
             WHERE session_id = %s
             ORDER BY seq DESC
@@ -216,14 +217,16 @@ def append_message(
             message_id, session_id, seq, role, message_type, content,
             tool_call_id, tool_name, tool_args_json, tool_result_json,
             attachment_ids_json, attachment_snapshot_json, referenced_ids_json,
-            token_count, duration_ms, model_name, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            token_count, duration_ms, model_name, created_at,
+            artifact_json
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             message_id, session_id, next_seq, role, message_type, content,
             meta.get("tool_call_id"), meta.get("tool_name"), meta.get("tool_args_json"), meta.get("tool_result_json"),
             meta.get("attachment_ids_json"), meta.get("attachment_snapshot_json"), meta.get("referenced_ids_json"),
             meta.get("token_count"), meta.get("duration_ms"), meta.get("model_name"), now,
+            meta.get("artifact_json"),
         ),
     )
 

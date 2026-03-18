@@ -7,7 +7,7 @@ import uuid
 from typing import Any, Optional
 
 
-def core_to_ui_messages(core_messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enabled: bool = False) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
 
     Merging rules:
@@ -67,21 +67,37 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]]) -> list[dict[str, A
             _flush_as_text(ui_messages, pending_tool_call)
             pending_tool_call = None
 
-        # Regular text message
-        text_part = {"type": "text", "text": row.get("content", "")}
+        # Regular text message — handle artifact placeholder
+        content = row.get("content", "")
+        artifact_raw = row.get("artifact_json")
+        if artifact_raw:
+            if artifacts_enabled:
+                from app.services.chat_artifact_service import restore_artifact_in_content
+                content = restore_artifact_in_content(content, artifact_raw)
+            else:
+                # Flag off: restore as plain text (no XML tags, no iframe)
+                from app.services.chat_artifact_service import restore_artifact_as_plaintext
+                content = restore_artifact_as_plaintext(content, artifact_raw)
+        has_artifact = bool(artifact_raw) and artifacts_enabled
+        text_part = {"type": "text", "text": content}
 
         if ui_messages and ui_messages[-1]["role"] == role:
             # Merge into existing message
             ui_messages[-1]["parts"].append(text_part)
-            ui_messages[-1]["content"] += row.get("content", "")
+            ui_messages[-1]["content"] += content
+            if has_artifact:
+                ui_messages[-1]["hasArtifact"] = True
         else:
-            ui_messages.append({
+            msg: dict[str, Any] = {
                 "id": row.get("message_id", str(uuid.uuid4())),
                 "role": role,
-                "content": row.get("content", ""),
+                "content": content,
                 "parts": [text_part],
                 "createdAt": row.get("created_at"),
-            })
+            }
+            if has_artifact:
+                msg["hasArtifact"] = True
+            ui_messages.append(msg)
 
     # Flush trailing tool_call
     if pending_tool_call:
@@ -122,6 +138,13 @@ def build_core_messages_for_llm(
         role = row.get("role", "user")
         content = row.get("content", "")
         msg_type = row.get("message_type", "text")
+
+        # Always summarize artifacts in LLM history regardless of feature flag.
+        # Prevents context bloat (50k→4k cap) and prompt injection via crafted content.
+        artifact_raw = row.get("artifact_json")
+        if artifact_raw:
+            from app.services.chat_artifact_service import artifact_to_summary
+            content = artifact_to_summary(content, artifact_raw)
 
         if msg_type == "tool_call":
             # Buffer tool_call, emit as assistant message with tool_calls

@@ -13,6 +13,8 @@ import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import type { LibraryFile } from "@/lib/api";
+import { parseMessageSegments } from "@/components/chat/parseArtifacts";
+import ArtifactCard from "@/components/chat/ArtifactCard";
 import {
   Dialog,
   DialogContent,
@@ -156,9 +158,12 @@ function ChatView({
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+  // Artifact feature flag — from session response (no extra /features fetch)
+  const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Hydration gate: skip auto-open for history messages on first render
   const hydratedRef = useRef(false);
+  const initialMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
   useEffect(() => {
     // Mark hydrated after initial render cycle completes
     hydratedRef.current = true;
@@ -414,20 +419,24 @@ function ChatView({
                 开始对话吧
               </div>
             )}
-            {messages.map((message, idx) => (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                onOpenArtifact={openArtifact}
-                autoOpenedRef={autoOpenedRef}
-                hydratedRef={hydratedRef}
-                isStreaming={
-                  status === "streaming" &&
-                  message.role === "assistant" &&
-                  idx === messages.length - 1
-                }
-              />
-            ))}
+            {messages.map((message, idx) => {
+              const isStreaming = status === "streaming" && message.role === "assistant" && idx === messages.length - 1;
+              // Find last assistant message index for artifact auto-expand
+              const lastAssistantIdx = messages.reduce((acc, m, i) => m.role === "assistant" ? i : acc, -1);
+              return (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  onOpenArtifact={openArtifact}
+                  autoOpenedRef={autoOpenedRef}
+                  hydratedRef={hydratedRef}
+                  isStreaming={isStreaming}
+                  chatArtifactsEnabled={chatArtifactsEnabled}
+                  isLatestAssistantMessage={idx === lastAssistantIdx}
+                  isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
+                />
+              );
+            })}
             {(status === "submitted" || status === "streaming") &&
               messages[messages.length - 1]?.role === "user" && (
                 <div className="flex items-center gap-2 text-zinc-400 text-sm">
@@ -508,7 +517,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean }) {
+const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean }) {
   const isUser = message.role === "user";
 
   return (
@@ -525,9 +534,60 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
         {message.parts && message.parts.length > 0
           ? message.parts.map((part, i) => {
               if (part.type === "text") {
-                return isUser ? (
-                  <span key={i}>{part.text}</span>
-                ) : (
+                if (isUser) return <span key={i}>{part.text}</span>;
+
+                // Artifact parsing conditions:
+                // 1. Flag enabled (kill switch)
+                // 2. Not streaming (parse only after completion)
+                // 3. Last text part after all tool invocations
+                // 4. Either backend-approved history, or the latest assistant
+                //    message created in THIS live session (not initial history)
+                const isLastTextPart = !message.parts!.slice(i + 1).some(p => p.type === "text");
+                const isAfterAllTools = !message.parts!.slice(i + 1).some(p => p.type === "tool-invocation");
+                const hasBackendArtifact = (message as Message & { hasArtifact?: boolean }).hasArtifact === true;
+                const isLiveLatestAssistant = isLatestAssistantMessage && !isInitialHistoryMessage;
+                const shouldParseArtifacts = chatArtifactsEnabled && !isStreaming && isLastTextPart && isAfterAllTools
+                  && (hasBackendArtifact || isLiveLatestAssistant);
+
+                // During streaming, if text contains <artifact, show as plain pre
+                // to avoid MarkdownRenderer choking on raw HTML/CSS/JS
+                if (isStreaming && part.text.includes("<artifact")) {
+                  return (
+                    <React.Fragment key={i}>
+                      <pre className="text-xs whitespace-pre-wrap font-mono opacity-60 max-h-[400px] overflow-auto">
+                        {part.text}
+                      </pre>
+                      <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
+                    </React.Fragment>
+                  );
+                }
+
+                if (shouldParseArtifacts) {
+                  const segments = parseMessageSegments(part.text);
+                  if (segments.length > 1 || (segments.length === 1 && segments[0].type === "artifact")) {
+                    return (
+                      <React.Fragment key={i}>
+                        {segments.map((seg, si) =>
+                          seg.type === "text" ? (
+                            <MarkdownRenderer key={si} content={seg.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
+                          ) : (
+                            <ArtifactCard
+                              key={si}
+                              segment={seg}
+                              artifactId={`${message.id}-artifact-${si}`}
+                              isLatestAssistantMessage={isLatestAssistantMessage}
+                              onOpenPanel={onOpenArtifact}
+                              interactiveEnabled={chatArtifactsEnabled}
+                            />
+                          )
+                        )}
+                      </React.Fragment>
+                    );
+                  }
+                }
+
+                // Default: MarkdownRenderer (no artifact or flag off)
+                return (
                   <React.Fragment key={i}>
                     <MarkdownRenderer
                       content={part.text}
@@ -575,6 +635,11 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     </div>
   );
 }, (prev, next) => {
+  // These prop changes must always trigger re-render (before identity fast-path)
+  if (prev.chatArtifactsEnabled !== next.chatArtifactsEnabled) return false;
+  if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
+  if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
+  if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
   // Other props are stable refs (useCallback / useRef), only compare message
   if (prev.message === next.message) return true;
   if (prev.message.id !== next.message.id) return false;
@@ -836,4 +901,3 @@ function CopyButton({ text }: { text: string }) {
     </Button>
   );
 }
-
