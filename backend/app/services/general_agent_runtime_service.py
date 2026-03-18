@@ -390,6 +390,19 @@ def run_deep_agent(
             SAFETY_CAP = max_steps * 2 + 10
             iteration = 0
 
+            # Offload reference tracking (two-phase detection)
+            prev_offload_trace_idx: Optional[int] = None
+            prev_offload_path: str = ""
+
+            def _flush_pending_offload() -> None:
+                nonlocal prev_offload_path, prev_offload_trace_idx
+                if prev_offload_path and prev_offload_trace_idx is not None:
+                    if prev_offload_trace_idx < len(trace_steps):
+                        trace_steps[prev_offload_trace_idx].setdefault("offload_referenced", False)
+                        trace_steps[prev_offload_trace_idx].setdefault("offload_ref_and_exec_ok", False)
+                    prev_offload_path = ""
+                    prev_offload_trace_idx = None
+
             while iteration < SAFETY_CAP:
                 iteration += 1
                 step_start = time.monotonic()
@@ -453,14 +466,24 @@ def run_deep_agent(
                             "falling back to last execution result"
                         )
                         output_text = last_success_output or output_text or llm_response
+                        _flush_pending_offload()
                         break
 
                     exec_count += 1
                     if exec_count > max_steps:
                         warnings.append(f"max_steps ({max_steps}) reached")
+                        _flush_pending_offload()
                         break
 
                     code_block, lang = extracted
+
+                    # ── Offload phase 1: detect reference in code (before execute) ──
+                    _prev_offload_referenced = False
+                    if prev_offload_path:
+                        _prev_offload_referenced = prev_offload_path in code_block
+                        if prev_offload_trace_idx is not None and prev_offload_trace_idx < len(trace_steps):
+                            trace_steps[prev_offload_trace_idx]["offload_referenced"] = _prev_offload_referenced
+
                     if not agent_policy.get("allow_code_execution", True):
                         warnings.append(f"Step {exec_count}: code execution disabled by policy")
                         output_text = llm_response
@@ -489,11 +512,21 @@ def run_deep_agent(
                         "timestamp": utc_now_iso(),
                     })
 
+                    # ── Offload phase 2: backfill exec_ok (after execute) ──
+                    if prev_offload_path and prev_offload_trace_idx is not None:
+                        if prev_offload_trace_idx < len(trace_steps):
+                            trace_steps[prev_offload_trace_idx]["offload_ref_and_exec_ok"] = (
+                                _prev_offload_referenced and exit_code == 0
+                            )
+                        prev_offload_path = ""
+                        prev_offload_trace_idx = None
+
                     if exit_code != 0:
                         warnings.append(f"Step {exec_count}: command failed (exit={exit_code})")
                         observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
                         if "is not running" in stderr:
                             warnings.append("Sandbox container stopped, aborting remaining steps")
+                            _flush_pending_offload()
                             break
                     else:
                         last_success_output = stdout[:32000] if stdout else ""
@@ -521,6 +554,8 @@ def run_deep_agent(
                                     "line_count": line_count,
                                     "timestamp": utc_now_iso(),
                                 })
+                                prev_offload_trace_idx = len(trace_steps) - 1
+                                prev_offload_path = offload_path
 
                         # Dual-template observation = offload prefix + mode-specific suffix
                         content_preview = offload_prefix if offload_prefix else (
@@ -543,9 +578,11 @@ def run_deep_agent(
                 else:
                     # ── 3. No code block → final answer ──
                     output_text = llm_response
+                    _flush_pending_offload()
                     break
 
             # While normal exit (SAFETY_CAP) → fallback
+            _flush_pending_offload()
             if not output_text and last_success_output:
                 output_text = last_success_output
                 warnings.append("SAFETY_CAP reached, using last successful output")
@@ -561,6 +598,12 @@ def run_deep_agent(
         raise
     except Exception as exc:
         logger.exception("Deep agent execution failed for run %s", run_id)
+        # Flush any pending offload trace before packaging error
+        _poidx = locals().get("prev_offload_trace_idx")
+        _popath = locals().get("prev_offload_path", "")
+        if _popath and _poidx is not None and _poidx < len(trace_steps):
+            trace_steps[_poidx].setdefault("offload_referenced", False)
+            trace_steps[_poidx].setdefault("offload_ref_and_exec_ok", False)
         raise DeepAgentError(
             f"sandbox execution failed: {exc}",
             partial_trace=_build_partial_trace(),
