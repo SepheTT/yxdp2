@@ -18,6 +18,14 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now
 logger = logging.getLogger(__name__)
 
 
+class DeepAgentError(RuntimeError):
+    """Carries partial trace for failed deep agent runs."""
+
+    def __init__(self, message: str, partial_trace: dict | None = None):
+        super().__init__(message)
+        self.partial_trace = partial_trace
+
+
 # ─── Bound file resolution ──────────────────────────────────────────
 
 def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is_admin: bool = False) -> list[dict]:
@@ -201,12 +209,26 @@ def run_deep_agent(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_session_id = str(uuid.uuid4())
-    trace_steps: list[dict] = []
     warnings: list[str] = []
     artifacts: list[dict] = []
     output_text = ""
     last_stderr = ""  # for classify_exit disambiguation
+
+    # Initialized before try — safe to reference in DeepAgentError packaging
+    trace_steps: list[dict] = []
+    llm_call_count = 0
     total_start = time.monotonic()
+    last_success_output = ""
+    awaiting_final_answer = False
+    allow_followup = bool(agent_policy.get("allow_followup_code_after_success", False))
+
+    def _build_partial_trace() -> dict:
+        return {
+            "steps": trace_steps,
+            "total_llm_calls": llm_call_count,
+            "total_duration_ms": int((time.monotonic() - total_start) * 1000),
+            "sandbox_backend": getattr(locals().get("session"), "backend_name", "unknown"),
+        }
 
     try:
         from app.services.sandbox_backend_adapter import create_sandbox_session, classify_exit
@@ -239,7 +261,6 @@ def run_deep_agent(
                 )
 
             # Advertise Node.js only when the skill actually requires it
-            # (determined by compatibility scanner detecting JS files in the bundle)
             capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
             has_node = "node_runtime" in capabilities
             if has_node:
@@ -269,41 +290,51 @@ def run_deep_agent(
                 f"- 最多 {max_steps} 步\n"
             )
 
-            # Simple agent loop: LLM decides actions, sandbox executes
-            from app.services.general_task_service import call_llm_raw
+            # ReAct-style agent loop: LLM sees full conversation history
+            from app.services.general_task_service import call_llm_raw_messages
 
-            llm_call_count = 0
+            llm_kwargs: dict = {"max_tokens": 8000}
+            if llm_config:
+                llm_kwargs = {
+                    "model": llm_config.get("model", "") or "",
+                    "temperature": llm_config.get("temperature"),
+                    "max_tokens": llm_config.get("max_tokens") or 8000,
+                }
+
+            # Build initial messages list
+            messages: list[dict[str, str]] = [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": user_input},
+            ]
 
             for step_idx in range(max_steps):
                 step_start = time.monotonic()
 
-                # Call LLM for next action
-                llm_kwargs = {"max_tokens": 8000}  # default for deep_agent
-                if llm_config:
-                    llm_kwargs = {
-                        "model": llm_config.get("model", "") or "",
-                        "temperature": llm_config.get("temperature"),
-                        "max_tokens": llm_config.get("max_tokens") or 8000,
-                    }
+                # Call LLM with full conversation history
+                llm_response = call_llm_raw_messages(messages, **llm_kwargs)
+                llm_call_count += 1
 
-                if step_idx == 0:
-                    llm_system = instructions
-                    llm_user = user_input
-                else:
-                    llm_system = instructions  # preserve full instructions
-                    llm_user = (
-                        f"用户原始请求: {user_input}\n\n"
-                        f"上一步执行结果:\n{output_text[-12000:]}\n\n"
-                        f"请基于以上真实执行结果继续。如果任务已完成，直接输出最终结果。"
-                        f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                # Empty response = failure
+                if not llm_response.strip():
+                    raise DeepAgentError(
+                        "LLM returned empty response",
+                        partial_trace=_build_partial_trace(),
                     )
 
-                llm_response = call_llm_raw(llm_system, llm_user, **llm_kwargs)
-                llm_call_count += 1
+                messages.append({"role": "assistant", "content": llm_response})
 
                 # Check if LLM wants to execute code
                 extracted = _extract_code_block(llm_response)
                 if extracted:
+                    # awaiting_final_answer guard (single-step mode)
+                    if awaiting_final_answer and not allow_followup:
+                        warnings.append(
+                            "Model returned extra code after successful execution; "
+                            "falling back to last execution result"
+                        )
+                        output_text = last_success_output or output_text or llm_response
+                        break
+
                     code_block, lang = extracted
                     if not agent_policy.get("allow_code_execution", True):
                         warnings.append(f"Step {step_idx + 1}: code execution disabled by policy")
@@ -321,7 +352,7 @@ def run_deep_agent(
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
                     exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
-                    last_stderr = stderr  # for classify_exit
+                    last_stderr = stderr
                     duration_ms = int((time.monotonic() - step_start) * 1000)
 
                     trace_steps.append({
@@ -335,11 +366,26 @@ def run_deep_agent(
 
                     if exit_code != 0:
                         warnings.append(f"Step {step_idx + 1}: command failed (exit={exit_code})")
-                        output_text += f"\n[Step {step_idx + 1} error: {stderr[:500]}]"
+                        observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
+                        # Container died — no point retrying
+                        if "is not running" in stderr:
+                            warnings.append("Sandbox container stopped, aborting remaining steps")
+                            break
                     else:
-                        output_text = stdout[:32000] if stdout else llm_response
+                        last_success_output = stdout[:32000] if stdout else ""
+                        output_text = last_success_output
+                        awaiting_final_answer = True
+                        truncated = stdout[:4000] if stdout else "(执行成功，无输出)"
+                        observation = (
+                            f"{truncated}\n\n"
+                            f"[系统] 代码执行成功。请直接用文字回答用户问题，不要再写代码块。"
+                            f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                        )
+
+                    # Append execution result so LLM sees it in next turn
+                    messages.append({"role": "user", "content": observation})
                 else:
-                    # No code block - LLM is providing final answer
+                    # No code block — LLM is providing final answer
                     output_text = llm_response
                     break
 
@@ -350,9 +396,14 @@ def run_deep_agent(
         if artifacts:
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
 
+    except DeepAgentError:
+        raise
     except Exception as exc:
         logger.exception("Deep agent execution failed for run %s", run_id)
-        raise RuntimeError(f"sandbox execution failed: {exc}") from exc
+        raise DeepAgentError(
+            f"sandbox execution failed: {exc}",
+            partial_trace=_build_partial_trace(),
+        ) from exc
     finally:
         # Always clean up staged dir (input files + any remaining temp output)
         cleanup_staged_dir(run_id)
@@ -398,10 +449,8 @@ def _extract_code_block(text: str) -> Optional[tuple[str, str]]:
         elif lang in ("bash", "sh"):
             lang = "bash"
         return (code, lang)
-    # Unlabeled fallback → python (backward compat)
-    match = re.search(r"```\s*\n(.*?)```", text, re.DOTALL)
-    if match:
-        return (match.group(1).strip(), "python")
+    # No unlabeled fallback — only explicit language tags trigger execution.
+    # Prevents formatted text (tables, ASCII art) from being mis-extracted as code.
     return None
 
 

@@ -260,7 +260,7 @@ def get_settings() -> Settings:
         nanobot_config_dir=os.getenv("NANOBOT_CONFIG_DIR", "").strip(),
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
-        feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "false").lower() in {"1", "true", "yes", "on"},
+        feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
