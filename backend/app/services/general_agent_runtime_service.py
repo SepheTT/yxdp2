@@ -581,11 +581,16 @@ def run_deep_agent(
                     _flush_pending_offload()
                     break
 
-            # While normal exit (SAFETY_CAP) → fallback
+            # While normal exit (SAFETY_CAP) → fallback or fail
             _flush_pending_offload()
             if not output_text and last_success_output:
                 output_text = last_success_output
                 warnings.append("SAFETY_CAP reached, using last successful output")
+            elif not output_text:
+                raise DeepAgentError(
+                    "Agent loop exhausted without producing output",
+                    partial_trace=_build_partial_trace(),
+                )
 
             # Collect output artifacts
             artifacts = session.collect_output_artifacts(str(output_dir))

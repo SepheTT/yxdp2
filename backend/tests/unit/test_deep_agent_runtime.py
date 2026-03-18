@@ -1779,8 +1779,8 @@ class TestReActLoop(unittest.TestCase):
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
     @patch(f"{_AGENT_SVC}.get_settings")
     def test_container_crash_aborts(self, mock_settings_fn, mock_stage, mock_cleanup):
-        """stderr containing 'is not running' aborts the loop."""
-        from app.services.general_agent_runtime_service import run_deep_agent
+        """stderr containing 'is not running' aborts the loop and raises error."""
+        from app.services.general_agent_runtime_service import run_deep_agent, DeepAgentError
 
         mock_settings_obj, mock_session = self._make_mocks()
         mock_settings_fn.return_value = mock_settings_obj
@@ -1795,14 +1795,16 @@ class TestReActLoop(unittest.TestCase):
         with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
              patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
              patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
-            result = run_deep_agent(
-                run_id="r-crash", system_prompt="test", user_input="do it",
-                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
-            )
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_deep_agent(
+                    run_id="r-crash", system_prompt="test", user_input="do it",
+                    bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+                )
 
         # Only one LLM call — loop aborted after container crash
         self.assertEqual(call_count[0], 1)
-        self.assertTrue(any("Sandbox container stopped" in w for w in result["warnings"]))
+        # Crash with no output → DeepAgentError with partial trace
+        self.assertIsNotNone(ctx.exception.partial_trace)
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
