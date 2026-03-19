@@ -85,6 +85,47 @@ services:
       - ./infra/nanobot/config:/app/nanobot_config
     restart: unless-stopped
 
+  scheduled-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "arq", "app.scheduled_worker.ScheduledWorkerSettings"]
+    env_file:
+      - ./backend/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_ROOT: /data/storage
+    volumes:
+      - ./storage:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "app.scheduler_main"]
+    env_file:
+      - ./backend/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      STORAGE_ROOT: /data/storage
+      FEATURE_SCHEDULER: "true"
+    restart: unless-stopped
+
   worker:
     build:
       context: ./backend
