@@ -216,7 +216,11 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         from app.services.skill_service import list_skills
 
         with get_conn() as conn:
-            rows = list_skills(conn, status="published", keyword=keyword or None)
+            caller_role = (context or {}).get("role", "viewer")
+            rows = list_skills(
+                conn, status="published", keyword=keyword or None,
+                user_id=user_id, role=caller_role,
+            )
 
         # Check which skills are actually runnable
         # deep_agent versions require runtime_status='ready'

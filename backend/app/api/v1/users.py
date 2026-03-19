@@ -125,14 +125,20 @@ def create_user_endpoint(
     if get_user_by_username(conn, payload.username):
         raise HTTPException(status_code=409, detail="username already exists")
 
-    user_id = create_user(
-        conn,
-        username=payload.username,
-        password=payload.password,
-        role=payload.role,
-        display_name=payload.display_name or None,
-        email=payload.email.strip() if payload.email and payload.email.strip() else None,
-    )
+    try:
+        user_id = create_user(
+            conn,
+            username=payload.username,
+            password=payload.password,
+            role=payload.role,
+            display_name=payload.display_name or None,
+            email=payload.email.strip() if payload.email and payload.email.strip() else None,
+        )
+    except Exception as exc:
+        exc_str = str(exc).lower()
+        if "unique" in exc_str or "duplicate" in exc_str:
+            raise HTTPException(status_code=409, detail="email already in use")
+        raise
 
     # Set department if provided (create_user doesn't support it directly)
     if payload.department:

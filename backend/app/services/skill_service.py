@@ -487,7 +487,7 @@ def list_skills(
     analysis_only: bool = False,
     *,
     user_id: str = "system",
-    role: str = "admin",
+    role: str = "viewer",  # safe default: only see shared/system skills
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="")

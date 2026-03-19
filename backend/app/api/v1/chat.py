@@ -171,6 +171,7 @@ def _load_referenced_file_contents(
     conn, file_ids: List[str], user_id: str = "default",
     *, files_remaining: int = _CHAT_MAX_ATTACHMENTS,
     chars_used: int = 0,
+    is_admin: bool = False,
 ) -> list:
     """Load library file contents with visibility check.
 
@@ -182,7 +183,7 @@ def _load_referenced_file_contents(
     if not file_ids:
         return []
     file_ids = file_ids[:files_remaining]
-    file_map = _fetch_referenced_rows(conn, file_ids, user_id)
+    file_map = _fetch_referenced_rows(conn, file_ids, user_id, is_admin=is_admin)
     return _materialize_snapshots(
         file_ids, file_map, origin="reference", chars_used=chars_used,
     )
@@ -344,6 +345,17 @@ def api_clear_messages(session_id: str, after_seq: Optional[int] = None, user_id
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
     settings = get_settings()
 
+    # Resolve user role early (needed for file visibility + tool gate)
+    _user_role = "member"
+    try:
+        from app.services.auth_service import get_user_by_id as _gubi
+        with get_conn() as _role_conn:
+            _u = _gubi(_role_conn, user_id)
+            if _u:
+                _user_role = _u.get("role", "member")
+    except Exception:
+        pass
+
     # Dedup: if a file_id appears in both fields, treat as new upload (file_ids wins)
     upload_ids = req.file_ids or []
     ref_ids = [fid for fid in (req.referenced_file_ids or []) if fid not in set(upload_ids)]
@@ -362,6 +374,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 ref_snapshots = _load_referenced_file_contents(
                     conn, ref_ids, user_id=user_id,
                     files_remaining=files_remaining, chars_used=chars_used,
+                    is_admin=(_user_role == "admin"),
                 )
 
     # Split referenced files: searchable → retrieval path, non-searchable → fast path
@@ -464,19 +477,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
     # Tool-level timeout (slightly wider than httpx internal timeout)
     tool_timeout = settings.llm_timeout_seconds + 10
-    # Resolve role for TOOL_ROLE_GATE (user_id already extracted from get_user_id)
-    _user_role = "admin"  # default for backward compat
-    try:
-        from app.api.deps import get_current_user as _gcu
-        # In non-debug mode, get_current_user was already called by get_user_id.
-        # We can't call it again easily here, so we look up the user's role.
-        from app.services.auth_service import get_user_by_id as _gubi
-        with get_conn() as _role_conn:
-            _u = _gubi(_role_conn, user_id)
-            if _u:
-                _user_role = _u.get("role", "admin")
-    except Exception:
-        pass
+    # _user_role already resolved at function entry
     tool_context: dict = {"user_id": user_id, "role": _user_role}
     if referenced_doc_ids:
         tool_context["referenced_doc_ids"] = referenced_doc_ids

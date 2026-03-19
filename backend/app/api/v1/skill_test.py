@@ -347,9 +347,13 @@ def api_update_skill(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     with get_conn() as conn:
-        existing = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,))
+        existing = fetch_one(conn, "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
         if not existing:
             raise HTTPException(404, "Skill not found")
+        # Enforce ownership: only owner or admin can edit
+        owner = existing.get("owner_user_id") or existing.get("updated_by")
+        if _current_user.role != "admin" and owner != _current_user.user_id:
+            raise HTTPException(403, "can only edit your own skills")
 
         updates = []
         params = []
