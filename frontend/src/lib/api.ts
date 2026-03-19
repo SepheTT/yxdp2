@@ -1619,9 +1619,10 @@ export type FeatureFlags = {
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
+  scheduler: boolean;
 };
 
-const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8 };
+const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8, scheduler: false };
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`);
@@ -2546,7 +2547,13 @@ export async function updateScheduledTask(
 }
 
 export async function deleteScheduledTask(taskId: string): Promise<void> {
-  await requestJson(`/scheduled-tasks/${taskId}`, { method: "DELETE" });
+  const resp = await fetch(`${API_BASE}/scheduled-tasks/${taskId}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (!resp.ok && resp.status !== 204) {
+    throw new ApiRequestError(resp.status, "删除失败");
+  }
 }
 
 export async function triggerScheduledTask(

@@ -366,17 +366,11 @@ export default function ScheduledTasksPage() {
             {total > 0 && (
               <div className="mt-4">
                 <DataTablePagination
-                  table={{
-                    getState: () => ({ pagination: { pageIndex: page, pageSize } }),
-                    getPageCount: () => Math.ceil(total / pageSize),
-                    setPageIndex: setPage,
-                    setPageSize: (size: number) => { setPageSize(size); setPage(0); },
-                    getCanPreviousPage: () => page > 0,
-                    getCanNextPage: () => (page + 1) * pageSize < total,
-                    previousPage: () => setPage((p) => Math.max(0, p - 1)),
-                    nextPage: () => setPage((p) => p + 1),
-                    getFilteredRowModel: () => ({ rows: items }),
-                  } as any}
+                  page={page + 1}
+                  pageSize={pageSize}
+                  total={total}
+                  onPageChange={(p) => setPage(p - 1)}
+                  onPageSizeChange={(size) => { setPageSize(size); setPage(0); }}
                 />
               </div>
             )}

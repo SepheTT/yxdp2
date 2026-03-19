@@ -350,11 +350,13 @@ def preview_cron(cron_expression: str) -> dict:
     trigger = CronTrigger.from_crontab(cron_expression, timezone="Asia/Shanghai")
     now = datetime.now(tz=timezone.utc)
     runs = []
+    prev_fire = None
     for _ in range(3):
-        next_time = trigger.get_next_fire_time(None, now)
+        next_time = trigger.get_next_fire_time(prev_fire, now)
         if next_time is None:
             break
         runs.append(next_time.isoformat())
+        prev_fire = next_time
         now = next_time
     return {"next_runs": runs}
 

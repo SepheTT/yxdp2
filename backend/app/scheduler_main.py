@@ -47,6 +47,9 @@ def main() -> None:
         job_defaults={"coalesce": True, "misfire_grace_time": 1},
     )
 
+    # Register job listener for next_run_at writeback
+    _setup_job_listener(scheduler)
+
     # Rebuild jobs from DB
     _rebuild_jobs(scheduler)
 

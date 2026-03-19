@@ -75,10 +75,7 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         config_error = _check_task_config(conn, task)
         if config_error:
             logger.warning("Task %s config error: %s", task_id, config_error)
-            if attempt == 0:
-                # Create a failed run record
-                _create_run_record(conn, task, run_id, "failed", error_text=f"config error: {config_error}")
-                release_lease(conn, task_id, run_id, "failed")
+            release_lease(conn, task_id, run_id, "failed")
             _notify_if_needed(task, {"status": "failed", "error": f"配置异常: {config_error}"})
             return
 
@@ -124,14 +121,14 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
 
 
 def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
-    """Execute the skill via run_skill_sync."""
+    """Execute the skill via run_skill_sync.
+
+    run_skill_sync creates its own general_runs record internally.
+    We then stamp scheduled_task_id onto it for correlation.
+    """
     from app.services.general_task_service import run_skill_sync
 
     with get_conn() as conn:
-        # Step 4: Create general_run record (only on first attempt)
-        if attempt == 0:
-            _create_run_record(conn, task, run_id, "running")
-
         # Step 5: Inject previous result
         input_text = task.get("input_text", "")
         if task.get("last_run_id"):
@@ -145,7 +142,6 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
                 )
 
         # Step 6: Resolve version and execute
-        # Find installed version (same logic as general_task_service)
         from app.services.general_task_service import _resolve_version_for_skill
         version = _resolve_version_for_skill(conn, task["skill_id"], task["user_id"])
         if not version:
@@ -159,36 +155,19 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             user_id=task["user_id"],
         )
 
+        # Stamp scheduled_task_id onto the run record created by run_skill_sync
+        actual_run_id = result.get("run_id", "")
+        if actual_run_id:
+            execute(
+                conn,
+                "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s",
+                (task["task_id"], actual_run_id),
+            )
+            conn.commit()
+
     result["status"] = "success"
-    result["run_id"] = run_id
+    result["run_id"] = actual_run_id or run_id
     return result
-
-
-def _create_run_record(conn, task: dict, run_id: str, status: str, *, error_text: str = "") -> None:
-    """Create a general_runs record for a scheduled execution."""
-    now = utc_now_iso()
-    options = {"network_enabled": task.get("network_enabled", False)}
-    execute(
-        conn,
-        """INSERT INTO general_runs(
-            run_id, skill_id, user_id, input_text, status,
-            scheduled_task_id, options_json,
-            runtime_mode, started_at, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'default', %s, %s)""",
-        (
-            run_id, task["skill_id"], task["user_id"],
-            task.get("input_text", "")[:1000], status,
-            task["task_id"], dumps_json(options),
-            now, now,
-        ),
-    )
-    if error_text:
-        execute(
-            conn,
-            "UPDATE general_runs SET error_text = %s, ended_at = %s WHERE run_id = %s",
-            (error_text[:500], now, run_id),
-        )
-    conn.commit()
 
 
 def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
