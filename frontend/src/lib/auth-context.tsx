@@ -8,7 +8,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { getAuthToken, setAuthToken, setUserId, getUserId } from "./api";
 
 const API_BASE = (
@@ -117,15 +117,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Admin-only route prefixes — viewers/members are redirected to "/"
+const ADMIN_ROUTES = [
+  "/users", "/skills", "/kb", "/sandbox", "/releases",
+  "/admin-market", "/audits", "/nanobot-config",
+];
+
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading && !user && !hasAnyCredential()) {
+    if (loading) return;
+    if (!user && !hasAnyCredential()) {
       router.replace("/login");
+      return;
     }
-  }, [loading, user, router]);
+    // Role-based route guard: non-admin can't access admin pages
+    if (user && user.role !== "admin") {
+      const isAdminRoute = ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix));
+      if (isAdminRoute) {
+        router.replace("/");
+      }
+    }
+  }, [loading, user, router, pathname]);
 
   if (loading) {
     return (

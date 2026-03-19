@@ -42,7 +42,7 @@ def _rt_set(runtime_options, key: str, value) -> None:
     setattr(runtime_options, key, value)
 
 
-def _authorize_debug_override(runtime_options, request: Request, debug_token: Optional[str]) -> None:
+def _authorize_debug_override(runtime_options, request: Request, debug_token: Optional[str], *, authenticated_user_id: str = "") -> None:
     reason = str(_rt_get(runtime_options, "debug_override_reason") or "").strip()
     _rt_set(runtime_options, "debug_override_reason", reason or None)
     _rt_set(runtime_options, "debug_override_authorized", False)
@@ -61,7 +61,8 @@ def _authorize_debug_override(runtime_options, request: Request, debug_token: Op
 
     actor = (
         request.headers.get("X-Operator-Id")
-        or request.headers.get("X-User-Id")
+        or authenticated_user_id  # from JWT/auth, not X-User-Id header
+        or request.headers.get("X-User-Id")  # fallback for debug mode
         or ((request.client.host if request.client else "") or "api_token_user")
     )
     _rt_set(runtime_options, "debug_override_reason", reason[:200])
@@ -80,7 +81,7 @@ def create_review_job(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     user_id = current_user.user_id
-    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token, authenticated_user_id=user_id)
     try:
         run_id, status = create_review_with_progress(conn, payload, user_id=user_id)
     except ValueError as exc:
@@ -137,7 +138,7 @@ def create_batch_review(
     if not payload.file_ids:
         raise HTTPException(status_code=400, detail="file_ids is required")
 
-    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token, authenticated_user_id=user_id)
     result = create_batch_reviews(conn, payload, user_id=user_id)
     return ok(result)
 
@@ -234,7 +235,7 @@ def retry_review_job(
     runtime_options_patch = None
     if base:
         runtime_opts = loads_json(base.get("runtime_options_json"), {})
-        _authorize_debug_override(runtime_opts, request, x_debug_override_token)
+        _authorize_debug_override(runtime_opts, request, x_debug_override_token, authenticated_user_id=user_id)
         runtime_options_patch = {
             "debug_override_reason": runtime_opts.get("debug_override_reason"),
             "debug_override_authorized": bool(runtime_opts.get("debug_override_authorized")),

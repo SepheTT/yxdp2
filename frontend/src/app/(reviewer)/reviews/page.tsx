@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 import {
   type ReviewType,
   type RunStatus,
@@ -53,6 +54,7 @@ const OUTCOME_BADGE: Record<string, string> = {
 const ALL_VALUE = "__all__";
 
 export default function ReviewListPage(): JSX.Element {
+  const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
@@ -320,13 +322,15 @@ export default function ReviewListPage(): JSX.Element {
                             >
                               完整报告
                             </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void onRetry(record.run_id)}
-                            >
-                              重跑
-                            </Button>
+                            {(authUser?.role === "admin" || record.operator === authUser?.user_id) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void onRetry(record.run_id)}
+                              >
+                                重跑
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
