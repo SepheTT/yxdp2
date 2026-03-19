@@ -268,6 +268,7 @@ def run_deep_agent(
     awaiting_final_answer = False
     use_await_guard = not planning_enabled
     allow_followup = bool(agent_policy.get("allow_followup_code_after_success", False))
+    _session_backend = "unknown"  # updated once session is created
 
     def _build_partial_trace() -> dict:
         return {
@@ -275,7 +276,7 @@ def run_deep_agent(
             "planning_enabled": planning_enabled,
             "total_llm_calls": llm_call_count,
             "total_duration_ms": int((time.monotonic() - total_start) * 1000),
-            "sandbox_backend": getattr(locals().get("session"), "backend_name", "unknown"),
+            "sandbox_backend": _session_backend,
         }
 
     try:
@@ -291,6 +292,7 @@ def run_deep_agent(
             timeout=timeout,
             network_disabled=True,
         ) as session:
+            _session_backend = session.backend_name
             # Build agent instructions
             file_lines = [
                 f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"

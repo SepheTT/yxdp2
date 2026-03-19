@@ -95,9 +95,9 @@ _ORCHESTRATION_PROMPT = (
 _GRACE_INTENT_RE = re.compile(
     r"(?:我来|让我|我先|我将|帮你)"
     r".{0,20}"
-    r"(?:搜索|查询|查找|查看|调用|执行|运行)"
+    r"(?:搜索|查询|查找|查看|调用|执行|运行|用|试)"
     r".{0,10}"
-    r"(?:技能|工具|知识库)",
+    r"(?:技能|工具|知识库|search_knowledge_base|run_skill|list_review_skills)",
     re.IGNORECASE,
 )
 
