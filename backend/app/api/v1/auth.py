@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_current_user, get_db, require_role
 from app.schemas.auth import (
     ChangePasswordRequest,
     CreateApiTokenRequest,
@@ -149,7 +149,7 @@ def change_password(
 
 @router.get("/api-tokens")
 def list_tokens(
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     """GET /auth/api-tokens — list user's API tokens (masked)."""
@@ -160,7 +160,7 @@ def list_tokens(
 @router.post("/api-tokens")
 def create_token(
     req: CreateApiTokenRequest,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     """POST /auth/api-tokens — create new API token, return plain text once."""
@@ -184,7 +184,7 @@ def create_token(
 @router.delete("/api-tokens/{token_id}")
 def delete_token(
     token_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     """DELETE /auth/api-tokens/{token_id} — revoke token."""

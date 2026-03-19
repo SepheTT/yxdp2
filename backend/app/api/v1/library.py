@@ -147,6 +147,7 @@ def upload_library_files(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Upload files to the unified library.
 
@@ -402,6 +403,7 @@ def patch_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = patch_library_file(
@@ -432,6 +434,7 @@ def delete_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -471,6 +474,7 @@ def file_reprocess(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
@@ -510,6 +514,7 @@ def create_folder_endpoint(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = create_folder(
@@ -543,6 +548,7 @@ def rename_folder_endpoint(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = rename_folder(
@@ -572,6 +578,7 @@ def delete_folder_endpoint(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = delete_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)

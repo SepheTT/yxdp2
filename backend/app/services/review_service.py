@@ -1631,7 +1631,15 @@ def to_shared_safe_detail(detail: dict) -> dict:
             f"指南: {e.get('doc_title', '')} p.{e.get('page_no', '?')} | {(e.get('quote_text') or '')[:60]}"
             for e in kb_only[:4]
         ]
-        finding["conclusion_text"] = finding.get("recommendation", "")
+        # Strip raw recommendation (may contain patient-specific facts)
+        ft = finding.get("finding_type", "")
+        finding["recommendation"] = {
+            "issue": "建议结合指南进一步评估。",
+            "needs_plan": "建议补充相关信息后再次评估。",
+            "ok": "当前评估未发现异常。",
+            "insufficient": "信息不足，建议补充后重新分析。",
+        }.get(ft, "请参考指南进行评估。")
+        finding["conclusion_text"] = finding["recommendation"]
     dr = detail.get("doctor_report") or {}
     dr.pop("items", None)
     dr.pop("markdown", None)
