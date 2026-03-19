@@ -102,7 +102,7 @@ _GRACE_CALL_PATTERN_RE = re.compile(
     r"(?:一下)?"
 )
 _GRACE_TOOL_NOUN_RE = re.compile(
-    r"search_knowledge_base|run_skill|list_review_skills|知识库|技能列表",
+    r"search_knowledge_base|run_skill|list_review_skills|知识库|技能列表|技能",
     re.IGNORECASE,
 )
 
