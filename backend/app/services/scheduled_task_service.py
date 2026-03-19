@@ -121,13 +121,19 @@ def update_scheduled_task(
     if not updates:
         return task
 
-    # Validate cron if changing
-    if "cron_expression" in updates:
-        _validate_cron(updates["cron_expression"])
-
+    # Cross-field validation: effective trigger_type must have matching schedule field
     settings = get_settings()
-    if "interval_seconds" in updates:
-        if updates["interval_seconds"] < settings.scheduler_min_interval_seconds:
+    effective_trigger = updates.get("trigger_type", task.get("trigger_type"))
+    if effective_trigger == "cron":
+        effective_cron = updates.get("cron_expression", task.get("cron_expression"))
+        if not effective_cron:
+            raise ValueError("cron 模式必须提供 cron_expression")
+        _validate_cron(effective_cron)
+    elif effective_trigger == "interval":
+        effective_interval = updates.get("interval_seconds", task.get("interval_seconds"))
+        if not effective_interval:
+            raise ValueError("固定间隔模式必须提供 interval_seconds")
+        if effective_interval < settings.scheduler_min_interval_seconds:
             raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
 
     now = utc_now_iso()
@@ -402,15 +408,10 @@ def _try_acquire_lease(conn: Any, task_id: str, new_run_id: str) -> bool:
         return False
 
     if row["overlap_policy"] == "skip" and row.get("current_run_id"):
-        # Check if previous run is still active.
-        # If no row found (run not yet created), treat as active (queued in arq).
-        prev = fetch_one(
-            conn,
-            "SELECT status FROM general_runs WHERE run_id = %s",
-            (row["current_run_id"],),
-        )
-        if not prev or prev["status"] in ("queued", "running"):
-            return False
+        # current_run_id is the authoritative lease signal.
+        # If non-null, something is in progress (queued, running, or deferred retry).
+        # Only release_lease() clears it — no need to check general_runs status.
+        return False
 
     now = utc_now_iso()
     execute(

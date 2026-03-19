@@ -112,28 +112,16 @@ class TestLeaseManagement(unittest.TestCase):
 
     @patch(f"{_SVC}.execute")
     @patch(f"{_SVC}.fetch_one")
-    def test_acquire_lease_skip_when_running(self, mock_fetch, mock_exec):
+    def test_acquire_lease_skip_when_held(self, mock_fetch, mock_exec):
         from app.services.scheduled_task_service import _try_acquire_lease
         mock_conn = MagicMock()
-        mock_fetch.side_effect = [
-            {"task_id": "t1", "overlap_policy": "skip", "current_run_id": "old-run"},
-            {"status": "running"},  # previous run still active
-        ]
+        # current_run_id non-null → skip (regardless of general_runs status)
+        mock_fetch.return_value = {
+            "task_id": "t1", "overlap_policy": "skip", "current_run_id": "old-run",
+        }
         result = _try_acquire_lease(mock_conn, "t1", "run-2")
         self.assertFalse(result)
         mock_exec.assert_not_called()
-
-    @patch(f"{_SVC}.execute")
-    @patch(f"{_SVC}.fetch_one")
-    def test_acquire_lease_reuse_after_completed(self, mock_fetch, mock_exec):
-        from app.services.scheduled_task_service import _try_acquire_lease
-        mock_conn = MagicMock()
-        mock_fetch.side_effect = [
-            {"task_id": "t1", "overlap_policy": "skip", "current_run_id": "old-run"},
-            {"status": "success"},  # previous run completed
-        ]
-        result = _try_acquire_lease(mock_conn, "t1", "run-3")
-        self.assertTrue(result)
 
     @patch(f"{_SVC}.execute")
     @patch(f"{_SVC}.fetch_one")

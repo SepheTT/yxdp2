@@ -75,8 +75,12 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         # Check active AFTER lease acquisition (manual trigger acquires lease
         # before enqueue; task may be paused between enqueue and execution)
         if not task.get("is_active"):
-            logger.info("Task %s is paused, releasing lease", task_id)
-            release_lease(conn, task_id, run_id, "failed")
+            logger.info("Task %s is paused, clearing lease without recording failure", task_id)
+            # Clear lease only — don't increment total_runs/total_failures
+            execute(conn,
+                "UPDATE scheduled_tasks SET current_run_id = NULL, lease_acquired_at = NULL, updated_at = %s WHERE task_id = %s",
+                (utc_now_iso(), task_id))
+            conn.commit()
             return
 
         # Step 3: Check config
@@ -194,28 +198,17 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             policy["timeout_override"] = task["timeout_seconds"]
         version["agent_policy_json"] = _json.dumps(policy)
 
-        try:
-            result = run_skill_sync(
-                conn,
-                skill_id=task["skill_id"],
-                version=version,
-                input_text=input_text,
-                user_id=task["user_id"],
-            )
-        except Exception:
-            # run_skill_sync creates a general_runs row before raising.
-            # Find it so the caller can stamp scheduled_task_id on it.
-            failed_row = fetch_one(
-                conn,
-                """SELECT run_id FROM general_runs
-                   WHERE skill_id = %s AND user_id = %s AND status = 'failed'
-                     AND scheduled_task_id IS NULL
-                   ORDER BY created_at DESC LIMIT 1""",
-                (task["skill_id"], task["user_id"]),
-            )
-            if failed_row:
-                task["_actual_run_id"] = failed_row["run_id"]
-            raise
+        result = run_skill_sync(
+            conn,
+            skill_id=task["skill_id"],
+            version=version,
+            input_text=input_text,
+            user_id=task["user_id"],
+        )
+        # run_skill_sync returns run_id on success; on failure it raises
+        # but the run record exists in DB without scheduled_task_id.
+        # We accept that failed runs may not be linked if we can't recover
+        # the ID — better than linking the wrong run.
 
     result["status"] = "success"
     result["run_id"] = result.get("run_id", run_id)
