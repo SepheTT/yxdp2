@@ -29,15 +29,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { MultiSelect } from "@/components/ui/multi-select";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import {
   KbDocument,
-  SkillItem,
-  bindKbDocuments,
   listKbDocuments,
-  listSkills,
   reindexKbDocument,
   reparseKbDocument,
   uploadKbDocuments
@@ -52,17 +48,9 @@ export default function KbPage(): JSX.Element {
   const [uploadEffectiveDate, setUploadEffectiveDate] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 
-  // Bind form state
-  const [bindSkillId, setBindSkillId] = useState("");
-  const [bindDocumentIds, setBindDocumentIds] = useState<string[]>([]);
-  const [bindScope, setBindScope] = useState<"global" | "specific_skill">("specific_skill");
-
   const [documents, setDocuments] = useState<KbDocument[]>([]);
-  const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
-  const [loadingSkills, setLoadingSkills] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [binding, setBinding] = useState(false);
   const [docActionLoading, setDocActionLoading] = useState<Record<string, string>>({});
 
   // Pagination state for doc table
@@ -77,18 +65,6 @@ export default function KbPage(): JSX.Element {
     return new Promise((resolve) => {
       setTimeout(resolve, ms);
     });
-  }
-
-  async function loadSkillsOnly(): Promise<void> {
-    setLoadingSkills(true);
-    try {
-      const skillList = await listSkills();
-      setSkills(skillList);
-    } catch (error) {
-      toast.error(error instanceof Error ? `加载 Skill 失败: ${error.message}` : "加载 Skill 失败");
-    } finally {
-      setLoadingSkills(false);
-    }
   }
 
   async function loadDocumentsOnly(): Promise<void> {
@@ -115,7 +91,7 @@ export default function KbPage(): JSX.Element {
   }
 
   async function loadAll(): Promise<void> {
-    await Promise.allSettled([loadDocumentsOnly(), loadSkillsOnly()]);
+    await loadDocumentsOnly();
   }
 
   async function handleUpload(e: React.FormEvent): Promise<void> {
@@ -143,31 +119,6 @@ export default function KbPage(): JSX.Element {
       toast.error(error instanceof Error ? error.message : "上传失败");
     } finally {
       setUploading(false);
-    }
-  }
-
-  async function handleBind(e: React.FormEvent): Promise<void> {
-    e.preventDefault();
-    if (!bindDocumentIds.length) {
-      toast.warning("请至少选择一个文档");
-      return;
-    }
-    if (!bindSkillId) {
-      toast.warning("请选择一个 Skill");
-      return;
-    }
-
-    setBinding(true);
-    try {
-      const result = await bindKbDocuments(bindSkillId, {
-        document_ids: bindDocumentIds,
-        binding_scope: bindScope
-      });
-      toast.success(`绑定完成，共 ${result.bound_count} 条`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "绑定失败");
-    } finally {
-      setBinding(false);
     }
   }
 
@@ -260,68 +211,6 @@ export default function KbPage(): JSX.Element {
                     <Button type="submit" className="w-full" disabled={uploading}>
                       {uploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                       上传文档
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
-          {/* Bind Card */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle>Skill 绑定文档</CardTitle>
-              <Button variant="outline" onClick={() => void loadSkillsOnly()} disabled={loadingSkills}>
-                {loadingSkills && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                刷新 Skill 列表
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={(e) => void handleBind(e)}>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="md:col-span-1">
-                    <label className="text-sm font-medium mb-1.5 block">Skill</label>
-                    <Select value={bindSkillId} onValueChange={setBindSkillId}>
-                      <SelectTrigger>
-                        <SelectValue placeholder={skills.length ? "选择 Skill" : "暂无 Skill，可点右上角刷新"} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {skills.map((item) => (
-                          <SelectItem key={item.skill_id} value={item.skill_id}>
-                            {item.skill_name} ({item.skill_code})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="md:col-span-1">
-                    <label className="text-sm font-medium mb-1.5 block">文档</label>
-                    <MultiSelect
-                      options={documents.map((item) => ({
-                        label: `${item.doc_title} (${item.doc_id.slice(0, 8)})`,
-                        value: item.doc_id
-                      }))}
-                      value={bindDocumentIds}
-                      onChange={setBindDocumentIds}
-                      placeholder="选择要绑定的文档"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium mb-1.5 block">范围</label>
-                    <Select value={bindScope} onValueChange={(v) => setBindScope(v as "global" | "specific_skill")}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="specific_skill">specific_skill</SelectItem>
-                        <SelectItem value="global">global</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex items-end">
-                    <Button type="submit" className="w-full" disabled={binding}>
-                      {binding && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      绑定
                     </Button>
                   </div>
                 </div>
