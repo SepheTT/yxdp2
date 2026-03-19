@@ -215,16 +215,17 @@ export default function MySkillsPage(): JSX.Element {
     }
   }
 
-  // Categorize skills
-  const myCreated = allSkills.filter((s) => s.updated_by === userId);
+  // Categorize skills by owner_user_id (authoritative owner field)
+  const getOwner = (s: Record<string, unknown>) => (s.owner_user_id as string) || s.updated_by;
+  const myCreated = allSkills.filter((s) => getOwner(s as Record<string, unknown>) === userId);
   const installedSkillIds = new Set(installs.map((i) => i.installed_skill_id));
-  // Group by visibility_scope (not execution_profile)
+  // Group non-owned by visibility_scope
   const systemSkills = allSkills.filter(
-    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id)
+    (s) => getOwner(s as Record<string, unknown>) !== userId && !installedSkillIds.has(s.skill_id)
       && (s as Record<string, unknown>).visibility_scope === "system"
   );
   const sharedSkills = allSkills.filter(
-    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id)
+    (s) => getOwner(s as Record<string, unknown>) !== userId && !installedSkillIds.has(s.skill_id)
       && (s as Record<string, unknown>).visibility_scope === "shared"
   );
 

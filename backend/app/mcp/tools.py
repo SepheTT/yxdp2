@@ -293,7 +293,7 @@ def register_tools(mcp: FastMCP) -> None:
     def create_review(
         conn, identity: McpIdentity,
         case_name: str, file_ids: list[str],
-        skill_ids: list[str],
+        skill_ids: list[str] | None = None,
         patient_id_masked: str = "IM_ANONYMOUS",
         review_types: list[str] | None = None,
         runtime_options: dict | None = None,
@@ -301,11 +301,13 @@ def register_tools(mcp: FastMCP) -> None:
         from app.schemas.reviews import CreateReviewRequest
         from app.services.review_service import create_review_with_progress
 
+        if not skill_ids and not review_types:
+            raise McpToolError("error", "MISSING_PARAMS", "Either skill_ids or review_types must be provided")
         payload = CreateReviewRequest(
             case_name=case_name,
             patient_id_masked=patient_id_masked,
             file_ids=file_ids,
-            skill_ids=skill_ids,
+            skill_ids=skill_ids or [],
             review_types=review_types,
             runtime_options=runtime_options or {},
         )

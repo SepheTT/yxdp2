@@ -326,6 +326,9 @@ export default function ReviewDetailPage(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [shared, setShared] = useState(false);
 
+  const isOwnerOrAdmin = user?.role === "admin" ||
+    (detail && (detail as Record<string, unknown>).owner_user_id === user?.user_id);
+
   useEffect(() => {
     if (!runId) {
       return;
@@ -420,18 +423,22 @@ export default function ReviewDetailPage(): JSX.Element {
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>{`分析详情 ${runId}`}</CardTitle>
           <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => void onToggleShare()}
-              title={shared ? "取消分享" : "分享给团队"}
-            >
-              {shared ? <Lock className="mr-1 h-4 w-4" /> : <Share2 className="mr-1 h-4 w-4" />}
-              {shared ? "取消分享" : "分享"}
-            </Button>
+            {isOwnerOrAdmin && (
+              <Button
+                variant="outline"
+                onClick={() => void onToggleShare()}
+                title={shared ? "取消分享" : "分享给团队"}
+              >
+                {shared ? <Lock className="mr-1 h-4 w-4" /> : <Share2 className="mr-1 h-4 w-4" />}
+                {shared ? "取消分享" : "分享"}
+              </Button>
+            )}
             <Button variant="outline" onClick={() => void onDownload("markdown")}>导出 Markdown</Button>
             <Button variant="outline" onClick={() => void onDownload("doctor_markdown")}>导出完整报告 Markdown</Button>
             <Button variant="outline" disabled title="PDF 导出暂未实现">导出 PDF</Button>
-            <Button variant="outline" onClick={() => void onRetry()}>重跑</Button>
+            {isOwnerOrAdmin && (
+              <Button variant="outline" onClick={() => void onRetry()}>重跑</Button>
+            )}
           </div>
         </CardHeader>
         <CardContent>

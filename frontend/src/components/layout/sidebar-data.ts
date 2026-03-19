@@ -67,11 +67,6 @@ export const VIEWER_ITEMS = [
     icon: FileText,
   },
   {
-    title: '技能市场',
-    url: '/market',
-    icon: ShoppingCart,
-  },
-  {
     title: '资料库',
     url: '/library',
     icon: FolderOpen,
