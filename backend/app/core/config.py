@@ -88,10 +88,15 @@ class Settings:
     studio_eval_skill_enabled: bool  # kill switch for eval_skill tool
     # Chat feature
     feature_chat: bool
+    feature_chat_artifacts: bool  # interactive artifact rendering in chat
+    chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
     chat_stream_timeout_seconds: int
     chat_available_models: str
+    # Deep Agents
+    deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
+    deep_agent_context_compression: bool  # stdout offload + sliding window trim
     # Deep Agents sandbox
     sandbox_backend: str  # "docker" | "nsjail"
     sandbox_nsjail_strict: bool  # True = no fallback to Docker (for gray/prod)
@@ -305,10 +310,14 @@ def get_settings() -> Settings:
         nanobot_config_dir=os.getenv("NANOBOT_CONFIG_DIR", "").strip(),
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
+        feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
+        chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
+        deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
+        deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         sandbox_backend=os.getenv("SANDBOX_BACKEND", "docker").strip().lower(),
         sandbox_nsjail_strict=os.getenv("SANDBOX_NSJAIL_STRICT", "false").lower() in {"1", "true", "yes", "on"},
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),

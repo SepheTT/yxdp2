@@ -505,14 +505,17 @@ def run_skill_sync(
     except Exception as exc:
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         error_text = str(exc)[:500]
+        partial_trace = getattr(exc, "partial_trace", None)
         try:
             execute(
                 conn,
                 """UPDATE general_runs
                    SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
-                       error_stage = %s
+                       error_stage = %s, agent_trace_json = %s
                    WHERE run_id = %s""",
-                (error_text, utc_now_iso(), duration_ms, "execution", run_id),
+                (error_text, utc_now_iso(), duration_ms, "execution",
+                 dumps_json(partial_trace) if partial_trace else None,
+                 run_id),
             )
             conn.commit()
         except Exception:
@@ -1424,14 +1427,18 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             conn.commit()
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
+        partial_trace = getattr(exc, "partial_trace", None)
         try:
             with get_conn() as err_conn:
                 execute(
                     err_conn,
                     """UPDATE general_runs
-                       SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s
+                       SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
+                           agent_trace_json = %s
                        WHERE run_id = %s""",
-                    (str(exc)[:500], utc_now_iso(), "execution", run_id),
+                    (str(exc)[:500], utc_now_iso(), "execution",
+                     dumps_json(partial_trace) if partial_trace else None,
+                     run_id),
                 )
                 err_conn.commit()
         except Exception:
@@ -1714,9 +1721,85 @@ def _strip_think(text: str) -> str:
     return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
 
 
+def _call_llm_raw_messages(
+    messages: list[dict[str, str]],
+    *,
+    model: str = "",
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> str:
+    """Call LLM with a pre-built messages list and return raw text.
+
+    Shares retry/timeout logic with _call_llm_raw but accepts an arbitrary
+    messages array (for multi-turn agent loops).
+    """
+    settings = get_settings()
+
+    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+        user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
+        preview = user_msgs[0][:100] if user_msgs else ""
+        return f"[mock] General task response for: {preview}"
+
+    url = _normalize_chat_url(settings.llm_api_base)
+
+    payload: dict[str, Any] = {
+        "model": model or settings.llm_model_name,
+        "messages": messages,
+        "temperature": temperature if temperature is not None else settings.llm_temperature,
+        "top_p": settings.llm_top_p,
+        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
+        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
+    }
+    if settings.llm_reasoning_split:
+        payload["extra_body"] = {"reasoning_split": True}
+
+    attempts = max(1, settings.llm_retry_attempts + 1)
+    resp: Optional[httpx.Response] = None
+    last_error: Optional[Exception] = None
+
+    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
+        for attempt in range(attempts):
+            try:
+                resp = client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                    json=payload,
+                )
+                resp.raise_for_status()
+                last_error = None
+                break
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_error = exc
+                if attempt >= attempts - 1:
+                    break
+                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                time.sleep(min(backoff, 4.0))
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code >= 500:
+                    last_error = exc
+                    if attempt >= attempts - 1:
+                        break
+                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                    time.sleep(min(backoff, 4.0))
+                else:
+                    raise
+
+    if last_error is not None or resp is None:
+        raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
+
+    data = resp.json()
+    text = data["choices"][0]["message"]["content"] or ""
+
+    if settings.llm_reasoning_split:
+        text = _strip_think(text)
+
+    return text.strip()
+
+
 # ─── Public aliases (for use by chat_tools.py) ──────────────────────
 
 build_system_prompt = _build_system_prompt
 call_llm_raw = _call_llm_raw
+call_llm_raw_messages = _call_llm_raw_messages
 extract_model_config = _extract_model_config
 resolve_general_skill = _resolve_general_skill

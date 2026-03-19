@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
@@ -31,6 +32,7 @@ export type ArtifactPanelData = {
   language: string;
   title?: string;
   truncated?: boolean;
+  interactive?: boolean; // true → iframe allows scripts (artifact mode)
 };
 
 type ArtifactPanelProps = {
@@ -154,6 +156,12 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             onClick={handleCopy}
           />
           {data.type === "html" ? (
+            data.interactive ? (
+              /* Interactive artifacts: only raw HTML download (Word/PDF won't work with JS) */
+              <Button className="h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700" size="sm" variant="ghost" onClick={handleDownloadRaw} title="下载 HTML">
+                <Download className="h-4 w-4" />
+              </Button>
+            ) : (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button className="h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700" size="sm" variant="ghost">
@@ -172,6 +180,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            )
           ) : (
             <ArtifactAction tooltip="下载" icon={Download} onClick={handleDownloadRaw} />
           )}
@@ -187,16 +196,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           />
         ) : data.type === "html" ? (
           <iframe
-            srcDoc={`<!DOCTYPE html>
-<html>
-<head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';">
-</head>
-<body>${displayCode}</body>
-</html>`}
+            srcDoc={data.interactive
+              ? wrapHtmlArtifact(displayCode)
+              : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"></head><body>${displayCode}</body></html>`
+            }
             className="w-full h-full min-h-[400px] border-0 bg-white"
-            sandbox=""
-            title="HTML Preview"
+            sandbox={data.interactive ? "allow-scripts" : ""}
+            title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />
         ) : data.type === "markdown" ? (
           <div className="p-4 overflow-auto h-full">
