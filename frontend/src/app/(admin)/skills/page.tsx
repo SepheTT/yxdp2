@@ -150,9 +150,9 @@ export default function SkillsPage(): JSX.Element {
               <CardTitle>导入技能</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-0 items-stretch">
                 {/* Import from URL */}
-                <div>
+                <div className="p-4 rounded-lg border bg-muted/30">
                   <h4 className="text-sm font-medium mb-2">从 URL 导入</h4>
                   <form onSubmit={onImportUrl} className="flex gap-2">
                     <Input
@@ -171,8 +171,15 @@ export default function SkillsPage(): JSX.Element {
                     支持 ClawHub、GitHub、Gitee 等公开仓库的 SKILL.md 地址
                   </p>
                 </div>
+
+                {/* Divider */}
+                <div className="hidden md:flex items-center px-4">
+                  <div className="w-px h-full bg-border" />
+                </div>
+                <div className="md:hidden my-3 border-t" />
+
                 {/* Import from Repo */}
-                <div>
+                <div className="p-4 rounded-lg border bg-muted/30">
                   <h4 className="text-sm font-medium mb-2">从仓库导入</h4>
                   <p className="text-muted-foreground text-xs mb-2">
                     浏览已配置的 GitHub 仓库，选择技能批量导入
