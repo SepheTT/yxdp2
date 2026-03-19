@@ -479,9 +479,20 @@ def _hydrate_version(row: dict) -> dict:
     return item
 
 
-def list_skills(conn, category: Optional[str] = None, status: Optional[str] = None, keyword: Optional[str] = None) -> list[dict]:
-    query = "SELECT * FROM skills WHERE 1=1"
-    params: list[str] = []
+def list_skills(
+    conn,
+    category: Optional[str] = None,
+    status: Optional[str] = None,
+    keyword: Optional[str] = None,
+    analysis_only: bool = False,
+    *,
+    user_id: str = "system",
+    role: str = "viewer",  # safe default: only see shared/system skills
+) -> list[dict]:
+    from app.services.visibility_policy import visibility_where
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="")
+    query = f"SELECT * FROM skills WHERE ({vis_sql})"
+    params: list = list(vis_params)
 
     if category:
         query += " AND skill_category = %s"
@@ -492,6 +503,8 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
     if keyword:
         query += " AND (skill_name LIKE %s OR skill_code LIKE %s)"
         params.extend([f"%{keyword}%", f"%{keyword}%"])
+    if analysis_only:
+        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published'"
 
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))
@@ -594,8 +607,8 @@ def create_skill(conn, payload: dict) -> str:
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -606,6 +619,8 @@ def create_skill(conn, payload: dict) -> str:
             "draft",
             execution_profile,
             payload.get("updated_by", "system"),
+            payload.get("updated_by", "system"),  # owner_user_id = creator
+            "user",  # new skills are private by default, not system
             now,
             now,
         ),

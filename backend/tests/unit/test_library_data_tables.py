@@ -8,11 +8,16 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.schemas.auth import CurrentUser
+
+_MOCK_MEMBER = CurrentUser(user_id="u-1", role="member", display_name="Test", auth_method="test")
+
 
 class TestListSkillDataTables(unittest.TestCase):
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
     @patch("app.api.v1.library.get_db")
-    def test_returns_empty_for_unknown_skill(self, mock_get_db, mock_list):
+    def test_returns_empty_for_unknown_skill(self, mock_get_db, mock_list, _mock_access):
         from app.api.v1.library import list_skill_data_tables_api
 
         conn = MagicMock()
@@ -20,15 +25,16 @@ class TestListSkillDataTables(unittest.TestCase):
             skill_id="nonexistent-skill",
             conn=conn,
             user_id="u-1",
-            _admin="admin",
+            _current_user=_MOCK_MEMBER,
         )
         self.assertTrue(result["success"])
         self.assertEqual(result["data"]["tables"], [])
         self.assertEqual(result["data"]["total"], 0)
 
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.services.data_table_service.list_skill_data_tables")
     @patch("app.api.v1.library.get_db")
-    def test_returns_tables_with_correct_fields(self, mock_get_db, mock_list):
+    def test_returns_tables_with_correct_fields(self, mock_get_db, mock_list, _mock_access):
         from app.api.v1.library import list_skill_data_tables_api
 
         mock_list.return_value = [{
@@ -51,7 +57,7 @@ class TestListSkillDataTables(unittest.TestCase):
             skill_id="sk-1",
             conn=conn,
             user_id="u-1",
-            _admin="admin",
+            _current_user=_MOCK_MEMBER,
         )
 
         self.assertTrue(result["success"])
@@ -61,13 +67,15 @@ class TestListSkillDataTables(unittest.TestCase):
         self.assertEqual(table["original_name"], "drug_list.csv")
         self.assertEqual(table["row_count"], 100)
 
-    def test_rejects_without_admin_token(self):
-        """Verify require_admin dependency rejects missing admin token with 403."""
+    def test_rejects_viewer_role(self):
+        """Verify require_role('member') rejects viewer with 403."""
         from fastapi import HTTPException
-        from app.api.deps import require_admin
+        from app.api.deps import require_role
 
+        checker = require_role("member")
+        viewer = CurrentUser(user_id="v", role="viewer", display_name="V", auth_method="test")
         with self.assertRaises(HTTPException) as ctx:
-            require_admin(x_admin_token=None)
+            checker(current_user=viewer)
         self.assertEqual(ctx.exception.status_code, 403)
 
 

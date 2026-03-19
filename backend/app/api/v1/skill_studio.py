@@ -26,7 +26,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_user_id
+from app.api.deps import get_user_id, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.llm.chat_stream import stream_chat_completion
@@ -1661,6 +1662,7 @@ async def _run_tool_with_timeout(
 async def api_studio_ai_create(
     req: StudioAICreateRequest,
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Stateless AI-guided skill creation. Streams Data Stream format."""
     settings = get_settings()

@@ -127,10 +127,11 @@ class TestLibraryUploadTriggersIngest(unittest.TestCase):
     def test_upload_triggers_ingest(self, mock_save, mock_placeholder, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_user_id] = lambda: "u1"
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
         try:
             client = TestClient(app)
@@ -329,10 +330,11 @@ class TestUploadFastPathFlow(unittest.TestCase):
     def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_user_id] = lambda: "u1"
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
         try:
             client = TestClient(app)
@@ -366,10 +368,11 @@ class TestUploadFastPathFlow(unittest.TestCase):
     def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_user_id] = lambda: "u1"
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
         try:
             client = TestClient(app)
@@ -574,10 +577,11 @@ class TestLegacyFilesEndpointNoIngest(unittest.TestCase):
         """Review/sandbox files should not enter the library ingest pipeline."""
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_user_id] = lambda: "u1"
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
         try:
             client = TestClient(app)
@@ -622,10 +626,11 @@ class TestChatUsesLibraryUpload(unittest.TestCase):
         """Library upload (used by chat) creates placeholder + ingest + inline_context."""
         from fastapi.testclient import TestClient
         from app.main import app
-        from app.api.deps import get_db, get_user_id
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
 
         app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_user_id] = lambda: "u1"
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
         try:
             client = TestClient(app)

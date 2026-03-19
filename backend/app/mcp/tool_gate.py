@@ -3,8 +3,9 @@ from __future__ import annotations
 
 GLOBAL_WHITELIST = {
     "search_kb", "create_review", "get_review_status",
-    "get_review_report", "list_reviews", "run_general_task",
-    "get_general_task_status", "list_available_skills", "upload_file",
+    "get_review_report", "list_reviews", "list_analysis_skills",
+    "run_general_task", "get_general_task_status", "list_available_skills",
+    "upload_file",
 }
 # list_skills intentionally excluded — default off, Phase 1 unreachable.
 
@@ -13,21 +14,22 @@ ROLE_GATE: dict[str, str] = {
     "get_review_status": "viewer",
     "get_review_report": "viewer",
     "list_reviews": "viewer",
-    "create_review": "reviewer",
-    "run_general_task": "reviewer",
+    "create_review": "member",
+    "run_general_task": "member",
     "get_general_task_status": "viewer",
-    "list_available_skills": "reviewer",
-    "upload_file": "reviewer",
+    "list_available_skills": "member",
+    "list_analysis_skills": "viewer",
+    "upload_file": "member",
     "list_skills": "viewer",
 }
 
 SOURCE_SKILL_MATRIX: dict[str, set[str]] = {
-    "review-assistant": {"create_review", "get_review_status", "get_review_report", "list_reviews"},
+    "review-assistant": {"create_review", "get_review_status", "get_review_report", "list_reviews", "list_analysis_skills"},
     "kb-search": {"search_kb"},
     "general-task": {"run_general_task", "get_general_task_status", "list_available_skills", "upload_file"},
 }
 
-ROLE_HIERARCHY: dict[str, int] = {"viewer": 0, "reviewer": 1, "admin": 2}
+ROLE_HIERARCHY: dict[str, int] = {"viewer": 0, "member": 1, "admin": 2}  # was reviewer→member
 
 
 def check_tool_gate(*, tool_name: str, role: str, source_skill: str | None) -> str | None:

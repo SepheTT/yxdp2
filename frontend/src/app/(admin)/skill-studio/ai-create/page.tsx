@@ -23,6 +23,7 @@ import {
   getAuthToken,
   getFeatureFlags,
 } from "@/lib/api";
+import { userHeaders } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -237,12 +238,7 @@ function AICreatePageInner() {
     error,
   } = useChat({
     api: STUDIO_AI_CREATE_API,
-    headers: {
-      ...(getAuthToken()
-        ? { Authorization: `Bearer ${getAuthToken()}` }
-        : {}),
-      "X-User-Id": getUserId(),
-    },
+    headers: userHeaders(),
     experimental_prepareRequestBody: ({ messages: msgs }) => {
       return {
         messages: normalizeStudioMessages(msgs),

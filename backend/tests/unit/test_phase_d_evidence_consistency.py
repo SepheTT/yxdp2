@@ -34,7 +34,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
             {
                 "chunk_id": "case-1",
@@ -53,7 +53,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
             "run_id": "run-1",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
-            "runtime_options": {"strict_mode": True, "allow_case_only": False},
+            "runtime_options": {"strict_mode": True, "allow_case_only": False, "_accessible_kb_doc_ids": ["doc-kb-1"]},
             "findings": [
                 {
                     "finding_id": "f-1",
@@ -103,7 +103,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
             {
                 "chunk_id": "case-1",
@@ -135,7 +135,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
             "run_id": "run-2",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
-            "runtime_options": {"strict_mode": True, "allow_case_only": False},
+            "runtime_options": {"strict_mode": True, "allow_case_only": False, "_accessible_kb_doc_ids": ["doc-kb-1"]},
             "findings": [
                 {
                     "finding_id": "f-2",
@@ -181,7 +181,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
 
         # First case query misses; fallback query hits.
         mock_search_case.side_effect = [
@@ -218,7 +218,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
             "run_id": "run-2b",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
-            "runtime_options": {"strict_mode": True, "allow_case_only": False},
+            "runtime_options": {"strict_mode": True, "allow_case_only": False, "_accessible_kb_doc_ids": ["doc-kb-1"]},
             "findings": [
                 {
                     "finding_id": "f-2b",
@@ -335,7 +335,7 @@ class TestFindingIdResilience(unittest.TestCase):
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
         mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
-        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False: ["doc-kb-1"]
+        mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
             {
                 "chunk_id": "case-1",
@@ -364,7 +364,7 @@ class TestFindingIdResilience(unittest.TestCase):
             "run_id": "run-3",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
-            "runtime_options": {"strict_mode": True, "allow_case_only": False},
+            "runtime_options": {"strict_mode": True, "allow_case_only": False, "_accessible_kb_doc_ids": ["doc-kb-1"]},
             "findings": [
                 {
                     # finding_id intentionally missing

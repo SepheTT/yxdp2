@@ -158,19 +158,16 @@ export default function SkillsPage(): JSX.Element {
     setImportingUrl(true);
     try {
       // Try GitHub repo import first (supports bundles with scripts/)
-      const adminToken = typeof window !== "undefined" ? localStorage.getItem("admin_token") ?? "" : "";
-      if (adminToken) {
-        const sources = await listGitHubSources(adminToken).catch(() => []);
-        const parsed = parseImportUrl(url, sources);
-        if (parsed) {
-          const result = await importRepoShortcutFromUrl(url, adminToken, sources);
-          const msg = result.post_commit_error
-            ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
-            : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
-          toast.success(msg);
-          await load();
-          return;
-        }
+      const sources = await listGitHubSources().catch(() => []);
+      const parsed = parseImportUrl(url, sources);
+      if (parsed) {
+        const result = await importRepoShortcutFromUrl(url, sources);
+        const msg = result.post_commit_error
+          ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
+          : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
+        toast.success(msg);
+        await load();
+        return;
       }
       // Fallback to legacy single-file URL import
       const result = await importSkillFromUrl(url);
@@ -204,7 +201,7 @@ export default function SkillsPage(): JSX.Element {
                   <label className="text-sm font-medium mb-1.5 block">Skill 名称</label>
                   <Input
                     className="w-60"
-                    placeholder="如：PPI 点评规则"
+                    placeholder="如：PPI 分析规则"
                     value={createSkillName}
                     onChange={(e) => setCreateSkillName(e.target.value)}
                     required
@@ -231,7 +228,7 @@ export default function SkillsPage(): JSX.Element {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">适用点评类型</label>
+                  <label className="text-sm font-medium mb-1.5 block">适用分析类型</label>
                   <Select value={createReviewType} onValueChange={(v) => setCreateReviewType(v as ReviewType)}>
                     <SelectTrigger className="w-56">
                       <SelectValue />
@@ -309,7 +306,7 @@ export default function SkillsPage(): JSX.Element {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">适用点评类型（可选覆盖）</label>
+                  <label className="text-sm font-medium mb-1.5 block">适用分析类型（可选覆盖）</label>
                   <Select
                     value={importReviewType || "__all__"}
                     onValueChange={(v) => setImportReviewType(v === "__all__" ? "" : (v as ReviewType))}

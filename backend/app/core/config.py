@@ -108,8 +108,13 @@ class Settings:
     nsjail_cfg: str
     nsjail_rootfs: str
     # Auth
-    auth_user_tokens: str  # format: "user1:token1,user2:token2"
+    auth_user_tokens: str  # format: "user1:token1,user2:token2" (deprecated, use user_api_tokens table)
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
+    # JWT Auth (PR1-RBAC)
+    jwt_secret: str
+    jwt_expire_hours: int
+    initial_admin_username: str
+    initial_admin_password: str
 
 
 def _load_env_file(path: Path) -> None:
@@ -148,6 +153,47 @@ def _validated_recovery_mode() -> str:
     return mode
 
 
+def _auto_jwt_secret() -> str:
+    """Generate a stable JWT secret when JWT_SECRET is not set.
+
+    Persists the generated secret to .jwt_secret in the repo root so that
+    all workers and restarts use the same key. This avoids intermittent 401s
+    in uvicorn --reload and multi-worker deployments.
+    """
+    import secrets as _secrets
+    import tempfile
+    # Store outside repo tree to avoid accidental commit
+    secret_file = Path.home() / ".medai_jwt_secret"
+    if secret_file.exists():
+        stored = secret_file.read_text().strip()
+        if stored:
+            return stored
+    secret = _secrets.token_urlsafe(32)
+    try:
+        # Atomic write: write to temp file then rename, so concurrent workers
+        # either see the old state (no file) or the complete new file.
+        fd, tmp_path = tempfile.mkstemp(dir=secret_file.parent, prefix=".jwt_secret_")
+        try:
+            os.write(fd, secret.encode())
+        finally:
+            os.close(fd)
+        os.replace(tmp_path, str(secret_file))
+        # Re-read what was actually persisted (another worker may have won the race)
+        secret = secret_file.read_text().strip()
+        logging.getLogger("app.core.config").warning(
+            "JWT_SECRET not configured — generated and saved to %s. "
+            "Set JWT_SECRET env var for production.",
+            secret_file,
+        )
+    except OSError:
+        logging.getLogger("app.core.config").warning(
+            "JWT_SECRET not configured — generated ephemeral secret (could not write %s). "
+            "Set JWT_SECRET env var for persistent sessions.",
+            secret_file,
+        )
+    return secret
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     repo_root = Path(__file__).resolve().parents[3]
@@ -179,7 +225,7 @@ def get_settings() -> Settings:
     reports_dir = storage_root / "reports"
 
     s = Settings(
-        app_name="Pharmacy Review MVP API",
+        app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
@@ -283,6 +329,10 @@ def get_settings() -> Settings:
         nsjail_rootfs=os.getenv("NSJAIL_ROOTFS", "/opt/skill-runtime").strip(),
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
+        jwt_secret=os.getenv("JWT_SECRET", "").strip() or _auto_jwt_secret(),
+        jwt_expire_hours=int(os.getenv("JWT_EXPIRE_HOURS", "24")),
+        initial_admin_username=os.getenv("INITIAL_ADMIN_USERNAME", "admin").strip(),
+        initial_admin_password=os.getenv("INITIAL_ADMIN_PASSWORD", "").strip(),
     )
 
     # Flag dependency: STUDIO_FILE_ROLE_GATE requires STUDIO_FILE_LIMIT

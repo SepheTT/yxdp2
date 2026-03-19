@@ -529,7 +529,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
 
     # PR5: resolve user-readable doc set for visibility gating
     user_id = state.get("user_id", "system")
-    readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+    # Prefer pre-computed set from runtime_options (injected by review_service)
+    accessible = state.get("runtime_options", {}).get("_accessible_kb_doc_ids")
+    if accessible is not None:
+        readable_set = set(accessible)
+    else:
+        readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
 
     # Cache bound doc IDs once per run; intersect with readable set.
     _raw_bound = list_bound_doc_ids_for_skills(

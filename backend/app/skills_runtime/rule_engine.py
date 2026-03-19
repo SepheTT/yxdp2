@@ -5,10 +5,10 @@ from typing import Any
 
 
 REVIEW_TYPE_LABELS: dict[str, str] = {
-    "stroke_medication_review": "脑卒中用药点评",
-    "pneumonia_medication_review": "肺炎用药点评",
-    "ppi_medication_review": "PPI 用药点评",
-    "antibiotic_medication_review": "抗菌药用药点评",
+    "stroke_medication_review": "脑卒中用药分析",
+    "pneumonia_medication_review": "肺炎用药分析",
+    "ppi_medication_review": "PPI 用药分析",
+    "antibiotic_medication_review": "抗菌药用药分析",
 }
 
 

@@ -11,7 +11,7 @@ class McpIdentity:
     im_platform: str
     im_user_id: str
     platform_user_id: str
-    role: str  # viewer | reviewer | admin
+    role: str  # viewer | member | admin
     display_name: str | None
     im_subject: str  # f"{im_platform}:{im_user_id}"
 

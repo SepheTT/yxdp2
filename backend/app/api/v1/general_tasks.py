@@ -2,14 +2,11 @@ from __future__ import annotations
 
 import logging
 
-from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException
 
-from fastapi import APIRouter, Depends, Header, HTTPException
-
-import secrets
-
-from app.api.deps import get_db, get_user_id
+from app.api.deps import get_db, require_role
 from app.core.config import get_settings
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_tasks import GeneralTaskRequest
 from app.services.general_task_service import create_general_task, get_general_task
@@ -25,28 +22,17 @@ def _require_general_engine() -> None:
         raise HTTPException(status_code=404, detail="general engine feature is disabled")
 
 
-def _check_admin_token(token: Optional[str]) -> bool:
-    """Return True if admin token is valid, False otherwise (non-throwing)."""
-    if not token:
-        return False
-    expected = get_settings().admin_token
-    if not expected:
-        return False
-    return secrets.compare_digest(token, expected)
-
-
 @router.post("", dependencies=[Depends(_require_general_engine)])
 def create_task_endpoint(
     payload: GeneralTaskRequest,
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
-    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = create_general_task(
             conn, payload.model_dump(),
-            user_id=user_id,
-            is_admin=_check_admin_token(x_admin_token),
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
         )
     except ValueError as exc:
         msg = str(exc)
@@ -85,15 +71,14 @@ def create_task_endpoint(
 def get_task_endpoint(
     run_id: str,
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
-    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     result = get_general_task(conn, run_id)
     if not result:
         raise HTTPException(status_code=404, detail="general task not found")
     # Owner check: only the run creator or admin can view results
-    is_admin = _check_admin_token(x_admin_token)
+    is_admin = current_user.role == "admin"
     run_owner = result.get("user_id", "system")
-    if not is_admin and run_owner != user_id:
+    if not is_admin and run_owner != current_user.user_id:
         raise HTTPException(status_code=403, detail="access denied")
     return ok(result)

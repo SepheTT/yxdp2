@@ -5,6 +5,8 @@ from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
+# Deprecated: prefer skill_ids for new code paths.
+# Kept for backward compatibility with graph internals and legacy API callers.
 ReviewType = Literal[
     "stroke_medication_review",
     "pneumonia_medication_review",
@@ -50,7 +52,8 @@ class CreateReviewRequest(BaseModel):
     file_ids: list[str]
     source_type: Literal["outpatient", "inpatient", "other"] = "other"
     visit_date: Optional[date] = None
-    review_types: list[ReviewType]
+    skill_ids: list[str] = Field(default_factory=list)
+    review_types: Optional[list[str]] = None  # deprecated — kept for backward compat
     patient_context: PatientContext = Field(default_factory=PatientContext)
     runtime_options: RuntimeOptions = Field(default_factory=RuntimeOptions)
 

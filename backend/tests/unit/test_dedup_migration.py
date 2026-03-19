@@ -63,7 +63,7 @@ def _insert_binding(conn, binding_id, platform, user_id, is_active,
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (binding_id, platform, user_id, f"plat-{binding_id}",
-         "reviewer", f"User {binding_id}", is_active,
+         "member", f"User {binding_id}", is_active,
          created_at, updated_at),
     )
 

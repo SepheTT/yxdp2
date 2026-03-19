@@ -46,6 +46,7 @@ storage/bundles/
 backend/.env
 backend/.env.*
 !backend/.env.example
+.jwt_secret
 
 # Infrastructure data (not code)
 infra/postgres/pgdata/

@@ -128,7 +128,7 @@ def generate_report(state: GraphState) -> GraphState:
                     "evidence_spans": [],
                 },
                 "reasoning_path": "当前任务未产出可核验的结构化 finding，已触发兜底逻辑。",
-                "recommendation": "请检查上传病历是否完整，或点击「重跑」重新执行。",
+                "recommendation": "请检查上传医疗文档是否完整，或点击「重跑」重新执行。",
                 "confidence_score": 0.3,
                 "evidence": [],
                 "review_type": review_types[0],

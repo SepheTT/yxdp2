@@ -34,6 +34,7 @@ TOOL_TO_SKILL = {
     "get_review_status": "review-assistant",
     "get_review_report": "review-assistant",
     "list_reviews": "review-assistant",
+    "list_analysis_skills": "review-assistant",
     "search_kb": "kb-search",
     "run_general_task": "general-task",
     "get_general_task_status": "general-task",

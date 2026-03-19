@@ -11,11 +11,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi import HTTPException
 
+from app.schemas.auth import CurrentUser
+
+_MOCK_MEMBER = CurrentUser(user_id="u-1", role="member", display_name="Test", auth_method="test")
+
 
 class TestListSkillScripts(unittest.TestCase):
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.api.v1.library._resolve_bundle_dir")
     @patch("app.api.v1.library.get_db")
-    def test_scripts_response_includes_published_version_id(self, mock_db, mock_resolve):
+    def test_scripts_response_includes_published_version_id(self, mock_db, mock_resolve, _mock_access):
         from app.api.v1.library import list_skill_scripts
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -28,7 +33,7 @@ class TestListSkillScripts(unittest.TestCase):
             result = list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertTrue(result["success"])
@@ -36,9 +41,10 @@ class TestListSkillScripts(unittest.TestCase):
         self.assertEqual(result["data"]["total"], 1)
         self.assertEqual(result["data"]["scripts"][0]["filename"], "run.py")
 
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.api.v1.library._resolve_bundle_dir")
     @patch("app.api.v1.library.get_db")
-    def test_scripts_returns_404_for_no_published_version(self, mock_db, mock_resolve):
+    def test_scripts_returns_404_for_no_published_version(self, mock_db, mock_resolve, _mock_access):
         mock_resolve.side_effect = HTTPException(status_code=404, detail="NO_PUBLISHED_VERSION")
 
         from app.api.v1.library import list_skill_scripts
@@ -47,15 +53,16 @@ class TestListSkillScripts(unittest.TestCase):
             list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertEqual(ctx.exception.status_code, 404)
         self.assertEqual(ctx.exception.detail, "NO_PUBLISHED_VERSION")
 
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.api.v1.library._resolve_bundle_dir")
     @patch("app.api.v1.library.get_db")
-    def test_scripts_returns_empty_for_no_scripts_dir(self, mock_db, mock_resolve):
+    def test_scripts_returns_empty_for_no_scripts_dir(self, mock_db, mock_resolve, _mock_access):
         from app.api.v1.library import list_skill_scripts
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -65,7 +72,7 @@ class TestListSkillScripts(unittest.TestCase):
             result = list_skill_scripts(
                 skill_id="sk-1",
                 conn=MagicMock(),
-                _admin="admin",
+                _current_user=_MOCK_MEMBER,
             )
 
         self.assertTrue(result["success"])

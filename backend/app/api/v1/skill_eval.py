@@ -7,8 +7,9 @@ from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_db, get_user_id
+from app.api.deps import get_db, get_user_id, require_role
 from app.core.database import fetch_one
+from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services import skill_eval_service
 
@@ -66,13 +67,15 @@ class SubmitFeedbackRequest(BaseModel):
 # ─── Helpers ──────────────────────────────────────────────────────────
 
 
-def _check_owner_or_admin(conn: Any, skill_id: str, user_id: str) -> None:
-    """Check that user is the skill owner or an admin."""
-    skill = fetch_one(conn, "SELECT updated_by FROM skills WHERE skill_id = %s", (skill_id,))
+def _check_owner_or_admin(conn: Any, skill_id: str, user_id: str, *, role: str = "") -> None:
+    """Check that user is the skill owner or an admin (by role, not hardcoded ID)."""
+    skill = fetch_one(conn, "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    owner = skill.get("updated_by")
-    if owner and owner != user_id and user_id != "admin":
+    if role == "admin":
+        return
+    owner = skill.get("owner_user_id") or skill.get("updated_by")
+    if owner and owner != user_id:
         raise HTTPException(status_code=403, detail="only skill owner or admin can perform this action")
 
 
@@ -91,8 +94,9 @@ def create_case(
     payload: CreateCaseRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         case = skill_eval_service.create_eval_case(conn, skill_id, payload.model_dump())
     except ValueError as exc:
@@ -107,8 +111,9 @@ def update_case(
     payload: UpdateCaseRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         case = skill_eval_service.update_eval_case(conn, skill_id, case_id, payload.model_dump(exclude_none=True))
     except ValueError as exc:
@@ -122,8 +127,9 @@ def deactivate_case(
     case_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         skill_eval_service.deactivate_eval_case(conn, skill_id, case_id)
     except ValueError as exc:
@@ -140,8 +146,9 @@ def run_eval(
     payload: RunEvalRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         eval_config = payload.eval_config.model_dump() if payload.eval_config else None
         iteration_id = skill_eval_service.start_eval_iteration(
@@ -183,8 +190,9 @@ def submit_feedback(
     payload: SubmitFeedbackRequest,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         skill_eval_service.submit_feedback(
             conn, skill_id, iteration_id, user_id,
@@ -201,8 +209,9 @@ def improve_skill(
     iteration_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         result = skill_eval_service.improve_skill(conn, skill_id, iteration_id)
     except ValueError as exc:
@@ -216,8 +225,9 @@ def complete_iteration(
     iteration_id: str,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
+    _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _check_owner_or_admin(conn, skill_id, user_id)
+    _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
         skill_eval_service.complete_iteration(conn, skill_id, iteration_id)
     except ValueError as exc:

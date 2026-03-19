@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 
 logger = logging.getLogger(__name__)
 
-from app.api.deps import get_db, get_user_id, require_admin
+from pydantic import BaseModel as _BaseModel
+
+from app.api.deps import get_db, require_role
+from app.schemas.auth import CurrentUser
+from app.core.database import execute, fetch_one
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -17,6 +21,10 @@ from app.schemas.skills import (
     PublishSkillRequest,
     RollbackSkillRequest,
     ValidateSkillRequest,
+)
+from app.services.skill_access_policy import (
+    check_skill_export,
+    filter_skill_version_fields,
 )
 from app.services.skill_service import (
     compile_version,
@@ -52,16 +60,22 @@ def get_skills(
     category: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
+    analysis_only: bool = Query(default=False),
     conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
-    return ok(list_skills(conn, category=category, status=status, keyword=keyword))
+    return ok(list_skills(
+        conn, category=category, status=status, keyword=keyword,
+        analysis_only=analysis_only,
+        user_id=current_user.user_id, role=current_user.role,
+    ))
 
 
 @router.post("")
-def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), user_id: str = Depends(get_user_id)):
+def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
     try:
         data = payload.model_dump()
-        data["updated_by"] = user_id
+        data["updated_by"] = current_user.user_id
         skill_id = create_skill(conn, data)
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -89,9 +103,9 @@ async def import_markdown_to_skill(
     applicable_review_type: Optional[str] = Form(default=None),
     version_label: Optional[str] = Form(default=None),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
+    user_id = current_user.user_id
     file_name = str(file.filename or "").strip()
     if not file_name.lower().endswith(".md"):
         raise HTTPException(status_code=400, detail="only .md file is supported")
@@ -129,7 +143,16 @@ def export_skill(
     skill_id: str,
     version_id: Optional[str] = Query(default=None),
     conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    from app.services.skill_service import get_skill_detail as _get_detail
+
+    skill = _get_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    deny = check_skill_export(skill, current_user)
+    if deny:
+        raise HTTPException(status_code=403, detail=deny)
     try:
         content = export_skill_as_md(conn, skill_id, version_id)
     except ValueError as exc:
@@ -142,14 +165,24 @@ def export_skill(
 
 
 @router.get("/{skill_id}")
-def get_skill_item(skill_id: str, conn=Depends(get_db)):
+def get_skill_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
+    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
+    skill_vis = item.get("visibility_scope", "system")
+    if current_user.role != "admin" and skill_owner != current_user.user_id:
+        if skill_vis not in ("shared", "system"):
+            raise HTTPException(404, "skill not found")
     return ok(item)
 
 
-@router.delete("/{skill_id}", dependencies=[Depends(require_admin)])
+@router.delete("/{skill_id}", dependencies=[Depends(require_role("admin"))])
 def delete_skill_item(skill_id: str, conn=Depends(get_db)):
     try:
         delete_skill(conn, skill_id)
@@ -160,11 +193,25 @@ def delete_skill_item(skill_id: str, conn=Depends(get_db)):
 
 
 @router.get("/{skill_id}/versions")
-def get_skill_versions(skill_id: str, conn=Depends(get_db)):
+def get_skill_versions(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
+    skill_vis = skill.get("visibility_scope", "system")
+    if current_user.role != "admin" and skill_owner != current_user.user_id:
+        if skill_vis not in ("shared", "system"):
+            raise HTTPException(404, "skill not found")
     try:
         items = list_skill_versions(conn, skill_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
+    items = [filter_skill_version_fields(v, current_user, skill) for v in items]
     return ok(items)
 
 
@@ -329,7 +376,7 @@ def _check_url_safety(url: str) -> str:
 async def import_skill_from_url(
     url: str = Form(...),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Import a SKILL.md from a URL (admin only, SSRF-protected).
 
@@ -374,7 +421,7 @@ async def import_skill_from_url(
             conn,
             file_name=file_name,
             markdown_text=content,
-            overrides={"updated_by": "admin"},
+            overrides={"updated_by": current_user.user_id},
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -383,3 +430,44 @@ async def import_skill_from_url(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
     return ok(result)
+
+
+# ── Visibility ────────────────────────────────────────────────────
+
+
+class _SetSkillVisibilityRequest(_BaseModel):
+    visibility_scope: str  # "user" | "shared" | "system"
+
+
+_VALID_SKILL_VISIBILITY = {"user", "shared", "system"}
+
+
+@router.patch("/{skill_id}/visibility")
+def set_skill_visibility(
+    skill_id: str,
+    payload: _SetSkillVisibilityRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """PATCH /skills/{skill_id}/visibility -- share/unshare a skill."""
+    if payload.visibility_scope not in _VALID_SKILL_VISIBILITY:
+        raise HTTPException(status_code=400, detail=f"invalid visibility_scope: {payload.visibility_scope}")
+
+    row = fetch_one(
+        conn,
+        "SELECT skill_id, owner_user_id FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="skill not found")
+
+    # Only owner or admin can change visibility
+    if row.get("owner_user_id") != current_user.user_id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="not owner of this skill")
+
+    execute(
+        conn,
+        "UPDATE skills SET visibility_scope = %s WHERE skill_id = %s",
+        (payload.visibility_scope, skill_id),
+    )
+    return ok({"skill_id": skill_id, "visibility_scope": payload.visibility_scope})

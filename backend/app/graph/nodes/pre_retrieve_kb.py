@@ -97,7 +97,12 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
         return state
 
     # PR5: resolve user-readable doc set for visibility gating
-    readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+    # Prefer pre-computed set from runtime_options (injected by review_service)
+    accessible = state.get("runtime_options", {}).get("_accessible_kb_doc_ids")
+    if accessible is not None:
+        readable_set = set(accessible)
+    else:
+        readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
 
     # Resolve KB doc scope once — intersect with readable set
     kb_doc_ids: list[str] = []

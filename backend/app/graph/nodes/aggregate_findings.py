@@ -618,7 +618,7 @@ def _add_missing_fact(bucket: list[dict[str, Any]], finding: dict[str, Any]) -> 
         "conclusion": (finding.get("conclusion") or missing)[:80],
         "target_medication": finding.get("target_medication"),
         "reasoning_path": f"缺失关键信息：{missing[:50]}",
-        "recommendation": "请补充完整病历关键信息后重新运行点评。",
+        "recommendation": "请补充完整病历关键信息后重新运行分析。",
         "trigger_conditions": finding.get("trigger_conditions") or {},
         "evidence": [],
         "blocked": False,

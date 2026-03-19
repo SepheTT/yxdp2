@@ -1,4 +1,4 @@
-"""Tests for reviews endpoint auth (require_admin on list, detail, export)."""
+"""Tests for reviews endpoint auth (require_role on list, detail, export)."""
 from __future__ import annotations
 
 import unittest
@@ -6,12 +6,20 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.api.deps import get_current_user, get_db
+from app.schemas.auth import CurrentUser
 
-def _make_client() -> TestClient:
-    """Build a TestClient using the real reviews router with mocked DB."""
+_ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
+_VIEWER_USER = CurrentUser(user_id="viewer-1", role="viewer", display_name="Viewer", auth_method="test")
+
+
+def _make_client(*, user: CurrentUser | None = None) -> TestClient:
+    """Build a TestClient using the real reviews router with mocked DB.
+
+    If user is None, no get_current_user override is set (simulates unauthenticated).
+    """
     from fastapi import FastAPI
     from app.api.v1.reviews import router
-    from app.api.deps import get_db
 
     app = FastAPI()
     app.include_router(router)  # router already has prefix="/reviews"
@@ -20,60 +28,60 @@ def _make_client() -> TestClient:
     mock_conn = MagicMock()
     app.dependency_overrides[get_db] = lambda: mock_conn
 
+    if user is not None:
+        app.dependency_overrides[get_current_user] = lambda: user
+
     return TestClient(app, raise_server_exceptions=False)
 
 
-class TestReviewsRequireAdmin(unittest.TestCase):
-    """Verify that list, detail, and export endpoints reject unauthenticated requests."""
-
-    def setUp(self):
-        self.client = _make_client()
+class TestReviewsRequireRole(unittest.TestCase):
+    """Verify that list, detail, and export endpoints reject unauthenticated / low-role requests."""
 
     # --- GET /reviews (list) ---
 
-    @patch("app.api.deps.get_settings")
-    def test_list_no_token_returns_403(self, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get("/reviews")
-        self.assertEqual(resp.status_code, 403)
+    def test_list_no_auth_returns_401(self):
+        client = _make_client()  # no user override → get_current_user raises 401
+        resp = client.get("/reviews")
+        self.assertEqual(resp.status_code, 401)
 
-    @patch("app.api.deps.get_settings")
     @patch("app.services.review_service.list_reviews", return_value={"items": [], "total": 0})
-    def test_list_with_token_returns_200(self, _mock_svc, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get("/reviews", headers={"X-Admin-Token": "secret"})
+    def test_list_viewer_returns_200(self, _mock_svc):
+        client = _make_client(user=_VIEWER_USER)
+        resp = client.get("/reviews")
+        self.assertEqual(resp.status_code, 200)
+
+    @patch("app.services.review_service.list_reviews", return_value={"items": [], "total": 0})
+    def test_list_with_admin_returns_200(self, _mock_svc):
+        client = _make_client(user=_ADMIN_USER)
+        resp = client.get("/reviews")
         self.assertEqual(resp.status_code, 200)
 
     # --- GET /reviews/{run_id} (detail) ---
 
-    @patch("app.api.deps.get_settings")
-    def test_detail_no_token_returns_403(self, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get("/reviews/run-123")
-        self.assertEqual(resp.status_code, 403)
+    def test_detail_no_auth_returns_401(self):
+        client = _make_client()
+        resp = client.get("/reviews/run-123")
+        self.assertEqual(resp.status_code, 401)
 
-    @patch("app.api.deps.get_settings")
     @patch("app.api.v1.reviews.get_review_detail", return_value={"run_id": "run-123", "status": "success"})
-    def test_detail_with_token_returns_200(self, _mock_svc, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get("/reviews/run-123", headers={"X-Admin-Token": "secret"})
+    def test_detail_with_admin_returns_200(self, _mock_svc):
+        client = _make_client(user=_ADMIN_USER)
+        resp = client.get("/reviews/run-123")
         self.assertEqual(resp.status_code, 200)
 
     # --- GET /reviews/{run_id}/export ---
 
-    @patch("app.api.deps.get_settings")
-    def test_export_no_token_returns_403(self, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get("/reviews/run-123/export?format=markdown")
-        self.assertEqual(resp.status_code, 403)
+    def test_export_no_auth_returns_401(self):
+        client = _make_client()
+        resp = client.get("/reviews/run-123/export?format=markdown")
+        self.assertEqual(resp.status_code, 401)
 
-    @patch("app.api.deps.get_settings")
     @patch("app.api.v1.reviews.export_report", return_value=("# Report", "text/markdown"))
-    def test_export_with_token_returns_200(self, _mock_svc, mock_settings):
-        mock_settings.return_value.admin_token = "secret"
-        resp = self.client.get(
+    @patch("app.api.v1.reviews.get_review_detail", return_value={"run_id": "run-123", "status": "success"})
+    def test_export_with_admin_returns_200(self, _mock_detail, _mock_export):
+        client = _make_client(user=_ADMIN_USER)
+        resp = client.get(
             "/reviews/run-123/export?format=markdown",
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 200)
 

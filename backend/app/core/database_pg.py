@@ -412,6 +412,37 @@ trigraph_edges = Table(
     Index("idx_tg_edges_doc", "doc_id"),
 )
 
+# ─── User & Auth Tables ────────────────────────────────────────────
+
+users = Table(
+    "users",
+    metadata,
+    Column("user_id", String, primary_key=True),
+    Column("username", String, nullable=False, unique=True),
+    Column("display_name", String),
+    Column("email", String, unique=True),
+    Column("password_hash", String, nullable=False),
+    Column("role", String, nullable=False, server_default="member"),
+    Column("department", String),
+    Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+user_api_tokens = Table(
+    "user_api_tokens",
+    metadata,
+    Column("token_id", String, primary_key=True),
+    Column("user_id", String, ForeignKey("users.user_id"), nullable=False),
+    Column("token_prefix", String, nullable=False),
+    Column("token_hash", String, nullable=False),
+    Column("name", String, server_default="default"),
+    Column("last_used_at", String),
+    Column("created_at", String, nullable=False),
+    Column("revoked_at", String),
+    Index("idx_api_tokens_user", "user_id"),
+)
+
 # ─── MCP Tables ─────────────────────────────────────────────────────
 
 im_user_bindings = Table(
@@ -639,10 +670,41 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
+        # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
+        """CREATE INDEX IF NOT EXISTS idx_api_tokens_hash_active
+           ON user_api_tokens(token_hash) WHERE revoked_at IS NULL""",
+        # PR4-RBAC: data isolation columns
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR DEFAULT 'system'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
+        # PR5: skill_ids dual-stack transition
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
     ]
     with engine.connect() as conn:
         for sql in _migrations:
             conn.execute(text(sql))
+
+        # PR1-RBAC: rename role 'reviewer' → 'member' in im_user_bindings
+        conn.execute(text(
+            "UPDATE im_user_bindings SET role = 'member' WHERE role = 'reviewer'"
+        ))
+
+        # PR4-RBAC: backfill owner_user_id for existing review data
+        # Existing runs get owner from runtime_options._user_id or default to 'admin'
+        conn.execute(text("""
+            UPDATE review_runs SET owner_user_id = COALESCE(
+                (runtime_options_json::json->>'_user_id'),
+                'admin'
+            ) WHERE owner_user_id IS NULL
+        """))
+        conn.execute(text("""
+            UPDATE review_cases SET owner_user_id = COALESCE(
+                (SELECT rr.owner_user_id FROM review_runs rr WHERE rr.case_id = review_cases.case_id LIMIT 1),
+                'admin'
+            ) WHERE owner_user_id IS NULL
+        """))
 
         # PR6: source_ref column + GitHub source dedup index
         conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS source_ref TEXT"))
@@ -1025,6 +1087,12 @@ def init_pg_tables() -> None:
             "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN DEFAULT FALSE",
         ]:
             conn.execute(text(col_sql))
+
+        # PR4-RBAC: backfill kb_documents ownership — existing docs become system-visible
+        conn.execute(text("""
+            UPDATE kb_documents SET owner_user_id = 'system', visibility_scope = 'system'
+            WHERE owner_user_id IS NULL
+        """))
 
         # kb_documents: unique index on source_file_id (partial — only non-NULL)
         # NOTE: If duplicates exist, this will silently skip (IF NOT EXISTS).

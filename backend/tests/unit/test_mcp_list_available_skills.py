@@ -186,7 +186,7 @@ class TestToolGateListAvailableSkills(unittest.TestCase):
 
     def test_in_whitelist(self):
         from app.mcp.tool_gate import check_tool_gate
-        result = check_tool_gate(tool_name="list_available_skills", role="reviewer", source_skill="general-task")
+        result = check_tool_gate(tool_name="list_available_skills", role="member", source_skill="general-task")
         self.assertIsNone(result)
 
     def test_reviewer_allowed(self):
@@ -229,7 +229,7 @@ class TestWrapperIntegration(unittest.TestCase):
 
         mock_resolve.return_value = McpIdentity(
             binding_id="b1", im_platform="nanobot", im_user_id="gateway",
-            platform_user_id="p1", role="reviewer", display_name="Test",
+            platform_user_id="p1", role="member", display_name="Test",
             im_subject="nanobot:gateway",
         )
         mock_conn.return_value = MagicMock()

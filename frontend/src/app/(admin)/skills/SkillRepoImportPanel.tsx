@@ -42,14 +42,6 @@ import { AlertCircle, AlertTriangle, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import SkillPreviewModal from "./SkillPreviewModal";
 
-const ADMIN_TOKEN_KEY = "admin_token";
-function getAdminToken(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem(ADMIN_TOKEN_KEY) ?? "";
-  }
-  return "";
-}
-
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -58,8 +50,6 @@ type Props = {
 
 export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }: Props) {
   // State
-  const [tokenInput, setTokenInput] = useState("");
-  const [tokenReady, setTokenReady] = useState(!!getAdminToken().trim());
   const [sources, setSources] = useState<SkillSource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
   const [skills, setSkills] = useState<SkillEntry[]>([]);
@@ -79,23 +69,15 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   const [previewSkillPath, setPreviewSkillPath] = useState<string>("");
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const token = getAdminToken();
-    setTokenReady(!!token.trim());
-  }, [open]);
-
   const loadSourcesAndListings = useCallback(async () => {
-    if (!open || !tokenReady) return;
-    const token = getAdminToken();
-    if (!token) return;
+    if (!open) return;
 
     setLoadingSources(true);
     setFeatureDisabled(false);
     setError(null);
 
     try {
-      const data = await listGitHubSources(token);
+      const data = await listGitHubSources();
       setSources(data);
       const builtin = data.find((s) => s.builtin);
       setSelectedSourceId((prev) => {
@@ -117,22 +99,20 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
       setLoadingSources(false);
     }
 
-    listMarketListings({ include_all: true }, token)
+    listMarketListings({ include_all: true })
       .then(setExistingListings)
       .catch(() => {});
-  }, [open, tokenReady]);
+  }, [open]);
 
   const loadSkillsForSource = useCallback(async (sourceId: string) => {
-    if (!open || !tokenReady || !sourceId) return;
-    const token = getAdminToken();
-    if (!token) return;
+    if (!open || !sourceId) return;
 
     setLoadingSkills(true);
     setError(null);
     setRateLimited(false);
 
     try {
-      const data = await listGitHubSkills(sourceId, token);
+      const data = await listGitHubSkills(sourceId);
       setSkills([...data].sort((a, b) => a.skill_path.localeCompare(b.skill_path)));
     } catch (err) {
       if (err instanceof ApiRequestError && (err.status === 403 || err.status === 429)) {
@@ -143,7 +123,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     } finally {
       setLoadingSkills(false);
     }
-  }, [open, tokenReady]);
+  }, [open]);
 
   // Load sources when drawer opens
   useEffect(() => {
@@ -168,16 +148,10 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   // Import handler (quick import, no preview)
   const handleQuickImport = useCallback(
     async (entry: SkillEntry) => {
-      const token = getAdminToken();
-      if (!token) {
-        toast.error("请先配置管理员 Token");
-        return;
-      }
       setImportingPath(entry.skill_path);
       try {
         const result = await importFromGitHub(
           { source_id: selectedSourceId, skill_path: entry.skill_path, auto_publish: false },
-          token
         );
         showImportResult(result);
         onImportSuccess();
@@ -194,11 +168,6 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   const handleUrlImport = useCallback(async () => {
     const url = urlInput.trim();
     if (!url) return;
-    const token = getAdminToken();
-    if (!token) {
-      toast.error("请先配置管理员 Token");
-      return;
-    }
 
     // Pre-validate URL format before making API call
     const parsed = parseImportUrl(url, sources);
@@ -209,7 +178,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
 
     setImportingUrl(true);
     try {
-      const result = await importRepoShortcutFromUrl(url, token, sources);
+      const result = await importRepoShortcutFromUrl(url, sources);
       showImportResult(result);
       setUrlInput("");
       onImportSuccess();
@@ -236,21 +205,6 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     }
   }
 
-  function saveToken() {
-    const token = tokenInput.trim();
-    if (!token) {
-      toast.error("请输入有效的管理员 Token");
-      return;
-    }
-    if (typeof window !== "undefined") {
-      localStorage.setItem(ADMIN_TOKEN_KEY, token);
-    }
-    setError(null);
-    setRateLimited(false);
-    setTokenReady(true);
-    toast.success("Token 已保存");
-  }
-
   return (
     <Sheet open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
       <SheetContent className="w-[560px] sm:max-w-[560px] overflow-y-auto" side="right">
@@ -259,30 +213,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
         </SheetHeader>
 
         <div className="mt-4">
-          {!tokenReady ? (
-            <div className="flex flex-col gap-3">
-              <Alert className="border-amber-200 bg-amber-50 text-amber-800">
-                <AlertTriangle className="h-4 w-4" />
-                <AlertDescription>
-                  <p className="font-medium">需要管理员权限</p>
-                  <p className="text-sm">请输入 Admin Token 以使用仓库导入功能。</p>
-                </AlertDescription>
-              </Alert>
-              <div className="flex">
-                <Input
-                  type="password"
-                  placeholder="ADMIN_TOKEN"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") saveToken(); }}
-                  className="rounded-r-none"
-                />
-                <Button onClick={saveToken} className="rounded-l-none">
-                  保存
-                </Button>
-              </div>
-            </div>
-          ) : featureDisabled ? (
+          {featureDisabled ? (
             <Alert className="border-blue-200 bg-blue-50 text-blue-800">
               <Info className="h-4 w-4" />
               <AlertDescription>
@@ -441,12 +372,9 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
           onImportSuccess={() => {
             onImportSuccess();
             // Refresh existing listings for subsequent new/update detection
-            const token = getAdminToken();
-            if (token) {
-              listMarketListings({ include_all: true }, token)
-                .then(setExistingListings)
-                .catch(() => {});
-            }
+            listMarketListings({ include_all: true })
+              .then(setExistingListings)
+              .catch(() => {});
           }}
         />
       </SheetContent>

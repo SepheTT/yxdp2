@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { ClientLayout } from "./client-layout";
 
 export const metadata: Metadata = {
-  title: "智能体开发应用平台",
-  description: "Evidence-constrained medication review system"
+  title: "MedAI OS",
+  description: "医疗智能体创建、管理、应用一体化平台"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

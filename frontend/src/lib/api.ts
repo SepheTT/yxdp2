@@ -1,3 +1,4 @@
+/** @deprecated Use skill_ids instead of review_types for new code. */
 export type ReviewType =
   | "stroke_medication_review"
   | "pneumonia_medication_review"
@@ -175,7 +176,8 @@ export type CreateReviewPayload = {
   file_ids: string[];
   source_type: "outpatient" | "inpatient" | "other";
   visit_date?: string;
-  review_types: ReviewType[];
+  skill_ids: string[];                // Primary field: selected analysis skills
+  review_types?: ReviewType[];        // @deprecated — kept for backward compat
   patient_context: {
     chief_complaint?: string;
     known_allergies?: string;
@@ -189,7 +191,6 @@ export type CreateReviewPayload = {
     allow_case_only?: boolean;
     strict_high_risk_gate?: boolean;
     cross_bucket_dedup?: boolean;
-    selected_skill_ids?: string[];
   };
 };
 
@@ -204,7 +205,8 @@ export type BatchReviewPayload = {
   patient_id_masked?: string;
   source_type?: "outpatient" | "inpatient" | "other";
   visit_date?: string;
-  review_types: ReviewType[];
+  skill_ids: string[];                // Primary field: selected analysis skills
+  review_types?: ReviewType[];        // @deprecated — kept for backward compat
   patient_context?: {
     chief_complaint?: string;
     known_allergies?: string;
@@ -218,7 +220,6 @@ export type BatchReviewPayload = {
     allow_case_only?: boolean;
     strict_high_risk_gate?: boolean;
     cross_bucket_dedup?: boolean;
-    selected_skill_ids?: string[];
   };
 };
 
@@ -392,6 +393,7 @@ const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_U
   : _publicBase;
 const API_BASE = _publicBase;
 
+/** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },
   { label: "肺炎", value: "pneumonia_medication_review" },
@@ -427,12 +429,6 @@ function withQuery(path: string, query?: Record<string, string | number | undefi
   return encoded ? `${path}?${encoded}` : path;
 }
 
-function adminHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("admin_token") || "";
-  return token ? { "X-Admin-Token": token } : {};
-}
-
 /** Get current user ID for multi-tenant isolation. */
 export function getUserId(): string {
   if (typeof window === "undefined") return "default";
@@ -463,15 +459,22 @@ export function setAuthToken(token: string): void {
   }
 }
 
-function userHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
+/** Unified auth headers for all requests (SSE, fetch, etc). */
+export function authHeaders(): Record<string, string> {
   const token = getAuthToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  const uid = getUserId();
-  if (uid) {
-    headers["X-User-Id"] = uid;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function userHeaders(): Record<string, string> {
+  const headers = authHeaders();
+  // Only send X-User-Id when no JWT exists (debug/legacy mode).
+  // When JWT is present, backend derives user_id from the token —
+  // client-sent X-User-Id must NOT override it (prevents audit spoofing).
+  if (!headers.Authorization) {
+    const uid = getUserId();
+    if (uid) {
+      headers["X-User-Id"] = uid;
+    }
   }
   return headers;
 }
@@ -622,9 +625,9 @@ export type LibraryUploadResponse = {
   failed: UploadFailedItem[];
 };
 
-/** Combined admin + user headers for library API calls. */
+/** Combined headers for library API calls. */
 function libraryHeaders(): Record<string, string> {
-  return { ...adminHeaders(), ...userHeaders() };
+  return userHeaders();
 }
 
 export async function uploadLibraryFiles(payload: {
@@ -709,14 +712,11 @@ export async function listReviews(query: ReviewQuery): Promise<ReviewListRespons
       page: query.page ?? 1,
       page_size: query.page_size ?? 20
     }),
-    { headers: adminHeaders() },
   );
 }
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
-  return requestJson<ReviewDetail>(`/reviews/${runId}`, {
-    headers: adminHeaders(),
-  });
+  return requestJson<ReviewDetail>(`/reviews/${runId}`);
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
@@ -728,7 +728,7 @@ export async function retryReview(runId: string, reason = "manual_retry"): Promi
 
 export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
   const response = await fetch(`${API_BASE}/reviews/${runId}/export?format=${format}`, {
-    headers: adminHeaders(),
+    headers: userHeaders(),
   });
   if (!response.ok) {
     throw new Error(`download failed: ${response.status}`);
@@ -744,6 +744,11 @@ export async function listSkills(filters?: { category?: string; status?: string;
       keyword: filters?.keyword
     })
   );
+}
+
+/** List analysis-only skills (published, for creating analysis tasks). */
+export async function listAnalysisSkills(): Promise<SkillItem[]> {
+  return requestJson<SkillItem[]>("/skills?analysis_only=true");
 }
 
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {
@@ -777,7 +782,6 @@ export async function importSkillFromMarkdown(
   return requestFormData<ImportMarkdownSkillResult>(
     "/skills/import-markdown",
     formData,
-    adminHeaders()
   );
 }
 
@@ -786,7 +790,7 @@ export async function importSkillFromUrl(url: string): Promise<ImportMarkdownSki
   formData.append("url", url);
   const response = await fetch(`${API_BASE}/skills/import-from-url`, {
     method: "POST",
-    headers: adminHeaders(),
+    headers: userHeaders(),
     body: formData,
   });
   let payload: ApiEnvelope<ImportMarkdownSkillResult> | null = null;
@@ -947,16 +951,10 @@ export async function reindexKbDocument(docId: string): Promise<{
 export async function bindKbDocuments(
   skillId: string,
   payload: { document_ids: string[]; binding_scope: "global" | "specific_skill" },
-  adminToken?: string
 ): Promise<{ skill_id: string; bound_count: number }> {
-  const headers: Record<string, string> = {};
-  if (adminToken) {
-    headers["X-Admin-Token"] = adminToken;
-  }
   return requestJson<{ skill_id: string; bound_count: number }>(`/skills/${skillId}/kb-bindings`, {
     method: "POST",
     body: JSON.stringify(payload),
-    headers,
   });
 }
 
@@ -997,27 +995,21 @@ export type KbBindingMutationResult = {
   created_at: string;
 };
 
-export async function getSelectableKb(skillId: string, adminToken: string): Promise<KbSelectableDoc[]> {
-  return requestJson<KbSelectableDoc[]>(`/skills/${skillId}/kb-selectable`, {
-    headers: { "X-Admin-Token": adminToken },
-  });
+export async function getSelectableKb(skillId: string): Promise<KbSelectableDoc[]> {
+  return requestJson<KbSelectableDoc[]>(`/skills/${skillId}/kb-selectable`);
 }
 
-export async function listSkillBindings(skillId: string, adminToken: string): Promise<KbBinding[]> {
-  return requestJson<KbBinding[]>(`/skills/${skillId}/kb-bindings`, {
-    headers: { "X-Admin-Token": adminToken },
-  });
+export async function listSkillBindings(skillId: string): Promise<KbBinding[]> {
+  return requestJson<KbBinding[]>(`/skills/${skillId}/kb-bindings`);
 }
 
 export async function bindExistingDoc(
   skillId: string,
   payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number },
-  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/bind`, {
     method: "POST",
     body: JSON.stringify(payload),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
@@ -1025,23 +1017,19 @@ export async function updateKbBinding(
   skillId: string,
   bindingId: string,
   payload: { enabled?: boolean; priority?: number },
-  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
     method: "PUT",
     body: JSON.stringify(payload),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function deleteKbBinding(
   skillId: string,
   bindingId: string,
-  adminToken: string
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/${bindingId}`, {
     method: "DELETE",
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
@@ -1073,10 +1061,10 @@ export type PhaseGroup = {
 };
 
 export const PHASE_GROUPS: PhaseGroup[] = [
-  { phase: 1, label: "解析病历文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
-  { phase: 2, label: "提取患者信息", nodes: ["extract_patient_facts", "load_skill_version"] },
+  { phase: 1, label: "解析医疗文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
+  { phase: 2, label: "提取关键信息", nodes: ["extract_patient_facts", "load_skill_version"] },
   { phase: 3, label: "AI 推理与证据检索", nodes: ["run_skill_reasoning", "retrieve_evidence", "bind_evidence", "assess_findings", "postprocess_findings"] },
-  { phase: 4, label: "生成审方报告", nodes: ["generate_report", "finalize"] },
+  { phase: 4, label: "生成分析报告", nodes: ["generate_report", "finalize"] },
 ];
 
 export function subscribeReviewProgress(
@@ -1127,11 +1115,11 @@ export function subscribeReviewProgress(
           if (st === "success" || st === "failed" || st === "blocked") {
             finalizeOnce(() => onComplete(st === "success" ? (detail.final_outcome ?? "normal") : st));
           } else {
-            finalizeOnce(() => onError("连接中断，点评仍在进行中。请刷新页面查看最新状态。"));
+            finalizeOnce(() => onError("连接中断，分析仍在进行中。请刷新页面查看最新状态。"));
           }
         })
         .catch(() => {
-          finalizeOnce(() => onError("连接中断，无法获取点评状态。请刷新页面重试。"));
+          finalizeOnce(() => onError("连接中断，无法获取分析状态。请刷新页面重试。"));
         });
     }
   };
@@ -1214,18 +1202,13 @@ export async function listMarketListings(filters?: {
   keyword?: string;
   tag?: string;
   include_all?: boolean;
-}, adminToken?: string): Promise<MarketListing[]> {
-  const headers: Record<string, string> = {};
-  if (adminToken) {
-    headers["X-Admin-Token"] = adminToken;
-  }
+}): Promise<MarketListing[]> {
   return requestJson<MarketListing[]>(
     withQuery("/market/listings", {
       keyword: filters?.keyword,
       tag: filters?.tag,
       include_all: filters?.include_all ? "true" : undefined,
     }),
-    { headers }
   );
 }
 
@@ -1235,24 +1218,20 @@ export async function getMarketListing(listingId: string): Promise<MarketListing
 
 export async function createMarketListing(
   payload: CreateListingPayload,
-  adminToken: string
 ): Promise<{ listing_id: string }> {
   return requestJson<{ listing_id: string }>("/market/listings", {
     method: "POST",
     body: JSON.stringify(payload),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function updateMarketListing(
   listingId: string,
   payload: UpdateListingPayload,
-  adminToken: string
 ): Promise<MarketListing> {
   return requestJson<MarketListing>(`/market/listings/${listingId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
@@ -1359,29 +1338,22 @@ export type RefreshResult = {
 
 // Source management
 
-export async function listGitHubSources(adminToken: string): Promise<SkillSource[]> {
-  return requestJson<SkillSource[]>("/market/github-sources", {
-    headers: { "X-Admin-Token": adminToken },
-  });
+export async function listGitHubSources(): Promise<SkillSource[]> {
+  return requestJson<SkillSource[]>("/market/github-sources");
 }
 
 export async function listGitHubSkills(
   sourceId: string,
-  adminToken: string
 ): Promise<SkillEntry[]> {
-  return requestJson<SkillEntry[]>(`/market/github-sources/${sourceId}/skills`, {
-    headers: { "X-Admin-Token": adminToken },
-  });
+  return requestJson<SkillEntry[]>(`/market/github-sources/${sourceId}/skills`);
 }
 
 export async function previewGitHubSkill(
   sourceId: string,
   skillPath: string,
-  adminToken: string
 ): Promise<PreviewResponse> {
   return requestJson<PreviewResponse>(
     withQuery(`/market/github-sources/${sourceId}/preview`, { skill_path: skillPath }),
-    { headers: { "X-Admin-Token": adminToken } }
   );
 }
 
@@ -1389,30 +1361,25 @@ export async function previewGitHubSkill(
 
 export async function importFromGitHub(
   payload: ImportFromGitHubPayload,
-  adminToken: string
 ): Promise<ImportResult> {
   return requestJson<ImportResult>("/market/import-from-github", {
     method: "POST",
     body: JSON.stringify(payload),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function refreshListing(
   listingId: string,
-  adminToken: string,
   options?: { runtime_mode?: "default" | "deep_agent" }
 ): Promise<RefreshResult> {
   return requestJson<RefreshResult>(`/market/listings/${listingId}/refresh`, {
     method: "POST",
     body: JSON.stringify(options ?? {}),
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
 export async function publishListing(
   listingId: string,
-  adminToken: string,
   payload?: { version_id?: string }
 ): Promise<{ listing_id: string; version_id: string; status: "published" }> {
   return requestJson<{ listing_id: string; version_id: string; status: "published" }>(
@@ -1420,46 +1387,39 @@ export async function publishListing(
     {
       method: "POST",
       body: JSON.stringify(payload ?? {}),
-      headers: { "X-Admin-Token": adminToken },
     }
   );
 }
 
 export async function unpublishListing(
   listingId: string,
-  adminToken: string
 ): Promise<{ listing_id: string; status: "draft" }> {
   return requestJson<{ listing_id: string; status: "draft" }>(
     `/market/listings/${listingId}/unpublish`,
     {
       method: "POST",
       body: JSON.stringify({}),
-      headers: { "X-Admin-Token": adminToken },
     }
   );
 }
 
 export async function revalidateListing(
   listingId: string,
-  adminToken: string
 ): Promise<{ runtime_status: string; runtime_error_text?: string }> {
   return requestJson<{ runtime_status: string; runtime_error_text?: string }>(
     `/market/listings/${listingId}/revalidate`,
     {
       method: "POST",
       body: JSON.stringify({}),
-      headers: { "X-Admin-Token": adminToken },
     }
   );
 }
 
 export async function getListingCompatibilityReport(
   listingId: string,
-  adminToken: string
 ): Promise<{ version_id: string; compatibility_status: string; report: Record<string, unknown> }> {
   return requestJson<{ version_id: string; compatibility_status: string; report: Record<string, unknown> }>(
     `/market/listings/${listingId}/compatibility-report`,
-    { headers: { "X-Admin-Token": adminToken } }
   );
 }
 
@@ -1512,7 +1472,6 @@ export function parseImportUrl(url: string, sources: SkillSource[]): ParsedImpor
 
 export async function importRepoShortcutFromUrl(
   url: string,
-  adminToken: string,
   sources?: SkillSource[]
 ): Promise<ImportResult> {
   const parsed = parseImportUrl(url, sources ?? []);
@@ -1525,7 +1484,6 @@ export async function importRepoShortcutFromUrl(
   }
   return importFromGitHub(
     { source_id: parsed.source_id, skill_path: parsed.skill_path, auto_publish: false },
-    adminToken
   );
 }
 
@@ -1619,45 +1577,37 @@ export type NanobotStatus = {
   started_at: string | null;
 };
 
-export async function getNanobotConfig(adminToken: string): Promise<NanobotConfig> {
-  return requestJson<NanobotConfig>("/nanobot/config", {
-    headers: { "X-Admin-Token": adminToken },
-  });
+export async function getNanobotConfig(): Promise<NanobotConfig> {
+  return requestJson<NanobotConfig>("/nanobot/config");
 }
 
-export async function getNanobotStatus(adminToken: string): Promise<NanobotStatus> {
-  return requestJson<NanobotStatus>("/nanobot/status", {
-    headers: { "X-Admin-Token": adminToken },
-  });
+export async function getNanobotStatus(): Promise<NanobotStatus> {
+  return requestJson<NanobotStatus>("/nanobot/status");
 }
 
-export async function updateNanobotEnv(adminToken: string, key: string, value: string) {
+export async function updateNanobotEnv(key: string, value: string) {
   return requestJson("/nanobot/config/env", {
     method: "PUT",
-    headers: { "X-Admin-Token": adminToken },
     body: JSON.stringify({ key, value }),
   });
 }
 
-export async function updateNanobotAgent(adminToken: string, content: string) {
+export async function updateNanobotAgent(content: string) {
   return requestJson("/nanobot/config/agent", {
     method: "PUT",
-    headers: { "X-Admin-Token": adminToken },
     body: JSON.stringify({ content }),
   });
 }
 
-export async function restartNanobot(adminToken: string) {
+export async function restartNanobot() {
   return requestJson("/nanobot/restart", {
     method: "POST",
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
-export async function reloadNanobotConfig(adminToken: string) {
+export async function reloadNanobotConfig() {
   return requestJson("/nanobot/config/reload", {
     method: "POST",
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 
@@ -2354,4 +2304,135 @@ export async function fetchBenchmark(
   skillId: string
 ): Promise<EvalBenchmark> {
   return requestJson<EvalBenchmark>(`/skills/${skillId}/evals/benchmark`);
+}
+
+// ── User Management (admin) ────────────────────────────────────
+
+export type UserItem = {
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+  role: string;
+  department: string | null;
+  is_active: boolean;
+  created_at: string | null;
+};
+
+export type UserListResponse = {
+  items: UserItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type CreateUserPayload = {
+  username: string;
+  password: string;
+  role?: string;
+  display_name?: string;
+  email?: string;
+  department?: string;
+};
+
+export type UpdateUserPayload = {
+  role?: string;
+  display_name?: string;
+  email?: string;
+  department?: string;
+  is_active?: boolean;
+};
+
+export async function listUsers(query?: {
+  q?: string;
+  role?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<UserListResponse> {
+  return requestJson<UserListResponse>(
+    withQuery("/users", {
+      q: query?.q,
+      role: query?.role,
+      page: query?.page,
+      page_size: query?.page_size,
+    })
+  );
+}
+
+export async function createUser(payload: CreateUserPayload): Promise<UserItem> {
+  return requestJson<UserItem>("/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateUser(userId: string, payload: UpdateUserPayload): Promise<UserItem> {
+  return requestJson<UserItem>(`/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetUserPassword(userId: string, newPassword: string): Promise<{ user_id: string; password_reset: boolean }> {
+  return requestJson<{ user_id: string; password_reset: boolean }>(`/users/${userId}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+}
+
+// ── Personal Profile ──────────────────────────────────────────
+
+export type MeProfile = {
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+  role: string;
+  department: string | null;
+  created_at: string;
+};
+
+export async function getMe(): Promise<MeProfile> {
+  return requestJson<MeProfile>("/auth/me");
+}
+
+export async function updateMe(payload: { display_name?: string; email?: string }): Promise<{
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+}> {
+  return requestJson("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function changePassword(oldPassword: string, newPassword: string): Promise<{ message: string }> {
+  return requestJson<{ message: string }>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+  });
+}
+
+// ── Visibility (share/unshare) ───────────────────────────────────
+
+export async function setReviewVisibility(
+  runId: string,
+  visibility: string,
+): Promise<{ run_id: string; visibility_scope: string }> {
+  return requestJson(`/reviews/${runId}/visibility`, {
+    method: "PATCH",
+    body: JSON.stringify({ visibility_scope: visibility }),
+  });
+}
+
+export async function setSkillVisibility(
+  skillId: string,
+  visibility: string,
+): Promise<{ skill_id: string; visibility_scope: string }> {
+  return requestJson(`/skills/${skillId}/visibility`, {
+    method: "PATCH",
+    body: JSON.stringify({ visibility_scope: visibility }),
+  });
 }

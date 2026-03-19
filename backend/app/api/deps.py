@@ -5,19 +5,19 @@ from collections.abc import Generator
 from typing import Optional
 
 import psycopg
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
 from app.core.config import get_settings
 from app.core.database import get_pool
+from app.schemas.auth import CurrentUser
 
 
 def require_admin(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ) -> str:
-    """Validate admin token from request header.
+    """DEPRECATED: Use require_role("admin") instead.
 
-    Returns "admin" role string on success.
-    Raises 403 if token is missing/invalid or ADMIN_TOKEN is not configured.
+    Kept temporarily for backward compatibility during PR2 migration.
     """
     expected = get_settings().admin_token
     if not expected:
@@ -27,52 +27,6 @@ def require_admin(
     if not secrets.compare_digest(x_admin_token, expected):
         raise HTTPException(403, "invalid admin token")
     return "admin"
-
-
-def _parse_token_map(raw: str) -> dict[str, str]:
-    """Parse 'user1:token1,user2:token2' into {token: user_id} mapping."""
-    result: dict[str, str] = {}
-    for pair in raw.split(","):
-        pair = pair.strip()
-        if ":" not in pair:
-            continue
-        uid, tok = pair.split(":", 1)
-        uid, tok = uid.strip(), tok.strip()
-        if uid and tok:
-            result[tok] = uid
-    return result
-
-
-def get_user_id(
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
-) -> str:
-    """Extract authenticated user identity.
-
-    Auth priority:
-    1. Authorization: Bearer <token> — validated against AUTH_USER_TOKENS
-    2. AUTH_DEBUG_MODE=true — trust X-User-Id header (local dev only)
-    3. Otherwise — 401 Unauthorized
-    """
-    settings = get_settings()
-
-    # 1. Bearer token auth
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-        if token:
-            token_map = _parse_token_map(settings.auth_user_tokens)
-            uid = token_map.get(token)
-            if uid:
-                return uid
-            # Token provided but invalid
-            raise HTTPException(401, "invalid or expired token")
-
-    # 2. DEBUG mode: trust X-User-Id header (local dev)
-    if settings.auth_debug_mode:
-        return (x_user_id or "").strip() or "default"
-
-    # 3. No auth → 401
-    raise HTTPException(401, "authentication required")
 
 
 def get_db() -> Generator[psycopg.Connection, None, None]:
@@ -86,3 +40,196 @@ def get_db() -> Generator[psycopg.Connection, None, None]:
         except Exception:
             conn.rollback()
             raise
+
+
+def _parse_token_map(raw: str) -> dict[str, str]:
+    """Parse 'user1:token1,user2:token2' into {token: user_id} mapping.
+
+    DEPRECATED: Legacy fallback for AUTH_USER_TOKENS config.
+    Will be removed after migration to user_api_tokens table.
+    """
+    result: dict[str, str] = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if ":" not in pair:
+            continue
+        uid, tok = pair.split(":", 1)
+        uid, tok = uid.strip(), tok.strip()
+        if uid and tok:
+            result[tok] = uid
+    return result
+
+
+def get_current_user(
+    authorization: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    conn=Depends(get_db),
+) -> CurrentUser:
+    """Resolve authenticated user identity via 4-chain fallback.
+
+    Auth priority:
+    1. JWT Token (Authorization: Bearer <jwt>)
+    2. API Key (Authorization: Bearer <api_key> → hash lookup in user_api_tokens)
+    3. Legacy static tokens (AUTH_USER_TOKENS config, deprecated)
+    4. AUTH_DEBUG_MODE=true → trust X-User-Id header (local dev only)
+    5. Otherwise → 401 Unauthorized
+    """
+    from app.services.auth_service import (
+        decode_jwt,
+        get_user_by_id,
+        lookup_api_key,
+    )
+
+    settings = get_settings()
+
+    # Extract bearer token
+    token: Optional[str] = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip() or None
+
+    if token:
+        # 1. Try JWT decode
+        payload = decode_jwt(token)
+        if payload and payload.get("sub"):
+            user = get_user_by_id(conn, payload["sub"])
+            if user and user["is_active"]:
+                return CurrentUser(
+                    user_id=user["user_id"],
+                    role=user["role"],
+                    display_name=user.get("display_name") or user["username"],
+                    auth_method="jwt",
+                )
+            raise HTTPException(401, "user not found or inactive")
+
+        # 2. Try API Key (JWT decode failed → maybe it's an API key)
+        api_key_user_id = lookup_api_key(conn, token)
+        if api_key_user_id:
+            user = get_user_by_id(conn, api_key_user_id)
+            if user and user["is_active"]:
+                return CurrentUser(
+                    user_id=user["user_id"],
+                    role=user["role"],
+                    display_name=user.get("display_name") or user["username"],
+                    auth_method="api_key",
+                )
+            raise HTTPException(401, "user not found or inactive")
+
+        # 3. Legacy static token fallback (deprecated, for transition)
+        if settings.auth_user_tokens:
+            token_map = _parse_token_map(settings.auth_user_tokens)
+            uid = token_map.get(token)
+            if uid:
+                # Legacy user may not exist in users table → synthetic CurrentUser
+                user = get_user_by_id(conn, uid)
+                if user:
+                    if not user["is_active"]:
+                        raise HTTPException(401, "account is disabled")
+                    return CurrentUser(
+                        user_id=user["user_id"],
+                        role=user["role"],
+                        display_name=user.get("display_name") or user["username"],
+                        auth_method="api_key",
+                    )
+                # User not in DB by user_id → auto-provision with uid as user_id.
+                # Use uid as username, but if it conflicts (e.g. seeded admin already
+                # has username="admin"), append suffix to avoid unique constraint violation.
+                from app.services.auth_service import (
+                    create_user as _create_user,
+                    get_user_by_username as _get_by_name,
+                )
+                import secrets as _secrets
+                username = uid
+                if _get_by_name(conn, uid):
+                    username = f"{uid}_legacy_{_secrets.token_hex(4)}"
+                _create_user(
+                    conn,
+                    user_id=uid,
+                    username=username,
+                    password=_secrets.token_urlsafe(16),
+                    role="member",  # legacy tokens get member, not admin
+                    display_name=uid,
+                )
+                return CurrentUser(
+                    user_id=uid,
+                    role="member",
+                    display_name=uid,
+                    auth_method="api_key",
+                )
+
+        # Token provided but none of the chains matched
+        raise HTTPException(401, "invalid or expired token")
+
+    # 4. Debug mode: trust X-User-Id header (local dev only)
+    if settings.auth_debug_mode:
+        uid = (x_user_id or "").strip() or "default"
+        user = get_user_by_id(conn, uid)
+        if user:
+            return CurrentUser(
+                user_id=user["user_id"],
+                role=user["role"],
+                display_name=user.get("display_name") or user["username"],
+                auth_method="debug",
+            )
+        # User not in DB → return synthetic CurrentUser without persisting.
+        # Debug mode is for local dev only; creating permanent admin rows
+        # from arbitrary headers would be a security regression.
+        # Endpoints requiring FK (e.g. POST /auth/api-tokens) should check
+        # user existence independently.
+        return CurrentUser(
+            user_id=uid,
+            role="admin",
+            display_name=uid,
+            auth_method="debug",
+        )
+
+    # 5. No auth → 401
+    raise HTTPException(401, "authentication required")
+
+
+# ── Role-based access control (PR2) ────────────────────────────────
+
+ROLE_HIERARCHY = {"viewer": 0, "member": 1, "admin": 2}
+
+
+def require_role(min_role: str):
+    """Factory: returns a FastAPI dependency that enforces minimum role.
+
+    Usage: `current_user: CurrentUser = Depends(require_role("member"))`
+    Returns CurrentUser on success, raises 403 if role insufficient.
+    """
+    if min_role not in ROLE_HIERARCHY:
+        raise ValueError(f"unknown role: {min_role}")
+
+    def _checker(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        caller_level = ROLE_HIERARCHY.get(current_user.role, -1)
+        required_level = ROLE_HIERARCHY[min_role]
+        if caller_level < required_level:
+            raise HTTPException(403, f"requires {min_role} role")
+        return current_user
+
+    return _checker
+
+
+def get_is_admin(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> bool:
+    """Dependency: True if current user is admin.
+
+    Useful for service layers that accept `is_admin: bool` parameter.
+    """
+    return current_user.role == "admin"
+
+
+def get_user_id(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> str:
+    """Thin wrapper for backward compatibility. Returns user_id string.
+
+    WARNING: This does NOT enforce role checks. A viewer JWT passes through
+    just like a member/admin. Role enforcement is added per-endpoint in PR2
+    via require_role("member") / require_role("admin").
+
+    All 50+ existing call sites (Depends(get_user_id)) continue to work
+    unchanged. They now benefit from the full 4-chain auth via get_current_user.
+    """
+    return current_user.user_id

@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getAuthToken, getUserId } from "@/lib/api";
+import { userHeaders } from "@/lib/api";
 import type { ModelConfig } from "./types";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -40,11 +40,8 @@ export default function ModelConfigPanel({
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
+      ...userHeaders(),
     };
-    const token = getAuthToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const uid = getUserId();
-    if (uid) headers["X-User-Id"] = uid;
 
     fetch(`${API_BASE}/skill-editor/models`, { headers })
       .then((res) => res.json())

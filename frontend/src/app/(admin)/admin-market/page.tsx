@@ -46,15 +46,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-const ADMIN_TOKEN_KEY = "admin_token";
-
-function getAdminToken(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem(ADMIN_TOKEN_KEY) ?? "";
-  }
-  return "";
-}
-
 const TRUST_BADGE_CLASSES: Record<string, string> = {
   official: "bg-green-100 text-green-700",
   community: "bg-blue-100 text-blue-700",
@@ -73,8 +64,6 @@ export default function AdminMarketPage(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [tokenInput, setTokenInput] = useState(getAdminToken);
-  const [tokenSaved, setTokenSaved] = useState(!!getAdminToken().trim());
 
   // Create form state
   const [formSkillId, setFormSkillId] = useState("");
@@ -91,21 +80,6 @@ export default function AdminMarketPage(): JSX.Element {
     setFormTags("");
   }
 
-  function saveToken(): void {
-    const token = tokenInput.trim();
-    if (!token) {
-      toast.error("请输入有效的管理员 Token");
-      return;
-    }
-    if (typeof window !== "undefined") {
-      localStorage.setItem(ADMIN_TOKEN_KEY, token);
-    }
-    setTokenInput(token);
-    setTokenSaved(true);
-    toast.success("Token 已保存");
-    void loadListings();
-  }
-
   useEffect(() => {
     void loadListings();
     void loadSkills();
@@ -114,12 +88,7 @@ export default function AdminMarketPage(): JSX.Element {
   async function loadListings(): Promise<void> {
     setLoading(true);
     try {
-      const token = getAdminToken();
-      if (!token) {
-        setListings([]);
-        return;
-      }
-      const result = await listMarketListings({ include_all: true }, token);
+      const result = await listMarketListings({ include_all: true });
       setListings(result);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载 listings 失败");
@@ -145,7 +114,6 @@ export default function AdminMarketPage(): JSX.Element {
     }
     setCreating(true);
     try {
-      const token = getAdminToken();
       const payload: CreateListingPayload = {
         skill_id: formSkillId,
         display_name: formDisplayName || undefined,
@@ -155,7 +123,7 @@ export default function AdminMarketPage(): JSX.Element {
           ? formTags.split(",").map((t) => t.trim()).filter(Boolean)
           : [],
       };
-      await createMarketListing(payload, token);
+      await createMarketListing(payload);
       toast.success("Listing 已创建");
       setModalOpen(false);
       resetForm();
@@ -172,8 +140,7 @@ export default function AdminMarketPage(): JSX.Element {
     newStatus: "published" | "archived"
   ): Promise<void> {
     try {
-      const token = getAdminToken();
-      await updateMarketListing(listingId, { status: newStatus }, token);
+      await updateMarketListing(listingId, { status: newStatus });
       toast.success(`状态已更新为 ${newStatus}`);
       await loadListings();
     } catch (error) {
@@ -184,8 +151,7 @@ export default function AdminMarketPage(): JSX.Element {
   // GitHub listing governance
   async function handleGitHubPublish(listingId: string, versionId?: string): Promise<void> {
     try {
-      const token = getAdminToken();
-      await publishListing(listingId, token, versionId ? { version_id: versionId } : undefined);
+      await publishListing(listingId, versionId ? { version_id: versionId } : undefined);
       toast.success("已发布到市场");
       await loadListings();
     } catch (error) {
@@ -195,8 +161,7 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function handleGitHubUnpublish(listingId: string): Promise<void> {
     try {
-      const token = getAdminToken();
-      await unpublishListing(listingId, token);
+      await unpublishListing(listingId);
       toast.success("已取消发布（下线）");
       await loadListings();
     } catch (error) {
@@ -214,8 +179,7 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function handleRefresh(listingId: string): Promise<void> {
     try {
-      const token = getAdminToken();
-      const result = await refreshListing(listingId, token);
+      const result = await refreshListing(listingId);
       showRefreshMessage(result);
       await loadListings();
     } catch (error) {
@@ -225,8 +189,7 @@ export default function AdminMarketPage(): JSX.Element {
         );
         if (confirmed) {
           try {
-            const token = getAdminToken();
-            const result = await refreshListing(listingId, token, {
+            const result = await refreshListing(listingId, {
               runtime_mode: "deep_agent",
             });
             showRefreshMessage(result);
@@ -243,8 +206,7 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function handleRevalidate(listingId: string): Promise<void> {
     try {
-      const token = getAdminToken();
-      const result = await revalidateListing(listingId, token);
+      const result = await revalidateListing(listingId);
       if (result.runtime_status === "ready") {
         toast.success("Runtime 校验通过");
       } else {
@@ -262,30 +224,9 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
       <Main>
-        {!tokenSaved && (
-          <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-md">
-            <div className="flex gap-2 items-center">
-              <span className="text-sm">请输入管理员 Token：</span>
-              <Input
-                type="password"
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") saveToken(); }}
-                className="w-64"
-                placeholder="ADMIN_TOKEN"
-              />
-              <Button onClick={saveToken}>保存</Button>
-            </div>
-          </div>
-        )}
         <div className="flex gap-2 items-center mb-4">
           <h2 className="text-xl font-semibold m-0">Listing 管理</h2>
           <Button onClick={() => setModalOpen(true)}>创建 Listing</Button>
-          {tokenSaved && (
-            <Button size="sm" variant="outline" onClick={() => setTokenSaved(false)}>
-              修改 Token
-            </Button>
-          )}
         </div>
 
         {loading ? (

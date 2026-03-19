@@ -188,13 +188,13 @@ class TestServiceErrorMapping(unittest.TestCase):
 
     def test_general_skill_wrong_endpoint(self):
         from app.mcp.tools import _map_service_error
-        err = _map_service_error(ValueError("General skills 应通过 POST /api/v1/general-tasks 执行"))
+        err = _map_service_error(ValueError("通用技能应通过 POST /api/v1/general-tasks 执行，不支持 POST /reviews"))
         self.assertEqual(err.error_code, "GENERAL_SKILL_WRONG_ENDPOINT")
 
     def test_execution_profile_conflict_real_message(self):
         """Real message from review_service has prefix before the mapped substring."""
         from app.mcp.tools import _map_service_error
-        err = _map_service_error(ValueError("所有生效 skill 的 execution_profile 必须一致"))
+        err = _map_service_error(ValueError("所有生效技能的 execution_profile 必须一致"))
         self.assertEqual(err.error_code, "EXECUTION_PROFILE_CONFLICT")
 
 
@@ -216,7 +216,7 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
 
         mock_resolve.return_value = McpIdentity(
             binding_id="b1", im_platform="feishu", im_user_id="u1",
-            platform_user_id="p1", role="reviewer", display_name="Test",
+            platform_user_id="p1", role="member", display_name="Test",
             im_subject="feishu:u1",
         )
         mock_conn.return_value = MagicMock()

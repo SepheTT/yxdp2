@@ -765,10 +765,10 @@ def _build_patient_summary(patient_facts: dict[str, Any]) -> dict[str, Any]:
 
 def _review_type_label(review_type: str) -> str:
     labels = {
-        "stroke_medication_review": "脑卒中用药点评",
-        "pneumonia_medication_review": "肺炎用药点评",
-        "ppi_medication_review": "PPI 用药点评",
-        "antibiotic_medication_review": "抗菌药用药点评",
+        "stroke_medication_review": "脑卒中用药分析",
+        "pneumonia_medication_review": "肺炎用药分析",
+        "ppi_medication_review": "PPI 用药分析",
+        "antibiotic_medication_review": "抗菌药用药分析",
     }
     return labels.get(review_type, review_type)
 

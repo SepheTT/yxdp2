@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_user_id
 
 from app.core.config import get_settings
+from app.services.visibility_policy import visibility_where_for_files
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.chat_tools import CHAT_TOOLS, TOOL_EXECUTORS
@@ -185,8 +186,9 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
     return {r["file_id"]: r for r in rows}
 
 
-def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
+def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin: bool = False) -> dict:
     """Fetch library files with visibility check. Returns {file_id: row}."""
+    vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="f")
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
@@ -199,13 +201,8 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
             FROM files f
             WHERE f.file_id IN ({placeholders})
               AND f.lifecycle_status = 'active'
-              AND (
-                  f.visibility_scope = 'system'
-                  OR (f.visibility_scope = 'user' AND f.owner_user_id = 'default')
-                  OR (f.visibility_scope = 'user' AND f.owner_user_id = %s
-                      AND f.owner_user_id != 'legacy_default')
-              )""",
-        tuple(file_ids) + (user_id,),
+              AND {vis_sql}""",
+        tuple(file_ids) + tuple(vis_params),
     )
     return {r["file_id"]: r for r in rows}
 
@@ -228,6 +225,7 @@ def _load_referenced_file_contents(
     conn, file_ids: List[str], user_id: str = "default",
     *, files_remaining: int = _CHAT_MAX_ATTACHMENTS,
     chars_used: int = 0,
+    is_admin: bool = False,
 ) -> list:
     """Load library file contents with visibility check.
 
@@ -239,7 +237,7 @@ def _load_referenced_file_contents(
     if not file_ids:
         return []
     file_ids = file_ids[:files_remaining]
-    file_map = _fetch_referenced_rows(conn, file_ids, user_id)
+    file_map = _fetch_referenced_rows(conn, file_ids, user_id, is_admin=is_admin)
     return _materialize_snapshots(
         file_ids, file_map, origin="reference", chars_used=chars_used,
     )
@@ -485,6 +483,17 @@ def api_clear_messages(session_id: str, after_seq: Optional[int] = None, user_id
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
     settings = get_settings()
 
+    # Resolve user role early (needed for file visibility + tool gate)
+    _user_role = "member"
+    try:
+        from app.services.auth_service import get_user_by_id as _gubi
+        with get_conn() as _role_conn:
+            _u = _gubi(_role_conn, user_id)
+            if _u:
+                _user_role = _u.get("role", "member")
+    except Exception:
+        pass
+
     # Dedup: if a file_id appears in both fields, treat as new upload (file_ids wins)
     upload_ids = req.file_ids or []
     ref_ids = [fid for fid in (req.referenced_file_ids or []) if fid not in set(upload_ids)]
@@ -503,6 +512,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 ref_snapshots = _load_referenced_file_contents(
                     conn, ref_ids, user_id=user_id,
                     files_remaining=files_remaining, chars_used=chars_used,
+                    is_admin=(_user_role == "admin"),
                 )
 
     # Split referenced files: searchable → retrieval path, non-searchable → fast path
@@ -610,7 +620,8 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
     # Tool-level timeout (slightly wider than httpx internal timeout)
     tool_timeout = settings.llm_timeout_seconds + 10
-    tool_context: dict = {"user_id": user_id}
+    # _user_role already resolved at function entry
+    tool_context: dict = {"user_id": user_id, "role": _user_role}
     if referenced_doc_ids:
         tool_context["referenced_doc_ids"] = referenced_doc_ids
     # Pass uploaded file IDs so run_skill can stage them in the sandbox
@@ -716,10 +727,15 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
                 # Execute tools with context, timeout, and bounded thread pool.
                 loop = asyncio.get_running_loop()
+                from app.llm.chat_tools import check_chat_tool_access
                 for tc in tool_calls_collected:
                     tool_call_total_count += 1
-                    executor = TOOL_EXECUTORS.get(tc["name"])
-                    if executor is None:
+                    # PR2-RBAC: check role gate before executing tool
+                    gate_error = check_chat_tool_access(tc["name"], tool_context.get("role", "admin"))
+                    if gate_error:
+                        result = json.dumps({"error": gate_error}, ensure_ascii=False)
+                        logger.info("Chat tool %s blocked for role %s", tc["name"], tool_context.get("role"))
+                    elif (executor := TOOL_EXECUTORS.get(tc["name"])) is None:
                         result = json.dumps({"error": f"未知工具: {tc['name']}"}, ensure_ascii=False)
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:

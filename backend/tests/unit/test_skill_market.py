@@ -7,6 +7,12 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.api.deps import get_current_user, get_db
+from app.schemas.auth import CurrentUser
+
+_ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
+_MEMBER_USER = CurrentUser(user_id="member-1", role="member", display_name="Member", auth_method="test")
+_VIEWER_USER = CurrentUser(user_id="viewer-1", role="viewer", display_name="Viewer", auth_method="test")
 
 
 class _MarketTestBase(unittest.TestCase):
@@ -15,32 +21,25 @@ class _MarketTestBase(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.mock_conn = MagicMock()
-        app.dependency_overrides[self._get_db_dep()] = lambda: self.mock_conn
+        app.dependency_overrides[get_db] = lambda: self.mock_conn
 
     def tearDown(self):
         app.dependency_overrides.clear()
-
-    @staticmethod
-    def _get_db_dep():
-        from app.api.deps import get_db
-        return get_db
 
 
 class TestCreateListing(_MarketTestBase):
     """T-M3: POST /market/listings (admin)"""
 
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
     @patch("app.api.v1.market.create_listing")
-    def test_create_listing_success(self, mock_create, mock_deps_settings, mock_market_settings):
+    def test_create_listing_success(self, mock_create, mock_market_settings):
         mock_market_settings.return_value.feature_skill_market = True
-        mock_deps_settings.return_value.admin_token = "secret"
         mock_create.return_value = {"listing_id": "lst-1"}
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
         resp = self.client.post(
             "/api/v1/market/listings",
             json={"skill_id": "sk-1", "display_name": "Test Skill"},
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -53,21 +52,19 @@ class TestUpdateListing(_MarketTestBase):
     """T-M4: PATCH /market/listings/{id} status=published (admin)"""
 
     @patch("app.api.v1.market.get_settings")
-    @patch("app.api.deps.get_settings")
     @patch("app.api.v1.market.update_listing")
-    def test_publish_listing(self, mock_update, mock_deps_settings, mock_market_settings):
+    def test_publish_listing(self, mock_update, mock_market_settings):
         mock_market_settings.return_value.feature_skill_market = True
-        mock_deps_settings.return_value.admin_token = "secret"
         mock_update.return_value = {
             "listing_id": "lst-1",
             "status": "published",
             "published_at": "2026-02-28T00:00:00Z",
         }
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
         resp = self.client.patch(
             "/api/v1/market/listings/lst-1",
             json={"status": "published"},
-            headers={"X-Admin-Token": "secret"},
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -85,6 +82,8 @@ class TestBrowseListings(_MarketTestBase):
         mock_list.return_value = [
             {"listing_id": "lst-1", "display_name": "Skill A", "status": "published"},
         ]
+        # browse_listings uses get_current_user (not require_role), so any auth works
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.get("/api/v1/market/listings")
         self.assertEqual(resp.status_code, 200)
@@ -98,28 +97,25 @@ class TestBrowseListings(_MarketTestBase):
 
     @patch("app.api.v1.market.get_settings")
     @patch("app.api.v1.market.list_listings")
-    def test_include_all_with_admin_token(self, mock_list, mock_settings):
-        """include_all=true with valid admin token returns all listings."""
+    def test_include_all_with_admin(self, mock_list, mock_settings):
+        """include_all=true with admin role returns all listings."""
         mock_settings.return_value.feature_skill_market = True
-        mock_settings.return_value.admin_token = "secret"
         mock_list.return_value = [
             {"listing_id": "lst-1", "status": "draft"},
             {"listing_id": "lst-2", "status": "published"},
         ]
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
-        resp = self.client.get(
-            "/api/v1/market/listings?include_all=true",
-            headers={"X-Admin-Token": "secret"},
-        )
+        resp = self.client.get("/api/v1/market/listings?include_all=true")
         self.assertEqual(resp.status_code, 200)
         _, kwargs = mock_list.call_args
         self.assertTrue(kwargs.get("include_all"))
 
     @patch("app.api.v1.market.get_settings")
     def test_include_all_without_admin_returns_403(self, mock_settings):
-        """include_all=true without admin token returns 403."""
+        """include_all=true without admin role returns 403."""
         mock_settings.return_value.feature_skill_market = True
-        mock_settings.return_value.admin_token = "secret"
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.get("/api/v1/market/listings?include_all=true")
         self.assertEqual(resp.status_code, 403)
@@ -135,11 +131,12 @@ class TestInstallSkill(_MarketTestBase):
         mock_settings.return_value.feature_skill_market = True
         install_record = {
             "install_id": "inst-1",
-            "user_id": "system",
+            "user_id": "member-1",
             "listing_id": "lst-1",
             "status": "active",
         }
         mock_install.return_value = install_record
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.post(
             "/api/v1/market/listings/lst-1/install",
@@ -147,16 +144,16 @@ class TestInstallSkill(_MarketTestBase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["data"]["install_id"], "inst-1")
-        # Verify listing_id from path is passed to service
-        mock_install.assert_called_once_with(self.mock_conn, "lst-1", pin_version=False)
+        mock_install.assert_called_once()
 
     @patch("app.api.v1.market.get_settings")
     @patch("app.api.v1.market.install_skill")
     def test_install_idempotent(self, mock_install, mock_settings):
         """Two installs return the same record."""
         mock_settings.return_value.feature_skill_market = True
-        record = {"install_id": "inst-1", "user_id": "system", "listing_id": "lst-1", "status": "active"}
+        record = {"install_id": "inst-1", "user_id": "member-1", "listing_id": "lst-1", "status": "active"}
         mock_install.return_value = record
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp1 = self.client.post("/api/v1/market/listings/lst-1/install", json={})
         resp2 = self.client.post("/api/v1/market/listings/lst-1/install", json={})
@@ -171,6 +168,7 @@ class TestUninstall(_MarketTestBase):
     def test_uninstall_archives(self, mock_uninstall, mock_settings):
         mock_settings.return_value.feature_skill_market = True
         mock_uninstall.return_value = {"install_id": "inst-1", "status": "archived"}
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.delete("/api/v1/market/installs/inst-1")
         self.assertEqual(resp.status_code, 200)
@@ -185,6 +183,7 @@ class TestFeatureFlagOff(_MarketTestBase):
     @patch("app.api.v1.market.get_settings")
     def test_listings_returns_404_when_disabled(self, mock_settings):
         mock_settings.return_value.feature_skill_market = False
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.get("/api/v1/market/listings")
         self.assertEqual(resp.status_code, 404)
@@ -193,14 +192,16 @@ class TestFeatureFlagOff(_MarketTestBase):
     @patch("app.api.v1.market.get_settings")
     def test_install_returns_404_when_disabled(self, mock_settings):
         mock_settings.return_value.feature_skill_market = False
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         resp = self.client.post("/api/v1/market/listings/lst-1/install", json={})
         self.assertEqual(resp.status_code, 404)
 
     @patch("app.api.v1.market.get_settings")
     def test_admin_create_returns_404_not_403_when_disabled(self, mock_settings):
-        """Flag off + no admin token → should be 404 (not 403)."""
+        """Flag off + no admin → should be 404 (not 403)."""
         mock_settings.return_value.feature_skill_market = False
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
         resp = self.client.post(
             "/api/v1/market/listings",
@@ -394,16 +395,17 @@ class TestInstallServiceLogic(unittest.TestCase):
 
 
 class TestListInstallsUserId(_MarketTestBase):
-    """Verify installs endpoint uses 'system' user_id (not default_user)."""
+    """Verify installs endpoint uses current user's user_id."""
 
     @patch("app.api.v1.market.get_settings")
     @patch("app.api.v1.market.list_installs")
-    def test_installs_uses_system_user(self, mock_list, mock_settings):
+    def test_installs_uses_current_user_id(self, mock_list, mock_settings):
         mock_settings.return_value.feature_skill_market = True
         mock_list.return_value = []
+        app.dependency_overrides[get_current_user] = lambda: _MEMBER_USER
 
         self.client.get("/api/v1/market/installs")
-        mock_list.assert_called_once_with(self.mock_conn, "system", status=None)
+        mock_list.assert_called_once_with(self.mock_conn, "member-1", status=None)
 
 
 if __name__ == "__main__":

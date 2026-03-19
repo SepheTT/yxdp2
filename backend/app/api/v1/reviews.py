@@ -7,9 +7,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.deps import get_db, get_user_id, require_admin
+from pydantic import BaseModel
+
+from app.api.deps import get_db, get_current_user, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import fetch_one, loads_json, utc_now_iso
+from app.core.database import execute, fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
 from app.schemas.batch import BatchReviewRequest
 from app.schemas.common import ok
@@ -39,7 +42,7 @@ def _rt_set(runtime_options, key: str, value) -> None:
     setattr(runtime_options, key, value)
 
 
-def _authorize_debug_override(runtime_options, request: Request, debug_token: Optional[str]) -> None:
+def _authorize_debug_override(runtime_options, request: Request, debug_token: Optional[str], *, authenticated_user_id: str = "") -> None:
     reason = str(_rt_get(runtime_options, "debug_override_reason") or "").strip()
     _rt_set(runtime_options, "debug_override_reason", reason or None)
     _rt_set(runtime_options, "debug_override_authorized", False)
@@ -58,7 +61,8 @@ def _authorize_debug_override(runtime_options, request: Request, debug_token: Op
 
     actor = (
         request.headers.get("X-Operator-Id")
-        or request.headers.get("X-User-Id")
+        or authenticated_user_id  # from JWT/auth, not X-User-Id header
+        or request.headers.get("X-User-Id")  # fallback for debug mode
         or ((request.client.host if request.client else "") or "api_token_user")
     )
     _rt_set(runtime_options, "debug_override_reason", reason[:200])
@@ -74,9 +78,10 @@ def create_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
+    user_id = current_user.user_id
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token, authenticated_user_id=user_id)
     try:
         run_id, status = create_review_with_progress(conn, payload, user_id=user_id)
     except ValueError as exc:
@@ -125,14 +130,15 @@ def create_batch_review(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
+    user_id = current_user.user_id
     if len(payload.file_ids) > 20:
         raise HTTPException(status_code=400, detail="单批最多 20 个文件")
     if not payload.file_ids:
         raise HTTPException(status_code=400, detail="file_ids is required")
 
-    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token)
+    _authorize_debug_override(payload.runtime_options, request, x_debug_override_token, authenticated_user_id=user_id)
     result = create_batch_reviews(conn, payload, user_id=user_id)
     return ok(result)
 
@@ -147,7 +153,7 @@ def get_review_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
-    _admin=Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     result = list_reviews(
         conn,
@@ -158,22 +164,50 @@ def get_review_jobs(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        user_id=current_user.user_id,
+        role=current_user.role,
     )
     return ok(result)
 
 
 @router.get("/{run_id}")
-def get_review_job_detail(run_id: str, conn=Depends(get_db), _admin=Depends(require_admin)):
-    detail = get_review_detail(conn, run_id)
+def get_review_job_detail(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    detail = get_review_detail(
+        conn, run_id,
+        current_user_id=current_user.user_id,
+        current_user_role=current_user.role,
+    )
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
     return ok(detail)
 
 
 @router.get("/{run_id}/export")
-def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db), _admin=Depends(require_admin)):
+def export_review(
+    run_id: str,
+    format: str = "markdown",
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    # Pre-check access AND get shared-safe detail for export
+    detail = get_review_detail(
+        conn, run_id,
+        current_user_id=current_user.user_id,
+        current_user_role=current_user.role,
+    )
+    if not detail:
+        raise HTTPException(status_code=404, detail="run not found")
     try:
-        text, content_type = export_report(conn, run_id, format)
+        # Pass current_user context so export uses shared-safe data when applicable
+        text, content_type = export_report(
+            conn, run_id, format,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
         status = 501 if "not yet implemented" in str(exc) else 404
         raise HTTPException(status_code=status, detail=str(exc)) from exc
@@ -188,13 +222,20 @@ def retry_review_job(
     request: Request,
     x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
+    user_id = current_user.user_id
+    # Retry requires ownership — shared read access is not enough
+    run_row = fetch_one(conn, "SELECT owner_user_id FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run_row:
+        raise HTTPException(404, "run not found")
+    if current_user.role != "admin" and run_row.get("owner_user_id") != current_user.user_id:
+        raise HTTPException(403, "can only retry your own analysis runs")
     base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
     runtime_options_patch = None
     if base:
         runtime_opts = loads_json(base.get("runtime_options_json"), {})
-        _authorize_debug_override(runtime_opts, request, x_debug_override_token)
+        _authorize_debug_override(runtime_opts, request, x_debug_override_token, authenticated_user_id=user_id)
         runtime_options_patch = {
             "debug_override_reason": runtime_opts.get("debug_override_reason"),
             "debug_override_authorized": bool(runtime_opts.get("debug_override_authorized")),
@@ -213,3 +254,44 @@ def retry_review_job(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"run_id": new_run_id, "status": status})
+
+
+# ── Visibility ────────────────────────────────────────────────────
+
+
+class SetVisibilityRequest(BaseModel):
+    visibility_scope: str  # "user" | "shared" | "system"
+
+
+_VALID_VISIBILITY = {"user", "shared", "system"}
+
+
+@router.patch("/{run_id}/visibility")
+def set_review_visibility(
+    run_id: str,
+    payload: SetVisibilityRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """PATCH /reviews/{run_id}/visibility -- share/unshare a review."""
+    if payload.visibility_scope not in _VALID_VISIBILITY:
+        raise HTTPException(status_code=400, detail=f"invalid visibility_scope: {payload.visibility_scope}")
+
+    row = fetch_one(
+        conn,
+        "SELECT run_id, owner_user_id FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="run not found")
+
+    # Only owner or admin can change visibility
+    if row.get("owner_user_id") != current_user.user_id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="not owner of this review")
+
+    execute(
+        conn,
+        "UPDATE review_runs SET visibility_scope = %s WHERE run_id = %s",
+        (payload.visibility_scope, run_id),
+    )
+    return ok({"run_id": run_id, "visibility_scope": payload.visibility_scope})

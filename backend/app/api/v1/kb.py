@@ -5,7 +5,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.api.deps import get_db, get_user_id, require_admin
+from app.api.deps import get_db, get_user_id, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.schemas.common import ok
 from app.schemas.kb import BindExistingDocRequest, UpdateBindingRequest
@@ -47,7 +48,7 @@ def upload_kb_documents(
     effective_date: Optional[date] = Form(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
@@ -79,25 +80,50 @@ def upload_kb_documents(
 
 
 @router.get("/kb/documents")
-def get_kb_documents(conn=Depends(get_db)):
-    return ok(list_kb_documents(conn))
+def get_kb_documents(
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    return ok(list_kb_documents(conn, user_id=current_user.user_id, role=current_user.role))
 
 
 @router.post("/kb/documents/{doc_id}/reparse")
-def reparse_kb(doc_id: str, conn=Depends(get_db)):
+def reparse_kb(
+    doc_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        result = reparse_kb_document(conn, doc_id)
+        result = reparse_kb_document(
+            conn, doc_id,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        msg = str(exc)
+        if "permission denied" in msg.lower():
+            raise HTTPException(status_code=403, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
     return ok(result)
 
 
 @router.post("/kb/documents/{doc_id}/reindex")
-def reindex_kb(doc_id: str, conn=Depends(get_db)):
+def reindex_kb(
+    doc_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        result = reindex_kb_document(conn, doc_id)
+        result = reindex_kb_document(
+            conn, doc_id,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        msg = str(exc)
+        if "permission denied" in msg.lower():
+            raise HTTPException(status_code=403, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
     return ok(result)
 
 
@@ -115,7 +141,7 @@ def bind_kb(
     skill_id: str,
     payload: dict,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Legacy batch binding endpoint. Always creates reference bindings.
     For sample bindings, use POST /kb-bindings/bind with binding_role."""
@@ -138,14 +164,14 @@ def bind_kb(
 
 
 # ─── PR-K: KB Flex Binding Management Endpoints ─────────────────────
-# Feature flag dependency runs BEFORE require_admin, so flag-off → 404 (not 403).
+# Feature flag dependency runs BEFORE require_role, so flag-off → 404 (not 403).
 
 
 @router.get("/skills/{skill_id}/kb-selectable", dependencies=[Depends(_require_kb_flex_feature)])
 def get_selectable_kb_api(
     skill_id: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     return ok(get_selectable_kb(conn, skill_id))
 
@@ -154,7 +180,7 @@ def get_selectable_kb_api(
 def list_skill_bindings_api(
     skill_id: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     return ok(list_skill_bindings(conn, skill_id))
 
@@ -164,7 +190,7 @@ def bind_existing_doc_api(
     skill_id: str,
     payload: BindExistingDocRequest,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     try:
         result = bind_existing_doc(
@@ -187,7 +213,7 @@ def update_binding_api(
     binding_id: str,
     payload: UpdateBindingRequest,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     try:
         result = update_binding(
@@ -207,7 +233,7 @@ def delete_binding_api(
     skill_id: str,
     binding_id: str,
     conn=Depends(get_db),
-    _admin: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     try:
         result = delete_binding(conn, skill_id, binding_id)

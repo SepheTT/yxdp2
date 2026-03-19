@@ -31,14 +31,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertCircle, AlertTriangle, CheckCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-const ADMIN_TOKEN_KEY = "admin_token";
-function getAdminToken(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem(ADMIN_TOKEN_KEY) ?? "";
-  }
-  return "";
-}
-
 type Props = {
   open: boolean;
   sourceId: string;
@@ -68,14 +60,12 @@ export default function SkillPreviewModal({
   // Load preview when modal opens
   useEffect(() => {
     if (!open || !sourceId || !skillPath) return;
-    const token = getAdminToken();
-    if (!token) return;
     setLoading(true);
     setError(null);
     setPreview(null);
     setRuntimeMode("auto");
     setAutoPublish(false);
-    previewGitHubSkill(sourceId, skillPath, token)
+    previewGitHubSkill(sourceId, skillPath)
       .then(setPreview)
       .catch((err) => {
         if (err instanceof ApiRequestError && (err.status === 403 || err.status === 429)) {
@@ -92,8 +82,6 @@ export default function SkillPreviewModal({
   const hasWarnings = compatStatus === "compatible_with_warnings";
 
   const handleImport = useCallback(async () => {
-    const token = getAdminToken();
-    if (!token) return;
     setImporting(true);
     try {
       const payload: {
@@ -111,7 +99,7 @@ export default function SkillPreviewModal({
         payload.runtime_mode = runtimeMode;
       }
 
-      const result = await importFromGitHub(payload, token);
+      const result = await importFromGitHub(payload);
       showImportResult(result);
       onImportSuccess();
       onClose();

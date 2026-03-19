@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Inbox, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
-  type ReviewType,
+  type SkillItem,
   type BatchReviewResult,
-  REVIEW_TYPE_OPTIONS,
+  listAnalysisSkills,
   uploadFiles,
   createBatchReviews,
 } from "@/lib/api";
@@ -28,10 +28,38 @@ import { MultiSelect } from "@/components/ui/multi-select";
 
 export default function BatchReviewPage() {
   const [files, setFiles] = useState<File[]>([]);
-  const [reviewTypes, setReviewTypes] = useState<ReviewType[]>(["stroke_medication_review"]);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<BatchReviewResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const skillOptions = useMemo(() => {
+    return skills.map((skill) => ({
+      label: `${skill.skill_name} (${skill.skill_code})`,
+      value: skill.skill_id,
+    }));
+  }, [skills]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadSkills(): Promise<void> {
+      setSkillsLoading(true);
+      try {
+        const items = await listAnalysisSkills();
+        if (!active) return;
+        setSkills(items);
+      } catch (error) {
+        if (!active) return;
+        toast.error(error instanceof Error ? error.message : "加载可用分析 Skill 失败");
+      } finally {
+        if (active) setSkillsLoading(false);
+      }
+    }
+    void loadSkills();
+    return () => { active = false; };
+  }, []);
 
   const handleFiles = (newFiles: FileList | File[]) => {
     const arr = Array.from(newFiles).filter(
@@ -53,8 +81,8 @@ export default function BatchReviewPage() {
       toast.warning("单批最多 20 个文件");
       return;
     }
-    if (reviewTypes.length === 0) {
-      toast.warning("请选择点评类型");
+    if (selectedSkillIds.length === 0) {
+      toast.warning("请选择分析 Skill");
       return;
     }
 
@@ -63,11 +91,11 @@ export default function BatchReviewPage() {
       const fileIds = await uploadFiles(files);
       const batchResult = await createBatchReviews({
         file_ids: fileIds,
-        review_types: reviewTypes,
-        case_name_prefix: "批量点评",
+        skill_ids: selectedSkillIds,
+        case_name_prefix: "批量分析",
       });
       setResult(batchResult);
-      toast.success(`已创建 ${batchResult.total} 个点评任务`);
+      toast.success(`已创建 ${batchResult.total} 个分析任务`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "批量创建失败");
     } finally {
@@ -80,13 +108,13 @@ export default function BatchReviewPage() {
       <Header
         breadcrumbs={[
           { label: "任务看板", href: "/reviews" },
-          { label: "批量点评" },
+          { label: "批量分析" },
         ]}
       />
       <Main>
         <Card className="max-w-[920px] mb-6">
           <CardHeader>
-            <CardTitle>批量点评</CardTitle>
+            <CardTitle>批量分析</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-6">
@@ -105,7 +133,7 @@ export default function BatchReviewPage() {
                 }}
               >
                 <Inbox className="w-12 h-12 mx-auto mb-3 text-muted-foreground opacity-40" />
-                <p className="text-sm font-medium">点击或拖拽上传病历文件</p>
+                <p className="text-sm font-medium">点击或拖拽上传医疗文档</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   支持 PDF 格式，单批最多 20 个文件
                 </p>
@@ -140,25 +168,32 @@ export default function BatchReviewPage() {
                 </div>
               )}
 
-              {/* Review types */}
+              {/* Skill selector */}
               <div>
-                <div className="mb-2 font-medium text-sm">点评类型</div>
+                <div className="mb-2 font-medium text-sm">分析 Skill</div>
                 <MultiSelect
-                  options={REVIEW_TYPE_OPTIONS}
-                  value={reviewTypes}
-                  onChange={(vals) => setReviewTypes(vals as ReviewType[])}
-                  placeholder="选择点评类型"
+                  options={skillOptions}
+                  value={selectedSkillIds}
+                  onChange={(vals) => setSelectedSkillIds(vals)}
+                  disabled={skillsLoading}
+                  placeholder={
+                    skillsLoading
+                      ? "正在加载可用 Skill..."
+                      : skillOptions.length
+                        ? "选择要使用的分析 Skill"
+                        : "暂无可用 Skill，请先在 Skill 管理中发布"
+                  }
                 />
               </div>
 
               <Button
                 size="lg"
                 className="w-full"
-                disabled={loading || files.length === 0}
+                disabled={loading || files.length === 0 || selectedSkillIds.length === 0}
                 onClick={handleSubmit}
               >
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                开始批量点评 ({files.length} 个文件)
+                开始批量分析 ({files.length} 个文件)
               </Button>
             </div>
           </CardContent>

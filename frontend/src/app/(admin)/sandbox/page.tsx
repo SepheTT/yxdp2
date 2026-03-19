@@ -84,7 +84,7 @@ export default function SandboxPage(): JSX.Element {
   async function onRun(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!selectedFile) {
-      toast.warning("请先上传测试病历文件");
+      toast.warning("请先上传测试文档");
       return;
     }
     if (!skillVersionId) {
@@ -222,7 +222,7 @@ export default function SandboxPage(): JSX.Element {
 
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">
-                    测试病历文件（支持 PDF/Word/文本）
+                    测试文档（支持 PDF/Word/文本）
                   </label>
                   <input
                     type="file"

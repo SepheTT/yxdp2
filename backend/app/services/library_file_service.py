@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services.visibility_policy import visibility_where_for_files
 
 
 # ─── Visibility SQL builder ─────────────────────────────────────────
@@ -25,22 +26,7 @@ def _visibility_where(
 
     Returns (sql_fragment, params).
     """
-    parts = [
-        f"{table_alias}.visibility_scope = 'system'",
-        # 'default' owner is treated as shared (web UI uploads)
-        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'default')",
-        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = %s"
-        f" AND {table_alias}.owner_user_id != 'legacy_default')",
-    ]
-    params: list = [user_id]
-
-    if is_admin:
-        parts.append(
-            f"({table_alias}.visibility_scope = 'user'"
-            f" AND {table_alias}.owner_user_id = 'legacy_default')"
-        )
-
-    return f"({' OR '.join(parts)})", params
+    return visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias=table_alias)
 
 
 # ─── List files ──────────────────────────────────────────────────────

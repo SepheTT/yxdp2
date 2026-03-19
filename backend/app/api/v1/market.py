@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import logging
-import secrets
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_db, get_user_id, require_admin
+from app.api.deps import get_db, get_current_user, require_role
+from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.schemas.common import ok
 from app.schemas.github_import import GitHubImportRequest
@@ -56,21 +56,13 @@ def _raise_for_value_error(exc: ValueError) -> None:
     raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _is_valid_admin_token(token: Optional[str]) -> bool:
-    """Check admin token without raising. Returns True if valid."""
-    expected = get_settings().admin_token
-    if not expected or not token:
-        return False
-    return secrets.compare_digest(token, expected)
-
-
 # ─── Admin endpoints ─────────────────────────────────────────────────
 
 
 @router.post("/listings", dependencies=[Depends(_require_feature_flag)])
 def create_listing_endpoint(
     payload: CreateListingRequest,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     try:
@@ -84,7 +76,7 @@ def create_listing_endpoint(
 def update_listing_endpoint(
     listing_id: str,
     payload: UpdateListingRequest,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     try:
@@ -99,7 +91,7 @@ def update_listing_endpoint(
 
 @router.get("/github-sources", dependencies=[Depends(_require_feature_flag)])
 def list_github_sources(
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """List configured GitHub source repositories."""
     return ok(get_sources())
@@ -108,7 +100,7 @@ def list_github_sources(
 @router.get("/github-sources/{source_id}/skills", dependencies=[Depends(_require_feature_flag)])
 def list_github_skills(
     source_id: str,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """List importable SKILL.md files in a GitHub source (supports nested paths)."""
     try:
@@ -122,7 +114,7 @@ def list_github_skills(
 def preview_github_skill(
     source_id: str,
     skill_path: str = Query(..., description="Skill path (may contain slashes)"),
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Preview a SKILL.md: frontmatter, body excerpt, resolved commit SHA."""
     try:
@@ -135,7 +127,7 @@ def preview_github_skill(
 @router.post("/import-from-github", dependencies=[Depends(_require_feature_flag)])
 def import_from_github(
     payload: GitHubImportRequest,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Import a SKILL.md from GitHub into the skill market."""
@@ -160,7 +152,7 @@ def import_from_github(
 def publish_listing_endpoint(
     listing_id: str,
     payload: PublishListingRequest = PublishListingRequest(),
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Publish a listing (promote skill+version+listing → published)."""
@@ -175,7 +167,7 @@ def publish_listing_endpoint(
 @router.post("/listings/{listing_id}/unpublish", dependencies=[Depends(_require_feature_flag)])
 def unpublish_listing_endpoint(
     listing_id: str,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Unpublish a listing (set status to draft)."""
@@ -191,7 +183,7 @@ def unpublish_listing_endpoint(
 def refresh_listing_endpoint(
     listing_id: str,
     payload: RefreshListingRequest = RefreshListingRequest(),
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Refresh a listing from its GitHub source, creating a new version."""
@@ -214,7 +206,7 @@ def refresh_listing_endpoint(
 @router.post("/listings/{listing_id}/revalidate", dependencies=[Depends(_require_feature_flag)])
 def revalidate_listing_endpoint(
     listing_id: str,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Re-run deep_agent preflight on a listing's latest version."""
@@ -235,7 +227,7 @@ def revalidate_listing_endpoint(
 @router.get("/listings/{listing_id}/compatibility-report", dependencies=[Depends(_require_feature_flag)])
 def get_compatibility_report(
     listing_id: str,
-    _role: str = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_role("admin")),
     conn=Depends(get_db),
 ):
     """Get the compatibility report for a listing's latest version."""
@@ -279,13 +271,12 @@ def browse_listings(
     tag: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     include_all: bool = Query(False),
-    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    current_user: CurrentUser = Depends(get_current_user),
     conn=Depends(get_db),
 ):
-    """Browse published listings. Pass include_all=true with admin token to see all statuses."""
-    if include_all:
-        if not _is_valid_admin_token(x_admin_token):
-            raise HTTPException(status_code=403, detail="include_all requires valid admin token")
+    """Browse published listings. Pass include_all=true with admin role to see all statuses."""
+    if include_all and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="include_all requires admin role")
     rows = list_listings(conn, keyword=keyword, tag=tag, status=status, include_all=include_all)
     return ok(rows)
 
@@ -302,13 +293,13 @@ def get_listing_detail(listing_id: str, conn=Depends(get_db)):
 def install_skill_endpoint(
     listing_id: str,
     payload: InstallSkillRequest,
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     try:
         result = install_skill(
             conn, listing_id,
-            user_id=user_id,
+            user_id=current_user.user_id,
             pin_version=payload.pin_version,
             version_id=payload.version_id,
         )
@@ -321,12 +312,12 @@ def install_skill_endpoint(
 def switch_version_endpoint(
     install_id: str,
     payload: SwitchVersionRequest,
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     """Switch an installed skill to a different version."""
     try:
-        result = switch_version(conn, install_id, payload.version_id, user_id=user_id)
+        result = switch_version(conn, install_id, payload.version_id, user_id=current_user.user_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
@@ -335,11 +326,11 @@ def switch_version_endpoint(
 @router.delete("/installs/{install_id}", dependencies=[Depends(_require_feature_flag)])
 def uninstall_skill_endpoint(
     install_id: str,
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
     try:
-        result = uninstall_skill(conn, install_id, user_id=user_id)
+        result = uninstall_skill(conn, install_id, user_id=current_user.user_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
@@ -348,8 +339,8 @@ def uninstall_skill_endpoint(
 @router.get("/installs", dependencies=[Depends(_require_feature_flag)])
 def list_user_installs(
     status: Optional[str] = Query(None),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(require_role("member")),
     conn=Depends(get_db),
 ):
-    rows = list_installs(conn, user_id, status=status)
+    rows = list_installs(conn, current_user.user_id, status=status)
     return ok(rows)
