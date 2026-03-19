@@ -240,6 +240,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         onVersionChange={handleVersionChange}
         onSave={handleSave}
         onPublish={handlePublish}
+        onReload={() => void loadData()}
         saving={saving}
         publishing={publishing}
         skillName={skillName}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -11,9 +12,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Save, Upload, Loader2, ArrowLeft, FlaskConical } from "lucide-react";
+import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
+import { rollbackSkillVersion } from "@/lib/api";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -24,6 +26,7 @@ type EditorHeaderProps = {
   onVersionChange: (id: string) => void;
   onSave: () => void;
   onPublish: () => void;
+  onReload?: () => void;
   saving: boolean;
   publishing: boolean;
   skillName: string;
@@ -40,12 +43,45 @@ export default function EditorHeader({
   onVersionChange,
   onSave,
   onPublish,
+  onReload,
   saving,
   publishing,
   skillName,
   onNameChange,
   backHref = "/skills",
 }: EditorHeaderProps) {
+  const [rollingBack, setRollingBack] = useState(false);
+
+  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const publishedVersion = versions.find((v) => v.is_published);
+  // Show rollback only when a non-published version is selected and there is a published version to rollback to
+  const canRollback =
+    selectedVersion &&
+    publishedVersion &&
+    !selectedVersion.is_published &&
+    publishedVersion.skill_version_id !== selectedVersionId;
+
+  async function handleRollback() {
+    if (!selectedVersion) return;
+    const confirmed = window.confirm(
+      `确定要将发布版本回滚到 "${selectedVersion.version_label}" 吗？`
+    );
+    if (!confirmed) return;
+    setRollingBack(true);
+    try {
+      await rollbackSkillVersion(
+        skill.skill_id,
+        selectedVersion.version_label,
+        "从编辑器回滚"
+      );
+      onReload?.();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "回滚失败");
+    } finally {
+      setRollingBack(false);
+    }
+  }
+
   const profileLabel =
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
   const profileVariant =
@@ -107,6 +143,24 @@ export default function EditorHeader({
             ))}
           </SelectContent>
         </Select>
+
+        {/* Rollback button (visible when selecting a non-published version) */}
+        {canRollback && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRollback}
+            disabled={rollingBack}
+            className="h-8 text-orange-600 border-orange-200 hover:bg-orange-50"
+          >
+            {rollingBack ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+            )}
+            回滚到此版本
+          </Button>
+        )}
 
         {/* Eval button */}
         <Link href={`/skill-studio/eval/${skill.skill_id}`}>

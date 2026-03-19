@@ -381,6 +381,8 @@ export type AuditQuery = {
   skill_id?: string;
   date_from?: string;
   date_to?: string;
+  page?: number;
+  page_size?: number;
 };
 
 // In Docker, SSR runs inside the frontend container where "localhost" doesn't reach
@@ -1551,15 +1553,57 @@ export async function getGeneralTask(runId: string): Promise<GeneralTaskDetail> 
   return requestJson<GeneralTaskDetail>(`/general-tasks/${runId}`);
 }
 
-export async function listAudits(query?: AuditQuery): Promise<AuditItem[]> {
-  return requestJson<AuditItem[]>(
-    withQuery("/audits", {
-      status: query?.status,
-      skill_id: query?.skill_id,
-      date_from: query?.date_from,
-      date_to: query?.date_to
-    })
-  );
+export async function listAudits(
+  query?: AuditQuery
+): Promise<{ items: AuditItem[]; total: number; page: number; page_size: number }> {
+  return requestJson(withQuery("/audits", query ?? {}));
+}
+
+// --- MCP Audit ---
+
+export type McpAuditItem = {
+  audit_id: string;
+  im_platform: string;
+  im_user_id: string;
+  mcp_tool_name: string;
+  source_skill?: string | null;
+  result_status: string;
+  error_code?: string | null;
+  run_id?: string | null;
+  matched_skill_id?: string | null;
+  skill_match_method?: string | null;
+  duration_ms?: number | null;
+  created_at: string;
+};
+
+export async function listMcpAudits(
+  query?: { status?: string; tool_name?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
+): Promise<{ items: McpAuditItem[]; total: number; page: number; page_size: number }> {
+  return requestJson(withQuery("/audits/mcp", query ?? {}));
+}
+
+// --- General Task Audit ---
+
+export type GeneralTaskAuditItem = {
+  run_id: string;
+  skill_id?: string | null;
+  user_id: string;
+  status: string;
+  runtime_mode?: string | null;
+  error_text?: string | null;
+  error_stage?: string | null;
+  duration_ms?: number | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  created_at: string;
+  skill_name?: string | null;
+  skill_code?: string | null;
+};
+
+export async function listGeneralTaskAudits(
+  query?: { status?: string; skill_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
+): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
+  return requestJson(withQuery("/audits/general-tasks", query ?? {}));
 }
 
 // --- Nanobot Config ---

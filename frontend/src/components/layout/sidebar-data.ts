@@ -8,8 +8,6 @@ import {
   Layers,
   BarChart3,
   BookOpen,
-  FlaskConical,
-  CheckCircle2,
   Briefcase,
   Shield,
   Bot,
@@ -104,17 +102,7 @@ export const ADMIN_ITEMS = [
     url: '/kb',
     icon: BookOpen,
   },
-  {
-    title: '沙箱测试',
-    url: '/sandbox',
-    icon: FlaskConical,
-  },
-  {
-    title: '发布中心',
-    url: '/releases',
-    icon: CheckCircle2,
-  },
-  {
+{
     title: '市场管理',
     url: '/admin-market',
     icon: Briefcase,
