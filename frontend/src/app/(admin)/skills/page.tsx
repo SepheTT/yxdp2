@@ -144,39 +144,51 @@ export default function SkillsPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "管理" }, { label: "Skill 管理" }]} />
       <Main>
         <div className="flex flex-col gap-4">
-          {/* Import from URL Card */}
+          {/* Import Section */}
           <Card>
             <CardHeader>
-              <CardTitle>从 URL 导入 Skill</CardTitle>
+              <CardTitle>导入技能</CardTitle>
             </CardHeader>
             <CardContent>
-              <form onSubmit={onImportUrl} className="flex flex-wrap gap-3 items-end">
-                <div className="flex-1 min-w-[400px]">
-                  <Input
-                    placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
-                    value={importUrlValue}
-                    onChange={(e) => setImportUrlValue(e.target.value)}
-                    required
-                  />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Import from URL */}
+                <div>
+                  <h4 className="text-sm font-medium mb-2">从 URL 导入</h4>
+                  <form onSubmit={onImportUrl} className="flex gap-2">
+                    <Input
+                      placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
+                      value={importUrlValue}
+                      onChange={(e) => setImportUrlValue(e.target.value)}
+                      required
+                      className="flex-1"
+                    />
+                    <Button type="submit" disabled={importingUrl} size="sm">
+                      {importingUrl && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      导入
+                    </Button>
+                  </form>
+                  <p className="mt-1.5 text-muted-foreground text-xs">
+                    支持 ClawHub、GitHub、Gitee 等公开仓库的 SKILL.md 地址
+                  </p>
                 </div>
-                <Button type="submit" disabled={importingUrl}>
-                  {importingUrl && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  导入
-                </Button>
-              </form>
-              <div className="mt-2 text-muted-foreground text-xs">
-                支持 ClawHub（clawhub.ai/owner/skill）、GitHub、Gitee 等公开仓库的 SKILL.md 地址（需 HTTPS）
+                {/* Import from Repo */}
+                <div>
+                  <h4 className="text-sm font-medium mb-2">从仓库导入</h4>
+                  <p className="text-muted-foreground text-xs mb-2">
+                    浏览已配置的 GitHub 仓库，选择技能批量导入
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
+                    浏览仓库
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>
 
           {/* Skill List Card */}
           <Card>
-            <CardHeader className="flex-row items-center justify-between">
+            <CardHeader>
               <CardTitle>Skill 列表</CardTitle>
-              <Button variant="outline" onClick={() => setRepoDrawerOpen(true)}>
-                从仓库导入
-              </Button>
             </CardHeader>
             <CardContent>
               {/* Filters */}
