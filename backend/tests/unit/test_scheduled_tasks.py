@@ -60,10 +60,11 @@ class TestConfigErrorDetection(unittest.TestCase):
     def test_runtime_not_ready(self, mock_fetch):
         from app.services.scheduled_task_service import _check_task_config
         mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published"},
-            {"runtime_mode": "deep_agent", "runtime_status": "pending"},
+            {"skill_id": "s1", "status": "published"},  # skill
+            {"installed_version_id": None, "pin_version": False},  # install
+            {"runtime_mode": "deep_agent", "runtime_status": "pending"},  # version
         ]
-        result = _check_task_config(MagicMock(), {"skill_id": "s1"})
+        result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertEqual(result, "runtime_not_ready")
 
     @patch(f"{_SVC}.fetch_one")
@@ -71,9 +72,10 @@ class TestConfigErrorDetection(unittest.TestCase):
         from app.services.scheduled_task_service import _check_task_config
         mock_fetch.side_effect = [
             {"skill_id": "s1", "status": "published"},
+            {"installed_version_id": None, "pin_version": False},
             {"runtime_mode": "default", "runtime_status": None},
         ]
-        result = _check_task_config(MagicMock(), {"skill_id": "s1"})
+        result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertIsNone(result)
 
     @patch(f"{_SVC}.fetch_one")
@@ -81,9 +83,10 @@ class TestConfigErrorDetection(unittest.TestCase):
         from app.services.scheduled_task_service import _check_task_config
         mock_fetch.side_effect = [
             {"skill_id": "s1", "status": "published"},
+            {"installed_version_id": None, "pin_version": False},
             {"runtime_mode": "deep_agent", "runtime_status": "ready"},
         ]
-        result = _check_task_config(MagicMock(), {"skill_id": "s1"})
+        result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertIsNone(result)
 
 

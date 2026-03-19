@@ -58,12 +58,17 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             logger.warning("Scheduled task %s not found, skipping", task_id)
             return
 
-        # Step 2: Acquire lease (only on first attempt)
+        # Step 2: Acquire lease (only on first attempt, and only if not already held)
+        # Manual triggers (/run) acquire lease before enqueue, so run_id is already set
+        # and current_run_id already points to it — skip re-acquisition.
         if attempt == 0:
             if not run_id:
                 import uuid
                 run_id = str(uuid.uuid4())
-            if not _try_acquire_lease(conn, task_id, run_id):
+            current_lease = task.get("current_run_id")
+            if current_lease == run_id:
+                pass  # Already holds lease (manual trigger path)
+            elif not _try_acquire_lease(conn, task_id, run_id):
                 logger.info("Task %s: lease not acquired (overlap skip), skipping", task_id)
                 return
 
@@ -98,7 +103,20 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
 
     except Exception as exc:
         logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
-        # Stamp scheduled_task_id on failed run too (if run was created)
+        # Try to recover actual_run_id from task dict or DB
+        actual_run_id = task.get("_actual_run_id", actual_run_id)
+        if actual_run_id == run_id:
+            # run_skill_sync may have created a run before failing — find it
+            try:
+                with get_conn() as conn:
+                    latest = fetch_one(conn,
+                        "SELECT run_id FROM general_runs WHERE skill_id = %s AND user_id = %s ORDER BY created_at DESC LIMIT 1",
+                        (task["skill_id"], task["user_id"]))
+                    if latest:
+                        actual_run_id = latest["run_id"]
+            except Exception:
+                pass
+        # Stamp scheduled_task_id on the (possibly failed) run
         try:
             with get_conn() as conn:
                 _sync_lease_and_stamp(conn, task_id, run_id, actual_run_id)
@@ -197,6 +215,8 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
 
     result["status"] = "success"
     result["run_id"] = result.get("run_id", run_id)
+    # Stash actual_run_id on the task dict so the caller can find it on failure too
+    task["_actual_run_id"] = result["run_id"]
     return result
 
 

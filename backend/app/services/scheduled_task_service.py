@@ -253,8 +253,10 @@ def list_scheduled_tasks(
     params: list = [user_id]
 
     filter_error = False
+    filter_active = False
     if status == "active":
         where.append("is_active = TRUE AND current_run_id IS NULL")
+        filter_active = True  # post-filter to exclude config_error
     elif status == "executing":
         where.append("current_run_id IS NOT NULL")
     elif status == "paused":
@@ -279,7 +281,7 @@ def list_scheduled_tasks(
 
     # For error filter: fetch all rows (paginate in Python after config check)
     qualified_where = where_sql.replace('user_id', 'st.user_id').replace('skill_id = %s', 'st.skill_id = %s').replace('is_active', 'st.is_active').replace('current_run_id', 'st.current_run_id').replace('task_name', 'st.task_name')
-    if filter_error:
+    if filter_error or filter_active:
         rows = fetch_all(
             conn,
             f"""SELECT st.*, s.skill_name
@@ -307,9 +309,13 @@ def list_scheduled_tasks(
         item["config_error_reason"] = _check_task_config(conn, item)
         items.append(item)
 
-    # For error filter: fetch ALL matching tasks, filter by config_error, then paginate in Python
+    # Post-filter computed states (config_error_reason is not in SQL)
     if filter_error:
         items = [i for i in items if i.get("config_error_reason")]
+        total = len(items)
+        items = items[offset:offset + limit]
+    elif filter_active:
+        items = [i for i in items if not i.get("config_error_reason")]
         total = len(items)
         items = items[offset:offset + limit]
 
@@ -433,7 +439,7 @@ def release_lease(conn: Any, task_id: str, run_id: str, status: str) -> None:
 
 
 def _check_task_config(conn: Any, task: dict) -> Optional[str]:
-    """Check task config health. Same logic as execution step 3."""
+    """Check task config health. Uses installed version resolution (same as execution)."""
     skill = fetch_one(
         conn,
         "SELECT skill_id, status FROM skills WHERE skill_id = %s",
@@ -442,14 +448,31 @@ def _check_task_config(conn: Any, task: dict) -> Optional[str]:
     if not skill or skill["status"] != "published":
         return "skill_missing"
 
-    # Check version availability
-    version = fetch_one(
+    # Resolve installed version (same logic as worker execution)
+    user_id = task.get("user_id", "system")
+    install = fetch_one(
         conn,
-        """SELECT runtime_mode, runtime_status FROM skill_versions
-           WHERE skill_id = %s AND is_published = 1
-           ORDER BY created_at DESC LIMIT 1""",
-        (task["skill_id"],),
+        """SELECT installed_version_id, pin_version FROM skill_installs
+           WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
+           ORDER BY (user_id = %s) DESC LIMIT 1""",
+        (task["skill_id"], user_id, user_id),
     )
+    if not install:
+        return "version_unavailable"
+
+    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+    if pinned_vid:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+            (pinned_vid,),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+            (task["skill_id"],),
+        )
     if not version:
         return "version_unavailable"
 

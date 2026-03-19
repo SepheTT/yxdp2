@@ -32,10 +32,10 @@ import { Switch } from "@/components/ui/switch";
 import { Loader2 } from "lucide-react";
 
 const CRON_PRESETS: { label: string; template: string }[] = [
-  { label: "每天", template: "0 {HH} * * *" },
-  { label: "每周一", template: "0 {HH} * * 1" },
-  { label: "工作日", template: "0 {HH} * * 1-5" },
-  { label: "每月1日", template: "0 {HH} 1 * *" },
+  { label: "每天", template: "{MM} {HH} * * *" },
+  { label: "每周一", template: "{MM} {HH} * * 1" },
+  { label: "工作日", template: "{MM} {HH} * * 1-5" },
+  { label: "每月1日", template: "{MM} {HH} 1 * *" },
   { label: "自定义", template: "" },
 ];
 
@@ -128,8 +128,8 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
     if (triggerType !== "cron" || cronPreset === "自定义") return;
     const preset = CRON_PRESETS.find((p) => p.label === cronPreset);
     if (!preset) return;
-    const [hh] = cronTime.split(":");
-    const expr = preset.template.replace("{HH}", hh || "8");
+    const [hh, mm] = cronTime.split(":");
+    const expr = preset.template.replace("{HH}", hh || "8").replace("{MM}", mm || "0");
     setCronExpression(expr);
   }, [cronPreset, cronTime, triggerType]);
 
