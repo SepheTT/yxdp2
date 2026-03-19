@@ -130,8 +130,8 @@ def create_user_endpoint(
         username=payload.username,
         password=payload.password,
         role=payload.role,
-        display_name=payload.display_name,
-        email=payload.email,
+        display_name=payload.display_name or None,
+        email=payload.email.strip() if payload.email and payload.email.strip() else None,
     )
 
     # Set department if provided (create_user doesn't support it directly)
@@ -180,7 +180,7 @@ def update_user_endpoint(
         params.append(payload.display_name)
     if payload.email is not None:
         updates.append("email = %s")
-        params.append(payload.email)
+        params.append(payload.email.strip() if payload.email.strip() else None)
     if payload.department is not None:
         updates.append("department = %s")
         params.append(payload.department)

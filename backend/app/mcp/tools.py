@@ -311,7 +311,9 @@ def register_tools(mcp: FastMCP) -> None:
         )
         try:
             run_id, status = create_review_with_progress(
-                conn, payload, user_id=identity.platform_user_id,
+                conn, payload,
+                user_id=identity.platform_user_id,
+                role=identity.role,
             )
         except ValueError as e:
             raise _map_service_error(e)

@@ -1085,6 +1085,12 @@ def init_pg_tables() -> None:
         ]:
             conn.execute(text(col_sql))
 
+        # PR4-RBAC: backfill kb_documents ownership — existing docs become system-visible
+        conn.execute(text("""
+            UPDATE kb_documents SET owner_user_id = 'system', visibility_scope = 'system'
+            WHERE owner_user_id IS NULL
+        """))
+
         # kb_documents: unique index on source_file_id (partial — only non-NULL)
         # NOTE: If duplicates exist, this will silently skip (IF NOT EXISTS).
         # Run migrate_library_pr1.py first to dedup before this index can be created.

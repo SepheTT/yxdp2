@@ -1225,7 +1225,7 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
 
 
 def _resolve_review_input(
-    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system",
+    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system", role: str = "",
 ) -> tuple[list[str], list[str]]:
     """Bridge skill_ids → review_types for dual-stack transition.
 
@@ -1235,12 +1235,14 @@ def _resolve_review_input(
     - At least one of skill_ids or review_types must be non-empty
     """
     # Resolve user role for visibility check
-    _user_role = "admin"
-    if user_id != "system":
-        from app.services.auth_service import get_user_by_id
-        _u = get_user_by_id(conn, user_id)
-        if _u:
-            _user_role = _u.get("role", "admin")
+    _user_role = role
+    if not _user_role:
+        _user_role = "admin"
+        if user_id != "system":
+            from app.services.auth_service import get_user_by_id
+            _u = get_user_by_id(conn, user_id)
+            if _u:
+                _user_role = _u.get("role", "member")  # default to member, not admin
 
     if payload.skill_ids:
         # New path: skill_ids → review_types via bridge
@@ -1272,13 +1274,13 @@ def _resolve_review_input(
 
 
 def create_review_with_progress(
-    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system",
+    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system", role: str = "",
 ) -> tuple[str, str]:
     """Create review records synchronously, then run workflow in a background thread with progress events.
 
     Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
     """
-    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1677,9 +1679,17 @@ def list_reviews(
         where_clauses.append("rr.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
     if keyword:
-        where_clauses.append("(rr.run_id LIKE %s OR rc.case_name LIKE %s OR rc.patient_id_masked LIKE %s)")
         like_value = f"%{keyword}%"
-        params.extend([like_value, like_value, like_value])
+        if role == "admin":
+            # Admin can search by all fields
+            where_clauses.append("(rr.run_id LIKE %s OR rc.case_name LIKE %s OR rc.patient_id_masked LIKE %s)")
+            params.extend([like_value, like_value, like_value])
+        else:
+            # Non-admin: only search run_id and own case_name (not shared cases' hidden fields)
+            where_clauses.append(
+                "(rr.run_id LIKE %s OR (rr.owner_user_id = %s AND rc.case_name LIKE %s))"
+            )
+            params.extend([like_value, user_id, like_value])
 
     where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     base_sql = """
@@ -1796,6 +1806,8 @@ def get_review_detail(
         "status": run["status"],
         "final_outcome": run["final_outcome"],
         "engine_profile": run.get("engine_profile", "medical_strict"),
+        "owner_user_id": run.get("owner_user_id"),
+        "visibility_scope": run.get("visibility_scope", "user"),
         "overall_risk_level": run["overall_risk_level"],
         "overall_summary": run["overall_summary"],
         "errors": loads_json(run["error_text"], []) if run.get("error_text") else [],
