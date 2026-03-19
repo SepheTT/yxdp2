@@ -672,6 +672,12 @@ def init_pg_tables() -> None:
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
         """CREATE INDEX IF NOT EXISTS idx_api_tokens_hash_active
            ON user_api_tokens(token_hash) WHERE revoked_at IS NULL""",
+        # PR4-RBAC: data isolation columns
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR DEFAULT 'system'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
     ]
     with engine.connect() as conn:
         for sql in _migrations:

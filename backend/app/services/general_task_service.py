@@ -328,22 +328,16 @@ def _resolve_runtime_files(
         return []
 
     from app.core.config import normalize_stored_path
+    from app.services.visibility_policy import visibility_where_for_files
     placeholders = ", ".join(["%s"] * len(file_ids))
-    visibility_parts = [
-        "visibility_scope = 'system'",
-        "(visibility_scope = 'user' AND owner_user_id = 'default')",
-        "(visibility_scope = 'user' AND owner_user_id = %s AND owner_user_id != 'legacy_default')",
-    ]
-    visibility_params: list[Any] = [user_id]
-    if is_admin:
-        visibility_parts.append("(visibility_scope = 'user' AND owner_user_id = 'legacy_default')")
+    vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="")
     rows = fetch_all(conn, f"""
         SELECT file_id, stored_path, original_name
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
-          AND ({' OR '.join(visibility_parts)})
-    """, tuple(file_ids) + tuple(visibility_params))
+          AND {vis_sql}
+    """, tuple(file_ids) + tuple(vis_params))
     normalized_rows = {
         row["file_id"]: {**dict(row), "stored_path": normalize_stored_path(row["stored_path"])}
         for row in rows

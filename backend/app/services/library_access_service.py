@@ -14,28 +14,12 @@ Additional filters applied:
 from __future__ import annotations
 
 from app.core.database import fetch_all
+from app.services.visibility_policy import visibility_where_for_files
 
 
 def _build_visibility_clause(*, user_id: str, is_admin: bool, table_alias: str = "d") -> tuple[str, list]:
     """Build the document visibility clause and its SQL params."""
-    visibility_parts = [
-        f"{table_alias}.visibility_scope = 'system'",
-        # 'default' owner is treated as shared (web UI creates files under 'default')
-        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'default')",
-        (
-            f"({table_alias}.visibility_scope = 'user' "
-            f"AND {table_alias}.owner_user_id = %s "
-            f"AND {table_alias}.owner_user_id != 'legacy_default')"
-        ),
-    ]
-    params: list = [user_id]
-
-    if is_admin:
-        visibility_parts.append(
-            f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = 'legacy_default')"
-        )
-
-    return f"({' OR '.join(visibility_parts)})", params
+    return visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias=table_alias)
 
 
 def _build_active_backing_file_clause(*, doc_alias: str = "d", file_alias: str = "f") -> str:

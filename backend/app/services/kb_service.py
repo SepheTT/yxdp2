@@ -527,8 +527,20 @@ def sync_external_kb_index(conn) -> int:
     return synced
 
 
-def list_kb_documents(conn) -> list[dict]:
-    docs = fetch_all(conn, "SELECT * FROM kb_documents ORDER BY created_at DESC")
+def list_kb_documents(
+    conn,
+    *,
+    user_id: str = "system",
+    role: str = "admin",
+) -> list[dict]:
+    from app.services.visibility_policy import visibility_where
+
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role)
+    docs = fetch_all(
+        conn,
+        f"SELECT * FROM kb_documents WHERE {vis_sql} ORDER BY created_at DESC",
+        tuple(vis_params),
+    )
     bindings = fetch_all(
         conn,
         """
@@ -894,11 +906,17 @@ def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list
     return results
 
 
-def reparse_kb_document(conn, doc_id: str) -> dict:
+def reparse_kb_document(
+    conn,
+    doc_id: str,
+    *,
+    current_user_id: str = "system",
+    current_user_role: str = "admin",
+) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT d.doc_id, d.doc_title, f.stored_path
+        SELECT d.doc_id, d.doc_title, d.owner_user_id, f.stored_path
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
         WHERE d.doc_id = %s
@@ -907,6 +925,8 @@ def reparse_kb_document(conn, doc_id: str) -> dict:
     )
     if not row:
         raise ValueError("doc_id not found")
+    if current_user_role != "admin" and row.get("owner_user_id") != current_user_id:
+        raise ValueError("permission denied: you do not own this document")
 
     execute(
         conn,
@@ -925,11 +945,17 @@ def reparse_kb_document(conn, doc_id: str) -> dict:
     }
 
 
-def reindex_kb_document(conn, doc_id: str) -> dict:
+def reindex_kb_document(
+    conn,
+    doc_id: str,
+    *,
+    current_user_id: str = "system",
+    current_user_role: str = "admin",
+) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT d.doc_id, d.doc_title, f.stored_path
+        SELECT d.doc_id, d.doc_title, d.owner_user_id, f.stored_path
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
         WHERE d.doc_id = %s
@@ -938,6 +964,8 @@ def reindex_kb_document(conn, doc_id: str) -> dict:
     )
     if not row:
         raise ValueError("doc_id not found")
+    if current_user_role != "admin" and row.get("owner_user_id") != current_user_id:
+        raise ValueError("permission denied: you do not own this document")
 
     execute(conn, "UPDATE kb_documents SET index_status = %s WHERE doc_id = %s", ("running", doc_id))
     parsed = parse_document(Path(row["stored_path"]))

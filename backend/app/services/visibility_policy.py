@@ -1,0 +1,88 @@
+"""Unified visibility policy for multi-user data isolation.
+
+All data access paths MUST use this module's helpers instead of
+building visibility SQL inline. This ensures consistent behavior
+across reviews, skills, KB, files, chat attachments, and runtime.
+
+Visibility scopes:
+  - "system": visible to all authenticated users
+  - "shared": visible to all authenticated users (read-only for non-owner)
+  - "user": visible only to the owner
+  - legacy "default" owner: treated as shared (web UI legacy)
+"""
+from __future__ import annotations
+
+from typing import Any
+
+
+def visibility_where(
+    *,
+    user_id: str,
+    role: str,
+    table_alias: str = "",
+) -> tuple[str, list[Any]]:
+    """Build a WHERE clause fragment enforcing visibility rules.
+
+    Args:
+        user_id: Current user's ID.
+        role: Current user's role ("admin" / "member" / "viewer").
+        table_alias: Optional table alias prefix (e.g. "f" → "f.visibility_scope").
+
+    Returns:
+        (sql_fragment, params) tuple to be injected into a WHERE clause.
+
+    Rules:
+        admin  → see everything
+        member → own data + shared + system + legacy 'default' owner
+        viewer → shared + system only
+    """
+    prefix = f"{table_alias}." if table_alias else ""
+
+    if role == "admin":
+        return "TRUE", []
+
+    if role == "viewer":
+        return (
+            f"({prefix}visibility_scope IN ('shared', 'system'))",
+            [],
+        )
+
+    # member: own + shared + system + legacy 'default' owner
+    return (
+        f"({prefix}owner_user_id = %s"
+        f" OR {prefix}visibility_scope IN ('shared', 'system')"
+        f" OR {prefix}owner_user_id = 'default')",
+        [user_id],
+    )
+
+
+def visibility_where_for_files(
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    table_alias: str = "f",
+) -> tuple[str, list[Any]]:
+    """File-specific visibility (backward compat with library_file_service pattern).
+
+    Handles legacy 'default' and 'legacy_default' owners.
+    """
+    prefix = f"{table_alias}." if table_alias else ""
+    parts = [
+        f"{prefix}visibility_scope = 'system'",
+        f"{prefix}visibility_scope = 'shared'",
+        f"({prefix}visibility_scope = 'user' AND {prefix}owner_user_id = 'default')",
+        (
+            f"({prefix}visibility_scope = 'user'"
+            f" AND {prefix}owner_user_id = %s"
+            f" AND {prefix}owner_user_id != 'legacy_default')"
+        ),
+    ]
+    params: list[Any] = [user_id]
+
+    if is_admin:
+        parts.append(
+            f"({prefix}visibility_scope = 'user'"
+            f" AND {prefix}owner_user_id = 'legacy_default')"
+        )
+
+    return f"({' OR '.join(parts)})", params

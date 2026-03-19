@@ -17,6 +17,7 @@ from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest, ReviewType
+from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
 
@@ -1099,7 +1100,7 @@ def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types
     return engine_profile
 
 
-def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
+def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
     _assert_review_types(payload.review_types)
     _load_files(conn, payload.file_ids)
     selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
@@ -1122,8 +1123,8 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
     execute(
         conn,
         """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -1132,6 +1133,7 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
             payload.source_type,
             payload.visit_date.isoformat() if payload.visit_date else None,
             dumps_json(payload.patient_context.model_dump()),
+            user_id,
             now,
         ),
     )
@@ -1147,8 +1149,8 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1158,6 +1160,8 @@ def create_review(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            user_id,
+            "user",
             now,
         ),
     )
@@ -1188,6 +1192,20 @@ def create_review_with_progress(
     runtime_options["selected_skill_ids"] = selected_skill_ids
     runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    # Pre-compute accessible KB doc IDs for graph KB pre-filtering
+    from app.services.library_access_service import resolve_readable_doc_ids
+    _user_role = "admin"  # default for backward compat / system user
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+    accessible_kb_ids = resolve_readable_doc_ids(
+        conn, user_id=user_id, is_admin=(_user_role == "admin"),
+    )
+    runtime_options["_accessible_kb_doc_ids"] = accessible_kb_ids
+
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
@@ -1199,8 +1217,8 @@ def create_review_with_progress(
     execute(
         conn,
         """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -1209,6 +1227,7 @@ def create_review_with_progress(
             payload.source_type,
             payload.visit_date.isoformat() if payload.visit_date else None,
             dumps_json(payload.patient_context.model_dump()),
+            user_id,
             now,
         ),
     )
@@ -1224,8 +1243,8 @@ def create_review_with_progress(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1235,6 +1254,8 @@ def create_review_with_progress(
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            user_id,
+            "user",
             now,
         ),
     )
@@ -1277,7 +1298,7 @@ def create_review_with_progress(
     return run_id, "queued"
 
 
-def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, str]:
+def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
     """Create a review and enqueue processing to the ARQ worker.
 
     Returns immediately with status 'queued'. The actual workflow
@@ -1305,8 +1326,8 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
     execute(
         conn,
         """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -1315,6 +1336,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
             payload.source_type,
             payload.visit_date.isoformat() if payload.visit_date else None,
             dumps_json(payload.patient_context.model_dump()),
+            user_id,
             now,
         ),
     )
@@ -1330,8 +1352,8 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1341,6 +1363,8 @@ def create_review_async(conn: Any, payload: CreateReviewRequest) -> tuple[str, s
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            user_id,
+            "user",
             now,
         ),
     )
@@ -1467,6 +1491,44 @@ def _normalize_date_filter(raw: Optional[str], *, is_end: bool) -> Optional[str]
         return value
 
 
+# ── Shared-safe helpers ──────────────────────────────────────────
+
+
+def to_shared_safe_list_item(item: dict) -> dict:
+    """Mask PII from a review list item for shared/system visibility."""
+    item["case_name"] = f"共享分析 #{item['run_id'][:6]}"
+    item.pop("patient_id_masked", None)
+    return item
+
+
+def to_shared_safe_detail(detail: dict) -> dict:
+    """Strip PII and case-specific data from a shared review detail."""
+    detail["is_shared_safe"] = True
+    detail["case_name"] = f"共享分析 #{detail['run_id'][:6]}"
+    detail.pop("patient_id_masked", None)
+    detail.pop("parsed_text", None)
+    detail.pop("patient_facts", None)
+    detail.pop("clinical_decision_facts", None)
+    detail.pop("aggregated_findings_json", None)
+    detail.pop("missing_facts_raw_json", None)
+    for finding in detail.get("findings", []):
+        finding["evidence"] = [
+            e for e in finding.get("evidence", [])
+            if e.get("source_scope") != "case"
+        ]
+        finding.pop("trigger_conditions", None)
+        finding.pop("trigger_conditions_json", None)
+        finding.pop("reasoning_path", None)
+    dr = detail.get("doctor_report") or {}
+    dr.pop("items", None)
+    dr.pop("markdown", None)
+    dr["_shared_safe"] = True
+    detail.pop("case_files", None)
+    detail["case_record_citation_count"] = 0
+    detail["citation_mix_ratio"] = 1.0
+    return detail
+
+
 def list_reviews(
     conn: Any,
     *,
@@ -1478,9 +1540,16 @@ def list_reviews(
     page: int = 1,
     page_size: int = 20,
     owner_im_subject: Optional[str] = None,
+    user_id: str = "system",
+    role: str = "admin",
 ) -> dict:
     where_clauses: list[str] = []
-    params: list[str] = []
+    params: list = []
+
+    # ── Visibility filtering ──
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="rr")
+    where_clauses.append(vis_sql)
+    params.extend(vis_params)
 
     if owner_im_subject:
         where_clauses.append("rr.owner_im_subject = %s")
@@ -1516,7 +1585,8 @@ def list_reviews(
         conn,
         f"""
         SELECT rr.run_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
-               rr.duration_ms, rr.engine_profile, rc.case_name, rc.patient_id_masked
+               rr.duration_ms, rr.engine_profile, rr.owner_user_id, rr.visibility_scope,
+               rc.case_name, rc.patient_id_masked
         {base_sql}
         {where_sql}
         ORDER BY rr.created_at DESC
@@ -1527,19 +1597,43 @@ def list_reviews(
 
     for row in rows:
         row["review_types"] = loads_json(row.pop("review_types_json"), [])
-        row["operator"] = "system"
+        row["operator"] = row.get("owner_user_id") or "system"
+    items = rows
+    # Apply shared-safe masking for items the current user doesn't own
+    if role != "admin":
+        items = [
+            to_shared_safe_list_item(r)
+            if r.get("owner_user_id") != user_id
+               and r.get("visibility_scope") in ("shared", "system")
+            else r
+            for r in items
+        ]
     return {
-        "items": rows,
+        "items": items,
         "total": total,
         "page": page,
         "page_size": page_size,
     }
 
 
-def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
+def get_review_detail(
+    conn: Any,
+    run_id: str,
+    *,
+    current_user_id: str = "system",
+    current_user_role: str = "admin",
+) -> Optional[dict]:
     run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not run:
         return None
+
+    # ── Access control ──
+    owner = run.get("owner_user_id") or "system"
+    scope = run.get("visibility_scope") or "user"
+    if current_user_role != "admin" and owner != current_user_id:
+        if scope not in ("shared", "system"):
+            return None  # no access to another user's private run
+
     case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (run["case_id"],))
     blocked_run = str(run.get("status") or "").lower() == "blocked"
 
@@ -1616,6 +1710,11 @@ def get_review_detail(conn: Any, run_id: str) -> Optional[dict]:
     }
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
+
+    # ── Shared-safe masking for non-owner, non-admin access ──
+    if current_user_role != "admin" and owner != current_user_id:
+        detail = to_shared_safe_detail(detail)
+
     return detail
 
 

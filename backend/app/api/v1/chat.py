@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_user_id
 
 from app.core.config import get_settings
+from app.services.visibility_policy import visibility_where_for_files
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.chat_tools import CHAT_TOOLS, TOOL_EXECUTORS
@@ -131,8 +132,9 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
     return {r["file_id"]: r for r in rows}
 
 
-def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
+def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin: bool = False) -> dict:
     """Fetch library files with visibility check. Returns {file_id: row}."""
+    vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="f")
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
@@ -145,13 +147,8 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str) -> dict:
             FROM files f
             WHERE f.file_id IN ({placeholders})
               AND f.lifecycle_status = 'active'
-              AND (
-                  f.visibility_scope = 'system'
-                  OR (f.visibility_scope = 'user' AND f.owner_user_id = 'default')
-                  OR (f.visibility_scope = 'user' AND f.owner_user_id = %s
-                      AND f.owner_user_id != 'legacy_default')
-              )""",
-        tuple(file_ids) + (user_id,),
+              AND {vis_sql}""",
+        tuple(file_ids) + tuple(vis_params),
     )
     return {r["file_id"]: r for r in rows}
 

@@ -19,6 +19,10 @@ from app.schemas.skills import (
     RollbackSkillRequest,
     ValidateSkillRequest,
 )
+from app.services.skill_access_policy import (
+    check_skill_export,
+    filter_skill_version_fields,
+)
 from app.services.skill_service import (
     compile_version,
     create_skill_from_markdown,
@@ -130,7 +134,16 @@ def export_skill(
     skill_id: str,
     version_id: Optional[str] = Query(default=None),
     conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    from app.services.skill_service import get_skill_detail as _get_detail
+
+    skill = _get_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    deny = check_skill_export(skill, current_user)
+    if deny:
+        raise HTTPException(status_code=403, detail=deny)
     try:
         content = export_skill_as_md(conn, skill_id, version_id)
     except ValueError as exc:
@@ -143,7 +156,11 @@ def export_skill(
 
 
 @router.get("/{skill_id}")
-def get_skill_item(skill_id: str, conn=Depends(get_db)):
+def get_skill_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
@@ -161,11 +178,19 @@ def delete_skill_item(skill_id: str, conn=Depends(get_db)):
 
 
 @router.get("/{skill_id}/versions")
-def get_skill_versions(skill_id: str, conn=Depends(get_db)):
+def get_skill_versions(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
     try:
         items = list_skill_versions(conn, skill_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
+    items = [filter_skill_version_fields(v, current_user, skill) for v in items]
     return ok(items)
 
 

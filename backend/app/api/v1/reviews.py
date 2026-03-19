@@ -150,7 +150,7 @@ def get_review_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     result = list_reviews(
         conn,
@@ -161,20 +161,43 @@ def get_review_jobs(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        user_id=current_user.user_id,
+        role=current_user.role,
     )
     return ok(result)
 
 
 @router.get("/{run_id}")
-def get_review_job_detail(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
-    detail = get_review_detail(conn, run_id)
+def get_review_job_detail(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    detail = get_review_detail(
+        conn, run_id,
+        current_user_id=current_user.user_id,
+        current_user_role=current_user.role,
+    )
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
     return ok(detail)
 
 
 @router.get("/{run_id}/export")
-def export_review(run_id: str, format: str = "markdown", conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+def export_review(
+    run_id: str,
+    format: str = "markdown",
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    # Pre-check access before exporting
+    detail = get_review_detail(
+        conn, run_id,
+        current_user_id=current_user.user_id,
+        current_user_role=current_user.role,
+    )
+    if not detail:
+        raise HTTPException(status_code=404, detail="run not found")
     try:
         text, content_type = export_report(conn, run_id, format)
     except ValueError as exc:

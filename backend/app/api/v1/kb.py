@@ -80,25 +80,50 @@ def upload_kb_documents(
 
 
 @router.get("/kb/documents")
-def get_kb_documents(conn=Depends(get_db)):
-    return ok(list_kb_documents(conn))
+def get_kb_documents(
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    return ok(list_kb_documents(conn, user_id=current_user.user_id, role=current_user.role))
 
 
 @router.post("/kb/documents/{doc_id}/reparse")
-def reparse_kb(doc_id: str, conn=Depends(get_db)):
+def reparse_kb(
+    doc_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        result = reparse_kb_document(conn, doc_id)
+        result = reparse_kb_document(
+            conn, doc_id,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        msg = str(exc)
+        if "permission denied" in msg.lower():
+            raise HTTPException(status_code=403, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
     return ok(result)
 
 
 @router.post("/kb/documents/{doc_id}/reindex")
-def reindex_kb(doc_id: str, conn=Depends(get_db)):
+def reindex_kb(
+    doc_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        result = reindex_kb_document(conn, doc_id)
+        result = reindex_kb_document(
+            conn, doc_id,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        msg = str(exc)
+        if "permission denied" in msg.lower():
+            raise HTTPException(status_code=403, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
     return ok(result)
 
 
