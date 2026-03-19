@@ -129,7 +129,7 @@ function sourceScopeLabel(value?: string | null): string {
     return "指南";
   }
   if (raw === "case") {
-    return "病历";
+    return "文档";
   }
   return "未标注";
 }
@@ -152,7 +152,7 @@ function findingVerdictText(
   if (findingType === "needs_plan" || findingType === "to_verify") {
     return `${med}：证据尚不足，暂列待核验。`;
   }
-  return `${med}：信息不足，暂无法完成有效点评。`;
+  return `${med}：信息不足，暂无法完成有效分析。`;
 }
 
 type TriggerConditionItem = {
@@ -180,7 +180,7 @@ const TRIGGER_KEY_LABELS: Record<string, string> = {
   病程摘要: "病程摘要",
   文档覆盖: "文档覆盖",
   关联用药: "关联用药",
-  病历用药: "病历用药",
+  病历用药: "文档用药",
   主诉: "主诉"
 };
 
@@ -383,8 +383,8 @@ export default function ReviewDetailPage(): JSX.Element {
 
   const metaItems = detail
     ? [
-        { label: "病例名称", value: detail.case_name || "-" },
-        { label: "患者标识", value: detail.patient_id_masked || "-" },
+        { label: "案例名称", value: detail.case_name || "-" },
+        { label: "案例标识", value: detail.patient_id_masked || "-" },
         { label: "总体结论", value: detail.overall_summary || "-" },
         { label: "模型", value: detail.model_info },
         { label: "技能版本", value: (Array.isArray(detail.skill_versions_used) ? detail.skill_versions_used : []).join(", ") || "-" },
@@ -397,14 +397,14 @@ export default function ReviewDetailPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '点评详情' }]} />
+      <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '分析详情' }]} />
       <Main>
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle>{`点评详情 ${runId}`}</CardTitle>
+          <CardTitle>{`分析详情 ${runId}`}</CardTitle>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void onDownload("markdown")}>导出 Markdown</Button>
-            <Button variant="outline" onClick={() => void onDownload("doctor_markdown")}>导出医生版 Markdown</Button>
+            <Button variant="outline" onClick={() => void onDownload("doctor_markdown")}>导出完整报告 Markdown</Button>
             <Button variant="outline" disabled title="PDF 导出暂未实现">导出 PDF</Button>
             <Button variant="outline" onClick={() => void onRetry()}>重跑</Button>
           </div>
@@ -426,7 +426,7 @@ export default function ReviewDetailPage(): JSX.Element {
               {detail.status === "failed" ? (
                 <Alert variant="destructive">
                   <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>本次点评执行异常</AlertTitle>
+                  <AlertTitle>本次分析执行异常</AlertTitle>
                   <AlertDescription>
                     {Array.isArray(detail.errors) && detail.errors.length > 0
                       ? JSON.stringify(detail.errors[0], null, 2)
@@ -436,7 +436,7 @@ export default function ReviewDetailPage(): JSX.Element {
               ) : detail.status === "blocked" ? (
                 <Alert className="border-amber-200 bg-amber-50 text-amber-800">
                   <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>本次点评被阻断</AlertTitle>
+                  <AlertTitle>本次分析被阻断</AlertTitle>
                   <AlertDescription>
                     {(() => {
                       const first = Array.isArray(detail.errors) && detail.errors.length > 0 ? detail.errors[0] : null;
@@ -452,7 +452,7 @@ export default function ReviewDetailPage(): JSX.Element {
               ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
                 <Alert className="border-amber-200 bg-amber-50 text-amber-800">
                   <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>本次点评包含告警</AlertTitle>
+                  <AlertTitle>本次分析包含告警</AlertTitle>
                   <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>
                 </Alert>
               ) : null}
@@ -484,16 +484,16 @@ export default function ReviewDetailPage(): JSX.Element {
               {detail.doctor_report ? (
                 <Card className="border shadow-none">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-base">医生可用点评报告</CardTitle>
+                    <CardTitle className="text-base">完整分析报告</CardTitle>
                     <Button variant="outline" size="sm" onClick={() => void onDownload("doctor_markdown")}>
-                      导出医生版
+                      导出完整报告
                     </Button>
                   </CardHeader>
                   <CardContent>
                     <div className="flex flex-col gap-3">
                       <Alert className="border-blue-200 bg-blue-50 text-blue-800">
                         <Info className="h-4 w-4" />
-                        <AlertTitle>{detail.doctor_report.headline || "医生版报告已生成。"}</AlertTitle>
+                        <AlertTitle>{detail.doctor_report.headline || "完整报告已生成。"}</AlertTitle>
                       </Alert>
                       <div className="flex flex-wrap gap-2">
                         <Badge variant="secondary" className="bg-red-100 text-red-700">不合理: {detail.doctor_report.counts?.issue ?? 0}</Badge>
@@ -537,13 +537,13 @@ export default function ReviewDetailPage(): JSX.Element {
                                   ) : null}
                                   {item.case_condition ? (
                                     <span>
-                                      <span className="font-semibold">病历具体情况：</span>
+                                      <span className="font-semibold">文档具体情况：</span>
                                       {item.case_condition}
                                     </span>
                                   ) : null}
                                   {item.regimen ? (
                                     <span>
-                                      <span className="font-semibold">病历用药方案：</span>
+                                      <span className="font-semibold">文档用药方案：</span>
                                       {item.regimen}
                                     </span>
                                   ) : null}
@@ -560,7 +560,7 @@ export default function ReviewDetailPage(): JSX.Element {
                                     </span>
                                   ) : null}
                                   <div>
-                                    <span className="font-semibold">病历证据：</span>
+                                    <span className="font-semibold">文档证据：</span>
                                     <div className="ml-4">
                                       {((item.case_evidence || []).length > 0 ? item.case_evidence! : ["-"]).map((evidence, i) => (
                                         <div key={i} className="py-0.5">
@@ -629,7 +629,7 @@ export default function ReviewDetailPage(): JSX.Element {
                 <Alert className="border-blue-200 bg-blue-50 text-blue-800">
                   <Info className="h-4 w-4" />
                   <AlertTitle>任务已阻断，结构化 findings 已隐藏</AlertTitle>
-                  <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起点评。</AlertDescription>
+                  <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起分析。</AlertDescription>
                 </Alert>
               ) : (Array.isArray(detail.findings) ? detail.findings : []).length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground">无 findings</div>

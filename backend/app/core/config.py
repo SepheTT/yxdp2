@@ -220,7 +220,7 @@ def get_settings() -> Settings:
     reports_dir = storage_root / "reports"
 
     s = Settings(
-        app_name="Pharmacy Review MVP API",
+        app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,

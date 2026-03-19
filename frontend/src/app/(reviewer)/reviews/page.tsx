@@ -70,7 +70,7 @@ export default function ReviewListPage(): JSX.Element {
       setItems(result.items);
       setTotal(result.total);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载点评列表失败");
+      toast.error(error instanceof Error ? error.message : "加载分析列表失败");
     } finally {
       setLoading(false);
     }
@@ -154,7 +154,7 @@ export default function ReviewListPage(): JSX.Element {
                 }
               >
                 <SelectTrigger className="w-[220px]">
-                  <SelectValue placeholder="点评类型" />
+                  <SelectValue placeholder="分析类型" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_VALUE}>全部</SelectItem>
@@ -166,7 +166,7 @@ export default function ReviewListPage(): JSX.Element {
               </Select>
 
               <Input
-                placeholder="关键词：Run ID/病例/患者ID"
+                placeholder="关键词：Run ID/案例/案例标识"
                 className="w-[260px]"
                 value={keywordInput}
                 onChange={(e) => setKeywordInput(e.target.value)}
@@ -226,9 +226,9 @@ export default function ReviewListPage(): JSX.Element {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[240px]">Run ID</TableHead>
-                    <TableHead>病例</TableHead>
-                    <TableHead className="w-[160px]">患者ID</TableHead>
-                    <TableHead>点评类型</TableHead>
+                    <TableHead>案例</TableHead>
+                    <TableHead className="w-[160px]">案例标识</TableHead>
+                    <TableHead>分析类型</TableHead>
                     <TableHead className="w-[120px]">状态</TableHead>
                     <TableHead className="w-[140px]">结果</TableHead>
                     <TableHead className="w-[240px]">创建时间</TableHead>
@@ -318,7 +318,7 @@ export default function ReviewListPage(): JSX.Element {
                                 )
                               }
                             >
-                              医生版
+                              完整报告
                             </Button>
                             <Button
                               variant="outline"

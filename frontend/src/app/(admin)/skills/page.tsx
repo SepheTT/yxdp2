@@ -201,7 +201,7 @@ export default function SkillsPage(): JSX.Element {
                   <label className="text-sm font-medium mb-1.5 block">Skill 名称</label>
                   <Input
                     className="w-60"
-                    placeholder="如：PPI 点评规则"
+                    placeholder="如：PPI 分析规则"
                     value={createSkillName}
                     onChange={(e) => setCreateSkillName(e.target.value)}
                     required
@@ -228,7 +228,7 @@ export default function SkillsPage(): JSX.Element {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">适用点评类型</label>
+                  <label className="text-sm font-medium mb-1.5 block">适用分析类型</label>
                   <Select value={createReviewType} onValueChange={(v) => setCreateReviewType(v as ReviewType)}>
                     <SelectTrigger className="w-56">
                       <SelectValue />
@@ -306,7 +306,7 @@ export default function SkillsPage(): JSX.Element {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">适用点评类型（可选覆盖）</label>
+                  <label className="text-sm font-medium mb-1.5 block">适用分析类型（可选覆盖）</label>
                   <Select
                     value={importReviewType || "__all__"}
                     onValueChange={(v) => setImportReviewType(v === "__all__" ? "" : (v as ReviewType))}

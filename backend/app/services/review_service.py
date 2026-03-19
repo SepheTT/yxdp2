@@ -408,10 +408,10 @@ def _finding_problem_title(finding: dict) -> str:
 
 def _review_type_label(review_type: str) -> str:
     labels = {
-        "stroke_medication_review": "脑卒中用药点评",
-        "pneumonia_medication_review": "肺炎用药点评",
-        "ppi_medication_review": "PPI 用药点评",
-        "antibiotic_medication_review": "抗菌药用药点评",
+        "stroke_medication_review": "脑卒中用药分析",
+        "pneumonia_medication_review": "肺炎用药分析",
+        "ppi_medication_review": "PPI 用药分析",
+        "antibiotic_medication_review": "抗菌药用药分析",
     }
     key = str(review_type or "").strip()
     return labels.get(key, key or "-")
@@ -531,18 +531,18 @@ def _build_doctor_report(detail: dict) -> dict:
             else:
                 blocked_reason = str(first).strip()
         overall_summary = str(detail.get("overall_summary") or "").strip()
-        headline = "任务被阻断，未产出可发布的结构化点评结果。"
+        headline = "任务被阻断，未产出可发布的结构化分析结果。"
         summary_text = overall_summary or headline
         if blocked_reason and blocked_reason not in summary_text:
             summary_text = f"{summary_text} 原因：{blocked_reason}"
 
         lines = [
-            f"# 医生版用药点评报告（Run: {run_id}）",
+            f"# 完整报告 · 用药分析（Run: {run_id}）",
             "",
             "## 基本信息",
-            f"- 病例名称：{case_name}",
+            f"- 案例名称：{case_name}",
             f"- 患者标识：{patient_id}",
-            f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
+            f"- 分析类型：{', '.join(review_types) if review_types else '-'}",
             f"- 任务状态：{detail.get('status')}",
             f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
             f"- 流程结论：{detail.get('final_outcome')}",
@@ -555,11 +555,11 @@ def _build_doctor_report(detail: dict) -> dict:
             "## 下一步建议",
         ]
         if "no_bindings" in blocked_reason:
-            lines.append("- 所选 skill 尚未绑定任何知识库文献，请先在「知识库绑定」中完成绑定。")
+            lines.append("- 所选技能尚未绑定任何知识库文献，请先在「知识库绑定」中完成绑定。")
         lines.extend(
             [
                 "- 请确认绑定文献索引状态为 success。",
-                "- 完成绑定后重新发起点评。",
+                "- 完成绑定后重新发起分析。",
             ]
         )
 
@@ -648,13 +648,13 @@ def _build_doctor_report(detail: dict) -> dict:
             counts[f_type] += 1
 
     headline = (
-        f"本次点评共识别 {len(findings)} 个检查点："
+        f"本次分析共识别 {len(findings)} 个检查点："
         f"不合理 {counts['issue']} 项，待核验 {counts['needs_plan']} 项，合理 {counts['ok']} 项。"
     )
     if counts["issue"] <= 0 and counts["needs_plan"] > 0:
         headline += " 当前未发现明确不合理项，但存在待补证据项。"
     if len(findings) == 0:
-        headline = "本次未产出可核验的结构化点评结果。"
+        headline = "本次未产出可核验的结构化分析结果。"
 
     doctor_items: list[dict] = []
     for finding in sorted(findings, key=_finding_sort_key):
@@ -707,12 +707,12 @@ def _build_doctor_report(detail: dict) -> dict:
         )
 
     lines = [
-        f"# 医生版用药点评报告（Run: {run_id}）",
+        f"# 完整报告 · 用药分析（Run: {run_id}）",
         "",
         "## 基本信息",
-        f"- 病例名称：{case_name}",
+        f"- 案例名称：{case_name}",
         f"- 患者标识：{patient_id}",
-        f"- 点评类型：{', '.join(review_types) if review_types else '-'}",
+        f"- 分析类型：{', '.join(review_types) if review_types else '-'}",
         f"- 任务状态：{detail.get('status')}",
         f"- 临床结论：{_clinical_outcome_label(detail.get('clinical_outcome', ''))}",
         f"- 流程结论：{detail.get('final_outcome')}",
@@ -997,16 +997,16 @@ def _assert_kb_bindings_ready(
                 missing_selected.append(skill_id)
         if missing_selected:
             raise ValueError(
-                "strict_mode 已开启，所选 skill 未绑定知识库文献："
+                "strict_mode 已开启，所选技能未绑定知识库文献："
                 + ", ".join(missing_selected)
-                + "。请先完成 skill-文献绑定后重试，或关闭严格模式。"
+                + "。请先完成技能-文献绑定后重试，或关闭严格模式。"
             )
 
     missing_by_review_type: list[str] = []
     for review_type in review_types:
         row, source = _resolve_effective_skill_for_review_type(conn, review_type, selected_skill_ids)
         if not row:
-            missing_by_review_type.append(f"{review_type}: 未找到已发布 skill")
+            missing_by_review_type.append(f"{review_type}: 未找到已发布技能")
             continue
         if int(row.get("bound_doc_count") or 0) > 0:
             continue
@@ -1017,9 +1017,9 @@ def _assert_kb_bindings_ready(
 
     if missing_by_review_type:
         raise ValueError(
-            "strict_mode 已开启，但存在 review_type 无可用知识库绑定 skill："
+            "strict_mode 已开启，但存在 review_type 无可用知识库绑定技能："
             + "; ".join(missing_by_review_type)
-            + "。请先完成 skill-文献绑定后重试，或关闭严格模式。"
+            + "。请先完成技能-文献绑定后重试，或关闭严格模式。"
         )
 
 
@@ -1079,7 +1079,7 @@ def _resolve_engine_profile(conn: Any, selected_skill_ids: list[str], review_typ
     if not profiles:
         return "medical_strict"
     if len(profiles) > 1:
-        raise ValueError("所有生效 skill 的 execution_profile 必须一致")
+        raise ValueError("所有生效技能的 execution_profile 必须一致")
     return profiles.pop()
 
 
@@ -1095,7 +1095,7 @@ def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types
     engine_profile = _resolve_engine_profile(conn, selected_skill_ids, review_types)
     engine = route_by_profile(engine_profile)
     if engine == "general":
-        raise ValueError("General skills 应通过 POST /api/v1/general-tasks 执行，不支持 POST /reviews")
+        raise ValueError("通用技能应通过 POST /api/v1/general-tasks 执行，不支持 POST /reviews")
     return engine_profile
 
 
@@ -1640,7 +1640,7 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     findings = sorted((detail.get("findings") or []), key=_finding_sort_key)
 
     lines = [
-        f"# 用药点评报告 {run_id}",
+        f"# 用药分析报告 {run_id}",
         "",
         "## 一、总体结论",
         f"- 任务状态：{detail['status']}",

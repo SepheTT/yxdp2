@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 const QUICK_LINKS = [
   {
     title: "开始任务",
-    desc: "上传病例 PDF，运行智能审方",
+    desc: "上传医疗文档，运行智能分析",
     href: "/reviews/new",
     icon: "📋",
     accent: "var(--accent)",
@@ -23,14 +23,14 @@ const QUICK_LINKS = [
   },
   {
     title: "Skill 管理",
-    desc: "创建和管理审方技能规则",
+    desc: "创建和管理分析技能",
     href: "/skills",
     icon: "⚙️",
     accent: "var(--success)",
   },
   {
     title: "知识库",
-    desc: "上传临床指南与证据文档",
+    desc: "上传知识文档与参考文献",
     href: "/kb",
     icon: "📚",
     accent: "var(--warning)",

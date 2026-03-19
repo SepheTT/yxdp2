@@ -288,7 +288,7 @@ export default function FileDetailPanel({
           <div className="flex gap-3 text-sm">
             <span>技能: <strong>{refs.skill_count}</strong></span>
             <span>对话: <strong>{refs.chat_count}</strong></span>
-            <span>点评: <strong>{refs.review_count}</strong></span>
+            <span>分析: <strong>{refs.review_count}</strong></span>
           </div>
         ) : (
           <span className="text-muted-foreground text-sm">加载失败</span>

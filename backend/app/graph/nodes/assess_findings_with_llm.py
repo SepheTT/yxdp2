@@ -948,7 +948,7 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
             elif str(finding.get("finding_type") or "") == "reasonable":
                 recommendation = f"当前可按“{subject}”继续执行，建议按指南持续监测疗效与不良反应。"
             else:
-                recommendation = f"请补充“{subject}”相关关键病历信息与指南证据后重跑点评。"
+                recommendation = f”请补充“{subject}”相关关键病历信息与指南证据后重新运行分析。”
         finding["recommendation"] = recommendation
 
     guardrails_override = runtime_opts.get("enable_guardrails")

@@ -52,7 +52,7 @@ const newReviewSchema = z.object({
   patient_id_masked: z.string(),
   source_type: z.enum(["outpatient", "inpatient", "other"]),
   visit_date: z.string(),
-  review_types: z.array(z.string()).min(1, "请至少选择一个点评类型"),
+  review_types: z.array(z.string()).min(1, "请至少选择一个分析类型"),
   chief_complaint: z.string(),
   known_allergies: z.string(),
   comorbidities: z.array(z.string()),
@@ -78,13 +78,13 @@ function stripExtension(name: string): string {
 
 function buildAutoCaseName(files: File[]): string {
   if (!files.length) {
-    return "未命名病历";
+    return "未命名案例";
   }
-  const first = stripExtension(files[0]?.name || "") || "病历";
+  const first = stripExtension(files[0]?.name || "") || "案例";
   if (files.length === 1) {
     return first;
   }
-  return `${first} 等${files.length}份病历`;
+  return `${first} 等${files.length}份文档`;
 }
 
 function buildAutoPatientId(): string {
@@ -135,7 +135,7 @@ function ProgressPanel({
   return (
     <Card className="max-w-[920px]">
       <CardHeader>
-        <CardTitle>点评进行中</CardTitle>
+        <CardTitle>分析进行中</CardTitle>
         <CardAction>
           <span className="text-sm text-muted-foreground">
             {doneNodes}/{totalNodes} 节点完成
@@ -432,11 +432,11 @@ export default function NewReviewPage(): JSX.Element {
     const sourceType = values?.source_type ?? "other";
 
     if (!reviewTypes.length) {
-      toast.error("请至少选择一个点评类型");
+      toast.error("请至少选择一个分析类型");
       return;
     }
     if (!uploadFilesState.length) {
-      toast.error("请先上传至少一个病历文件（支持 PDF/Word/文本）");
+      toast.error("请先上传至少一个医疗文档（支持 PDF/Word/文本）");
       return;
     }
 
@@ -467,13 +467,13 @@ export default function NewReviewPage(): JSX.Element {
 
       const run = await createReview(payload);
       window.localStorage.removeItem(REVIEW_DRAFT_KEY);
-      toast.success(`点评任务已提交：${run.run_id}`);
+      toast.success(`分析任务已提交：${run.run_id}`);
 
       // Switch to progress tracking view
       startProgressTracking(run.run_id);
     } catch (error) {
       console.error("create review failed", error);
-      const text = error instanceof Error ? error.message : "创建点评失败";
+      const text = error instanceof Error ? error.message : "创建分析失败";
       toast.error(text);
     } finally {
       setSubmitting(false);
@@ -523,7 +523,7 @@ export default function NewReviewPage(): JSX.Element {
             <Alert>
               <Info className="h-4 w-4" />
               <AlertDescription>
-                先上传病历，再发起点评。系统会执行{"\u201c"}无证据不出结论{"\u201d"}的硬门禁。
+                先上传医疗文档，再发起分析。系统会执行{"\u201c"}无证据不出结论{"\u201d"}的硬门禁。
               </AlertDescription>
             </Alert>
 
@@ -534,9 +534,9 @@ export default function NewReviewPage(): JSX.Element {
                   name="case_name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>病例名称（可选，留空自动生成）</FormLabel>
+                      <FormLabel>案例名称（可选，留空自动生成）</FormLabel>
                       <FormControl>
-                        <Input placeholder="例如：张三住院病历（不填则按文件名生成）" {...field} />
+                        <Input placeholder="例如：案例001（不填则按文件名生成）" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -548,7 +548,7 @@ export default function NewReviewPage(): JSX.Element {
                   name="patient_id_masked"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>患者脱敏ID（可选，留空自动生成）</FormLabel>
+                      <FormLabel>案例标识（可选，留空自动生成）</FormLabel>
                       <FormControl>
                         <Input placeholder="P-2026-001（不填则自动生成）" {...field} />
                       </FormControl>
@@ -562,11 +562,11 @@ export default function NewReviewPage(): JSX.Element {
                   name="source_type"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>病历来源</FormLabel>
+                      <FormLabel>文档来源</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger className="w-full">
-                            <SelectValue placeholder="请选择病历来源" />
+                            <SelectValue placeholder="请选择文档来源" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -595,7 +595,7 @@ export default function NewReviewPage(): JSX.Element {
                 />
 
                 <div className="space-y-2">
-                  <FormLabel>病历文件（支持 PDF/Word/文本）</FormLabel>
+                  <FormLabel>医疗文档（支持 PDF/Word/文本）</FormLabel>
                   <input
                     type="file"
                     accept=".pdf,.doc,.docx,.txt,.md,.rtf"
@@ -627,13 +627,13 @@ export default function NewReviewPage(): JSX.Element {
                   name="review_types"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>点评类型</FormLabel>
+                      <FormLabel>分析类型</FormLabel>
                       <FormControl>
                         <MultiSelect
                           options={REVIEW_TYPE_OPTIONS}
                           value={field.value}
                           onChange={field.onChange}
-                          placeholder="选择点评类型"
+                          placeholder="选择分析类型"
                         />
                       </FormControl>
                       <FormMessage />
@@ -646,7 +646,7 @@ export default function NewReviewPage(): JSX.Element {
                   name="selected_skill_ids"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>指定点评 Skill（可选）</FormLabel>
+                      <FormLabel>指定分析 Skill（可选）</FormLabel>
                       <FormControl>
                         <MultiSelect
                           options={skillOptions}
@@ -778,7 +778,7 @@ export default function NewReviewPage(): JSX.Element {
                 <div className="flex gap-2">
                   <Button type="submit" disabled={submitting}>
                     {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    开始点评
+                    开始分析
                   </Button>
                   <Button type="button" variant="outline" onClick={() => onSaveDraft()}>
                     保存草稿

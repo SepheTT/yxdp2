@@ -62,10 +62,10 @@ _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
     ("selected skills have no published version", "SELECTED_SKILLS_NO_VERSION"),
     ("selected skills not compatible", "SELECTED_SKILLS_INCOMPATIBLE"),
     # review_service — execution profile
-    ("General skills", "GENERAL_SKILL_WRONG_ENDPOINT"),
+    ("通用技能应通过", "GENERAL_SKILL_WRONG_ENDPOINT"),
     ("execution_profile 必须一致", "EXECUTION_PROFILE_CONFLICT"),  # substring match
     # review_service — strict mode KB binding
-    ("strict_mode 已开启，所选 skill 未绑定", "STRICT_MODE_KB_UNBOUND"),
+    ("strict_mode 已开启，所选技能未绑定", "STRICT_MODE_KB_UNBOUND"),
     ("strict_mode 已开启，但存在 review_type 无可用", "STRICT_MODE_NO_KB_SKILL"),
     # review_service — debug override
     ("debug_override_reason is set but not authorized", "DEBUG_OVERRIDE_UNAUTHORIZED"),

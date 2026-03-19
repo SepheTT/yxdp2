@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # ─── Node name → Chinese label mapping ────────────────────────────────
 
 NODE_LABELS: dict[str, str] = {
-    "ingest_case": "读取病历文件",
+    "ingest_case": "读取医疗文档",
     "parse_pdf": "解析 PDF 文档",
     "chunk_and_index": "分段索引",
     "extract_patient_facts": "提取患者信息",
@@ -53,7 +53,7 @@ MAIN_NODE_ORDER: list[str] = [
 PHASE_GROUPS: list[dict] = [
     {
         "phase": 1,
-        "label": "解析病历文档",
+        "label": "解析医疗文档",
         "nodes": ["ingest_case", "parse_pdf", "chunk_and_index"],
     },
     {
@@ -68,7 +68,7 @@ PHASE_GROUPS: list[dict] = [
     },
     {
         "phase": 4,
-        "label": "生成审方报告",
+        "label": "生成分析报告",
         "nodes": ["generate_report", "finalize"],
     },
 ]

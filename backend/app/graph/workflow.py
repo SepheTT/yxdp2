@@ -76,7 +76,7 @@ def _check_kb_blocked(state: GraphState) -> Literal["blocked", "continue"]:
 
 def _node_set_blocked_kb(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report(
-        "知识库文献未绑定或未就绪，无法产出证据约束的点评结果。"
+        "知识库文献未绑定或未就绪，无法产出证据约束的分析结果。"
     )
     state["report"]["status"] = "blocked"
     return state

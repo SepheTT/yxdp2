@@ -54,7 +54,7 @@ export default function BatchReviewPage() {
       return;
     }
     if (reviewTypes.length === 0) {
-      toast.warning("请选择点评类型");
+      toast.warning("请选择分析类型");
       return;
     }
 
@@ -64,10 +64,10 @@ export default function BatchReviewPage() {
       const batchResult = await createBatchReviews({
         file_ids: fileIds,
         review_types: reviewTypes,
-        case_name_prefix: "批量点评",
+        case_name_prefix: "批量分析",
       });
       setResult(batchResult);
-      toast.success(`已创建 ${batchResult.total} 个点评任务`);
+      toast.success(`已创建 ${batchResult.total} 个分析任务`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "批量创建失败");
     } finally {
@@ -80,13 +80,13 @@ export default function BatchReviewPage() {
       <Header
         breadcrumbs={[
           { label: "任务看板", href: "/reviews" },
-          { label: "批量点评" },
+          { label: "批量分析" },
         ]}
       />
       <Main>
         <Card className="max-w-[920px] mb-6">
           <CardHeader>
-            <CardTitle>批量点评</CardTitle>
+            <CardTitle>批量分析</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-6">
@@ -105,7 +105,7 @@ export default function BatchReviewPage() {
                 }}
               >
                 <Inbox className="w-12 h-12 mx-auto mb-3 text-muted-foreground opacity-40" />
-                <p className="text-sm font-medium">点击或拖拽上传病历文件</p>
+                <p className="text-sm font-medium">点击或拖拽上传医疗文档</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   支持 PDF 格式，单批最多 20 个文件
                 </p>
@@ -142,12 +142,12 @@ export default function BatchReviewPage() {
 
               {/* Review types */}
               <div>
-                <div className="mb-2 font-medium text-sm">点评类型</div>
+                <div className="mb-2 font-medium text-sm">分析类型</div>
                 <MultiSelect
                   options={REVIEW_TYPE_OPTIONS}
                   value={reviewTypes}
                   onChange={(vals) => setReviewTypes(vals as ReviewType[])}
-                  placeholder="选择点评类型"
+                  placeholder="选择分析类型"
                 />
               </div>
 
@@ -158,7 +158,7 @@ export default function BatchReviewPage() {
                 onClick={handleSubmit}
               >
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                开始批量点评 ({files.length} 个文件)
+                开始批量分析 ({files.length} 个文件)
               </Button>
             </div>
           </CardContent>

@@ -118,7 +118,7 @@ def _apply_insufficient_template(finding: dict[str, Any], reason: str) -> None:
     """Unified template for degrading a finding to insufficient."""
     finding["finding_type"] = "insufficient"
     finding["reasoning_path"] = f"缺失关键信息：{reason}"
-    finding["recommendation"] = "请补充完整病历关键信息后重新运行点评。"
+    finding["recommendation"] = "请补充完整病历关键信息后重新运行分析。"
     finding["risk_level"] = "low"
     finding["action_item"] = None
     finding["missing_fact"] = reason[:60]

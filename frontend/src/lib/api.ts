@@ -1054,10 +1054,10 @@ export type PhaseGroup = {
 };
 
 export const PHASE_GROUPS: PhaseGroup[] = [
-  { phase: 1, label: "解析病历文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
-  { phase: 2, label: "提取患者信息", nodes: ["extract_patient_facts", "load_skill_version"] },
+  { phase: 1, label: "解析医疗文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
+  { phase: 2, label: "提取关键信息", nodes: ["extract_patient_facts", "load_skill_version"] },
   { phase: 3, label: "AI 推理与证据检索", nodes: ["run_skill_reasoning", "retrieve_evidence", "bind_evidence", "assess_findings", "postprocess_findings"] },
-  { phase: 4, label: "生成审方报告", nodes: ["generate_report", "finalize"] },
+  { phase: 4, label: "生成分析报告", nodes: ["generate_report", "finalize"] },
 ];
 
 export function subscribeReviewProgress(
@@ -1108,11 +1108,11 @@ export function subscribeReviewProgress(
           if (st === "success" || st === "failed" || st === "blocked") {
             finalizeOnce(() => onComplete(st === "success" ? (detail.final_outcome ?? "normal") : st));
           } else {
-            finalizeOnce(() => onError("连接中断，点评仍在进行中。请刷新页面查看最新状态。"));
+            finalizeOnce(() => onError("连接中断，分析仍在进行中。请刷新页面查看最新状态。"));
           }
         })
         .catch(() => {
-          finalizeOnce(() => onError("连接中断，无法获取点评状态。请刷新页面重试。"));
+          finalizeOnce(() => onError("连接中断，无法获取分析状态。请刷新页面重试。"));
         });
     }
   };

@@ -19,7 +19,7 @@ class ReviewServiceBlockedDoctorReportTests(unittest.TestCase):
             "status": "blocked",
             "final_outcome": "normal",
             "overall_risk_level": "high",
-            "overall_summary": "知识库文献未绑定或未就绪，无法产出证据约束的点评结果。",
+            "overall_summary": "知识库文献未绑定或未就绪，无法产出证据约束的分析结果。",
             "errors": [
                 {
                     "node": "retrieve_evidence",
