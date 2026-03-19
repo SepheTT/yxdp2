@@ -62,8 +62,13 @@ def get_skills(
     keyword: Optional[str] = Query(default=None),
     analysis_only: bool = Query(default=False),
     conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
-    return ok(list_skills(conn, category=category, status=status, keyword=keyword, analysis_only=analysis_only))
+    return ok(list_skills(
+        conn, category=category, status=status, keyword=keyword,
+        analysis_only=analysis_only,
+        user_id=current_user.user_id, role=current_user.role,
+    ))
 
 
 @router.post("")

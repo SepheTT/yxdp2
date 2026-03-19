@@ -485,9 +485,14 @@ def list_skills(
     status: Optional[str] = None,
     keyword: Optional[str] = None,
     analysis_only: bool = False,
+    *,
+    user_id: str = "system",
+    role: str = "admin",
 ) -> list[dict]:
-    query = "SELECT * FROM skills WHERE 1=1"
-    params: list[str] = []
+    from app.services.visibility_policy import visibility_where
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="")
+    query = f"SELECT * FROM skills WHERE ({vis_sql})"
+    params: list = list(vis_params)
 
     if category:
         query += " AND skill_category = %s"

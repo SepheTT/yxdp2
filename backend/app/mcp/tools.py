@@ -271,7 +271,11 @@ def get_review_report_core(conn, identity: McpIdentity, run_id: str) -> dict:
     if acl_error:
         raise McpToolError("forbidden", acl_error)
 
-    detail = get_review_detail(conn, run_id)
+    detail = get_review_detail(
+        conn, run_id,
+        current_user_id=identity.platform_user_id,
+        current_user_role=identity.role,
+    )
     if detail is None:
         raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
 
@@ -358,16 +362,14 @@ def register_tools(mcp: FastMCP) -> None:
     ) -> dict:
         from app.services.review_service import list_reviews as svc_list_reviews
 
-        # Non-admin: filter by owner
-        owner_filter = None if identity.role == "admin" else identity.im_subject
-
         return svc_list_reviews(
             conn,
             status=status,
             review_type=review_type,
             page=page,
             page_size=page_size,
-            owner_im_subject=owner_filter,
+            user_id=identity.platform_user_id,
+            role=identity.role,
         )
 
     @mcp.tool(name="search_kb", description="Search the knowledge base")
@@ -410,7 +412,7 @@ def register_tools(mcp: FastMCP) -> None:
     def list_skills_tool(conn, identity: McpIdentity) -> list[dict]:
         from app.services.skill_service import list_skills
 
-        return list_skills(conn)
+        return list_skills(conn, user_id=identity.platform_user_id, role=identity.role)
 
     @mcp.tool(
         name="list_analysis_skills",
@@ -425,13 +427,18 @@ def register_tools(mcp: FastMCP) -> None:
         offset: int = 0,
     ) -> dict:
         from app.core.database import fetch_all, fetch_one
+        from app.services.visibility_policy import visibility_where
 
+        vis_sql, vis_params = visibility_where(
+            user_id=identity.platform_user_id, role=identity.role, table_alias="s"
+        )
         where_parts = [
+            f"({vis_sql})",
             "s.execution_profile = 'medical_strict'",
             "s.applicable_review_type != 'general_task'",
             "s.status = 'published'",
         ]
-        params: list = []
+        params: list = list(vis_params)
         if query:
             where_parts.append("(s.skill_name ILIKE %s OR s.skill_code ILIKE %s)")
             like = f"%{query}%"

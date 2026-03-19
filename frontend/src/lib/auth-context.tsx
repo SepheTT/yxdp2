@@ -72,7 +72,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (data?.user_id) setUserId(data.user_id);
         })
         .catch(() => {
-          // Debug/legacy probe failed — no user, guard will decide
+          // Debug/legacy probe failed — clear stale user_id to prevent
+          // hasAnyCredential() from keeping user on broken pages
+          setUserId("");
         })
         .finally(() => setLoading(false));
       return;

@@ -146,12 +146,12 @@ def get_current_user(
                     user_id=uid,
                     username=username,
                     password=_secrets.token_urlsafe(16),
-                    role="admin",
+                    role="member",  # legacy tokens get member, not admin
                     display_name=uid,
                 )
                 return CurrentUser(
                     user_id=uid,
-                    role="admin",
+                    role="member",
                     display_name=uid,
                     auth_method="api_key",
                 )
