@@ -638,33 +638,55 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             # Caller (e.g. Studio handler) already computed skill_meta → trust it, don't overwrite
             pass
         else:
-            # No skill_meta in payload (e.g. InlineSkillEditor) → inherit declared_patterns
-            # from latest version, then re-run rule engine on new logic_notes
-            from app.skills_runtime.skillmd_parser import normalize_skill_meta
-            inherited_declared = None
+            # No skill_meta in payload (e.g. InlineSkillEditor) → inherit full
+            # skill_meta from latest version, then merge incremental engine
+            # detections from new logic_notes (preserves frontmatter-only
+            # detections from the original import that we can't re-derive here).
+            from app.skills_runtime.skillmd_parser import (
+                _normalize_pattern_list,
+                detect_patterns,
+                normalize_skill_meta,
+            )
             prev = fetch_one(
                 conn,
-                """SELECT output_schema_json FROM skill_versions
+                """SELECT output_schema_json, logic_notes FROM skill_versions
                    WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1""",
                 (skill_id,),
             )
+            prev_meta: dict = {}
             if prev:
                 import json as _json
                 try:
                     prev_schema = _json.loads(prev.get("output_schema_json") or "{}")
                 except (ValueError, TypeError):
                     prev_schema = {}
-                prev_meta = prev_schema.get("skill_meta", {}) if isinstance(prev_schema, dict) else {}
-                if isinstance(prev_meta, dict):
-                    inherited_declared = prev_meta.get("declared_patterns")
+                if isinstance(prev_schema, dict):
+                    prev_meta = prev_schema.get("skill_meta", {})
+                    if not isinstance(prev_meta, dict):
+                        prev_meta = {}
 
             logic_notes = payload.get("logic_notes") or ""
-            _sm = normalize_skill_meta(
-                declared_raw=inherited_declared,
-                frontmatter={},
-                body=logic_notes,
-                source_type="api",
-            )
+
+            if not prev_meta:
+                # No previous skill_meta at all → fresh compute
+                _sm = normalize_skill_meta(
+                    declared_raw=None, frontmatter={}, body=logic_notes,
+                    source_type="api",
+                )
+            else:
+                # Inherit previous skill_meta as baseline
+                _sm = dict(prev_meta)
+                # Re-run engine on new body to pick up new structural patterns
+                new_engine = detect_patterns({}, logic_notes)
+                # Merge: previous detected ∪ new engine ∪ declared (union, not replace)
+                prev_detected = set(_sm.get("detected_patterns", []))
+                merged = prev_detected | set(new_engine) | set(_sm.get("declared_patterns", []))
+                _sm["detected_patterns"] = _normalize_pattern_list(list(merged))
+                # Refresh detected_at only if logic_notes actually changed
+                if logic_notes != (prev.get("logic_notes") or ""):
+                    from datetime import datetime, timezone
+                    _sm["detected_at"] = datetime.now(timezone.utc).isoformat()
+
             output_schema = {**output_schema, "skill_meta": _sm}
 
     version_id = str(uuid.uuid4())

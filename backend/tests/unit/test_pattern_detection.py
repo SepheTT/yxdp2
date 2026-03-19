@@ -101,9 +101,21 @@ class TestDetectPatterns(unittest.TestCase):
         # Headings contain Step, so non_step_headings < 3
         self.assertNotIn("generator", detect_patterns({}, body))
 
+    def test_generator_nested_metadata_output_format(self):
+        fm = {"metadata": {"output-format": "markdown"}}
+        self.assertIn("generator", detect_patterns(fm, ""))
+
+    def test_generator_nested_metadata_output_template(self):
+        fm = {"metadata": {"output-template": "report.md"}}
+        self.assertIn("generator", detect_patterns(fm, ""))
+
     # --- Tool Wrapper ---
     def test_tool_wrapper_frontmatter_references(self):
         fm = {"references": ["guide.md"]}
+        self.assertIn("tool-wrapper", detect_patterns(fm, ""))
+
+    def test_tool_wrapper_nested_metadata_references(self):
+        fm = {"metadata": {"references": ["guide.md"]}}
         self.assertIn("tool-wrapper", detect_patterns(fm, ""))
 
     def test_tool_wrapper_body_keywords(self):

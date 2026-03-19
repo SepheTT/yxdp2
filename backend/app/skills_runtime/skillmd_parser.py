@@ -275,8 +275,11 @@ def detect_patterns(frontmatter: dict, body: str) -> list[str]:
         results.append("reviewer")
 
     # --- Generator: frontmatter field OR (template keywords + ≥3 headings) ---
+    # Check both top-level and nested metadata.output-template / metadata.output-format
+    _fm_metadata = frontmatter.get("metadata", {}) if isinstance(frontmatter.get("metadata"), dict) else {}
     fm_has_template = bool(
         frontmatter.get("output-template") or frontmatter.get("output-format")
+        or _fm_metadata.get("output-template") or _fm_metadata.get("output-format")
     )
     if fm_has_template:
         results.append("generator")
@@ -293,7 +296,8 @@ def detect_patterns(frontmatter: dict, body: str) -> list[str]:
             results.append("generator")
 
     # --- Tool Wrapper: frontmatter references OR (kb tool ref + on-demand kw) ---
-    fm_has_refs = bool(frontmatter.get("references"))
+    # Check both top-level and nested metadata.references
+    fm_has_refs = bool(frontmatter.get("references") or _fm_metadata.get("references"))
     if fm_has_refs:
         results.append("tool-wrapper")
     else:
