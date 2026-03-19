@@ -1667,14 +1667,16 @@ def list_reviews(
     where_clauses: list[str] = []
     params: list = []
 
-    # ── Visibility filtering ──
+    # ── Visibility filtering (union with legacy owner_im_subject for MCP compat) ──
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="rr")
-    where_clauses.append(vis_sql)
-    params.extend(vis_params)
-
     if owner_im_subject:
-        where_clauses.append("rr.owner_im_subject = %s")
+        # OR: match by new visibility model OR legacy IM ownership
+        where_clauses.append(f"({vis_sql} OR rr.owner_im_subject = %s)")
+        params.extend(vis_params)
         params.append(owner_im_subject)
+    else:
+        where_clauses.append(vis_sql)
+        params.extend(vis_params)
     if status:
         where_clauses.append("rr.status = %s")
         params.append(status)

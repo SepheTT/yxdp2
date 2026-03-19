@@ -374,6 +374,8 @@ def register_tools(mcp: FastMCP) -> None:
             page_size=page_size,
             user_id=identity.platform_user_id,
             role=identity.role,
+            # Legacy: also match runs owned by IM subject (pre-RBAC data)
+            owner_im_subject=identity.im_subject if identity.role != "admin" else None,
         )
 
     @mcp.tool(name="search_kb", description="Search the knowledge base")
