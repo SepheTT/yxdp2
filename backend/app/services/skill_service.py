@@ -630,18 +630,42 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
 
     # Auto-detect and normalize skill_meta for general_flexible skills
     output_schema = payload.get("output_schema", {})
+    if not isinstance(output_schema, dict):
+        output_schema = {}
     if skill_row.get("execution_profile") == "general_flexible":
-        from app.skills_runtime.skillmd_parser import normalize_skill_meta
-        raw_meta = output_schema.get("skill_meta", {}) if isinstance(output_schema, dict) else {}
-        declared_raw = raw_meta.get("declared_patterns") if isinstance(raw_meta, dict) else None
-        logic_notes = payload.get("logic_notes") or ""
-        _sm = normalize_skill_meta(
-            declared_raw=declared_raw,
-            frontmatter={},
-            body=logic_notes,
-            source_type="api",
-        )
-        output_schema = {**(output_schema if isinstance(output_schema, dict) else {}), "skill_meta": _sm}
+        existing_meta = output_schema.get("skill_meta")
+        if isinstance(existing_meta, dict) and "declared_patterns" in existing_meta:
+            # Caller (e.g. Studio handler) already computed skill_meta → trust it, don't overwrite
+            pass
+        else:
+            # No skill_meta in payload (e.g. InlineSkillEditor) → inherit declared_patterns
+            # from latest version, then re-run rule engine on new logic_notes
+            from app.skills_runtime.skillmd_parser import normalize_skill_meta
+            inherited_declared = None
+            prev = fetch_one(
+                conn,
+                """SELECT output_schema_json FROM skill_versions
+                   WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1""",
+                (skill_id,),
+            )
+            if prev:
+                import json as _json
+                try:
+                    prev_schema = _json.loads(prev.get("output_schema_json") or "{}")
+                except (ValueError, TypeError):
+                    prev_schema = {}
+                prev_meta = prev_schema.get("skill_meta", {}) if isinstance(prev_schema, dict) else {}
+                if isinstance(prev_meta, dict):
+                    inherited_declared = prev_meta.get("declared_patterns")
+
+            logic_notes = payload.get("logic_notes") or ""
+            _sm = normalize_skill_meta(
+                declared_raw=inherited_declared,
+                frontmatter={},
+                body=logic_notes,
+                source_type="api",
+            )
+            output_schema = {**output_schema, "skill_meta": _sm}
 
     version_id = str(uuid.uuid4())
     version_label = payload.get("version_label") or f"draft-{utc_now_iso()}"
