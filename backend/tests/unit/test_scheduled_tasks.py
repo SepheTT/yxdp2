@@ -3,11 +3,22 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 _SVC = "app.services.scheduled_task_service"
+
+
+class _ConnCtx:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __enter__(self):
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 class TestCronValidation(unittest.TestCase):
@@ -224,6 +235,131 @@ class TestCreateValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             create_scheduled_task(MagicMock(), "user1", task_name="test", skill_id="s1",
                                   trigger_type="cron", cron_expression=None)
+
+
+class TestUpdateValidation(unittest.TestCase):
+
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_settings")
+    def test_update_rejects_trigger_without_required_schedule(self, mock_settings, mock_fetch):
+        from app.services.scheduled_task_service import update_scheduled_task
+        mock_settings.return_value = MagicMock(scheduler_min_interval_seconds=300)
+        mock_fetch.return_value = {
+            "task_id": "t1",
+            "user_id": "user1",
+            "trigger_type": "cron",
+            "cron_expression": "0 8 * * *",
+            "interval_seconds": None,
+        }
+        with self.assertRaises(ValueError):
+            update_scheduled_task(MagicMock(), "t1", "user1", trigger_type="interval")
+
+
+class TestRunSkillSync(unittest.TestCase):
+
+    @patch("app.services.general_task_service._execute_default")
+    @patch("app.services.general_task_service._build_skill_runtime_tools")
+    @patch("app.services.general_task_service._build_file_role_context")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_run_skill_sync_reuses_existing_run_id(
+        self, mock_execute, mock_fetch, mock_frc, mock_tools, mock_execute_default
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        mock_fetch.return_value = {"run_id": "run-1"}
+        mock_frc.return_value = {"system": "", "data": ""}
+        mock_tools.return_value = ({}, {})
+        mock_execute_default.return_value = {"output": "ok", "trace": [], "artifacts": []}
+
+        conn = MagicMock()
+        result = run_skill_sync(
+            conn,
+            skill_id="skill-1",
+            version={"skill_version_id": "ver-1", "runtime_mode": "default"},
+            input_text="hello",
+            user_id="user-1",
+            run_id_override="run-1",
+            scheduled_task_id="task-1",
+            options_override={"retry_attempt": 1},
+        )
+
+        self.assertEqual(result["run_id"], "run-1")
+        first_sql = mock_execute.call_args_list[0][0][1]
+        self.assertIn("UPDATE general_runs", first_sql)
+        self.assertTrue(any("scheduled_task_id" in call[0][1] for call in mock_execute.call_args_list))
+        conn.commit.assert_called()
+
+
+class TestScheduledWorker(unittest.TestCase):
+
+    @patch("app.services.scheduled_task_service.release_lease")
+    @patch("app.scheduled_worker.execute")
+    @patch("app.scheduled_worker.get_conn")
+    @patch("app.services.scheduled_task_service.get_scheduled_task_raw")
+    def test_paused_task_clears_lease_without_failure(
+        self, mock_get_task, mock_get_conn, mock_execute, mock_release_lease
+    ):
+        from app.scheduled_worker import _execute_sync
+
+        conn = MagicMock()
+        mock_get_conn.side_effect = lambda: _ConnCtx(conn)
+        mock_get_task.return_value = {
+            "task_id": "task-1",
+            "user_id": "user-1",
+            "is_active": False,
+            "current_run_id": "run-1",
+        }
+
+        _execute_sync("task-1", "run-1", 0)
+
+        mock_execute.assert_called_once()
+        mock_release_lease.assert_not_called()
+        conn.commit.assert_called_once()
+
+    @patch("app.services.scheduled_task_service.release_lease")
+    @patch("app.scheduled_worker._notify_if_needed")
+    @patch("app.scheduled_worker._enqueue_retry", new_callable=AsyncMock)
+    @patch("app.scheduled_worker._update_run_retry")
+    @patch("app.scheduled_worker._sync_lease_and_stamp")
+    @patch("app.scheduled_worker._run_skill")
+    @patch("app.scheduled_worker.get_conn")
+    @patch("app.services.scheduled_task_service._check_task_config")
+    @patch("app.services.scheduled_task_service.get_scheduled_task_raw")
+    def test_retry_marks_same_run_as_queued(
+        self,
+        mock_get_task,
+        mock_check_config,
+        mock_get_conn,
+        mock_run_skill,
+        mock_sync,
+        mock_update_retry,
+        mock_enqueue_retry,
+        mock_notify,
+        mock_release_lease,
+    ):
+        from app.scheduled_worker import _execute_sync
+
+        conn = MagicMock()
+        mock_get_conn.side_effect = lambda: _ConnCtx(conn)
+        mock_get_task.return_value = {
+            "task_id": "task-1",
+            "user_id": "user-1",
+            "is_active": True,
+            "current_run_id": "run-1",
+            "max_retries": 1,
+            "retry_delay_seconds": 30,
+        }
+        mock_check_config.return_value = None
+        mock_run_skill.side_effect = RuntimeError("boom")
+
+        _execute_sync("task-1", "run-1", 0)
+
+        mock_sync.assert_called_once_with(conn, "task-1", "run-1", "run-1")
+        mock_update_retry.assert_called_once_with(conn, "run-1", 1, "boom")
+        mock_enqueue_retry.assert_awaited_once_with("task-1", "run-1", 1, 30)
+        mock_release_lease.assert_not_called()
+        mock_notify.assert_not_called()
 
 
 class TestRetryAttemptParsing(unittest.TestCase):

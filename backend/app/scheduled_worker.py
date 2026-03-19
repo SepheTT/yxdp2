@@ -109,7 +109,7 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
         # Recover actual_run_id from task dict (set by _run_skill on success path)
         actual_run_id = task.get("_actual_run_id", actual_run_id)
-        # Stamp scheduled_task_id on the (possibly failed) run
+        # Stamp scheduled_task_id on the run row before updating retry/failure state
         try:
             with get_conn() as conn:
                 _sync_lease_and_stamp(conn, task_id, run_id, actual_run_id)
@@ -121,15 +121,19 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
 
         if attempt < max_retries:
             try:
+                with get_conn() as conn:
+                    _update_run_retry(conn, actual_run_id, attempt + 1, str(exc))
                 import asyncio as _aio
                 _aio.run(_enqueue_retry(task_id, actual_run_id, attempt + 1, retry_delay))
             except Exception as enq_exc:
                 logger.error("Retry enqueue failed for task %s: %s", task_id, enq_exc)
                 with get_conn() as conn:
+                    _update_run_failed(conn, actual_run_id, f"重试入队失败: {enq_exc}")
                     release_lease(conn, task_id, actual_run_id, "failed")
                 _notify_if_needed(task, {"status": "failed", "error": f"重试入队失败: {enq_exc}"})
         else:
             with get_conn() as conn:
+                _update_run_failed(conn, actual_run_id, str(exc))
                 release_lease(conn, task_id, actual_run_id, "failed")
             _notify_if_needed(task, {"status": "failed", "error": str(exc)[:500]})
 
@@ -204,11 +208,10 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             version=version,
             input_text=input_text,
             user_id=task["user_id"],
+            run_id_override=run_id,
+            scheduled_task_id=task["task_id"],
+            options_override={"retry_attempt": attempt} if attempt > 0 else None,
         )
-        # run_skill_sync returns run_id on success; on failure it raises
-        # but the run record exists in DB without scheduled_task_id.
-        # We accept that failed runs may not be linked if we can't recover
-        # the ID — better than linking the wrong run.
 
     result["status"] = "success"
     result["run_id"] = result.get("run_id", run_id)
@@ -228,7 +231,7 @@ def _sync_lease_and_stamp(conn, task_id: str, queue_run_id: str, actual_run_id: 
 
 
 def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
-    """Update run record with retry attempt info."""
+    """Mark a run as queued-for-retry while preserving the same run_id."""
     opts_row = fetch_one(conn, "SELECT options_json FROM general_runs WHERE run_id = %s", (run_id,))
     opts = {}
     if opts_row and opts_row.get("options_json"):
@@ -241,7 +244,15 @@ def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
     opts["last_error"] = error[:200]
     execute(
         conn,
-        "UPDATE general_runs SET options_json = %s WHERE run_id = %s",
+        """UPDATE general_runs
+           SET status = 'queued',
+               options_json = %s,
+               error_text = NULL,
+               started_at = NULL,
+               ended_at = NULL,
+               duration_ms = NULL,
+               error_stage = NULL
+           WHERE run_id = %s""",
         (dumps_json(opts), run_id),
     )
     conn.commit()
@@ -251,7 +262,12 @@ def _update_run_failed(conn, run_id: str, error: str) -> None:
     now = utc_now_iso()
     execute(
         conn,
-        "UPDATE general_runs SET status = 'failed', error_text = %s, ended_at = %s WHERE run_id = %s",
+        """UPDATE general_runs
+           SET status = 'failed',
+               error_text = %s,
+               ended_at = %s,
+               error_stage = COALESCE(error_stage, 'execution')
+           WHERE run_id = %s""",
         (error[:500], now, run_id),
     )
     conn.commit()
