@@ -152,7 +152,7 @@ def get_review_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     result = list_reviews(
         conn,
@@ -173,7 +173,7 @@ def get_review_jobs(
 def get_review_job_detail(
     run_id: str,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     detail = get_review_detail(
         conn, run_id,
@@ -190,9 +190,9 @@ def export_review(
     run_id: str,
     format: str = "markdown",
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
-    # Pre-check access before exporting
+    # Pre-check access AND get shared-safe detail for export
     detail = get_review_detail(
         conn, run_id,
         current_user_id=current_user.user_id,
@@ -201,7 +201,12 @@ def export_review(
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
     try:
-        text, content_type = export_report(conn, run_id, format)
+        # Pass current_user context so export uses shared-safe data when applicable
+        text, content_type = export_report(
+            conn, run_id, format,
+            current_user_id=current_user.user_id,
+            current_user_role=current_user.role,
+        )
     except ValueError as exc:
         status = 501 if "not yet implemented" in str(exc) else 404
         raise HTTPException(status_code=status, detail=str(exc)) from exc
@@ -248,10 +253,10 @@ def retry_review_job(
 
 
 class SetVisibilityRequest(BaseModel):
-    visibility_scope: str  # "user" | "team" | "system"
+    visibility_scope: str  # "user" | "shared" | "system"
 
 
-_VALID_VISIBILITY = {"user", "team", "system"}
+_VALID_VISIBILITY = {"user", "shared", "system"}
 
 
 @router.patch("/{run_id}/visibility")

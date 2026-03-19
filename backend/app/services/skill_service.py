@@ -602,8 +602,8 @@ def create_skill(conn, payload: dict) -> str:
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -614,6 +614,8 @@ def create_skill(conn, payload: dict) -> str:
             "draft",
             execution_profile,
             payload.get("updated_by", "system"),
+            payload.get("updated_by", "system"),  # owner_user_id = creator
+            "user",  # new skills are private by default, not system
             now,
             now,
         ),

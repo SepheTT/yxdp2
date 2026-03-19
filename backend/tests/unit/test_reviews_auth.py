@@ -44,10 +44,11 @@ class TestReviewsRequireRole(unittest.TestCase):
         resp = client.get("/reviews")
         self.assertEqual(resp.status_code, 401)
 
-    def test_list_viewer_returns_403(self):
+    @patch("app.services.review_service.list_reviews", return_value={"items": [], "total": 0})
+    def test_list_viewer_returns_200(self, _mock_svc):
         client = _make_client(user=_VIEWER_USER)
         resp = client.get("/reviews")
-        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.status_code, 200)
 
     @patch("app.services.review_service.list_reviews", return_value={"items": [], "total": 0})
     def test_list_with_admin_returns_200(self, _mock_svc):
@@ -76,7 +77,8 @@ class TestReviewsRequireRole(unittest.TestCase):
         self.assertEqual(resp.status_code, 401)
 
     @patch("app.api.v1.reviews.export_report", return_value=("# Report", "text/markdown"))
-    def test_export_with_admin_returns_200(self, _mock_svc):
+    @patch("app.api.v1.reviews.get_review_detail", return_value={"run_id": "run-123", "status": "success"})
+    def test_export_with_admin_returns_200(self, _mock_detail, _mock_export):
         client = _make_client(user=_ADMIN_USER)
         resp = client.get(
             "/reviews/run-123/export?format=markdown",

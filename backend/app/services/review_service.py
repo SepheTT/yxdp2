@@ -1602,13 +1602,20 @@ def to_shared_safe_detail(detail: dict) -> dict:
     detail.pop("aggregated_findings_json", None)
     detail.pop("missing_facts_raw_json", None)
     for finding in detail.get("findings", []):
-        finding["evidence"] = [
+        kb_only = [
             e for e in finding.get("evidence", [])
             if e.get("source_scope") != "case"
         ]
+        finding["evidence"] = kb_only
         finding.pop("trigger_conditions", None)
         finding.pop("trigger_conditions_json", None)
         finding.pop("reasoning_path", None)
+        # Rebuild citation_summary and conclusion_text from kb-only evidence
+        finding["citation_summary"] = [
+            f"指南: {e.get('doc_title', '')} p.{e.get('page_no', '?')} | {(e.get('quote_text') or '')[:60]}"
+            for e in kb_only[:4]
+        ]
+        finding["conclusion_text"] = finding.get("recommendation", "")
     dr = detail.get("doctor_report") or {}
     dr.pop("items", None)
     dr.pop("markdown", None)

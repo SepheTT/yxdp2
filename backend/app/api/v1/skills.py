@@ -419,10 +419,10 @@ async def import_skill_from_url(
 
 
 class _SetSkillVisibilityRequest(_BaseModel):
-    visibility_scope: str  # "user" | "team" | "system"
+    visibility_scope: str  # "user" | "shared" | "system"
 
 
-_VALID_SKILL_VISIBILITY = {"user", "team", "system"}
+_VALID_SKILL_VISIBILITY = {"user", "shared", "system"}
 
 
 @router.patch("/{skill_id}/visibility")
