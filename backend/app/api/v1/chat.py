@@ -90,16 +90,28 @@ _ORCHESTRATION_PROMPT = (
     "不要等待用户确认才开始执行。"
 )
 
-# Grace intent pattern: first-person action verb + tool/skill noun within 20 chars.
-# Must be an active intent ("我来搜索知识库"), not an explanation ("search_knowledge_base 用于…").
-_GRACE_INTENT_RE = re.compile(
-    r"(?:我来|让我|我先|我将|帮你)"
-    r".{0,20}"
-    r"(?:搜索|查询|查找|查看|调用|执行|运行|用|试)"
-    r".{0,10}"
-    r"(?:技能|工具|知识库|search_knowledge_base|run_skill|list_review_skills)",
+# Grace intent: detect missed tool call intent in short first-round text.
+# Requires BOTH:
+# 1. Text starts with first-person prefix + call-action verb (no explain/describe verbs)
+# 2. Text mentions a known tool/resource noun
+_GRACE_CALL_PATTERN_RE = re.compile(
+    r"^\s*(?:好的，?)?"
+    r"(?:我来|让我|我先|我将|帮你|我帮你?)"
+    r"(?:搜索|查询|查找|查看|调用|执行|运行|试试)"
+)
+_GRACE_TOOL_NOUN_RE = re.compile(
+    r"search_knowledge_base|run_skill|list_review_skills|知识库|技能列表",
     re.IGNORECASE,
 )
+
+
+def _is_grace_intent(text: str) -> bool:
+    """Return True only when text opens with a call-action pattern AND
+    mentions a specific tool/resource noun. Both conditions must hold."""
+    return bool(
+        _GRACE_CALL_PATTERN_RE.search(text)
+        and _GRACE_TOOL_NOUN_RE.search(text)
+    )
 
 _ARTIFACT_INSTRUCTION = (
     "\n\n## Artifact 能力\n\n"
@@ -658,7 +670,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                     and round_idx < max_rounds
                     and len(assistant_content) < 500
                     and "<artifact" not in assistant_content.lower()
-                    and _GRACE_INTENT_RE.search(assistant_content) is not None
+                    and _is_grace_intent(assistant_content)
                 )
 
                 if assistant_content:
