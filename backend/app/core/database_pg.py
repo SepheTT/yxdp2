@@ -460,6 +460,7 @@ chat_sessions = Table(
     Column("status", String, nullable=False, server_default="active"),
     Column("message_count", Integer, server_default="0"),
     Column("last_message_at", String),
+    Column("metrics_json", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_chat_sessions_user", "user_id"),
@@ -876,6 +877,7 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment_snapshot_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS referenced_ids_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_json TEXT",
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS metrics_json TEXT",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
         ]:
             conn.execute(text(col_sql))

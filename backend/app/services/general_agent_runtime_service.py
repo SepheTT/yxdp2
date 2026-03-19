@@ -18,6 +18,57 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now
 logger = logging.getLogger(__name__)
 
 
+class DeepAgentError(RuntimeError):
+    """Carries partial trace for failed deep agent runs."""
+
+    def __init__(self, message: str, partial_trace: dict | None = None):
+        super().__init__(message)
+        self.partial_trace = partial_trace
+
+
+# ─── Context compression helpers ─────────────────────────────────────
+
+_CONTEXT_CHAR_LIMIT = 48000
+_PROTECTED_COUNT = 2  # system + original user
+
+
+def _maybe_trim_history(messages: list[dict], trace_steps: list[dict]) -> None:
+    """Trim oldest turn units when total chars exceed limit.
+
+    Protects messages[0] (system) and messages[1] (original user request).
+    A turn unit is: assistant + following user = 2 msgs, or standalone assistant = 1 msg.
+    """
+    total = sum(len(m.get("content", "") or "") for m in messages)
+    trimmed = 0
+
+    while total > _CONTEXT_CHAR_LIMIT and len(messages) > _PROTECTED_COUNT:
+        idx = _PROTECTED_COUNT
+        if idx >= len(messages):
+            break
+        # Determine turn size: assistant + following user = 2, standalone = 1
+        turn_size = 1
+        if (messages[idx].get("role") == "assistant"
+                and idx + 1 < len(messages)
+                and messages[idx + 1].get("role") == "user"):
+            turn_size = 2
+
+        for _ in range(turn_size):
+            if len(messages) <= _PROTECTED_COUNT:
+                break
+            removed = messages.pop(_PROTECTED_COUNT)
+            total -= len(removed.get("content", "") or "")
+            trimmed += 1
+
+    if trimmed > 0:
+        trace_steps.append({
+            "tool": "context_trim",
+            "messages_removed": trimmed,
+            "remaining_messages": len(messages),
+            "remaining_chars": total,
+            "timestamp": utc_now_iso(),
+        })
+
+
 # ─── Bound file resolution ──────────────────────────────────────────
 
 def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is_admin: bool = False) -> list[dict]:
@@ -201,12 +252,32 @@ def run_deep_agent(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_session_id = str(uuid.uuid4())
-    trace_steps: list[dict] = []
     warnings: list[str] = []
     artifacts: list[dict] = []
     output_text = ""
     last_stderr = ""  # for classify_exit disambiguation
+
+    # Initialized before try — safe to reference in DeepAgentError packaging
+    trace_steps: list[dict] = []
+    llm_call_count = 0
     total_start = time.monotonic()
+    last_success_output = ""
+
+    # Planning mode vs single-step mode (mutually exclusive)
+    planning_enabled = settings.deep_agent_planning
+    awaiting_final_answer = False
+    use_await_guard = not planning_enabled
+    allow_followup = bool(agent_policy.get("allow_followup_code_after_success", False))
+    _session_backend = "unknown"  # updated once session is created
+
+    def _build_partial_trace() -> dict:
+        return {
+            "steps": trace_steps,
+            "planning_enabled": planning_enabled,
+            "total_llm_calls": llm_call_count,
+            "total_duration_ms": int((time.monotonic() - total_start) * 1000),
+            "sandbox_backend": _session_backend,
+        }
 
     try:
         from app.services.sandbox_backend_adapter import create_sandbox_session, classify_exit
@@ -221,6 +292,7 @@ def run_deep_agent(
             timeout=timeout,
             network_disabled=True,
         ) as session:
+            _session_backend = session.backend_name
             # Build agent instructions
             file_lines = [
                 f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
@@ -239,7 +311,6 @@ def run_deep_agent(
                 )
 
             # Advertise Node.js only when the skill actually requires it
-            # (determined by compatibility scanner detecting JS files in the bundle)
             capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
             has_node = "node_runtime" in capabilities
             if has_node:
@@ -269,44 +340,154 @@ def run_deep_agent(
                 f"- 最多 {max_steps} 步\n"
             )
 
-            # Simple agent loop: LLM decides actions, sandbox executes
-            from app.services.general_task_service import call_llm_raw
+            # Context compression instructions (v16 Phase 3)
+            if settings.deep_agent_context_compression and planning_enabled:
+                offload_hint = (
+                    "- 如果某步输出过长，系统会将完整输出保存到 /work/step_N_stdout.txt，\n"
+                    "  你可以在后续代码中读取该文件：\n"
+                    "  Python: data = open('/work/step_N_stdout.txt').read()\n"
+                    "  Bash:   cat /work/step_N_stdout.txt\n"
+                )
+                if has_node:
+                    offload_hint += (
+                        "  JavaScript (ESM): import { readFileSync } from 'node:fs'; "
+                        "const data = readFileSync('/work/step_N_stdout.txt', 'utf8')\n"
+                    )
+                instructions += offload_hint
 
-            llm_call_count = 0
+            # Planning instructions (v16 Phase 2)
+            if planning_enabled:
+                instructions += (
+                    "\n## 执行策略\n"
+                    "- 简单任务（单文件、单步骤可完成）：直接写代码执行\n"
+                    "- 复杂任务（多文件、需要分阶段、预计 >1 次执行、需要错误恢复）：\n"
+                    "  先输出 <<<PLAN>>>...<<<END_PLAN>>> 规划，再逐步执行\n"
+                )
 
-            for step_idx in range(max_steps):
+            # ReAct-style agent loop: LLM sees full conversation history
+            import re as _re
+            from app.services.general_task_service import call_llm_raw_messages
+
+            _PLAN_RE = _re.compile(r"<<<PLAN>>>(.*?)<<<END_PLAN>>>", _re.DOTALL)
+            _REPLAN_RE = _re.compile(r"<<<REPLAN>>>(.*?)<<<END_REPLAN>>>", _re.DOTALL)
+
+            llm_kwargs: dict = {"max_tokens": 8000}
+            if llm_config:
+                llm_kwargs = {
+                    "model": llm_config.get("model", "") or "",
+                    "temperature": llm_config.get("temperature"),
+                    "max_tokens": llm_config.get("max_tokens") or 8000,
+                }
+
+            # Build initial messages list
+            messages: list[dict[str, str]] = [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": user_input},
+            ]
+
+            # While state machine: plan/exec/forced-continue tracked independently
+            plan_used = 0
+            plan_budget = 3 if planning_enabled else 0
+            exec_count = 0
+            SAFETY_CAP = max_steps * 2 + 10
+            iteration = 0
+
+            # Offload reference tracking (two-phase detection)
+            prev_offload_trace_idx: Optional[int] = None
+            prev_offload_path: str = ""
+
+            def _flush_pending_offload() -> None:
+                nonlocal prev_offload_path, prev_offload_trace_idx
+                if prev_offload_path and prev_offload_trace_idx is not None:
+                    if prev_offload_trace_idx < len(trace_steps):
+                        trace_steps[prev_offload_trace_idx].setdefault("offload_referenced", False)
+                        trace_steps[prev_offload_trace_idx].setdefault("offload_ref_and_exec_ok", False)
+                    prev_offload_path = ""
+                    prev_offload_trace_idx = None
+
+            while iteration < SAFETY_CAP:
+                iteration += 1
                 step_start = time.monotonic()
 
-                # Call LLM for next action
-                llm_kwargs = {"max_tokens": 8000}  # default for deep_agent
-                if llm_config:
-                    llm_kwargs = {
-                        "model": llm_config.get("model", "") or "",
-                        "temperature": llm_config.get("temperature"),
-                        "max_tokens": llm_config.get("max_tokens") or 8000,
-                    }
+                # Context compression: trim before LLM call
+                if settings.deep_agent_context_compression:
+                    _maybe_trim_history(messages, trace_steps)
 
-                if step_idx == 0:
-                    llm_system = instructions
-                    llm_user = user_input
-                else:
-                    llm_system = instructions  # preserve full instructions
-                    llm_user = (
-                        f"用户原始请求: {user_input}\n\n"
-                        f"上一步执行结果:\n{output_text[-12000:]}\n\n"
-                        f"请基于以上真实执行结果继续。如果任务已完成，直接输出最终结果。"
-                        f"严禁编造数据，必须使用上述执行结果中的真实数据。"
-                    )
-
-                llm_response = call_llm_raw(llm_system, llm_user, **llm_kwargs)
+                # Call LLM with full conversation history
+                llm_response = call_llm_raw_messages(messages, **llm_kwargs)
                 llm_call_count += 1
 
-                # Check if LLM wants to execute code
+                # Empty response = failure
+                if not llm_response.strip():
+                    raise DeepAgentError(
+                        "LLM returned empty response",
+                        partial_trace=_build_partial_trace(),
+                    )
+
+                messages.append({"role": "assistant", "content": llm_response})
+
+                # ── 1. Sentinel detection (planning mode only) ──
+                if planning_enabled:
+                    clean_text = _re.sub(r"```[\s\S]*?```", "", llm_response)
+                    plan_match = _PLAN_RE.search(clean_text)
+                    replan_match = _REPLAN_RE.search(clean_text)
+
+                    if plan_match or replan_match:
+                        if plan_budget <= 0:
+                            # Budget exhausted: strip sentinel, continue parsing
+                            stripped = _PLAN_RE.sub("", llm_response)
+                            stripped = _REPLAN_RE.sub("", stripped).strip()
+                            if not stripped:
+                                # Sentinel-only → forced continue
+                                messages.append({"role": "user", "content":
+                                    "[系统] 规划预算已耗尽，请直接执行代码或输出最终结果。"})
+                                warnings.append("plan_budget exhausted, forced continue")
+                                continue
+                            # Has remaining content → update and fall through
+                            llm_response = stripped
+                            messages[-1] = {"role": "assistant", "content": llm_response}
+                        else:
+                            plan_budget -= 1
+                            plan_used += 1
+                            plan_text = (plan_match or replan_match).group(1).strip()
+                            trace_steps.append({
+                                "step": iteration,
+                                "tool": "replan" if replan_match else "plan",
+                                "plan_text": plan_text[:2000],
+                                "timestamp": utc_now_iso(),
+                            })
+                            continue  # Does not consume exec_count
+
+                # ── 2. Code extraction + execution ──
                 extracted = _extract_code_block(llm_response)
                 if extracted:
+                    # awaiting_final_answer guard (single-step mode only)
+                    if use_await_guard and awaiting_final_answer and not allow_followup:
+                        warnings.append(
+                            "Model returned extra code after successful execution; "
+                            "falling back to last execution result"
+                        )
+                        output_text = last_success_output or output_text or "代码执行成功（无文本输出）。"
+                        _flush_pending_offload()
+                        break
+
+                    exec_count += 1
+                    if exec_count > max_steps:
+                        warnings.append(f"max_steps ({max_steps}) reached")
+                        _flush_pending_offload()
+                        break
+
                     code_block, lang = extracted
+
+                    # ── Offload phase 1: detect reference in code (before execute) ──
+                    _prev_offload_referenced = False
+                    if prev_offload_path:
+                        _prev_offload_referenced = prev_offload_path in code_block
+                        if prev_offload_trace_idx is not None and prev_offload_trace_idx < len(trace_steps):
+                            trace_steps[prev_offload_trace_idx]["offload_referenced"] = _prev_offload_referenced
+
                     if not agent_policy.get("allow_code_execution", True):
-                        warnings.append(f"Step {step_idx + 1}: code execution disabled by policy")
+                        warnings.append(f"Step {exec_count}: code execution disabled by policy")
                         output_text = llm_response
                         break
 
@@ -321,11 +502,11 @@ def run_deep_agent(
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
                     exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
-                    last_stderr = stderr  # for classify_exit
+                    last_stderr = stderr
                     duration_ms = int((time.monotonic() - step_start) * 1000)
 
                     trace_steps.append({
-                        "step": step_idx + 1,
+                        "step": iteration,
                         "tool": "execute",
                         "command_summary": cmd_summary,
                         "exit_code": exit_code,
@@ -333,15 +514,88 @@ def run_deep_agent(
                         "timestamp": utc_now_iso(),
                     })
 
+                    # ── Offload phase 2: backfill exec_ok (after execute) ──
+                    if prev_offload_path and prev_offload_trace_idx is not None:
+                        if prev_offload_trace_idx < len(trace_steps):
+                            trace_steps[prev_offload_trace_idx]["offload_ref_and_exec_ok"] = (
+                                _prev_offload_referenced and exit_code == 0
+                            )
+                        prev_offload_path = ""
+                        prev_offload_trace_idx = None
+
                     if exit_code != 0:
-                        warnings.append(f"Step {step_idx + 1}: command failed (exit={exit_code})")
-                        output_text += f"\n[Step {step_idx + 1} error: {stderr[:500]}]"
+                        warnings.append(f"Step {exec_count}: command failed (exit={exit_code})")
+                        observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
+                        if "is not running" in stderr:
+                            warnings.append("Sandbox container stopped, aborting remaining steps")
+                            _flush_pending_offload()
+                            raise DeepAgentError(
+                                "Sandbox container stopped mid-execution",
+                                partial_trace=_build_partial_trace(),
+                            )
                     else:
-                        output_text = stdout[:32000] if stdout else llm_response
+                        last_success_output = stdout[:32000] if stdout else ""
+                        output_text = last_success_output
+                        if use_await_guard:
+                            awaiting_final_answer = True
+
+                        # Offload: only in planning mode when stdout was truncated
+                        offload_prefix = ""
+                        if (settings.deep_agent_context_compression
+                                and planning_enabled
+                                and session.last_stdout_was_truncated):
+                            offload_path = f"/work/step_{exec_count}_stdout.txt"
+                            ok = session.offload_last_stdout(offload_path)
+                            if ok:
+                                preview, line_count = session.get_last_stdout_preview(10)
+                                offload_prefix = (
+                                    f"输出过长（{line_count} 行），完整内容在 {offload_path}。\n"
+                                    f"前 10 行预览：\n{preview}\n"
+                                    f"如需完整数据，请在代码中读取该文件。\n\n"
+                                )
+                                trace_steps.append({
+                                    "tool": "offload",
+                                    "file": offload_path,
+                                    "line_count": line_count,
+                                    "timestamp": utc_now_iso(),
+                                })
+                                prev_offload_trace_idx = len(trace_steps) - 1
+                                prev_offload_path = offload_path
+
+                        # Dual-template observation = offload prefix + mode-specific suffix
+                        content_preview = offload_prefix if offload_prefix else (
+                            (stdout[:4000] if stdout else "(执行成功，无输出)") + "\n\n"
+                        )
+                        if planning_enabled:
+                            observation = (
+                                f"{content_preview}"
+                                f"[系统] 第 {exec_count} 步执行成功。如任务尚未完成，请继续执行下一步。"
+                                f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                            )
+                        else:
+                            observation = (
+                                f"{content_preview}"
+                                f"[系统] 代码执行成功。请直接用文字回答用户问题，不要再写代码块。"
+                                f"严禁编造数据，必须使用上述执行结果中的真实数据。"
+                            )
+
+                    messages.append({"role": "user", "content": observation})
                 else:
-                    # No code block - LLM is providing final answer
+                    # ── 3. No code block → final answer ──
                     output_text = llm_response
+                    _flush_pending_offload()
                     break
+
+            # While normal exit (SAFETY_CAP) → fallback or fail
+            _flush_pending_offload()
+            if not output_text and last_success_output:
+                output_text = last_success_output
+                warnings.append("SAFETY_CAP reached, using last successful output")
+            elif not output_text:
+                raise DeepAgentError(
+                    "Agent loop exhausted without producing output",
+                    partial_trace=_build_partial_trace(),
+                )
 
             # Collect output artifacts
             artifacts = session.collect_output_artifacts(str(output_dir))
@@ -350,9 +604,20 @@ def run_deep_agent(
         if artifacts:
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
 
+    except DeepAgentError:
+        raise
     except Exception as exc:
         logger.exception("Deep agent execution failed for run %s", run_id)
-        raise RuntimeError(f"sandbox execution failed: {exc}") from exc
+        # Flush any pending offload trace before packaging error
+        _poidx = locals().get("prev_offload_trace_idx")
+        _popath = locals().get("prev_offload_path", "")
+        if _popath and _poidx is not None and _poidx < len(trace_steps):
+            trace_steps[_poidx].setdefault("offload_referenced", False)
+            trace_steps[_poidx].setdefault("offload_ref_and_exec_ok", False)
+        raise DeepAgentError(
+            f"sandbox execution failed: {exc}",
+            partial_trace=_build_partial_trace(),
+        ) from exc
     finally:
         # Always clean up staged dir (input files + any remaining temp output)
         cleanup_staged_dir(run_id)
@@ -365,6 +630,9 @@ def run_deep_agent(
 
     trace = {
         "steps": trace_steps,
+        "plan_count": plan_used,
+        "exec_count": exec_count,
+        "planning_enabled": planning_enabled,
         "total_llm_calls": llm_call_count,
         "total_duration_ms": total_duration_ms,
         "sandbox_start_ms": session.start_ms,
@@ -398,10 +666,8 @@ def _extract_code_block(text: str) -> Optional[tuple[str, str]]:
         elif lang in ("bash", "sh"):
             lang = "bash"
         return (code, lang)
-    # Unlabeled fallback → python (backward compat)
-    match = re.search(r"```\s*\n(.*?)```", text, re.DOTALL)
-    if match:
-        return (match.group(1).strip(), "python")
+    # No unlabeled fallback — only explicit language tags trigger execution.
+    # Prevents formatted text (tables, ASCII art) from being mis-extracted as code.
     return None
 
 
