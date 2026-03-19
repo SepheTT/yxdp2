@@ -103,19 +103,8 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
 
     except Exception as exc:
         logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
-        # Try to recover actual_run_id from task dict or DB
+        # Recover actual_run_id from task dict (set by _run_skill on success path)
         actual_run_id = task.get("_actual_run_id", actual_run_id)
-        if actual_run_id == run_id:
-            # run_skill_sync may have created a run before failing — find it
-            try:
-                with get_conn() as conn:
-                    latest = fetch_one(conn,
-                        "SELECT run_id FROM general_runs WHERE skill_id = %s AND user_id = %s ORDER BY created_at DESC LIMIT 1",
-                        (task["skill_id"], task["user_id"]))
-                    if latest:
-                        actual_run_id = latest["run_id"]
-            except Exception:
-                pass
         # Stamp scheduled_task_id on the (possibly failed) run
         try:
             with get_conn() as conn:

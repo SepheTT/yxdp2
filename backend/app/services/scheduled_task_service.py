@@ -186,7 +186,12 @@ def trigger_task(conn: Any, task_id: str, user_id: str) -> dict:
         return {"status": "skipped", "reason": "上一次执行尚未完成"}
 
     # Enqueue to arq scheduled worker
-    _enqueue_execution(task_id, run_id)
+    try:
+        _enqueue_execution(task_id, run_id)
+    except Exception:
+        # Enqueue failed — release lease to prevent permanent wedge
+        release_lease(conn, task_id, run_id, "failed")
+        raise
     return {"status": "accepted", "run_id": run_id}
 
 

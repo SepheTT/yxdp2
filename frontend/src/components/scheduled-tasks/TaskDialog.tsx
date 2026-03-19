@@ -94,7 +94,15 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
         setInputText(task.input_text || "");
         setTriggerType(task.trigger_type as "cron" | "interval");
         setCronExpression(task.cron_expression || "0 8 * * *");
-        setIntervalSeconds(task.interval_seconds || 3600);
+        const secs = task.interval_seconds || 3600;
+        setIntervalSeconds(secs);
+        if (secs >= 3600 && secs % 3600 === 0) {
+          setIntervalUnit("hours");
+          setIntervalValue(secs / 3600);
+        } else {
+          setIntervalUnit("minutes");
+          setIntervalValue(Math.round(secs / 60));
+        }
         setMaxRetries(task.max_retries);
         setRetryDelay(task.retry_delay_seconds);
         setTimeoutSeconds(task.timeout_seconds);

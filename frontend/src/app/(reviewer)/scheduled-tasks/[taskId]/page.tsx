@@ -78,12 +78,14 @@ function relativeTime(iso: string | null): string {
   const d = new Date(iso);
   const now = new Date();
   const diff = now.getTime() - d.getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "刚刚";
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return `${Math.floor(hours / 24)} 天前`;
+  const absMins = Math.floor(Math.abs(diff) / 60000);
+  const isFuture = diff < 0;
+  const suffix = isFuture ? "后" : "前";
+  if (absMins < 1) return isFuture ? "即将" : "刚刚";
+  if (absMins < 60) return `${absMins} 分钟${suffix}`;
+  const hours = Math.floor(absMins / 60);
+  if (hours < 24) return `${hours} 小时${suffix}`;
+  return `${Math.floor(hours / 24)} 天${suffix}`;
 }
 
 export default function ScheduledTaskDetailPage() {

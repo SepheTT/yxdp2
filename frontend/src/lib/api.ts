@@ -2549,7 +2549,7 @@ export async function updateScheduledTask(
 export async function deleteScheduledTask(taskId: string): Promise<void> {
   const resp = await fetch(`${API_BASE}/scheduled-tasks/${taskId}`, {
     method: "DELETE",
-    headers: authHeaders(),
+    headers: userHeaders(),
   });
   if (!resp.ok && resp.status !== 204) {
     throw new ApiRequestError(resp.status, "删除失败");
