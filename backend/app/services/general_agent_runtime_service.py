@@ -467,7 +467,7 @@ def run_deep_agent(
                             "Model returned extra code after successful execution; "
                             "falling back to last execution result"
                         )
-                        output_text = last_success_output or output_text or llm_response
+                        output_text = last_success_output or output_text or "代码执行成功（无文本输出）。"
                         _flush_pending_offload()
                         break
 
@@ -529,7 +529,10 @@ def run_deep_agent(
                         if "is not running" in stderr:
                             warnings.append("Sandbox container stopped, aborting remaining steps")
                             _flush_pending_offload()
-                            break
+                            raise DeepAgentError(
+                                "Sandbox container stopped mid-execution",
+                                partial_trace=_build_partial_trace(),
+                            )
                     else:
                         last_success_output = stdout[:32000] if stdout else ""
                         output_text = last_success_output
