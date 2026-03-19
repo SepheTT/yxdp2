@@ -194,17 +194,31 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             policy["timeout_override"] = task["timeout_seconds"]
         version["agent_policy_json"] = _json.dumps(policy)
 
-        result = run_skill_sync(
-            conn,
-            skill_id=task["skill_id"],
-            version=version,
-            input_text=input_text,
-            user_id=task["user_id"],
-        )
+        try:
+            result = run_skill_sync(
+                conn,
+                skill_id=task["skill_id"],
+                version=version,
+                input_text=input_text,
+                user_id=task["user_id"],
+            )
+        except Exception:
+            # run_skill_sync creates a general_runs row before raising.
+            # Find it so the caller can stamp scheduled_task_id on it.
+            failed_row = fetch_one(
+                conn,
+                """SELECT run_id FROM general_runs
+                   WHERE skill_id = %s AND user_id = %s AND status = 'failed'
+                     AND scheduled_task_id IS NULL
+                   ORDER BY created_at DESC LIMIT 1""",
+                (task["skill_id"], task["user_id"]),
+            )
+            if failed_row:
+                task["_actual_run_id"] = failed_row["run_id"]
+            raise
 
     result["status"] = "success"
     result["run_id"] = result.get("run_id", run_id)
-    # Stash actual_run_id on the task dict so the caller can find it on failure too
     task["_actual_run_id"] = result["run_id"]
     return result
 

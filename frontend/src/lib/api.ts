@@ -1649,6 +1649,7 @@ export type ChatSession = {
   title: string;
   user_id: string;
   model_name?: string | null;
+  session_type?: "chat" | "scheduled_notify";
   artifactsEnabled?: boolean;
   status: string;
   message_count: number;

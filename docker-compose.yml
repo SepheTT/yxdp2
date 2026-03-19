@@ -88,7 +88,7 @@ services:
   scheduled-worker:
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
     command: ["python", "-m", "arq", "app.scheduled_worker.ScheduledWorkerSettings"]
     env_file:
       - ./backend/.env

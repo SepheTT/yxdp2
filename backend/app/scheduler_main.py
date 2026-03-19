@@ -148,14 +148,29 @@ def _register_job(scheduler, task: dict) -> None:
 
 
 def _on_trigger(task_id: str) -> None:
-    """Called by APScheduler when a job fires. Enqueues to arq."""
+    """Called by APScheduler when a job fires. Acquires lease then enqueues to arq."""
     logger.info("Triggering scheduled task %s", task_id)
     try:
-        from app.services.scheduled_task_service import _enqueue_execution
+        from app.core.database import get_conn
+        from app.services.scheduled_task_service import (
+            _try_acquire_lease,
+            release_lease,
+            _enqueue_execution,
+        )
         run_id = str(uuid.uuid4())
-        _enqueue_execution(task_id, run_id)
+        with get_conn() as conn:
+            if not _try_acquire_lease(conn, task_id, run_id):
+                logger.info("Task %s: lease not acquired (overlap skip)", task_id)
+                return
+        try:
+            _enqueue_execution(task_id, run_id)
+        except Exception:
+            # Enqueue failed — release lease
+            with get_conn() as conn:
+                release_lease(conn, task_id, run_id, "failed")
+            raise
     except Exception:
-        logger.exception("Failed to enqueue scheduled task %s", task_id)
+        logger.exception("Failed to trigger scheduled task %s", task_id)
 
 
 # ─── Reconciliation ────────────────────────────────────────────────
