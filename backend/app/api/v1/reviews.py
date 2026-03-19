@@ -224,6 +224,10 @@ def retry_review_job(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     user_id = current_user.user_id
+    # Check caller can access this run before retrying
+    detail = get_review_detail(conn, run_id, current_user_id=current_user.user_id, current_user_role=current_user.role)
+    if not detail:
+        raise HTTPException(404, "run not found or access denied")
     base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
     runtime_options_patch = None
     if base:

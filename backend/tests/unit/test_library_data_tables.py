@@ -14,9 +14,10 @@ _MOCK_MEMBER = CurrentUser(user_id="u-1", role="member", display_name="Test", au
 
 
 class TestListSkillDataTables(unittest.TestCase):
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
     @patch("app.api.v1.library.get_db")
-    def test_returns_empty_for_unknown_skill(self, mock_get_db, mock_list):
+    def test_returns_empty_for_unknown_skill(self, mock_get_db, mock_list, _mock_access):
         from app.api.v1.library import list_skill_data_tables_api
 
         conn = MagicMock()
@@ -30,9 +31,10 @@ class TestListSkillDataTables(unittest.TestCase):
         self.assertEqual(result["data"]["tables"], [])
         self.assertEqual(result["data"]["total"], 0)
 
+    @patch("app.api.v1.library._assert_skill_access")
     @patch("app.services.data_table_service.list_skill_data_tables")
     @patch("app.api.v1.library.get_db")
-    def test_returns_tables_with_correct_fields(self, mock_get_db, mock_list):
+    def test_returns_tables_with_correct_fields(self, mock_get_db, mock_list, _mock_access):
         from app.api.v1.library import list_skill_data_tables_api
 
         mock_list.return_value = [{

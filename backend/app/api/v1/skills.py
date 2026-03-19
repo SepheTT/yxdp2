@@ -173,6 +173,12 @@ def get_skill_item(
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
+    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
+    skill_vis = item.get("visibility_scope", "system")
+    if current_user.role != "admin" and skill_owner != current_user.user_id:
+        if skill_vis not in ("shared", "system"):
+            raise HTTPException(404, "skill not found")
     return ok(item)
 
 
@@ -195,6 +201,12 @@ def get_skill_versions(
     skill = get_skill_detail(conn, skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
+    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
+    skill_vis = skill.get("visibility_scope", "system")
+    if current_user.role != "admin" and skill_owner != current_user.user_id:
+        if skill_vis not in ("shared", "system"):
+            raise HTTPException(404, "skill not found")
     try:
         items = list_skill_versions(conn, skill_id)
     except ValueError as exc:

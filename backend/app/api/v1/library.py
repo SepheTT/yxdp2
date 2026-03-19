@@ -22,6 +22,20 @@ from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 
 
+def _assert_skill_access(conn, skill_id: str, current_user: CurrentUser) -> None:
+    """Check that the caller owns the skill or is admin. Raises 403 otherwise."""
+    from app.core.database import fetch_one
+    skill = fetch_one(conn, "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    owner = skill.get("owner_user_id") or skill.get("updated_by")
+    if current_user.role == "admin":
+        return
+    if owner == current_user.user_id:
+        return
+    raise HTTPException(403, "can only manage bindings/files for your own skills")
+
+
 def _is_unique_violation(exc: Exception) -> bool:
     """Check if exception is a database unique constraint violation."""
     import psycopg.errors
@@ -593,6 +607,7 @@ def list_file_bindings_api(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List file-bindings for a skill, enriched with file_id and file name."""
+    _assert_skill_access(conn, skill_id, _current_user)
     bindings = list_file_bindings(
         conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin
     )
@@ -609,6 +624,7 @@ def create_file_binding_api(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Bind a file to a skill. Accepts file_id, translates to doc_id internally."""
+    _assert_skill_access(conn, skill_id, _current_user)
     try:
         result = create_file_binding(
             conn,
@@ -643,6 +659,7 @@ def delete_file_binding_api(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Delete a file-binding."""
+    _assert_skill_access(conn, skill_id, _current_user)
     try:
         result = delete_file_binding(
             conn, skill_id=skill_id, binding_id=binding_id,
@@ -666,6 +683,7 @@ def list_skill_data_tables_api(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List data tables imported for a skill."""
+    _assert_skill_access(conn, skill_id, _current_user)
     from app.services.data_table_service import list_skill_data_tables
 
     tables = list_skill_data_tables(conn, skill_id)
@@ -727,6 +745,7 @@ def list_skill_scripts(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """List script files for a skill's latest published version."""
+    _assert_skill_access(conn, skill_id, _current_user)
     vid, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
 
     if not scripts_dir.is_dir():
@@ -752,6 +771,7 @@ def upload_skill_script(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Upload a script file to a skill's bundle."""
+    _assert_skill_access(conn, skill_id, _current_user)
     from app.core.database import execute as db_execute
 
     if not file.filename:
@@ -798,6 +818,7 @@ def delete_skill_script(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Delete a script file from a skill's bundle."""
+    _assert_skill_access(conn, skill_id, _current_user)
     filename = _secure_script_filename(filename)
     _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
 
@@ -817,6 +838,7 @@ def read_skill_script(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Read the content of a script file."""
+    _assert_skill_access(conn, skill_id, _current_user)
     filename = _secure_script_filename(filename)
     _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
 

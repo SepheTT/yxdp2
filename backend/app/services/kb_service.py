@@ -547,8 +547,10 @@ def list_kb_documents(
         SELECT skb.doc_id, s.skill_id, s.skill_name, s.skill_code
         FROM skill_kb_bindings skb
         JOIN skills s ON s.skill_id = skb.skill_id
+        WHERE (s.visibility_scope IN ('shared', 'system') OR s.owner_user_id = %s OR %s = 'admin')
         ORDER BY skb.created_at DESC
         """,
+        (user_id, role),
     )
 
     bind_map: dict[str, list[dict]] = {}
