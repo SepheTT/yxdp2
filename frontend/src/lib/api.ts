@@ -2436,3 +2436,148 @@ export async function setSkillVisibility(
     body: JSON.stringify({ visibility_scope: visibility }),
   });
 }
+
+// ─── Scheduled Tasks ──────────────────────────────────────────────
+
+export type ScheduledTask = {
+  task_id: string;
+  user_id: string;
+  task_name: string;
+  trigger_type: "cron" | "interval";
+  cron_expression: string | null;
+  interval_seconds: number | null;
+  timezone: string;
+  skill_id: string;
+  skill_name?: string;
+  input_text: string;
+  network_enabled: boolean;
+  timeout_seconds: number;
+  overlap_policy: "skip" | "allow";
+  max_retries: number;
+  retry_delay_seconds: number;
+  notify_on: "always" | "failure" | "never";
+  is_active: boolean;
+  current_run_id: string | null;
+  config_error_reason: string | null;
+  last_run_id: string | null;
+  last_run_status: "success" | "failed" | null;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  total_runs: number;
+  total_failures: number;
+  created_at: string;
+};
+
+export type ScheduledTaskDetail = ScheduledTask & {
+  recent_runs: Array<{
+    run_id: string;
+    status: string;
+    started_at: string | null;
+    duration_ms: number | null;
+    output_preview: string;
+    error: string | null;
+    error_stage: string | null;
+    retry_attempt: number;
+  }>;
+  current_skill_version_id?: string;
+  current_skill_version_name?: string;
+};
+
+export type CreateScheduledTaskReq = {
+  task_name: string;
+  skill_id: string;
+  input_text?: string;
+  trigger_type: "cron" | "interval";
+  cron_expression?: string;
+  interval_seconds?: number;
+  network_enabled?: boolean;
+  timeout_seconds?: number;
+  overlap_policy?: "skip" | "allow";
+  max_retries?: number;
+  retry_delay_seconds?: number;
+  notify_on?: "always" | "failure" | "never";
+};
+
+export type TriggerResult = {
+  status: "accepted" | "skipped";
+  run_id?: string;
+  reason?: string;
+};
+
+export type ScheduledTaskListResponse = {
+  items: ScheduledTask[];
+  total: number;
+  distinct_skills: Array<{ skill_id: string; skill_name: string }>;
+};
+
+export async function listScheduledTasks(params?: {
+  status?: string;
+  skill_id?: string;
+  keyword?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<ScheduledTaskListResponse> {
+  return requestJson(withQuery("/scheduled-tasks", params ?? {}));
+}
+
+export async function getScheduledTask(
+  taskId: string,
+): Promise<ScheduledTaskDetail> {
+  return requestJson(`/scheduled-tasks/${taskId}`);
+}
+
+export async function createScheduledTask(
+  req: CreateScheduledTaskReq,
+): Promise<ScheduledTask> {
+  return requestJson("/scheduled-tasks", {
+    method: "POST",
+    body: JSON.stringify(req),
+  });
+}
+
+export async function updateScheduledTask(
+  taskId: string,
+  req: Partial<CreateScheduledTaskReq>,
+): Promise<ScheduledTask> {
+  return requestJson(`/scheduled-tasks/${taskId}`, {
+    method: "PATCH",
+    body: JSON.stringify(req),
+  });
+}
+
+export async function deleteScheduledTask(taskId: string): Promise<void> {
+  await requestJson(`/scheduled-tasks/${taskId}`, { method: "DELETE" });
+}
+
+export async function triggerScheduledTask(
+  taskId: string,
+): Promise<TriggerResult> {
+  return requestJson(`/scheduled-tasks/${taskId}/run`, { method: "POST" });
+}
+
+export async function pauseScheduledTask(
+  taskId: string,
+): Promise<ScheduledTask> {
+  return requestJson(`/scheduled-tasks/${taskId}/pause`, { method: "POST" });
+}
+
+export async function resumeScheduledTask(
+  taskId: string,
+): Promise<ScheduledTask> {
+  return requestJson(`/scheduled-tasks/${taskId}/resume`, { method: "POST" });
+}
+
+export async function listSelectableScheduledSkills(): Promise<
+  Array<{ skill_id: string; skill_name: string }>
+> {
+  return requestJson("/scheduled-tasks/selectable-skills");
+}
+
+export async function previewCron(
+  cronExpression: string,
+): Promise<{ next_runs: string[] }> {
+  return requestJson("/scheduled-tasks/preview-cron", {
+    method: "POST",
+    body: JSON.stringify({ cron_expression: cronExpression }),
+  });
+}
