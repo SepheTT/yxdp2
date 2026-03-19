@@ -7,9 +7,21 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import yaml
+
+
+# ---------------------------------------------------------------------------
+# Pattern detection constants
+# ---------------------------------------------------------------------------
+VALID_PATTERNS = frozenset({
+    "pipeline", "reviewer", "generator", "tool-wrapper", "inversion",
+})
+PATTERN_PRIORITY = [
+    "pipeline", "reviewer", "generator", "tool-wrapper", "inversion",
+]
 
 
 @dataclass
@@ -170,3 +182,155 @@ def _infer_profile(frontmatter: dict) -> tuple[bool, str]:
 
     # Rule 3: default to general_flexible
     return False, "general_flexible"
+
+
+# ---------------------------------------------------------------------------
+# Pattern detection & normalization (shared helpers for all 5 write paths)
+# ---------------------------------------------------------------------------
+
+def normalize_skill_meta(
+    declared_raw: str | list[str] | None,
+    frontmatter: dict | None,
+    body: str,
+    source_type: str,
+) -> dict:
+    """Construct a validated, normalized skill_meta dict.
+
+    This is the **sole entry point** for all 5 write paths.  No caller should
+    build a skill_meta dict by hand.
+
+    Args:
+        declared_raw: Author-declared patterns (str, list, or None).
+        frontmatter: Parsed YAML frontmatter dict (for field-signal detection).
+                     Pass {} for Studio / API paths that have no frontmatter.
+        body: Prompt text after frontmatter (for structural-signal detection).
+        source_type: "frontmatter" | "studio" | "api" — origin channel.
+
+    Returns:
+        dict with declared_patterns, detected_patterns, pattern_source,
+        detected_at.
+    """
+    # 0. Coerce declared_raw → list
+    if declared_raw is None:
+        declared_raw_list: list = []
+    elif isinstance(declared_raw, str):
+        declared_raw_list = [declared_raw]
+    else:
+        declared_raw_list = list(declared_raw)
+
+    # 1. Filter + sort
+    declared = _normalize_pattern_list(declared_raw_list)
+
+    # 2. Rule engine (always runs, even if declared non-empty)
+    engine_patterns = detect_patterns(frontmatter or {}, body or "")
+    engine_patterns = _normalize_pattern_list(engine_patterns)
+
+    # 3. detected = dedupe(declared ∪ engine), sorted
+    detected = _normalize_pattern_list(list(set(declared + engine_patterns)))
+
+    # 4. Compute pattern_source
+    has_declared = len(declared) > 0
+    has_engine_extra = any(p not in declared for p in engine_patterns)
+    if has_declared and has_engine_extra:
+        pattern_source = f"{source_type}+rule_engine"
+    elif has_declared:
+        pattern_source = source_type
+    elif engine_patterns:
+        pattern_source = "rule_engine"
+    else:
+        pattern_source = "none"
+
+    return {
+        "declared_patterns": declared,
+        "detected_patterns": detected,
+        "pattern_source": pattern_source,
+        "detected_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def detect_patterns(frontmatter: dict, body: str) -> list[str]:
+    """Rule-engine: detect patterns from frontmatter field signals + body
+    structural signals.
+
+    Conservative strategy: prefer false-negatives over false-positives.
+    """
+    clean = _strip_fenced_blocks(body)
+    clean_lower = clean.lower()
+    results: list[str] = []
+
+    # --- Pipeline: ≥2 Step/步骤 headings ---
+    step_re = re.compile(r"(?mi)^#{1,3}\s*(?:step|步骤)\s*\d+")
+    if len(step_re.findall(clean)) >= 2:
+        results.append("pipeline")
+
+    # --- Reviewer: numbered list ≥3 + (review keywords OR severity keywords) ---
+    numbered = re.findall(r"(?m)^\s*\d+[.、]\s*.+", clean)
+    review_kw = re.search(
+        r"检查|审查|核验|审计|review|checklist|check", clean_lower,
+    )
+    severity_kw = re.search(
+        r"error|warning|info|严重|高风险|中风险|低风险|severity", clean_lower,
+    )
+    if len(numbered) >= 3 and (review_kw or severity_kw):
+        results.append("reviewer")
+
+    # --- Generator: frontmatter field OR (template keywords + ≥3 headings) ---
+    fm_has_template = bool(
+        frontmatter.get("output-template") or frontmatter.get("output-format")
+    )
+    if fm_has_template:
+        results.append("generator")
+    else:
+        template_kw = re.search(
+            r"按以下模板|按照以下格式|严格按照以下|template", clean_lower,
+        )
+        headings = re.findall(r"(?m)^##\s+.+", clean)
+        non_step_headings = [
+            h for h in headings
+            if not re.search(r"(?i)step|步骤", h)
+        ]
+        if template_kw and len(non_step_headings) >= 3:
+            results.append("generator")
+
+    # --- Tool Wrapper: frontmatter references OR (kb tool ref + on-demand kw) ---
+    fm_has_refs = bool(frontmatter.get("references"))
+    if fm_has_refs:
+        results.append("tool-wrapper")
+    else:
+        kb_kw = re.search(
+            r"search_skill_kb|查询知识库|检索知识库", clean_lower,
+        )
+        ondemand_kw = re.search(
+            r"按需加载|需要时查询|when needed.{0,10}search", clean_lower,
+        )
+        if kb_kw and ondemand_kw:
+            results.append("tool-wrapper")
+
+    # --- Inversion: (Phase structure OR Q-list) + gating keywords ---
+    phase_re = re.compile(r"(?mi)^#{1,3}\s*(?:phase|阶段)\s*\d+")
+    qlist_re = re.compile(r"(?mi)^\s*(?:Q\d+|问题\s*\d+)[：:.]")
+    gate_kw = re.search(
+        r"先确认|先收集|在执行前|before executing|do not start", clean_lower,
+    )
+    if (phase_re.search(clean) or qlist_re.search(clean)) and gate_kw:
+        results.append("inversion")
+
+    return results
+
+
+def _normalize_pattern_list(raw: list) -> list[str]:
+    """Filter invalid values, deduplicate, sort by PATTERN_PRIORITY."""
+    valid = [p for p in raw if isinstance(p, str) and p in VALID_PATTERNS]
+    return sorted(set(valid), key=lambda p: PATTERN_PRIORITY.index(p))
+
+
+def _strip_fenced_blocks(text: str) -> str:
+    """Remove code fences, blockquotes, and inline code to avoid false
+    positives from example/tutorial content."""
+    # Remove fenced code blocks (```...```)
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    # Remove blockquote lines (> ...)
+    text = re.sub(r"(?m)^>.*$", "", text)
+    # Remove inline code (`...`)
+    text = re.sub(r"`[^`]+`", "", text)
+    return text

@@ -1156,7 +1156,8 @@ def _execute_default(
     sample_data_context: str = "",
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
-    system_prompt = _build_system_prompt(version)
+    tool_names = frozenset(t["function"]["name"] for t in (tools or []))
+    system_prompt = _build_system_prompt(version, available_tools=tool_names)
     if file_role_context:
         system_prompt += "\n" + file_role_context
     # Sample data goes into user message to prevent elevation to system instructions
@@ -1284,7 +1285,7 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
         except (ValueError, TypeError):
             pass
 
-    system_prompt = _build_system_prompt(version)
+    system_prompt = _build_system_prompt(version, available_tools=frozenset())
     if file_role_context:
         system_prompt += "\n" + file_role_context
     llm_config = _extract_model_config(version)
@@ -1454,30 +1455,142 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 # ─── System prompt construction ──────────────────────────────────────
 
 
-def _build_system_prompt(version: dict) -> str:
+def _build_system_prompt(
+    version: dict,
+    *,
+    available_tools: frozenset[str] = frozenset(),
+) -> str:
     """Build system prompt from skill version metadata.
 
     Priority: logic_notes → skill_md_path file → clinical_intent → fallback.
+    Then append pattern-based soft hints if declared_patterns is non-empty (opt-in).
     """
     # Prompt editor stores template in logic_notes
     logic_notes = version.get("logic_notes")
     if logic_notes and logic_notes.strip():
-        return logic_notes.strip()
+        base = logic_notes.strip()
+    else:
+        # Try reading SKILL.md file
+        md_path_str = version.get("skill_md_path")
+        if md_path_str:
+            content = _read_skill_md_safe(md_path_str)
+            if content:
+                base = content
+            else:
+                base = None
+        else:
+            base = None
 
-    # Try reading SKILL.md file
-    md_path_str = version.get("skill_md_path")
-    if md_path_str:
-        content = _read_skill_md_safe(md_path_str)
-        if content:
-            return content
+        if base is None:
+            # Fallback to clinical_intent
+            clinical_intent = version.get("clinical_intent")
+            if clinical_intent and clinical_intent.strip():
+                base = clinical_intent.strip()
+            else:
+                base = "You are a helpful assistant."
 
-    # Fallback to clinical_intent
-    clinical_intent = version.get("clinical_intent")
-    if clinical_intent and clinical_intent.strip():
-        return clinical_intent.strip()
+    # ── Pattern injection (opt-in: only when declared_patterns non-empty) ──
+    for p in _get_declared_patterns(version):
+        instruction = _build_pattern_instruction(p, available_tools=available_tools)
+        if instruction:
+            base += "\n\n" + instruction
 
-    # Final fallback
-    return "You are a helpful assistant."
+    return base
+
+
+def _get_declared_patterns(version: dict) -> list[str]:
+    """Extract declared_patterns from version's output_schema_json.skill_meta.
+
+    Filters out 'inversion' (no runtime injection for it).
+    """
+    import json as _json
+    raw = version.get("output_schema_json")
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        try:
+            raw = _json.loads(raw)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(raw, dict):
+        return []
+    meta = raw.get("skill_meta")
+    if not isinstance(meta, dict):
+        return []
+    declared = meta.get("declared_patterns", [])
+    if not isinstance(declared, list):
+        return []
+    # inversion is authoring-only, no runtime injection
+    return [p for p in declared if isinstance(p, str) and p != "inversion"]
+
+
+_PATTERN_INSTRUCTIONS: dict[str, str] = {
+    "reviewer": (
+        "## 审查模式参考\n"
+        "当前技能用于审查/检查类任务。以下建议可帮助你更系统地执行：\n"
+        "- 如果 prompt 中定义了检查清单，建议逐条核验并给出判定和依据\n"
+        "- 如果有严重性分级，建议按级别分组输出结果\n"
+        "- 如果 prompt 未指定输出格式，可参考：逐条列出 → 按严重性分组 → 末尾总评"
+    ),
+    "pipeline": (
+        "## 流程模式参考\n"
+        "当前技能包含多步骤流程。以下建议可帮助你更可靠地执行：\n"
+        "- 建议按 prompt 中定义的步骤顺序执行\n"
+        "- 如果某步骤有检查点/成功条件，建议在该步骤完成后验证\n"
+        "- 如果某步骤失败，建议停留修复而非跳过\n"
+        "- 输出时建议标注当前步骤，方便用户追踪进度"
+    ),
+    "generator": (
+        "## 模板输出参考\n"
+        "当前技能需要结构化输出。以下建议可帮助你保持输出一致性：\n"
+        "- 如果 prompt 中定义了输出模板，建议按模板结构组织输出\n"
+        "- 建议覆盖模板中的每个字段/章节\n"
+        "- 保持多次运行间的输出结构一致"
+    ),
+}
+
+_TOOL_WRAPPER_BASE = (
+    "## 知识检索参考\n"
+    "当前技能绑定了知识库文档。以下建议可帮助你更准确地回答：\n"
+    "{tool_lines}"
+    "- 回答时建议注明信息来源\n"
+    "- 如果检索不到相关内容，建议明确告知用户"
+)
+
+
+def _build_pattern_instruction(
+    pattern: str,
+    *,
+    available_tools: frozenset[str],
+) -> str | None:
+    """Return the soft-hint instruction for a pattern, or None to skip."""
+    if pattern in _PATTERN_INSTRUCTIONS:
+        hint = _PATTERN_INSTRUCTIONS[pattern]
+        # Reviewer: conditionally append KB tool references
+        if pattern == "reviewer":
+            tool_lines = []
+            if "search_skill_kb" in available_tools:
+                tool_lines.append("- 可使用 search_skill_kb 检索绑定的审查规范\n")
+            if "read_reference_file" in available_tools:
+                tool_lines.append("- 可使用 read_reference_file 读取绑定的参考文件\n")
+            if tool_lines:
+                hint += "\n" + "".join(tool_lines).rstrip("\n")
+        return hint
+
+    if pattern == "tool-wrapper":
+        # Only inject if at least one KB tool is available
+        has_search = "search_skill_kb" in available_tools
+        has_read = "read_reference_file" in available_tools
+        if not has_search and not has_read:
+            return None
+        tool_lines = ""
+        if has_search:
+            tool_lines += "- 建议使用 search_skill_kb 检索相关内容，而非仅凭自身知识回答\n"
+        if has_read:
+            tool_lines += "- 可使用 read_reference_file 直接读取绑定的参考文件\n"
+        return _TOOL_WRAPPER_BASE.format(tool_lines=tool_lines)
+
+    return None
 
 
 def _build_file_role_context(
