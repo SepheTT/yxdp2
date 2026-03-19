@@ -8,7 +8,7 @@ RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
       arm64) echo aarch64 ;; \
       *) echo x86_64 ;; \
     esac) && \
-    pip install --no-cache-dir httpx && \
+    pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn httpx && \
     python3 -c "import httpx,sys,tarfile,io; \
       url=f'https://download.docker.com/linux/static/stable/{sys.argv[1]}/docker-27.5.1.tgz'; \
       r=httpx.get(url,follow_redirects=True,timeout=60); \
@@ -21,7 +21,7 @@ RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
 WORKDIR /app
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn .
 
 COPY . .
 

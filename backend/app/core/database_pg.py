@@ -443,6 +443,50 @@ user_api_tokens = Table(
     Index("idx_api_tokens_user", "user_id"),
 )
 
+# ─── Scheduled Tasks ──────────────────────────────────────────────────
+
+scheduled_tasks = Table(
+    "scheduled_tasks",
+    metadata,
+    Column("task_id", String, primary_key=True),
+    Column("user_id", String, nullable=False, server_default="system"),
+    Column("task_name", String, nullable=False),
+    # Schedule config
+    Column("trigger_type", String, nullable=False, server_default="cron"),
+    Column("cron_expression", String),
+    Column("interval_seconds", Integer),
+    Column("timezone", String, nullable=False, server_default="Asia/Shanghai"),
+    # Execution target
+    Column("skill_id", String, nullable=False),
+    Column("input_text", String, nullable=False, server_default=""),
+    Column("input_config_json", Text),
+    Column("network_enabled", Boolean, server_default="false"),
+    Column("timeout_seconds", Integer, server_default="600"),
+    # Execution policy
+    Column("overlap_policy", String, server_default="skip"),
+    Column("max_retries", Integer, server_default="0"),
+    Column("retry_delay_seconds", Integer, server_default="60"),
+    # Notification
+    Column("notify_on", String, server_default="failure"),
+    # Lease (overlap control)
+    Column("current_run_id", String),
+    Column("lease_acquired_at", String),
+    # Runtime stats
+    Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column("last_run_id", String),
+    Column("last_run_status", String),
+    Column("last_run_at", String),
+    Column("next_run_at", String),
+    Column("total_runs", Integer, server_default="0"),
+    Column("total_failures", Integer, server_default="0"),
+    # Timestamps
+    Column("config_updated_at", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_scheduled_tasks_user", "user_id"),
+    Index("idx_scheduled_tasks_active", "is_active"),
+)
+
 # ─── MCP Tables ─────────────────────────────────────────────────────
 
 im_user_bindings = Table(
@@ -940,6 +984,8 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS referenced_ids_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_json TEXT",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS metrics_json TEXT",
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS session_type VARCHAR DEFAULT 'chat'",
+            "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS scheduled_task_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
         ]:
             conn.execute(text(col_sql))

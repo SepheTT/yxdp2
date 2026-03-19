@@ -17,6 +17,7 @@ import {
   Settings,
   Component,
   Users,
+  Clock,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -153,9 +154,16 @@ export const REVIEWER_ITEMS = MEMBER_ITEMS
  * - member: all workspace items + chat + studio
  * - admin: member + admin management items
  */
+export const SCHEDULED_TASKS_ITEM = {
+  title: '定时任务',
+  url: '/scheduled-tasks',
+  icon: Clock,
+}
+
 export function buildSidebarData(flags: {
   chatEnabled: boolean
   studioEnabled: boolean
+  schedulerEnabled?: boolean
   role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
   const role = flags.role || 'member'
@@ -166,6 +174,7 @@ export function buildSidebarData(flags: {
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
   const workspaceItems = [
     ...workspaceBase,
+    ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
     ...(flags.chatEnabled ? [CHAT_ITEM] : []),
     ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
     SETTINGS_ITEM,

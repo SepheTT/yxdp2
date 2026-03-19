@@ -1,0 +1,563 @@
+"""Scheduled task service: CRUD, lease management, execution orchestration.
+
+Scheduled tasks are periodic executions of general_flexible skills,
+triggered by APScheduler and executed via arq worker.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from typing import Any, Optional
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+
+logger = logging.getLogger(__name__)
+
+
+# ─── CRUD ──────────────────────────────────────────────────────────
+
+
+def create_scheduled_task(
+    conn: Any,
+    user_id: str,
+    *,
+    task_name: str,
+    skill_id: str,
+    trigger_type: str = "cron",
+    cron_expression: Optional[str] = None,
+    interval_seconds: Optional[int] = None,
+    input_text: str = "",
+    input_config_json: Optional[str] = None,
+    network_enabled: bool = False,
+    timeout_seconds: int = 600,
+    overlap_policy: str = "skip",
+    max_retries: int = 0,
+    retry_delay_seconds: int = 60,
+    notify_on: str = "failure",
+) -> dict:
+    """Create a scheduled task. Publishes Redis CRUD event for scheduler process."""
+    settings = get_settings()
+
+    # Validate limits
+    count = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE user_id = %s",
+        (user_id,),
+    )
+    if count and count["cnt"] >= settings.scheduler_max_tasks_per_user:
+        raise ValueError(f"每用户最多 {settings.scheduler_max_tasks_per_user} 个定时任务")
+
+    if trigger_type == "interval":
+        if not interval_seconds or interval_seconds < settings.scheduler_min_interval_seconds:
+            raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
+    elif trigger_type == "cron":
+        if not cron_expression:
+            raise ValueError("cron 模式必须提供 cron_expression")
+        # Validate cron expression
+        _validate_cron(cron_expression)
+    else:
+        raise ValueError(f"不支持的调度类型: {trigger_type}")
+
+    task_id = str(uuid.uuid4())
+    now = utc_now_iso()
+
+    execute(
+        conn,
+        """INSERT INTO scheduled_tasks(
+            task_id, user_id, task_name,
+            trigger_type, cron_expression, interval_seconds, timezone,
+            skill_id, input_text, input_config_json,
+            network_enabled, timeout_seconds,
+            overlap_policy, max_retries, retry_delay_seconds,
+            notify_on, is_active,
+            total_runs, total_failures,
+            config_updated_at, created_at, updated_at
+        ) VALUES (
+            %s, %s, %s,
+            %s, %s, %s, 'Asia/Shanghai',
+            %s, %s, %s,
+            %s, %s,
+            %s, %s, %s,
+            %s, TRUE,
+            0, 0,
+            %s, %s, %s
+        )""",
+        (
+            task_id, user_id, task_name,
+            trigger_type, cron_expression, interval_seconds,
+            skill_id, input_text, input_config_json,
+            network_enabled, timeout_seconds,
+            overlap_policy, max_retries, retry_delay_seconds,
+            notify_on,
+            now, now, now,
+        ),
+    )
+    conn.commit()
+
+    _publish_crud_event("created", task_id)
+    return get_scheduled_task_raw(conn, task_id)
+
+
+def update_scheduled_task(
+    conn: Any,
+    task_id: str,
+    user_id: str,
+    **fields: Any,
+) -> dict:
+    """Update a scheduled task. Only config fields update config_updated_at."""
+    task = _require_owner(conn, task_id, user_id)
+
+    config_fields = {
+        "task_name", "skill_id", "trigger_type", "cron_expression",
+        "interval_seconds", "input_text", "input_config_json",
+        "network_enabled", "timeout_seconds", "overlap_policy",
+        "max_retries", "retry_delay_seconds", "notify_on",
+    }
+    allowed = config_fields | {"timeout_seconds"}
+    updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+
+    if not updates:
+        return task
+
+    # Cross-field validation: effective trigger_type must have matching schedule field
+    settings = get_settings()
+    effective_trigger = updates.get("trigger_type", task.get("trigger_type"))
+    if effective_trigger == "cron":
+        effective_cron = updates.get("cron_expression", task.get("cron_expression"))
+        if not effective_cron:
+            raise ValueError("cron 模式必须提供 cron_expression")
+        _validate_cron(effective_cron)
+    elif effective_trigger == "interval":
+        effective_interval = updates.get("interval_seconds", task.get("interval_seconds"))
+        if not effective_interval:
+            raise ValueError("固定间隔模式必须提供 interval_seconds")
+        if effective_interval < settings.scheduler_min_interval_seconds:
+            raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
+
+    now = utc_now_iso()
+    updates["updated_at"] = now
+    if any(k in config_fields for k in updates):
+        updates["config_updated_at"] = now
+
+    set_clauses = ", ".join(f"{k} = %s" for k in updates)
+    params = tuple(updates.values()) + (task_id,)
+    execute(conn, f"UPDATE scheduled_tasks SET {set_clauses} WHERE task_id = %s", params)
+    conn.commit()
+
+    _publish_crud_event("updated", task_id)
+    return get_scheduled_task_raw(conn, task_id)
+
+
+def delete_scheduled_task(conn: Any, task_id: str, user_id: str) -> None:
+    _require_owner(conn, task_id, user_id)
+    execute(conn, "DELETE FROM scheduled_tasks WHERE task_id = %s", (task_id,))
+    conn.commit()
+    _publish_crud_event("deleted", task_id)
+
+
+def pause_task(conn: Any, task_id: str, user_id: str) -> dict:
+    _require_owner(conn, task_id, user_id)
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE scheduled_tasks SET is_active = FALSE, next_run_at = NULL, updated_at = %s WHERE task_id = %s",
+        (now, task_id),
+    )
+    conn.commit()
+    _publish_crud_event("paused", task_id)
+    return get_scheduled_task_raw(conn, task_id)
+
+
+def resume_task(conn: Any, task_id: str, user_id: str) -> dict:
+    _require_owner(conn, task_id, user_id)
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE scheduled_tasks SET is_active = TRUE, updated_at = %s WHERE task_id = %s",
+        (now, task_id),
+    )
+    conn.commit()
+    _publish_crud_event("resumed", task_id)
+    return get_scheduled_task_raw(conn, task_id)
+
+
+def trigger_task(conn: Any, task_id: str, user_id: str) -> dict:
+    """Manually trigger a scheduled task. Returns {status, run_id?}."""
+    task = _require_owner(conn, task_id, user_id)
+
+    run_id = str(uuid.uuid4())
+    if not _try_acquire_lease(conn, task_id, run_id):
+        return {"status": "skipped", "reason": "上一次执行尚未完成"}
+
+    # Enqueue to arq scheduled worker
+    try:
+        _enqueue_execution(task_id, run_id)
+    except Exception:
+        # Enqueue failed — release lease to prevent permanent wedge
+        release_lease(conn, task_id, run_id, "failed")
+        raise
+    return {"status": "accepted", "run_id": run_id}
+
+
+# ─── Query ──────────────────────────────────────────────────────────
+
+
+def get_scheduled_task_raw(conn: Any, task_id: str) -> dict:
+    """Get task without ownership check (internal use)."""
+    row = fetch_one(conn, "SELECT * FROM scheduled_tasks WHERE task_id = %s", (task_id,))
+    if not row:
+        raise ValueError("task_not_found")
+    return dict(row)
+
+
+def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
+    """Get task detail with recent runs and config_error_reason."""
+    task = _require_owner(conn, task_id, user_id)
+
+    # Skill name + version
+    skill = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id = %s", (task["skill_id"],))
+    task["skill_name"] = skill["skill_name"] if skill else None
+
+    # Config error detection (same logic as execution step 3)
+    task["config_error_reason"] = _check_task_config(conn, task)
+
+    # Recent runs (last 20)
+    runs = fetch_all(
+        conn,
+        """SELECT run_id, status, started_at, duration_ms, output, error_text, error_stage, options_json
+           FROM general_runs
+           WHERE scheduled_task_id = %s
+           ORDER BY created_at DESC LIMIT 20""",
+        (task_id,),
+    )
+    task["recent_runs"] = [
+        {
+            "run_id": r["run_id"],
+            "status": r["status"],
+            "started_at": r.get("started_at"),
+            "duration_ms": r.get("duration_ms"),
+            "output_preview": (r.get("output") or "")[:100],
+            "error": r.get("error_text"),
+            "error_stage": r.get("error_stage"),
+            "retry_attempt": _get_retry_attempt(r),
+        }
+        for r in runs
+    ]
+
+    return task
+
+
+def list_scheduled_tasks(
+    conn: Any,
+    user_id: str,
+    *,
+    status: Optional[str] = None,
+    skill_id: Optional[str] = None,
+    keyword: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """List user's scheduled tasks with filtering."""
+    where = ["user_id = %s"]
+    params: list = [user_id]
+
+    filter_error = False
+    filter_active = False
+    if status == "active":
+        where.append("is_active = TRUE AND current_run_id IS NULL")
+        filter_active = True  # post-filter to exclude config_error
+    elif status == "executing":
+        where.append("current_run_id IS NOT NULL")
+    elif status == "paused":
+        where.append("is_active = FALSE")
+    elif status == "error":
+        # config_error is computed — fetch all active tasks, filter in Python, then paginate
+        where.append("is_active = TRUE AND current_run_id IS NULL")
+        filter_error = True
+
+    if skill_id:
+        where.append("skill_id = %s")
+        params.append(skill_id)
+
+    if keyword:
+        where.append("task_name ILIKE %s")
+        params.append(f"%{keyword}%")
+
+    where_sql = " AND ".join(where)
+
+    total_row = fetch_one(conn, f"SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE {where_sql}", tuple(params))
+    total = total_row["cnt"] if total_row else 0
+
+    # For error filter: fetch all rows (paginate in Python after config check)
+    qualified_where = where_sql.replace('user_id', 'st.user_id').replace('skill_id = %s', 'st.skill_id = %s').replace('is_active', 'st.is_active').replace('current_run_id', 'st.current_run_id').replace('task_name', 'st.task_name')
+    if filter_error or filter_active:
+        rows = fetch_all(
+            conn,
+            f"""SELECT st.*, s.skill_name
+                FROM scheduled_tasks st
+                LEFT JOIN skills s ON s.skill_id = st.skill_id
+                WHERE {qualified_where}
+                ORDER BY st.created_at DESC""",
+            tuple(params),
+        )
+    else:
+        rows = fetch_all(
+            conn,
+            f"""SELECT st.*, s.skill_name
+                FROM scheduled_tasks st
+                LEFT JOIN skills s ON s.skill_id = st.skill_id
+                WHERE {qualified_where}
+                ORDER BY st.created_at DESC
+                LIMIT %s OFFSET %s""",
+            tuple(params) + (limit, offset),
+        )
+
+    items = []
+    for r in rows:
+        item = dict(r)
+        item["config_error_reason"] = _check_task_config(conn, item)
+        items.append(item)
+
+    # Post-filter computed states (config_error_reason is not in SQL)
+    if filter_error:
+        items = [i for i in items if i.get("config_error_reason")]
+        total = len(items)
+        items = items[offset:offset + limit]
+    elif filter_active:
+        items = [i for i in items if not i.get("config_error_reason")]
+        total = len(items)
+        items = items[offset:offset + limit]
+
+    # Distinct skills for filter dropdown
+    distinct = fetch_all(
+        conn,
+        """SELECT DISTINCT st.skill_id, COALESCE(s.skill_name, '(已下线)') AS skill_name
+           FROM scheduled_tasks st
+           LEFT JOIN skills s ON s.skill_id = st.skill_id
+           WHERE st.user_id = %s
+           ORDER BY skill_name""",
+        (user_id,),
+    )
+
+    return {
+        "items": items,
+        "total": total,
+        "distinct_skills": [dict(d) for d in distinct],
+    }
+
+
+def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
+    """List installed + runnable skills for the task creation form."""
+    rows = fetch_all(
+        conn,
+        """SELECT DISTINCT ON (s.skill_id) s.skill_id, s.skill_name
+           FROM skills s
+           JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+           JOIN skill_versions sv ON sv.skill_version_id = COALESCE(
+               CASE WHEN si.pin_version THEN si.installed_version_id END,
+               (SELECT skill_version_id FROM skill_versions
+                WHERE skill_id = s.skill_id AND is_published = 1
+                ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
+           )
+           WHERE s.execution_profile = 'general_flexible'
+             AND s.status = 'published'
+             AND si.user_id IN ('system', 'default', %s)
+             AND si.status = 'active'
+             AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+             AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
+           ORDER BY s.skill_id, (si.user_id = %s) DESC""",
+        (user_id, user_id),
+    )
+    return [{"skill_id": r["skill_id"], "skill_name": r["skill_name"]} for r in rows]
+
+
+def preview_cron(cron_expression: str) -> dict:
+    """Return next 3 run times for a cron expression."""
+    _validate_cron(cron_expression)
+    from apscheduler.triggers.cron import CronTrigger
+    from datetime import datetime, timezone
+
+    trigger = CronTrigger.from_crontab(cron_expression, timezone="Asia/Shanghai")
+    now = datetime.now(tz=timezone.utc)
+    runs = []
+    prev_fire = None
+    for _ in range(3):
+        next_time = trigger.get_next_fire_time(prev_fire, now)
+        if next_time is None:
+            break
+        runs.append(next_time.isoformat())
+        prev_fire = next_time
+        now = next_time
+    return {"next_runs": runs}
+
+
+# ─── Lease management ──────────────────────────────────────────────
+
+
+def _try_acquire_lease(conn: Any, task_id: str, new_run_id: str) -> bool:
+    """Acquire execution lease. Check + write in same transaction."""
+    row = fetch_one(
+        conn,
+        """SELECT task_id, overlap_policy, current_run_id
+           FROM scheduled_tasks WHERE task_id = %s FOR UPDATE""",
+        (task_id,),
+    )
+    if not row:
+        return False
+
+    if row["overlap_policy"] == "skip" and row.get("current_run_id"):
+        # current_run_id is the authoritative lease signal.
+        # If non-null, something is in progress (queued, running, or deferred retry).
+        # Only release_lease() clears it — no need to check general_runs status.
+        return False
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE scheduled_tasks SET current_run_id = %s, lease_acquired_at = %s WHERE task_id = %s",
+        (new_run_id, now, task_id),
+    )
+    conn.commit()
+    return True
+
+
+def release_lease(conn: Any, task_id: str, run_id: str, status: str) -> None:
+    """Release lease and update stats."""
+    failed_incr = 1 if status == "failed" else 0
+    now = utc_now_iso()
+    execute(
+        conn,
+        """UPDATE scheduled_tasks
+           SET current_run_id = NULL, lease_acquired_at = NULL,
+               last_run_id = %s, last_run_status = %s, last_run_at = %s,
+               total_runs = total_runs + 1,
+               total_failures = total_failures + %s,
+               updated_at = %s
+           WHERE task_id = %s""",
+        (run_id, status, now, failed_incr, now, task_id),
+    )
+    conn.commit()
+
+
+# ─── Config error detection ────────────────────────────────────────
+
+
+def _check_task_config(conn: Any, task: dict) -> Optional[str]:
+    """Check task config health. Uses installed version resolution (same as execution)."""
+    skill = fetch_one(
+        conn,
+        "SELECT skill_id, status FROM skills WHERE skill_id = %s",
+        (task["skill_id"],),
+    )
+    if not skill or skill["status"] != "published":
+        return "skill_missing"
+
+    # Resolve installed version (same logic as worker execution)
+    user_id = task.get("user_id", "system")
+    install = fetch_one(
+        conn,
+        """SELECT installed_version_id, pin_version FROM skill_installs
+           WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
+           ORDER BY (user_id = %s) DESC LIMIT 1""",
+        (task["skill_id"], user_id, user_id),
+    )
+    if not install:
+        return "version_unavailable"
+
+    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+    if pinned_vid:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+            (pinned_vid,),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+            (task["skill_id"],),
+        )
+    if not version:
+        return "version_unavailable"
+
+    if version.get("runtime_mode") == "deep_agent" and version.get("runtime_status") != "ready":
+        return "runtime_not_ready"
+
+    return None
+
+
+# ─── Helpers ────────────────────────────────────────────────────────
+
+
+def _require_owner(conn: Any, task_id: str, user_id: str) -> dict:
+    row = fetch_one(
+        conn,
+        "SELECT * FROM scheduled_tasks WHERE task_id = %s",
+        (task_id,),
+    )
+    if not row:
+        raise ValueError("task_not_found")
+    if row["user_id"] != user_id:
+        raise PermissionError("无权访问此任务")
+    return dict(row)
+
+
+def _validate_cron(expr: str) -> None:
+    """Validate cron expression using APScheduler."""
+    try:
+        from apscheduler.triggers.cron import CronTrigger
+        CronTrigger.from_crontab(expr, timezone="Asia/Shanghai")
+    except Exception as exc:
+        raise ValueError(f"无效的 cron 表达式: {exc}") from exc
+
+
+def _get_retry_attempt(run: dict) -> int:
+    opts = run.get("options_json")
+    if opts:
+        try:
+            obj = json.loads(opts) if isinstance(opts, str) else opts
+            return obj.get("retry_attempt", 0)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return 0
+
+
+def _publish_crud_event(event_type: str, task_id: str) -> None:
+    """Publish CRUD event to Redis for scheduler process."""
+    try:
+        import redis
+        settings = get_settings()
+        r = redis.Redis.from_url(settings.redis_url)
+        r.publish("scheduler_events", json.dumps({
+            "type": event_type,
+            "task_id": task_id,
+        }))
+    except Exception:
+        logger.warning("Failed to publish scheduler CRUD event: %s %s", event_type, task_id)
+
+
+def _enqueue_execution(task_id: str, run_id: str, attempt: int = 0) -> None:
+    """Enqueue task execution to arq scheduled worker."""
+    import asyncio
+
+    async def _enqueue():
+        from arq import create_pool
+        from arq.connections import RedisSettings
+        settings = get_settings()
+        redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        await redis.enqueue_job(
+            "execute_scheduled_task",
+            task_id, run_id, attempt,
+            _queue_name="scheduled",
+        )
+
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.ensure_future(_enqueue())
+        else:
+            loop.run_until_complete(_enqueue())
+    except RuntimeError:
+        asyncio.run(_enqueue())

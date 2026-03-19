@@ -106,7 +106,7 @@ def list_sessions(
     items = fetch_all(
         conn,
         """
-        SELECT session_id, title, user_id, model_name, status,
+        SELECT session_id, title, user_id, model_name, session_type, status,
                message_count, last_message_at, created_at, updated_at
         FROM chat_sessions
         WHERE user_id = %s AND status = 'active'

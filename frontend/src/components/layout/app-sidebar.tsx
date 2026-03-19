@@ -28,6 +28,7 @@ export function AppSidebar() {
           buildSidebarData({
             chatEnabled: flags.chat,
             studioEnabled: flags.skill_studio,
+            schedulerEnabled: flags.scheduler,
             role,
           })
         )

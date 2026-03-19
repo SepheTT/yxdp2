@@ -129,13 +129,16 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                 key={s.session_id}
                 href={`/chat/${s.session_id}`}
                 onClick={() => setMobileOpen(false)}
-                className="flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors"
+                className={`flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors${s.session_type === "scheduled_notify" ? " border-l-2 border-amber-400" : ""}`}
                 style={{
                   color: isActive ? "#1a1a18" : "#6b6b65",
                   background: isActive ? "rgba(174, 86, 48, 0.08)" : "transparent",
                 }}
               >
                 <span className="overflow-hidden text-ellipsis whitespace-nowrap flex-1">
+                  {s.session_type === "scheduled_notify" && (
+                    <span className="inline-block mr-1 text-amber-500">🔔</span>
+                  )}
                   {s.title}
                 </span>
                 <Button

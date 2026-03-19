@@ -360,10 +360,15 @@ def run_skill_sync(
     runtime_file_ids: list[str] | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
+    run_id_override: str | None = None,
+    scheduled_task_id: str | None = None,
+    options_override: Optional[dict[str, Any]] = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
-    Used by chat tools (run_skill). Always creates a general_runs record.
+    Used by chat tools (run_skill). Always writes a general_runs record.
+    When run_id_override is provided and already exists, the same run row is
+    reset to running so callers can reuse a stable run_id across retries.
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
     runtime_mode = version.get("runtime_mode") or "default"
@@ -376,7 +381,7 @@ def run_skill_sync(
 
     # Create audit record (status=running)
     now = utc_now_iso()
-    run_id = str(uuid.uuid4())
+    run_id = run_id_override or str(uuid.uuid4())
 
     has_bundle = bool(version.get("bundle_root_path"))
     bound_files_snapshot = None
@@ -425,30 +430,113 @@ def run_skill_sync(
     if runtime_file_ids:
         input_files_json = dumps_json(runtime_file_ids)
 
-    execute(
-        conn,
-        """INSERT INTO general_runs
-           (run_id, skill_id, skill_version_id, user_id, engine_profile,
-            input_text, skill_snapshot_json, status, runtime_mode,
-            bound_files_snapshot_json, input_files_json, caller_is_admin,
-            started_at, created_at)
-           VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, 'running', %s, %s, %s, %s, %s, %s)""",
-        (
-            run_id,
-            skill_id,
-            version.get("skill_version_id"),
-            user_id,
-            input_text[:2000],
-            dumps_json(skill_snapshot),
-            runtime_mode,
-            bound_files_snapshot,
-            input_files_json,
-            1 if is_admin else 0,
-            now,
-            now,
-        ),
-    )
+    options_json = dumps_json(options_override) if options_override else None
+    existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
+    if existing:
+        execute(
+            conn,
+            """UPDATE general_runs
+               SET skill_id = %s,
+                   skill_version_id = %s,
+                   user_id = %s,
+                   engine_profile = 'general_flexible',
+                   input_text = %s,
+                   input_files_json = %s,
+                   options_json = %s,
+                   skill_snapshot_json = %s,
+                   output = NULL,
+                   status = 'running',
+                   error_text = NULL,
+                   runtime_mode = %s,
+                   sandbox_session_id = NULL,
+                   bound_files_snapshot_json = %s,
+                   caller_is_admin = %s,
+                   agent_trace_json = NULL,
+                   output_artifacts_json = NULL,
+                   warnings_json = NULL,
+                   error_stage = NULL,
+                   started_at = %s,
+                   ended_at = NULL,
+                   duration_ms = NULL
+               WHERE run_id = %s""",
+            (
+                skill_id,
+                version.get("skill_version_id"),
+                user_id,
+                input_text[:2000],
+                input_files_json,
+                options_json,
+                dumps_json(skill_snapshot),
+                runtime_mode,
+                bound_files_snapshot,
+                1 if is_admin else 0,
+                now,
+                run_id,
+            ),
+        )
+        if scheduled_task_id:
+            execute(
+                conn,
+                "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s AND scheduled_task_id IS NULL",
+                (scheduled_task_id, run_id),
+            )
+    elif scheduled_task_id:
+        execute(
+            conn,
+            """INSERT INTO general_runs
+               (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                input_text, input_files_json, options_json,
+                skill_snapshot_json, status, runtime_mode,
+                bound_files_snapshot_json, caller_is_admin,
+                scheduled_task_id, started_at, created_at)
+               VALUES (%s, %s, %s, %s, 'general_flexible',
+                       %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s, %s)""",
+            (
+                run_id,
+                skill_id,
+                version.get("skill_version_id"),
+                user_id,
+                input_text[:2000],
+                input_files_json,
+                options_json,
+                dumps_json(skill_snapshot),
+                runtime_mode,
+                bound_files_snapshot,
+                1 if is_admin else 0,
+                scheduled_task_id,
+                now,
+                now,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """INSERT INTO general_runs
+               (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                input_text, input_files_json, options_json,
+                skill_snapshot_json, status, runtime_mode,
+                bound_files_snapshot_json, caller_is_admin,
+                started_at, created_at)
+               VALUES (%s, %s, %s, %s, 'general_flexible',
+                       %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s)""",
+            (
+                run_id,
+                skill_id,
+                version.get("skill_version_id"),
+                user_id,
+                input_text[:2000],
+                input_files_json,
+                options_json,
+                dumps_json(skill_snapshot),
+                runtime_mode,
+                bound_files_snapshot,
+                1 if is_admin else 0,
+                now,
+                now,
+            ),
+        )
     conn.commit()
 
     start_ts = time.monotonic()
