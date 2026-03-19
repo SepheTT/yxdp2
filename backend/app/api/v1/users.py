@@ -201,11 +201,17 @@ def update_user_endpoint(
     params.append(utc_now_iso())
     params.append(user_id)
 
-    execute(
-        conn,
-        f"UPDATE users SET {', '.join(updates)} WHERE user_id = %s",
-        tuple(params),
-    )
+    try:
+        execute(
+            conn,
+            f"UPDATE users SET {', '.join(updates)} WHERE user_id = %s",
+            tuple(params),
+        )
+    except Exception as exc:
+        exc_str = str(exc).lower()
+        if "unique" in exc_str or "duplicate" in exc_str:
+            raise HTTPException(status_code=409, detail="email already in use")
+        raise
 
     updated = get_user_by_id(conn, user_id)
     return ok(_user_row_to_dict(updated))

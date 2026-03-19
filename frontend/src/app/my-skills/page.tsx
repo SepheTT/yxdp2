@@ -218,13 +218,14 @@ export default function MySkillsPage(): JSX.Element {
   // Categorize skills
   const myCreated = allSkills.filter((s) => s.updated_by === userId);
   const installedSkillIds = new Set(installs.map((i) => i.installed_skill_id));
-  // System-level: execution_profile == medical_strict is a proxy for system skills
-  // Shared: skills not created by current user and not in installed
+  // Group by visibility_scope (not execution_profile)
   const systemSkills = allSkills.filter(
-    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id) && s.execution_profile === "medical_strict"
+    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id)
+      && (s as Record<string, unknown>).visibility_scope === "system"
   );
   const sharedSkills = allSkills.filter(
-    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id) && s.execution_profile !== "medical_strict"
+    (s) => s.updated_by !== userId && !installedSkillIds.has(s.skill_id)
+      && (s as Record<string, unknown>).visibility_scope === "shared"
   );
 
   return (
