@@ -224,10 +224,12 @@ def retry_review_job(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     user_id = current_user.user_id
-    # Check caller can access this run before retrying
-    detail = get_review_detail(conn, run_id, current_user_id=current_user.user_id, current_user_role=current_user.role)
-    if not detail:
-        raise HTTPException(404, "run not found or access denied")
+    # Retry requires ownership — shared read access is not enough
+    run_row = fetch_one(conn, "SELECT owner_user_id FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run_row:
+        raise HTTPException(404, "run not found")
+    if current_user.role != "admin" and run_row.get("owner_user_id") != current_user.user_id:
+        raise HTTPException(403, "can only retry your own analysis runs")
     base = fetch_one(conn, "SELECT runtime_options_json FROM review_runs WHERE run_id = %s", (run_id,))
     runtime_options_patch = None
     if base:

@@ -690,6 +690,21 @@ def init_pg_tables() -> None:
             "UPDATE im_user_bindings SET role = 'member' WHERE role = 'reviewer'"
         ))
 
+        # PR4-RBAC: backfill owner_user_id for existing review data
+        # Existing runs get owner from runtime_options._user_id or default to 'admin'
+        conn.execute(text("""
+            UPDATE review_runs SET owner_user_id = COALESCE(
+                (runtime_options_json::json->>'_user_id'),
+                'admin'
+            ) WHERE owner_user_id IS NULL
+        """))
+        conn.execute(text("""
+            UPDATE review_cases SET owner_user_id = COALESCE(
+                (SELECT rr.owner_user_id FROM review_runs rr WHERE rr.case_id = review_cases.case_id LIMIT 1),
+                'admin'
+            ) WHERE owner_user_id IS NULL
+        """))
+
         # PR6: source_ref column + GitHub source dedup index
         conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS source_ref TEXT"))
         # Normalize historical duplicates before adding unique index to avoid startup failures.

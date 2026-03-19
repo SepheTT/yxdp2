@@ -42,8 +42,10 @@ def visibility_where(
         return "TRUE", []
 
     if role == "viewer":
+        # Include legacy 'default' owner data (treated as shared)
         return (
-            f"({prefix}visibility_scope IN ('shared', 'system'))",
+            f"({prefix}visibility_scope IN ('shared', 'system')"
+            f" OR {prefix}owner_user_id = 'default')",
             [],
         )
 

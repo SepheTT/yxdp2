@@ -504,7 +504,7 @@ def list_skills(
         query += " AND (skill_name LIKE %s OR skill_code LIKE %s)"
         params.extend([f"%{keyword}%", f"%{keyword}%"])
     if analysis_only:
-        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task'"
+        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published'"
 
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))

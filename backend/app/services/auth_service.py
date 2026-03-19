@@ -19,12 +19,22 @@ logger = logging.getLogger(__name__)
 # ── Password helpers ───────────────────────────────────────────────
 
 
+_BCRYPT_MAX_BYTES = 72
+
+
 def hash_password(plain: str) -> str:
-    return bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+    encoded = plain.encode()
+    if len(encoded) > _BCRYPT_MAX_BYTES:
+        # Pre-hash with SHA-256 to avoid bcrypt's 72-byte truncation
+        encoded = hashlib.sha256(encoded).hexdigest().encode()
+    return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode(), hashed.encode())
+    encoded = plain.encode()
+    if len(encoded) > _BCRYPT_MAX_BYTES:
+        encoded = hashlib.sha256(encoded).hexdigest().encode()
+    return bcrypt.checkpw(encoded, hashed.encode())
 
 
 # ── JWT helpers ────────────────────────────────────────────────────

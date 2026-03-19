@@ -1249,12 +1249,25 @@ def _resolve_review_input(
         )
         return review_types, selected_skill_ids
 
-    # Legacy path: review_types directly
+    # Legacy path: review_types directly — still enforce skill visibility
     review_types = payload.review_types or []
     _assert_review_types(review_types)
-    selected_skill_ids = _assert_selected_skills(
-        conn, payload.runtime_options.selected_skill_ids, review_types,
-    )
+    selected = payload.runtime_options.selected_skill_ids
+    selected_skill_ids = _assert_selected_skills(conn, selected, review_types)
+    # Validate visibility on resolved skills (same as skill_ids path)
+    if selected_skill_ids:
+        from app.services.visibility_policy import visibility_where
+        vis_sql, vis_params = visibility_where(user_id=user_id, role=_user_role, table_alias="")
+        placeholders = ",".join(["%s"] * len(selected_skill_ids))
+        accessible = fetch_all(
+            conn,
+            f"SELECT skill_id FROM skills WHERE skill_id IN ({placeholders}) AND ({vis_sql})",
+            tuple(selected_skill_ids) + tuple(vis_params),
+        )
+        accessible_ids = {r["skill_id"] for r in accessible}
+        denied = set(selected_skill_ids) - accessible_ids
+        if denied:
+            raise ValueError(f"no access to skills: {denied}")
     return review_types, selected_skill_ids
 
 
