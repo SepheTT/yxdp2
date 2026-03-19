@@ -97,7 +97,9 @@ _ORCHESTRATION_PROMPT = (
 _GRACE_CALL_PATTERN_RE = re.compile(
     r"^\s*(?:好的，?)?"
     r"(?:我来|让我|我先|我将|帮你|我帮你?)"
-    r"(?:搜索|查询|查找|查看|调用|执行|运行|试试)"
+    r"(?:先)?"
+    r"(?:搜索|查询|查找|查看|调用|执行|运行|试试|查)"
+    r"(?:一下)?"
 )
 _GRACE_TOOL_NOUN_RE = re.compile(
     r"search_knowledge_base|run_skill|list_review_skills|知识库|技能列表",
