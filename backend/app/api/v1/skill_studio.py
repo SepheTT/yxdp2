@@ -42,6 +42,7 @@ from app.llm.data_stream_format import (
     format_tool_call_streaming_start,
     format_tool_result,
 )
+from app.llm.prompt_loader import load_prompt
 from app.schemas.skill_studio import (
     StudioAICreateRequest,
     StudioMessage,
@@ -101,6 +102,13 @@ _STUDIO_SYSTEM_PROMPT = (
     "**步骤 1.1 — 核心功能**\n"
     "问：「这个技能要做什么？用一句话描述。」\n"
     "交付物：一句话的功能描述。\n\n"
+
+    "**步骤 1.1b — 识别设计模式**\n"
+    "根据用户描述的核心功能，参考下方「设计模式参考手册」判断最适合的设计模式。\n"
+    "将识别结果告知用户，如：「这听起来适合 Reviewer 模式——我会按审查类技能的最佳结构来帮你构建。」\n"
+    "如果匹配多个模式，说明组合方式。\n"
+    "注意：当调用 create_skill_from_chat 时，将识别出的 pattern 通过 patterns 参数传入。\n"
+    "交付物：设计模式判定。\n\n"
 
     "**步骤 1.2 — 文件角色分类（如有上传文件）**\n"
     "如果 system prompt 中有「用户已选择的文件」章节，你必须先确认每个文件的角色：\n"
@@ -202,7 +210,10 @@ _STUDIO_SYSTEM_PROMPT = (
     "- **deep_agent 模式 prompt 写作规则**：\n"
     "  - 描述沙箱环境（/input/ /work/ /output/）\n"
     "  - 列出可用的 Python 库\n"
-    "  - 描述输入文件的路径和格式\n\n"
+    "  - 描述输入文件的路径和格式\n"
+    "- **按设计模式组织 prompt_template**：\n"
+    "  根据步骤 1.1b 识别的 Pattern，按下方「设计模式参考手册」中对应模式的骨架结构组织 prompt_template 内容。\n"
+    "  prompt_template 是纯文本指令，不要包含 YAML frontmatter。\n\n"
 
     "### 阶段 3 — 创建\n"
     "- 调用 create_skill_from_chat 创建\n"
@@ -491,6 +502,14 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                         "type": "object",
                         "description": "示例输入值，key 对应 input_fields 中的 name",
                     },
+                    "patterns": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["pipeline", "reviewer", "generator", "tool-wrapper", "inversion"],
+                        },
+                        "description": "技能的设计模式判定（可选）。预览时展示，确认后传入 create_skill_from_chat。",
+                    },
                 },
                 "required": ["skill_name", "prompt_template"],
             },
@@ -563,6 +582,14 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     "agent_policy": {
                         "type": "object",
                         "description": "deep_agent 运行策略，至少包含 sandbox_image、allow_code_execution、max_steps",
+                    },
+                    "patterns": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["pipeline", "reviewer", "generator", "tool-wrapper", "inversion"],
+                        },
+                        "description": "技能的设计模式。pipeline/reviewer/generator/tool-wrapper 启用运行时软提示增强；inversion 仅记录为 authoring 元数据。",
                     },
                 },
                 "required": ["skill_name", "prompt_template"],
@@ -639,6 +666,14 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     "agent_policy": {
                         "type": "object",
                         "description": "新的 deep_agent 运行策略（可选，不传则保留原有）",
+                    },
+                    "patterns": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["pipeline", "reviewer", "generator", "tool-wrapper", "inversion"],
+                        },
+                        "description": "更新技能的设计模式（可选）。不传则保持已有声明不变。传入空数组 [] 表示显式清除。",
                     },
                 },
             },
@@ -1087,6 +1122,7 @@ def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     clinical_intent = args.get("clinical_intent", "")
     input_fields = args.get("input_fields") or []
     sample_inputs = args.get("sample_inputs") or {}
+    patterns = args.get("patterns") or []
 
     # Extract variable names from prompt template
     variables = re.findall(r"\{\{(\w+)\}\}", prompt_template)
@@ -1111,6 +1147,7 @@ def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             "prompt_preview": prompt_preview,
             "variables": variables,
             "sample_inputs": sample_inputs,
+            "patterns": patterns,
         },
     }, ensure_ascii=False)
 
@@ -1148,9 +1185,18 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     if not prompt_template:
         return json.dumps({"ok": False, "error": "prompt_template 不能为空"}, ensure_ascii=False)
 
+    from app.skills_runtime.skillmd_parser import normalize_skill_meta
+
     clinical_intent = args.get("clinical_intent", "")
     input_fields = _normalize_input_fields(args.get("input_fields") or [])
     model_config = _normalize_model_config(args.get("model_config") or {})
+    patterns_raw = args.get("patterns")
+    skill_meta = normalize_skill_meta(
+        declared_raw=patterns_raw,
+        frontmatter={},
+        body=prompt_template,
+        source_type="studio",
+    )
     skill_category = args.get("skill_category") or "general"
     applicable_review_type = args.get("applicable_review_type") or "general_task"
     user_id = (context or {}).get("user_id", "system")
@@ -1181,6 +1227,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     "output_schema": {
                         "source": "prompt_editor",
                         "model_config": model_config,
+                        "skill_meta": skill_meta,
                     },
                     "rule_templates": [],
                     "risk_mapping_rules": [],
@@ -1439,6 +1486,24 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             new_input_fields = _normalize_input_fields(args["input_fields"])
             existing_input_schema["fields"] = new_input_fields
 
+        # Update skill_meta if patterns or prompt changed
+        patterns_provided = "patterns" in args
+        prompt_changed = bool(args.get("prompt_template"))
+        if patterns_provided or prompt_changed:
+            from app.skills_runtime.skillmd_parser import normalize_skill_meta
+            if patterns_provided:
+                declared_raw = args.get("patterns")
+            else:
+                old_meta = existing_output_schema.get("skill_meta", {})
+                declared_raw = old_meta.get("declared_patterns") if isinstance(old_meta, dict) else None
+            skill_meta = normalize_skill_meta(
+                declared_raw=declared_raw,
+                frontmatter={},
+                body=new_prompt,
+                source_type="studio",
+            )
+            existing_output_schema["skill_meta"] = skill_meta
+
         version_label = f"ai-revision-{utc_now_iso()}"
 
         # Preserve runtime config from latest version
@@ -1668,7 +1733,8 @@ async def api_studio_ai_create(
     settings = get_settings()
 
     # ── Resolve attached file structures for context injection ──
-    system_prompt = _STUDIO_SYSTEM_PROMPT
+    _pattern_spec = load_prompt("meta", "skill_pattern_spec")
+    system_prompt = _STUDIO_SYSTEM_PROMPT + ("\n\n" + _pattern_spec if _pattern_spec else "")
 
     if settings.studio_file_limit and len(req.file_ids) > settings.studio_max_files:
         raise HTTPException(

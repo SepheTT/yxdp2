@@ -859,6 +859,16 @@ def import_skill_from_github(
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
 
+        # Compute pattern metadata
+        from app.skills_runtime.skillmd_parser import normalize_skill_meta
+        _md_section = meta.get("metadata", {}) if isinstance(meta.get("metadata"), dict) else {}
+        _import_skill_meta = normalize_skill_meta(
+            declared_raw=_md_section.get("patterns") or _md_section.get("pattern"),
+            frontmatter=meta,
+            body=body,
+            source_type="frontmatter",
+        )
+
         execute(
             conn,
             """INSERT INTO skill_versions
@@ -881,7 +891,7 @@ def import_skill_from_github(
                 content,  # logic_notes = full SKILL.md content
                 None,
                 dumps_json({"source": "skill_md"}),
-                dumps_json({}),
+                dumps_json({"skill_meta": _import_skill_meta}),
                 dumps_json([]),
                 dumps_json([]),
                 dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
@@ -1162,6 +1172,16 @@ def refresh_from_source(
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
 
+        # Compute pattern metadata (refresh)
+        from app.skills_runtime.skillmd_parser import normalize_skill_meta
+        _md_section_r = meta.get("metadata", {}) if isinstance(meta.get("metadata"), dict) else {}
+        _refresh_skill_meta = normalize_skill_meta(
+            declared_raw=_md_section_r.get("patterns") or _md_section_r.get("pattern"),
+            frontmatter=meta,
+            body=body,
+            source_type="frontmatter",
+        )
+
         execute(
             conn,
             """INSERT INTO skill_versions
@@ -1184,7 +1204,7 @@ def refresh_from_source(
                 content,
                 None,
                 dumps_json({"source": "skill_md"}),
-                dumps_json({}),
+                dumps_json({"skill_meta": _refresh_skill_meta}),
                 dumps_json([]),
                 dumps_json([]),
                 dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),

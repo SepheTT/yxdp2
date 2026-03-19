@@ -643,6 +643,67 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     agent_policy = payload.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
 
+    # Auto-detect and normalize skill_meta for general_flexible skills
+    output_schema = payload.get("output_schema", {})
+    if not isinstance(output_schema, dict):
+        output_schema = {}
+    if skill_row.get("execution_profile") == "general_flexible":
+        existing_meta = output_schema.get("skill_meta")
+        if isinstance(existing_meta, dict) and "declared_patterns" in existing_meta:
+            # Caller (e.g. Studio handler) already computed skill_meta → trust it, don't overwrite
+            pass
+        else:
+            # No skill_meta in payload (e.g. InlineSkillEditor) → inherit full
+            # skill_meta from latest version, then merge incremental engine
+            # detections from new logic_notes (preserves frontmatter-only
+            # detections from the original import that we can't re-derive here).
+            from app.skills_runtime.skillmd_parser import (
+                _normalize_pattern_list,
+                detect_patterns,
+                normalize_skill_meta,
+            )
+            prev = fetch_one(
+                conn,
+                """SELECT output_schema_json, logic_notes FROM skill_versions
+                   WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1""",
+                (skill_id,),
+            )
+            prev_meta: dict = {}
+            if prev:
+                import json as _json
+                try:
+                    prev_schema = _json.loads(prev.get("output_schema_json") or "{}")
+                except (ValueError, TypeError):
+                    prev_schema = {}
+                if isinstance(prev_schema, dict):
+                    prev_meta = prev_schema.get("skill_meta", {})
+                    if not isinstance(prev_meta, dict):
+                        prev_meta = {}
+
+            logic_notes = payload.get("logic_notes") or ""
+
+            if not prev_meta:
+                # No previous skill_meta at all → fresh compute
+                _sm = normalize_skill_meta(
+                    declared_raw=None, frontmatter={}, body=logic_notes,
+                    source_type="api",
+                )
+            else:
+                # Inherit previous skill_meta as baseline
+                _sm = dict(prev_meta)
+                # Re-run engine on new body to pick up new structural patterns
+                new_engine = detect_patterns({}, logic_notes)
+                # Merge: previous detected ∪ new engine ∪ declared (union, not replace)
+                prev_detected = set(_sm.get("detected_patterns", []))
+                merged = prev_detected | set(new_engine) | set(_sm.get("declared_patterns", []))
+                _sm["detected_patterns"] = _normalize_pattern_list(list(merged))
+                # Refresh detected_at only if logic_notes actually changed
+                if logic_notes != (prev.get("logic_notes") or ""):
+                    from datetime import datetime, timezone
+                    _sm["detected_at"] = datetime.now(timezone.utc).isoformat()
+
+            output_schema = {**output_schema, "skill_meta": _sm}
+
     version_id = str(uuid.uuid4())
     version_label = payload.get("version_label") or f"draft-{utc_now_iso()}"
 
@@ -665,7 +726,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             payload.get("logic_notes"),
             payload.get("contraindication_notes"),
             dumps_json(payload.get("input_schema", {})),
-            dumps_json(payload.get("output_schema", {})),
+            dumps_json(output_schema),
             dumps_json(payload.get("rule_templates", [])),
             dumps_json(payload.get("risk_mapping_rules", [])),
             dumps_json({}),
@@ -770,8 +831,21 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     full_content = raw_text or (parse_result.full_content if parse_result else content)
     _, stored_path = _write_import_source_file(conn, file_name=file_name, markdown_text=full_content)
 
+    # Compute pattern metadata via unified helper
+    from app.skills_runtime.skillmd_parser import normalize_skill_meta
+    _fm = parse_result.frontmatter if parse_result else {}
+    _metadata = _fm.get("metadata", {}) if isinstance(_fm.get("metadata"), dict) else {}
+    _declared_raw = _metadata.get("patterns") or _metadata.get("pattern")  # accept both plural and singular
+    _body = parse_result.body if parse_result else content
+    _skill_meta = normalize_skill_meta(
+        declared_raw=_declared_raw,
+        frontmatter=_fm,
+        body=_body,
+        source_type="frontmatter",
+    )
+
     # Create version with pack_format + skill_md_path (is_published=1)
-    version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content)
+    version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content, skill_meta=_skill_meta)
 
     # Auto-list in market + auto-install for system user
     now = utc_now_iso()
@@ -818,7 +892,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     }
 
 
-def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: str, full_content: str) -> str:
+def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: str, full_content: str, *, skill_meta: dict | None = None) -> str:
     """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
     version_id = str(uuid.uuid4())
     version_label = str(
@@ -850,7 +924,7 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             full_content,
             None,
             dumps_json({"source": "skill_md"}),
-            dumps_json({}),
+            dumps_json({"skill_meta": skill_meta} if skill_meta else {}),
             dumps_json([]),
             dumps_json([]),
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
@@ -1439,6 +1513,21 @@ def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) ->
         fm["pharma-profile"] = "medical_strict"
         fm["pharma-review-type"] = skill.get("applicable_review_type") or ""
         fm["pharma-category"] = skill.get("skill_category") or ""
+    else:
+        # Preserve declared_patterns in exported frontmatter for round-trip
+        _output_raw = version.get("output_schema_json")
+        if isinstance(_output_raw, str):
+            import json as _json
+            try:
+                _output_raw = _json.loads(_output_raw)
+            except (ValueError, TypeError):
+                _output_raw = {}
+        if isinstance(_output_raw, dict):
+            _sm = _output_raw.get("skill_meta", {})
+            if isinstance(_sm, dict):
+                _dp = _sm.get("declared_patterns", [])
+                if _dp:
+                    fm.setdefault("metadata", {})["patterns"] = _dp
 
     body = version.get("logic_notes") or ""
     return f"---\n{_yaml.dump(fm, allow_unicode=True, default_flow_style=False)}---\n\n{body}"
