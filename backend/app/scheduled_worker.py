@@ -58,10 +58,6 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             logger.warning("Scheduled task %s not found, skipping", task_id)
             return
 
-        if not task.get("is_active"):
-            logger.info("Task %s is paused, skipping", task_id)
-            return
-
         # Step 2: Acquire lease (only on first attempt)
         if attempt == 0:
             if not run_id:
@@ -70,6 +66,13 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             if not _try_acquire_lease(conn, task_id, run_id):
                 logger.info("Task %s: lease not acquired (overlap skip), skipping", task_id)
                 return
+
+        # Check active AFTER lease acquisition (manual trigger acquires lease
+        # before enqueue; task may be paused between enqueue and execution)
+        if not task.get("is_active"):
+            logger.info("Task %s is paused, releasing lease", task_id)
+            release_lease(conn, task_id, run_id, "failed")
+            return
 
         # Step 3: Check config
         config_error = _check_task_config(conn, task)
@@ -80,18 +83,14 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             return
 
     # Step 4-6: Create run + execute
-    actual_run_id = run_id  # will be overwritten by run_skill_sync's actual ID
+    actual_run_id = run_id
     try:
         result = _run_skill(task, run_id, attempt)
         actual_run_id = result.get("run_id", run_id)
 
-        # Step 7: Update stats (use actual run_id from run_skill_sync)
+        # Step 7: Update stats
         with get_conn() as conn:
-            # Update lease to point at actual run_id before releasing
-            if actual_run_id != run_id:
-                execute(conn, "UPDATE scheduled_tasks SET current_run_id = %s WHERE task_id = %s AND current_run_id = %s",
-                        (actual_run_id, task_id, run_id))
-                conn.commit()
+            _sync_lease_and_stamp(conn, task_id, run_id, actual_run_id)
             release_lease(conn, task_id, actual_run_id, "success")
 
         # Step 8: Notify
@@ -99,12 +98,17 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
 
     except Exception as exc:
         logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
+        # Stamp scheduled_task_id on failed run too (if run was created)
+        try:
+            with get_conn() as conn:
+                _sync_lease_and_stamp(conn, task_id, run_id, actual_run_id)
+        except Exception:
+            pass
 
         max_retries = task.get("max_retries", 0)
         retry_delay = task.get("retry_delay_seconds", 60)
 
         if attempt < max_retries:
-            # Re-enqueue with delay (releases worker slot)
             try:
                 import asyncio as _aio
                 _aio.run(_enqueue_retry(task_id, actual_run_id, attempt + 1, retry_delay))
@@ -191,19 +195,20 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             user_id=task["user_id"],
         )
 
-        # Stamp scheduled_task_id onto the run record created by run_skill_sync
-        actual_run_id = result.get("run_id", "")
-        if actual_run_id:
-            execute(
-                conn,
-                "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s",
-                (task["task_id"], actual_run_id),
-            )
-            conn.commit()
-
     result["status"] = "success"
-    result["run_id"] = actual_run_id or run_id
+    result["run_id"] = result.get("run_id", run_id)
     return result
+
+
+def _sync_lease_and_stamp(conn, task_id: str, queue_run_id: str, actual_run_id: str) -> None:
+    """Update lease to actual run_id and stamp scheduled_task_id on the run record."""
+    if actual_run_id and actual_run_id != queue_run_id:
+        execute(conn, "UPDATE scheduled_tasks SET current_run_id = %s WHERE task_id = %s AND current_run_id = %s",
+                (actual_run_id, task_id, queue_run_id))
+    if actual_run_id:
+        execute(conn, "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s AND scheduled_task_id IS NULL",
+                (task_id, actual_run_id))
+    conn.commit()
 
 
 def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:

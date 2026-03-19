@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_current_user, get_is_admin
+from app.api.deps import get_current_user, get_is_admin, require_role
 from app.core.database import get_conn
 from app.schemas.auth import CurrentUser
 
@@ -55,7 +55,7 @@ class PreviewCronRequest(BaseModel):
 @router.post("")
 def api_create_task(
     req: CreateTaskRequest,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
     is_admin: bool = Depends(get_is_admin),
 ):
     if req.network_enabled and not is_admin:
@@ -92,7 +92,7 @@ def api_list_tasks(
     keyword: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import list_scheduled_tasks
     with get_conn() as conn:
@@ -122,7 +122,7 @@ def api_preview_cron(req: PreviewCronRequest):
 @router.get("/{task_id}")
 def api_get_task(
     task_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import get_scheduled_task_detail
     with get_conn() as conn:
@@ -138,7 +138,7 @@ def api_get_task(
 def api_update_task(
     task_id: str,
     req: UpdateTaskRequest,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
     is_admin: bool = Depends(get_is_admin),
 ):
     if req.network_enabled and not is_admin:
@@ -158,7 +158,7 @@ def api_update_task(
 @router.delete("/{task_id}", status_code=204)
 def api_delete_task(
     task_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import delete_scheduled_task
     with get_conn() as conn:
@@ -173,7 +173,7 @@ def api_delete_task(
 @router.post("/{task_id}/run")
 def api_trigger_task(
     task_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import trigger_task
     with get_conn() as conn:
@@ -188,7 +188,7 @@ def api_trigger_task(
 @router.post("/{task_id}/pause")
 def api_pause_task(
     task_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import pause_task
     with get_conn() as conn:
@@ -203,7 +203,7 @@ def api_pause_task(
 @router.post("/{task_id}/resume")
 def api_resume_task(
     task_id: str,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import resume_task
     with get_conn() as conn:
