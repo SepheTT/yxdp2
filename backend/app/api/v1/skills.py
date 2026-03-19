@@ -7,8 +7,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 
 logger = logging.getLogger(__name__)
 
+from pydantic import BaseModel as _BaseModel
+
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
+from app.core.database import execute, fetch_one
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -410,3 +413,44 @@ async def import_skill_from_url(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
     return ok(result)
+
+
+# ── Visibility ────────────────────────────────────────────────────
+
+
+class _SetSkillVisibilityRequest(_BaseModel):
+    visibility_scope: str  # "user" | "team" | "system"
+
+
+_VALID_SKILL_VISIBILITY = {"user", "team", "system"}
+
+
+@router.patch("/{skill_id}/visibility")
+def set_skill_visibility(
+    skill_id: str,
+    payload: _SetSkillVisibilityRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """PATCH /skills/{skill_id}/visibility -- share/unshare a skill."""
+    if payload.visibility_scope not in _VALID_SKILL_VISIBILITY:
+        raise HTTPException(status_code=400, detail=f"invalid visibility_scope: {payload.visibility_scope}")
+
+    row = fetch_one(
+        conn,
+        "SELECT skill_id, owner_user_id FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="skill not found")
+
+    # Only owner or admin can change visibility
+    if row.get("owner_user_id") != current_user.user_id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="not owner of this skill")
+
+    execute(
+        conn,
+        "UPDATE skills SET visibility_scope = %s WHERE skill_id = %s",
+        (payload.visibility_scope, skill_id),
+    )
+    return ok({"skill_id": skill_id, "visibility_scope": payload.visibility_scope})

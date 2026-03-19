@@ -14,6 +14,9 @@ import {
   Shield,
   Bot,
   Home,
+  Settings,
+  Component,
+  Users,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -37,6 +40,11 @@ export const MEMBER_ITEMS = [
     title: '通用任务',
     url: '/general-tasks',
     icon: Wrench,
+  },
+  {
+    title: '我的技能',
+    url: '/my-skills',
+    icon: Component,
   },
   {
     title: '技能市场',
@@ -86,6 +94,11 @@ export const SKILL_STUDIO_ITEM = {
 
 export const ADMIN_ITEMS = [
   {
+    title: '用户管理',
+    url: '/users',
+    icon: Users,
+  },
+  {
     title: 'Skill 管理',
     url: '/skills',
     icon: BarChart3,
@@ -122,6 +135,12 @@ export const ADMIN_ITEMS = [
   },
 ]
 
+export const SETTINGS_ITEM = {
+  title: '个人中心',
+  url: '/settings',
+  icon: Settings,
+}
+
 export const HOME_ITEM = {
   title: '仪表盘',
   url: '/',
@@ -154,6 +173,7 @@ export function buildSidebarData(flags: {
     ...workspaceBase,
     ...(flags.chatEnabled ? [CHAT_ITEM] : []),
     ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+    SETTINGS_ITEM,
   ]
 
   const groups = [

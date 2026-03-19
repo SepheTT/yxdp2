@@ -2302,3 +2302,134 @@ export async function fetchBenchmark(
 ): Promise<EvalBenchmark> {
   return requestJson<EvalBenchmark>(`/skills/${skillId}/evals/benchmark`);
 }
+
+// ── User Management (admin) ────────────────────────────────────
+
+export type UserItem = {
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+  role: string;
+  department: string | null;
+  is_active: boolean;
+  created_at: string | null;
+};
+
+export type UserListResponse = {
+  items: UserItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type CreateUserPayload = {
+  username: string;
+  password: string;
+  role?: string;
+  display_name?: string;
+  email?: string;
+  department?: string;
+};
+
+export type UpdateUserPayload = {
+  role?: string;
+  display_name?: string;
+  email?: string;
+  department?: string;
+  is_active?: boolean;
+};
+
+export async function listUsers(query?: {
+  q?: string;
+  role?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<UserListResponse> {
+  return requestJson<UserListResponse>(
+    withQuery("/users", {
+      q: query?.q,
+      role: query?.role,
+      page: query?.page,
+      page_size: query?.page_size,
+    })
+  );
+}
+
+export async function createUser(payload: CreateUserPayload): Promise<UserItem> {
+  return requestJson<UserItem>("/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateUser(userId: string, payload: UpdateUserPayload): Promise<UserItem> {
+  return requestJson<UserItem>(`/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetUserPassword(userId: string, newPassword: string): Promise<{ user_id: string; password_reset: boolean }> {
+  return requestJson<{ user_id: string; password_reset: boolean }>(`/users/${userId}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+}
+
+// ── Personal Profile ──────────────────────────────────────────
+
+export type MeProfile = {
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+  role: string;
+  department: string | null;
+  created_at: string;
+};
+
+export async function getMe(): Promise<MeProfile> {
+  return requestJson<MeProfile>("/auth/me");
+}
+
+export async function updateMe(payload: { display_name?: string; email?: string }): Promise<{
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+}> {
+  return requestJson("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function changePassword(oldPassword: string, newPassword: string): Promise<{ message: string }> {
+  return requestJson<{ message: string }>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+  });
+}
+
+// ── Visibility (share/unshare) ───────────────────────────────────
+
+export async function setReviewVisibility(
+  runId: string,
+  visibility: string,
+): Promise<{ run_id: string; visibility_scope: string }> {
+  return requestJson(`/reviews/${runId}/visibility`, {
+    method: "PATCH",
+    body: JSON.stringify({ visibility_scope: visibility }),
+  });
+}
+
+export async function setSkillVisibility(
+  skillId: string,
+  visibility: string,
+): Promise<{ skill_id: string; visibility_scope: string }> {
+  return requestJson(`/skills/${skillId}/visibility`, {
+    method: "PATCH",
+    body: JSON.stringify({ visibility_scope: visibility }),
+  });
+}

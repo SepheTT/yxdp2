@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ReviewDetail, downloadReviewReport, getReviewDetail, retryReview } from "@/lib/api";
+import { ReviewDetail, downloadReviewReport, getReviewDetail, retryReview, setReviewVisibility } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { AlertCircle, AlertTriangle, Info } from "lucide-react";
+import { AlertCircle, AlertTriangle, Info, Share2, Lock } from "lucide-react";
 
 const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
 const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
@@ -320,8 +321,10 @@ function findingAlertProps(colorToken: string): { variant?: "destructive"; class
 export default function ReviewDetailPage(): JSX.Element {
   const { runId } = useParams<{ runId: string }>();
   const router = useRouter();
+  const { user } = useAuth();
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const [shared, setShared] = useState(false);
 
   useEffect(() => {
     if (!runId) {
@@ -335,10 +338,24 @@ export default function ReviewDetailPage(): JSX.Element {
     try {
       const data = await getReviewDetail(runId);
       setDetail(data);
+      // Detect current visibility from detail if available
+      setShared((data as Record<string, unknown>).visibility_scope === "shared");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载详情失败");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function onToggleShare(): Promise<void> {
+    if (!runId) return;
+    try {
+      const newScope = shared ? "user" : "shared";
+      await setReviewVisibility(runId, newScope);
+      setShared(!shared);
+      toast.success(shared ? "已取消分享" : "已分享此报告");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "操作失败");
     }
   }
 
@@ -403,6 +420,14 @@ export default function ReviewDetailPage(): JSX.Element {
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>{`分析详情 ${runId}`}</CardTitle>
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void onToggleShare()}
+              title={shared ? "取消分享" : "分享给团队"}
+            >
+              {shared ? <Lock className="mr-1 h-4 w-4" /> : <Share2 className="mr-1 h-4 w-4" />}
+              {shared ? "取消分享" : "分享"}
+            </Button>
             <Button variant="outline" onClick={() => void onDownload("markdown")}>导出 Markdown</Button>
             <Button variant="outline" onClick={() => void onDownload("doctor_markdown")}>导出完整报告 Markdown</Button>
             <Button variant="outline" disabled title="PDF 导出暂未实现">导出 PDF</Button>

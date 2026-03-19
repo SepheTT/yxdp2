@@ -7,10 +7,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import Response, StreamingResponse
 
+from pydantic import BaseModel
+
 from app.api.deps import get_db, get_current_user, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import fetch_one, loads_json, utc_now_iso
+from app.core.database import execute, fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS, subscribe
 from app.schemas.batch import BatchReviewRequest
 from app.schemas.common import ok
@@ -240,3 +242,44 @@ def retry_review_job(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok({"run_id": new_run_id, "status": status})
+
+
+# ── Visibility ────────────────────────────────────────────────────
+
+
+class SetVisibilityRequest(BaseModel):
+    visibility_scope: str  # "user" | "team" | "system"
+
+
+_VALID_VISIBILITY = {"user", "team", "system"}
+
+
+@router.patch("/{run_id}/visibility")
+def set_review_visibility(
+    run_id: str,
+    payload: SetVisibilityRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """PATCH /reviews/{run_id}/visibility -- share/unshare a review."""
+    if payload.visibility_scope not in _VALID_VISIBILITY:
+        raise HTTPException(status_code=400, detail=f"invalid visibility_scope: {payload.visibility_scope}")
+
+    row = fetch_one(
+        conn,
+        "SELECT run_id, owner_user_id FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="run not found")
+
+    # Only owner or admin can change visibility
+    if row.get("owner_user_id") != current_user.user_id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="not owner of this review")
+
+    execute(
+        conn,
+        "UPDATE review_runs SET visibility_scope = %s WHERE run_id = %s",
+        (payload.visibility_scope, run_id),
+    )
+    return ok({"run_id": run_id, "visibility_scope": payload.visibility_scope})
