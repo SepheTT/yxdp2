@@ -1,0 +1,272 @@
+"""Dedicated arq worker for scheduled task execution.
+
+Independent from the main arq worker (review/kb_index) to avoid
+affecting existing SLA. Uses separate 'scheduled' queue.
+
+Start: arq app.scheduled_worker.ScheduledWorkerSettings
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import timedelta
+from functools import partial
+
+from arq.connections import RedisSettings
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_one, get_conn, utc_now_iso
+
+logger = logging.getLogger(__name__)
+
+
+async def execute_scheduled_task(
+    ctx: dict,
+    task_id: str,
+    run_id: str = "",
+    attempt: int = 0,
+) -> None:
+    """Execute a scheduled task. Called by arq from the 'scheduled' queue.
+
+    Follows the state machine from scheduled-tasks-plan.md §4:
+    1. Load task → 2. Acquire lease → 3. Resolve version → 4. Create run
+    → 5. Inject previous result → 6. Execute → 7. Update stats → 8. Notify
+    """
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, partial(
+        _execute_sync, task_id, run_id, attempt,
+    ))
+
+
+def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
+    """Synchronous execution wrapper (runs in thread pool)."""
+    from app.services.scheduled_task_service import (
+        _try_acquire_lease,
+        _check_task_config,
+        release_lease,
+        get_scheduled_task_raw,
+    )
+
+    settings = get_settings()
+
+    # Step 1: Load task
+    with get_conn() as conn:
+        try:
+            task = get_scheduled_task_raw(conn, task_id)
+        except ValueError:
+            logger.warning("Scheduled task %s not found, skipping", task_id)
+            return
+
+        if not task.get("is_active"):
+            logger.info("Task %s is paused, skipping", task_id)
+            return
+
+        # Step 2: Acquire lease (only on first attempt)
+        if attempt == 0:
+            if not run_id:
+                import uuid
+                run_id = str(uuid.uuid4())
+            if not _try_acquire_lease(conn, task_id, run_id):
+                logger.info("Task %s: lease not acquired (overlap skip), skipping", task_id)
+                return
+
+        # Step 3: Check config
+        config_error = _check_task_config(conn, task)
+        if config_error:
+            logger.warning("Task %s config error: %s", task_id, config_error)
+            if attempt == 0:
+                # Create a failed run record
+                _create_run_record(conn, task, run_id, "failed", error_text=f"config error: {config_error}")
+                release_lease(conn, task_id, run_id, "failed")
+            _notify_if_needed(task, {"status": "failed", "error": f"配置异常: {config_error}"})
+            return
+
+    # Step 4-6: Create run + execute
+    try:
+        result = _run_skill(task, run_id, attempt)
+
+        # Step 7: Update stats
+        with get_conn() as conn:
+            release_lease(conn, task_id, run_id, "success")
+
+        # Step 8: Notify
+        _notify_if_needed(task, result)
+
+    except Exception as exc:
+        logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
+
+        max_retries = task.get("max_retries", 0)
+        retry_delay = task.get("retry_delay_seconds", 60)
+
+        if attempt < max_retries:
+            # Update retry attempt in run record
+            with get_conn() as conn:
+                _update_run_retry(conn, run_id, attempt + 1, str(exc))
+
+            # Re-enqueue with delay (releases worker slot)
+            try:
+                import asyncio as _aio
+                _aio.run(_enqueue_retry(task_id, run_id, attempt + 1, retry_delay))
+            except Exception as enq_exc:
+                # Enqueue failed → immediately fail + release lease
+                logger.error("Retry enqueue failed for task %s: %s", task_id, enq_exc)
+                with get_conn() as conn:
+                    _update_run_failed(conn, run_id, f"retry enqueue failed: {enq_exc} (original: {exc})")
+                    release_lease(conn, task_id, run_id, "failed")
+                _notify_if_needed(task, {"status": "failed", "error": f"重试入队失败: {enq_exc}"})
+        else:
+            # Final failure
+            with get_conn() as conn:
+                _update_run_failed(conn, run_id, str(exc))
+                release_lease(conn, task_id, run_id, "failed")
+            _notify_if_needed(task, {"status": "failed", "error": str(exc)[:500]})
+
+
+def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
+    """Execute the skill via run_skill_sync."""
+    from app.services.general_task_service import run_skill_sync
+
+    with get_conn() as conn:
+        # Step 4: Create general_run record (only on first attempt)
+        if attempt == 0:
+            _create_run_record(conn, task, run_id, "running")
+
+        # Step 5: Inject previous result
+        input_text = task.get("input_text", "")
+        if task.get("last_run_id"):
+            last_run = fetch_one(conn, "SELECT output FROM general_runs WHERE run_id = %s", (task["last_run_id"],))
+            if last_run and last_run.get("output"):
+                input_text = (
+                    f"[上次执行结果（{task.get('last_run_at', '')}）]\n"
+                    f"{last_run['output'][:8000]}\n"
+                    f"[/上次执行结果]\n\n"
+                    f"{input_text}"
+                )
+
+        # Step 6: Resolve version and execute
+        # Find installed version (same logic as general_task_service)
+        from app.services.general_task_service import _resolve_version_for_skill
+        version = _resolve_version_for_skill(conn, task["skill_id"], task["user_id"])
+        if not version:
+            raise RuntimeError(f"No published version found for skill {task['skill_id']}")
+
+        result = run_skill_sync(
+            conn,
+            skill_id=task["skill_id"],
+            version=version,
+            input_text=input_text,
+            user_id=task["user_id"],
+        )
+
+    result["status"] = "success"
+    result["run_id"] = run_id
+    return result
+
+
+def _create_run_record(conn, task: dict, run_id: str, status: str, *, error_text: str = "") -> None:
+    """Create a general_runs record for a scheduled execution."""
+    now = utc_now_iso()
+    options = {"network_enabled": task.get("network_enabled", False)}
+    execute(
+        conn,
+        """INSERT INTO general_runs(
+            run_id, skill_id, user_id, input_text, status,
+            scheduled_task_id, options_json,
+            runtime_mode, started_at, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'default', %s, %s)""",
+        (
+            run_id, task["skill_id"], task["user_id"],
+            task.get("input_text", "")[:1000], status,
+            task["task_id"], dumps_json(options),
+            now, now,
+        ),
+    )
+    if error_text:
+        execute(
+            conn,
+            "UPDATE general_runs SET error_text = %s, ended_at = %s WHERE run_id = %s",
+            (error_text[:500], now, run_id),
+        )
+    conn.commit()
+
+
+def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
+    """Update run record with retry attempt info."""
+    opts_row = fetch_one(conn, "SELECT options_json FROM general_runs WHERE run_id = %s", (run_id,))
+    opts = {}
+    if opts_row and opts_row.get("options_json"):
+        try:
+            import json
+            opts = json.loads(opts_row["options_json"])
+        except Exception:
+            pass
+    opts["retry_attempt"] = attempt
+    opts["last_error"] = error[:200]
+    execute(
+        conn,
+        "UPDATE general_runs SET options_json = %s WHERE run_id = %s",
+        (dumps_json(opts), run_id),
+    )
+    conn.commit()
+
+
+def _update_run_failed(conn, run_id: str, error: str) -> None:
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE general_runs SET status = 'failed', error_text = %s, ended_at = %s WHERE run_id = %s",
+        (error[:500], now, run_id),
+    )
+    conn.commit()
+
+
+async def _enqueue_retry(task_id: str, run_id: str, attempt: int, delay_seconds: int) -> None:
+    from arq import create_pool
+    settings = get_settings()
+    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    await redis.enqueue_job(
+        "execute_scheduled_task",
+        task_id, run_id, attempt,
+        _queue_name="scheduled",
+        _defer_by=timedelta(seconds=delay_seconds),
+    )
+
+
+def _notify_if_needed(task: dict, result: dict) -> None:
+    """Send notification based on task.notify_on setting."""
+    notify_on = task.get("notify_on", "failure")
+    status = result.get("status", "unknown")
+
+    if notify_on == "never":
+        return
+    if notify_on == "failure" and status != "failed":
+        return
+
+    try:
+        from app.services.notify_service import notify_via_chat
+        notify_via_chat(
+            user_id=task["user_id"],
+            task_name=task["task_name"],
+            result=result,
+        )
+    except Exception:
+        logger.warning("Failed to send notification for task %s", task.get("task_id"))
+
+
+# ─── Worker Settings ──────────────────────────────────────────────
+
+
+class ScheduledWorkerSettings:
+    """arq worker settings for scheduled task execution."""
+
+    functions = [execute_scheduled_task]
+    queue_name = "scheduled"
+    max_jobs = 2
+    job_timeout = 1800  # 30 minutes
+    retry_jobs = False  # Business-level retry via re-enqueue
+    health_check_interval = 30
+
+    @staticmethod
+    def redis_settings() -> RedisSettings:
+        return RedisSettings.from_dsn(get_settings().redis_url)

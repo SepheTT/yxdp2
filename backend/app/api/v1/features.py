@@ -16,4 +16,5 @@ def get_features() -> dict:
         "mcp": s.feature_mcp,
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,
+        "scheduler": s.feature_scheduler,
     }
