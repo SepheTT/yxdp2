@@ -774,7 +774,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     from app.skills_runtime.skillmd_parser import normalize_skill_meta
     _fm = parse_result.frontmatter if parse_result else {}
     _metadata = _fm.get("metadata", {}) if isinstance(_fm.get("metadata"), dict) else {}
-    _declared_raw = _metadata.get("patterns")  # str | list | None
+    _declared_raw = _metadata.get("patterns") or _metadata.get("pattern")  # accept both plural and singular
     _body = parse_result.body if parse_result else content
     _skill_meta = normalize_skill_meta(
         declared_raw=_declared_raw,
@@ -1452,6 +1452,21 @@ def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) ->
         fm["pharma-profile"] = "medical_strict"
         fm["pharma-review-type"] = skill.get("applicable_review_type") or ""
         fm["pharma-category"] = skill.get("skill_category") or ""
+    else:
+        # Preserve declared_patterns in exported frontmatter for round-trip
+        _output_raw = version.get("output_schema_json")
+        if isinstance(_output_raw, str):
+            import json as _json
+            try:
+                _output_raw = _json.loads(_output_raw)
+            except (ValueError, TypeError):
+                _output_raw = {}
+        if isinstance(_output_raw, dict):
+            _sm = _output_raw.get("skill_meta", {})
+            if isinstance(_sm, dict):
+                _dp = _sm.get("declared_patterns", [])
+                if _dp:
+                    fm.setdefault("metadata", {})["patterns"] = _dp
 
     body = version.get("logic_notes") or ""
     return f"---\n{_yaml.dump(fm, allow_unicode=True, default_flow_style=False)}---\n\n{body}"

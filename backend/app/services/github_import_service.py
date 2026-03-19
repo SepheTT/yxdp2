@@ -863,7 +863,7 @@ def import_skill_from_github(
         from app.skills_runtime.skillmd_parser import normalize_skill_meta
         _md_section = meta.get("metadata", {}) if isinstance(meta.get("metadata"), dict) else {}
         _import_skill_meta = normalize_skill_meta(
-            declared_raw=_md_section.get("patterns"),
+            declared_raw=_md_section.get("patterns") or _md_section.get("pattern"),
             frontmatter=meta,
             body=body,
             source_type="frontmatter",
@@ -1176,7 +1176,7 @@ def refresh_from_source(
         from app.skills_runtime.skillmd_parser import normalize_skill_meta
         _md_section_r = meta.get("metadata", {}) if isinstance(meta.get("metadata"), dict) else {}
         _refresh_skill_meta = normalize_skill_meta(
-            declared_raw=_md_section_r.get("patterns"),
+            declared_raw=_md_section_r.get("patterns") or _md_section_r.get("pattern"),
             frontmatter=meta,
             body=body,
             source_type="frontmatter",

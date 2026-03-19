@@ -61,7 +61,7 @@
 ### 核心规则
 
 1. **Prompt 里只写"怎么做"，不写知识本身**。知识放在知识库（KB）里。
-2. **明确告诉 AI 去哪查**。用 `search_knowledge_base` 或 `read_reference_file` 工具。
+2. **明确告诉 AI 去哪查**。用 `search_skill_kb` 或 `read_reference_file` 工具。
 3. **要求 AI 注明来源**。回答必须引用检索到的原文。
 4. **查不到就说查不到**。禁止 AI 在没有证据时编造答案。
 
@@ -117,7 +117,7 @@ metadata:
 ## 执行流程
 
 1. 理解用户的问题，提取关键药品名称和问题类型
-2. 使用 search_knowledge_base 检索绑定的药品说明书
+2. 使用 search_skill_kb 检索绑定的药品说明书
 3. 基于检索到的原文组织回答，注明来源段落
 4. 如果检索不到相关内容，明确告知用户"当前知识库中未找到相关信息"，不要猜测
 
@@ -360,7 +360,7 @@ metadata:
 
 ## 执行流程
 
-1. 使用 search_knowledge_base 或 read_reference_file 加载绑定的审查规范
+1. 使用 search_skill_kb 或 read_reference_file 加载绑定的审查规范
 2. 从规范中提取所有检查条目及其严重性等级
 3. 逐条对照规范检查用户提交的文档
 4. 每条规则输出：规则描述 + pass/fail + 原因 + 修复建议
@@ -750,7 +750,7 @@ metadata:
 
 ## Step 1 — 加载法规（Tool Wrapper）
 
-使用 search_knowledge_base 检索绑定的法规文档，提取适用条款。
+使用 search_skill_kb 检索绑定的法规文档，提取适用条款。
 **检查点**：至少检索到 5 条适用条款。
 
 ## Step 2 — 逐条核验（Reviewer）
@@ -789,7 +789,7 @@ metadata:
 | 文件类型 | 怎么给 AI | 什么 pattern 最需要 |
 |---------|---------|-------------------|
 | **用户输入文件** | 用户上传 / 粘贴 | 所有 pattern |
-| **参考文档** | AI 通过 search_knowledge_base 检索 | Tool Wrapper、Reviewer |
+| **参考文档** | AI 通过 search_skill_kb 检索 | Tool Wrapper、Reviewer |
 | **规则/标准** | AI 通过 read_reference_file 读取 | Reviewer |
 
 ### 什么时候用 KB 绑定 vs 写进 prompt
