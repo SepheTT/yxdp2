@@ -5,14 +5,33 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth-context";
 
-const QUICK_LINKS = [
+type AppRole = "viewer" | "member" | "admin";
+
+type DashboardLink = {
+  title: string;
+  desc: string;
+  href: string;
+  icon: string;
+  accent: string;
+  minRole: AppRole;
+};
+
+const ROLE_LEVELS: Record<AppRole, number> = {
+  viewer: 0,
+  member: 1,
+  admin: 2,
+};
+
+const QUICK_LINKS: DashboardLink[] = [
   {
     title: "开始任务",
     desc: "上传医疗文档，运行智能分析",
     href: "/reviews/new",
     icon: "📋",
     accent: "var(--accent)",
+    minRole: "member",
   },
   {
     title: "任务看板",
@@ -20,6 +39,7 @@ const QUICK_LINKS = [
     href: "/reviews",
     icon: "📑",
     accent: "var(--info)",
+    minRole: "viewer",
   },
   {
     title: "Skill 管理",
@@ -27,6 +47,7 @@ const QUICK_LINKS = [
     href: "/skills",
     icon: "⚙️",
     accent: "var(--success)",
+    minRole: "admin",
   },
   {
     title: "知识库",
@@ -34,16 +55,23 @@ const QUICK_LINKS = [
     href: "/kb",
     icon: "📚",
     accent: "var(--warning)",
+    minRole: "admin",
   },
 ];
 
 export default function HomePage() {
+  const { user } = useAuth();
+  const role = (user?.role ?? "member") as AppRole;
+  const visibleQuickLinks = QUICK_LINKS.filter(
+    (item) => ROLE_LEVELS[role] >= ROLE_LEVELS[item.minRole]
+  );
+
   return (
     <>
       <Header breadcrumbs={[{ label: "工作台" }]} />
       <Main>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {QUICK_LINKS.map((item) => (
+          {visibleQuickLinks.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -70,15 +98,23 @@ export default function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="flex gap-3 flex-wrap">
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/sandbox">沙箱测试</Link>
-              </Button>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/releases">发布中心</Link>
-              </Button>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/audits">运行审计</Link>
-              </Button>
+              {role === "admin" ? (
+                <>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/sandbox">沙箱测试</Link>
+                  </Button>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/releases">发布中心</Link>
+                  </Button>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/audits">运行审计</Link>
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/reviews">查看任务看板</Link>
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>

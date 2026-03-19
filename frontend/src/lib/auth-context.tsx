@@ -123,10 +123,15 @@ const ADMIN_ROUTES = [
   "/admin-market", "/audits", "/nanobot-config",
 ];
 
+function isAdminRoute(pathname: string): boolean {
+  return ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix));
+}
+
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const adminRoute = isAdminRoute(pathname);
 
   useEffect(() => {
     if (loading) return;
@@ -135,15 +140,20 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       return;
     }
     // Role-based route guard: non-admin can't access admin pages
-    if (user && user.role !== "admin") {
-      const isAdminRoute = ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix));
-      if (isAdminRoute) {
-        router.replace("/");
-      }
+    if (adminRoute && (!user || user.role !== "admin")) {
+      router.replace(user ? "/" : "/login");
     }
-  }, [loading, user, router, pathname]);
+  }, [adminRoute, loading, pathname, router, user]);
 
   if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  if (adminRoute && (!user || user.role !== "admin")) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
