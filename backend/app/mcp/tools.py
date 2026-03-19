@@ -1,4 +1,4 @@
-"""MCP tool definitions — 10 tools with unified precheck + audit wrapper."""
+"""MCP tool definitions — 11 tools with unified precheck + audit wrapper."""
 from __future__ import annotations
 
 import contextvars
@@ -54,6 +54,11 @@ _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
     ("no published skill_version", "SKILL_NO_VERSION"),
     ("skill has no published version", "SKILL_NO_VERSION"),
     # review_service — input validation
+    ("skill_ids cannot be empty", "SKILL_IDS_EMPTY"),
+    ("no access to skills", "SKILL_ACCESS_DENIED"),
+    ("is not an analysis skill", "SKILL_NOT_ANALYSIS"),
+    ("is a general task skill", "SKILL_IS_GENERAL_TASK"),
+    ("cannot select multiple skills with the same analysis type", "DUPLICATE_ANALYSIS_TYPE"),
     ("review_types cannot be empty", "REVIEW_TYPES_EMPTY"),
     ("unsupported review_types", "REVIEW_TYPES_UNSUPPORTED"),
     ("file_id not found", "FILE_NOT_FOUND"),
@@ -277,15 +282,16 @@ def get_review_report_core(conn, identity: McpIdentity, run_id: str) -> dict:
 
 
 def register_tools(mcp: FastMCP) -> None:
-    """Register all 7 MCP tools on the FastMCP instance."""
+    """Register all MCP tools on the FastMCP instance."""
 
     @mcp.tool(name="create_review", description="Create a medical review from uploaded case files")
     @mcp_tool_wrapper("create_review")
     def create_review(
         conn, identity: McpIdentity,
         case_name: str, file_ids: list[str],
-        review_types: list[str],
+        skill_ids: list[str],
         patient_id_masked: str = "IM_ANONYMOUS",
+        review_types: list[str] | None = None,
         runtime_options: dict | None = None,
     ) -> dict:
         from app.schemas.reviews import CreateReviewRequest
@@ -295,6 +301,7 @@ def register_tools(mcp: FastMCP) -> None:
             case_name=case_name,
             patient_id_masked=patient_id_masked,
             file_ids=file_ids,
+            skill_ids=skill_ids,
             review_types=review_types,
             runtime_options=runtime_options or {},
         )
@@ -404,6 +411,44 @@ def register_tools(mcp: FastMCP) -> None:
         from app.services.skill_service import list_skills
 
         return list_skills(conn)
+
+    @mcp.tool(
+        name="list_analysis_skills",
+        description="List available analysis skills for create_review. "
+                    "Returns published medical_strict skills with their skill_id and applicable_review_type.",
+    )
+    @mcp_tool_wrapper("list_analysis_skills")
+    def list_analysis_skills(
+        conn, identity: McpIdentity,
+        query: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        from app.core.database import fetch_all, fetch_one
+
+        where_parts = [
+            "s.execution_profile = 'medical_strict'",
+            "s.applicable_review_type != 'general_task'",
+            "s.status = 'published'",
+        ]
+        params: list = []
+        if query:
+            where_parts.append("(s.skill_name ILIKE %s OR s.skill_code ILIKE %s)")
+            like = f"%{query}%"
+            params.extend([like, like])
+
+        where_sql = " AND ".join(where_parts)
+        count_row = fetch_one(conn, f"SELECT COUNT(1) AS total FROM skills s WHERE {where_sql}", tuple(params))
+        total = int(count_row["total"]) if count_row else 0
+
+        rows = fetch_all(
+            conn,
+            f"SELECT s.skill_id, s.skill_name, s.applicable_review_type, s.skill_category "
+            f"FROM skills s WHERE {where_sql} "
+            f"ORDER BY s.skill_name LIMIT %s OFFSET %s",
+            tuple(params) + (limit, offset),
+        )
+        return {"items": rows, "total": total, "offset": offset, "limit": limit}
 
     @mcp.tool(
         name="run_general_task",

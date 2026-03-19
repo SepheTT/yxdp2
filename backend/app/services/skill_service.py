@@ -479,7 +479,13 @@ def _hydrate_version(row: dict) -> dict:
     return item
 
 
-def list_skills(conn, category: Optional[str] = None, status: Optional[str] = None, keyword: Optional[str] = None) -> list[dict]:
+def list_skills(
+    conn,
+    category: Optional[str] = None,
+    status: Optional[str] = None,
+    keyword: Optional[str] = None,
+    analysis_only: bool = False,
+) -> list[dict]:
     query = "SELECT * FROM skills WHERE 1=1"
     params: list[str] = []
 
@@ -492,6 +498,8 @@ def list_skills(conn, category: Optional[str] = None, status: Optional[str] = No
     if keyword:
         query += " AND (skill_name LIKE %s OR skill_code LIKE %s)"
         params.extend([f"%{keyword}%", f"%{keyword}%"])
+    if analysis_only:
+        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task'"
 
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))

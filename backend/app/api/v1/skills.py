@@ -57,9 +57,10 @@ def get_skills(
     category: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
+    analysis_only: bool = Query(default=False),
     conn=Depends(get_db),
 ):
-    return ok(list_skills(conn, category=category, status=status, keyword=keyword))
+    return ok(list_skills(conn, category=category, status=status, keyword=keyword, analysis_only=analysis_only))
 
 
 @router.post("")

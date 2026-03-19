@@ -11,11 +11,9 @@ import {
   PHASE_GROUPS,
   type PhaseGroup,
   type ProgressEvent,
-  type ReviewType,
-  REVIEW_TYPE_OPTIONS,
   type SkillItem,
   createReview,
-  listSkills,
+  listAnalysisSkills,
   subscribeReviewProgress,
   uploadFiles,
 } from "@/lib/api";
@@ -52,7 +50,7 @@ const newReviewSchema = z.object({
   patient_id_masked: z.string(),
   source_type: z.enum(["outpatient", "inpatient", "other"]),
   visit_date: z.string(),
-  review_types: z.array(z.string()).min(1, "请至少选择一个分析类型"),
+  skill_ids: z.array(z.string()).min(1, "请至少选择一个分析 Skill"),
   chief_complaint: z.string(),
   known_allergies: z.string(),
   comorbidities: z.array(z.string()),
@@ -60,7 +58,6 @@ const newReviewSchema = z.object({
   strict_mode: z.boolean(),
   evidence_detail_level: z.enum(["brief", "full"]),
   allow_insufficient_judgement: z.boolean(),
-  selected_skill_ids: z.array(z.string()),
 });
 
 type NewReviewValues = z.infer<typeof newReviewSchema>;
@@ -214,7 +211,7 @@ export default function NewReviewPage(): JSX.Element {
       patient_id_masked: "",
       source_type: "inpatient",
       visit_date: "",
-      review_types: [],
+      skill_ids: [],
       chief_complaint: "",
       known_allergies: "",
       comorbidities: [],
@@ -222,7 +219,6 @@ export default function NewReviewPage(): JSX.Element {
       strict_mode: true,
       evidence_detail_level: "full",
       allow_insufficient_judgement: true,
-      selected_skill_ids: [],
     },
   });
 
@@ -245,17 +241,12 @@ export default function NewReviewPage(): JSX.Element {
   const phaseElapsedRef = useRef<number[]>(PHASE_GROUPS.map(() => 0));
 
   const selectedFileNames = useMemo(() => uploadFilesState.map((file) => file.name), [uploadFilesState]);
-  const selectedReviewTypes = form.watch("review_types") ?? [];
   const skillOptions = useMemo(() => {
-    const reviewTypeSet = new Set(selectedReviewTypes);
-    const scoped = reviewTypeSet.size
-      ? skills.filter((skill) => reviewTypeSet.has(skill.applicable_review_type))
-      : skills;
-    return scoped.map((skill) => ({
+    return skills.map((skill) => ({
       label: `${skill.skill_name} (${skill.skill_code})`,
       value: skill.skill_id,
     }));
-  }, [selectedReviewTypes, skills]);
+  }, [skills]);
 
   // Cleanup SSE on unmount
   useEffect(() => {
@@ -289,10 +280,10 @@ export default function NewReviewPage(): JSX.Element {
 
   useEffect(() => {
     let active = true;
-    async function loadPublishedSkills(): Promise<void> {
+    async function loadAnalysisSkills(): Promise<void> {
       setSkillsLoading(true);
       try {
-        const items = await listSkills({ status: "published" });
+        const items = await listAnalysisSkills();
         if (!active) {
           return;
         }
@@ -301,35 +292,18 @@ export default function NewReviewPage(): JSX.Element {
         if (!active) {
           return;
         }
-        toast.error(error instanceof Error ? error.message : "加载已发布 Skill 失败");
+        toast.error(error instanceof Error ? error.message : "加载可用分析 Skill 失败");
       } finally {
         if (active) {
           setSkillsLoading(false);
         }
       }
     }
-    void loadPublishedSkills();
+    void loadAnalysisSkills();
     return () => {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    const reviewTypeSet = new Set(selectedReviewTypes);
-    if (!reviewTypeSet.size) {
-      return;
-    }
-    const allowedIds = new Set(
-      skills.filter((item) => reviewTypeSet.has(item.applicable_review_type)).map((item) => item.skill_id),
-    );
-    const selectedIds: string[] = Array.isArray(form.getValues("selected_skill_ids"))
-      ? form.getValues("selected_skill_ids")
-      : [];
-    const nextSelected = selectedIds.filter((id) => allowedIds.has(id));
-    if (nextSelected.length !== selectedIds.length) {
-      form.setValue("selected_skill_ids", nextSelected);
-    }
-  }, [form, selectedReviewTypes, skills]);
 
   const startProgressTracking = useCallback(
     (runId: string) => {
@@ -428,11 +402,11 @@ export default function NewReviewPage(): JSX.Element {
   async function onFinish(values: NewReviewValues): Promise<void> {
     const caseName = (values?.case_name ?? "").trim() || buildAutoCaseName(uploadFilesState);
     const patientIdMasked = (values?.patient_id_masked ?? "").trim() || buildAutoPatientId();
-    const reviewTypes = (Array.isArray(values?.review_types) ? values.review_types : []) as ReviewType[];
+    const skillIds = Array.isArray(values?.skill_ids) ? values.skill_ids : [];
     const sourceType = values?.source_type ?? "other";
 
-    if (!reviewTypes.length) {
-      toast.error("请至少选择一个分析类型");
+    if (!skillIds.length) {
+      toast.error("请至少选择一个分析 Skill");
       return;
     }
     if (!uploadFilesState.length) {
@@ -450,7 +424,7 @@ export default function NewReviewPage(): JSX.Element {
         file_ids: fileIds,
         source_type: sourceType,
         visit_date: values.visit_date || undefined,
-        review_types: reviewTypes,
+        skill_ids: skillIds,
         patient_context: {
           chief_complaint: values.chief_complaint?.trim() || "",
           known_allergies: values.known_allergies?.trim() || "",
@@ -461,7 +435,6 @@ export default function NewReviewPage(): JSX.Element {
           strict_mode: values.strict_mode,
           evidence_detail_level: values.evidence_detail_level,
           allow_insufficient_judgement: values.allow_insufficient_judgement,
-          selected_skill_ids: values.selected_skill_ids || [],
         },
       };
 
@@ -624,29 +597,10 @@ export default function NewReviewPage(): JSX.Element {
 
                 <FormField
                   control={form.control}
-                  name="review_types"
+                  name="skill_ids"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>分析类型</FormLabel>
-                      <FormControl>
-                        <MultiSelect
-                          options={REVIEW_TYPE_OPTIONS}
-                          value={field.value}
-                          onChange={field.onChange}
-                          placeholder="选择分析类型"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="selected_skill_ids"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>指定分析 Skill（可选）</FormLabel>
+                      <FormLabel>分析 Skill</FormLabel>
                       <FormControl>
                         <MultiSelect
                           options={skillOptions}
@@ -654,9 +608,11 @@ export default function NewReviewPage(): JSX.Element {
                           onChange={field.onChange}
                           disabled={skillsLoading}
                           placeholder={
-                            skillOptions.length
-                              ? "选择要使用的已发布 Skill（不选则自动匹配）"
-                              : "暂无可用 Skill，请先在 Skill 管理中发布"
+                            skillsLoading
+                              ? "正在加载可用 Skill..."
+                              : skillOptions.length
+                                ? "选择要使用的分析 Skill"
+                                : "暂无可用 Skill，请先在 Skill 管理中发布"
                           }
                         />
                       </FormControl>

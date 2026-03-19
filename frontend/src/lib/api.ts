@@ -1,3 +1,4 @@
+/** @deprecated Use skill_ids instead of review_types for new code. */
 export type ReviewType =
   | "stroke_medication_review"
   | "pneumonia_medication_review"
@@ -175,7 +176,8 @@ export type CreateReviewPayload = {
   file_ids: string[];
   source_type: "outpatient" | "inpatient" | "other";
   visit_date?: string;
-  review_types: ReviewType[];
+  skill_ids: string[];                // Primary field: selected analysis skills
+  review_types?: ReviewType[];        // @deprecated — kept for backward compat
   patient_context: {
     chief_complaint?: string;
     known_allergies?: string;
@@ -189,7 +191,6 @@ export type CreateReviewPayload = {
     allow_case_only?: boolean;
     strict_high_risk_gate?: boolean;
     cross_bucket_dedup?: boolean;
-    selected_skill_ids?: string[];
   };
 };
 
@@ -204,7 +205,8 @@ export type BatchReviewPayload = {
   patient_id_masked?: string;
   source_type?: "outpatient" | "inpatient" | "other";
   visit_date?: string;
-  review_types: ReviewType[];
+  skill_ids: string[];                // Primary field: selected analysis skills
+  review_types?: ReviewType[];        // @deprecated — kept for backward compat
   patient_context?: {
     chief_complaint?: string;
     known_allergies?: string;
@@ -218,7 +220,6 @@ export type BatchReviewPayload = {
     allow_case_only?: boolean;
     strict_high_risk_gate?: boolean;
     cross_bucket_dedup?: boolean;
-    selected_skill_ids?: string[];
   };
 };
 
@@ -392,6 +393,7 @@ const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_U
   : _publicBase;
 const API_BASE = _publicBase;
 
+/** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },
   { label: "肺炎", value: "pneumonia_medication_review" },
@@ -742,6 +744,11 @@ export async function listSkills(filters?: { category?: string; status?: string;
       keyword: filters?.keyword
     })
   );
+}
+
+/** List analysis-only skills (published, for creating analysis tasks). */
+export async function listAnalysisSkills(): Promise<SkillItem[]> {
+  return requestJson<SkillItem[]>("/skills?analysis_only=true");
 }
 
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {

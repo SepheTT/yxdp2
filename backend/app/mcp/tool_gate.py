@@ -3,8 +3,9 @@ from __future__ import annotations
 
 GLOBAL_WHITELIST = {
     "search_kb", "create_review", "get_review_status",
-    "get_review_report", "list_reviews", "run_general_task",
-    "get_general_task_status", "list_available_skills", "upload_file",
+    "get_review_report", "list_reviews", "list_analysis_skills",
+    "run_general_task", "get_general_task_status", "list_available_skills",
+    "upload_file",
 }
 # list_skills intentionally excluded — default off, Phase 1 unreachable.
 
@@ -17,12 +18,13 @@ ROLE_GATE: dict[str, str] = {
     "run_general_task": "member",
     "get_general_task_status": "viewer",
     "list_available_skills": "member",
+    "list_analysis_skills": "viewer",
     "upload_file": "member",
     "list_skills": "viewer",
 }
 
 SOURCE_SKILL_MATRIX: dict[str, set[str]] = {
-    "review-assistant": {"create_review", "get_review_status", "get_review_report", "list_reviews"},
+    "review-assistant": {"create_review", "get_review_status", "get_review_report", "list_reviews", "list_analysis_skills"},
     "kb-search": {"search_kb"},
     "general-task": {"run_general_task", "get_general_task_status", "list_available_skills", "upload_file"},
 }

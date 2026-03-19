@@ -16,7 +16,7 @@ from app.graph.evidence_utils import is_valid_evidence_item
 from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
-from app.schemas.reviews import CreateReviewRequest, ReviewType
+from app.schemas.reviews import CreateReviewRequest
 from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
@@ -812,6 +812,57 @@ def _assert_review_types(review_types: list[str]) -> None:
         raise ValueError(f"unsupported review_types: {unsupported}")
 
 
+def validate_and_prepare_graph_input(
+    conn,
+    skill_ids: list[str],
+    *,
+    user_id: str = "system",
+    role: str = "admin",
+) -> tuple[list[str], list[str]]:
+    """Validate skill_ids and bridge to review_types for graph.
+
+    Returns (review_types, validated_skill_ids).
+    Validates:
+    1. All skills exist and user has access
+    2. Only analysis-type skills (execution_profile='medical_strict',
+       applicable_review_type != 'general_task')
+    3. Each applicable_review_type at most once
+    4. Each skill has a published version
+    """
+    if not skill_ids:
+        raise ValueError("skill_ids cannot be empty")
+
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="s")
+
+    placeholders = ",".join(["%s"] * len(skill_ids))
+    rows = fetch_all(
+        conn,
+        f"SELECT s.skill_id, s.applicable_review_type, s.execution_profile "
+        f"FROM skills s WHERE s.skill_id IN ({placeholders}) AND ({vis_sql})",
+        tuple(skill_ids) + tuple(vis_params),
+    )
+
+    found_ids = {r["skill_id"] for r in rows}
+    denied = set(skill_ids) - found_ids
+    if denied:
+        raise ValueError(f"no access to skills: {denied}")
+
+    for r in rows:
+        if r["execution_profile"] != "medical_strict":
+            raise ValueError(f"skill {r['skill_id']} is not an analysis skill")
+        if r["applicable_review_type"] == "general_task":
+            raise ValueError(f"skill {r['skill_id']} is a general task skill")
+
+    review_types = [r["applicable_review_type"] for r in rows]
+    if len(review_types) != len(set(review_types)):
+        raise ValueError("cannot select multiple skills with the same analysis type")
+
+    # Validate published versions
+    _assert_selected_skills(conn, skill_ids, review_types)
+
+    return review_types, skill_ids
+
+
 def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
     normalized: list[str] = []
     seen: set[str] = set()
@@ -1101,10 +1152,9 @@ def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types
 
 
 def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
-    _assert_review_types(payload.review_types)
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
-    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
-    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1115,7 +1165,7 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
-        payload.review_types,
+        review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
@@ -1149,13 +1199,14 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
-            dumps_json(payload.review_types),
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
             "queued",
             "normal",
             dumps_json(runtime_options),
@@ -1173,6 +1224,40 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
     return run_id, final_state["status"]
 
 
+def _resolve_review_input(
+    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system",
+) -> tuple[list[str], list[str]]:
+    """Bridge skill_ids → review_types for dual-stack transition.
+
+    Returns (review_types, selected_skill_ids).
+    - If payload.skill_ids is provided: validate via bridge, derive review_types
+    - If only payload.review_types is provided (legacy): use directly
+    - At least one of skill_ids or review_types must be non-empty
+    """
+    # Resolve user role for visibility check
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+
+    if payload.skill_ids:
+        # New path: skill_ids → review_types via bridge
+        review_types, selected_skill_ids = validate_and_prepare_graph_input(
+            conn, payload.skill_ids, user_id=user_id, role=_user_role,
+        )
+        return review_types, selected_skill_ids
+
+    # Legacy path: review_types directly
+    review_types = payload.review_types or []
+    _assert_review_types(review_types)
+    selected_skill_ids = _assert_selected_skills(
+        conn, payload.runtime_options.selected_skill_ids, review_types,
+    )
+    return review_types, selected_skill_ids
+
+
 def create_review_with_progress(
     conn: Any, payload: CreateReviewRequest, *, user_id: str = "system",
 ) -> tuple[str, str]:
@@ -1180,10 +1265,9 @@ def create_review_with_progress(
 
     Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
     """
-    _assert_review_types(payload.review_types)
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
-    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
-    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1209,7 +1293,7 @@ def create_review_with_progress(
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
-        payload.review_types,
+        review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
@@ -1243,13 +1327,14 @@ def create_review_with_progress(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
-            dumps_json(payload.review_types),
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
             "queued",
             "normal",
             dumps_json(runtime_options),
@@ -1304,10 +1389,9 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     Returns immediately with status 'queued'. The actual workflow
     processing happens asynchronously in the background worker.
     """
-    _assert_review_types(payload.review_types)
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
-    selected_skill_ids = _assert_selected_skills(conn, payload.runtime_options.selected_skill_ids, payload.review_types)
-    engine_profile = _apply_engine_routing(conn, selected_skill_ids, payload.review_types)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
@@ -1318,7 +1402,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
-        payload.review_types,
+        review_types,
         strict_mode=bool(runtime_options.get("strict_mode", True)),
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
@@ -1352,13 +1436,14 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
-            dumps_json(payload.review_types),
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
             "queued",
             "normal",
             dumps_json(runtime_options),
@@ -1425,13 +1510,18 @@ def retry_review(
     # fall back to caller's identity if the original run has none.
     effective_user_id = runtime_opts.get("_user_id") or user_id
 
+    # Reconstruct with both skill_ids (new) and review_types (legacy fallback)
+    saved_skill_ids = loads_json(base.get("skill_ids_json"), [])
+    saved_review_types = loads_json(base["review_types_json"], [])
+
     payload = CreateReviewRequest(
         case_name=case["case_name"],
         patient_id_masked=case["patient_id_masked"],
         file_ids=[item["file_id"] for item in files],
         source_type=case["source_type"] or "other",
         visit_date=case["visit_date"],
-        review_types=loads_json(base["review_types_json"], []),
+        skill_ids=saved_skill_ids,
+        review_types=saved_review_types if not saved_skill_ids else None,
         patient_context=loads_json(case["patient_context_json"], {}),
         runtime_options=runtime_opts,
     )
@@ -1827,7 +1917,8 @@ def create_batch_reviews(conn: Any, payload, *, user_id: str = "system") -> dict
             file_ids=[file_id],
             source_type=payload.source_type,
             visit_date=payload.visit_date,
-            review_types=payload.review_types,
+            skill_ids=payload.skill_ids if payload.skill_ids else [],
+            review_types=payload.review_types if payload.review_types else None,
             patient_context=patient_ctx,
             runtime_options=runtime_opts,
         )

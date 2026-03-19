@@ -678,6 +678,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR DEFAULT 'system'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
+        # PR5: skill_ids dual-stack transition
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
     ]
     with engine.connect() as conn:
         for sql in _migrations:

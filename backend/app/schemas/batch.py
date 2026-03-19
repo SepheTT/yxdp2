@@ -13,7 +13,8 @@ class BatchReviewRequest(BaseModel):
     patient_id_masked: str = ""
     source_type: Literal["outpatient", "inpatient", "other"] = "other"
     visit_date: Optional[date] = None
-    review_types: list[str]
+    skill_ids: list[str] = Field(default_factory=list)
+    review_types: Optional[list[str]] = None  # deprecated — kept for backward compat
     patient_context: dict = Field(default_factory=dict)
     runtime_options: dict = Field(default_factory=lambda: {
         "strict_mode": True,
