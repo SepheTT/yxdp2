@@ -252,6 +252,7 @@ def list_scheduled_tasks(
     where = ["user_id = %s"]
     params: list = [user_id]
 
+    filter_error = False
     if status == "active":
         where.append("is_active = TRUE AND current_run_id IS NULL")
     elif status == "executing":
@@ -259,9 +260,9 @@ def list_scheduled_tasks(
     elif status == "paused":
         where.append("is_active = FALSE")
     elif status == "error":
-        # config_error is computed, can't filter in SQL directly.
-        # We'll filter in Python after join.
-        pass
+        # config_error is computed — fetch all active tasks, filter in Python, then paginate
+        where.append("is_active = TRUE AND current_run_id IS NULL")
+        filter_error = True
 
     if skill_id:
         where.append("skill_id = %s")
@@ -276,16 +277,29 @@ def list_scheduled_tasks(
     total_row = fetch_one(conn, f"SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE {where_sql}", tuple(params))
     total = total_row["cnt"] if total_row else 0
 
-    rows = fetch_all(
-        conn,
-        f"""SELECT st.*, s.skill_name
-            FROM scheduled_tasks st
-            LEFT JOIN skills s ON s.skill_id = st.skill_id
-            WHERE {where_sql.replace('user_id', 'st.user_id').replace('skill_id = %s', 'st.skill_id = %s').replace('is_active', 'st.is_active').replace('current_run_id', 'st.current_run_id').replace('task_name', 'st.task_name')}
-            ORDER BY st.created_at DESC
-            LIMIT %s OFFSET %s""",
-        tuple(params) + (limit, offset),
-    )
+    # For error filter: fetch all rows (paginate in Python after config check)
+    qualified_where = where_sql.replace('user_id', 'st.user_id').replace('skill_id = %s', 'st.skill_id = %s').replace('is_active', 'st.is_active').replace('current_run_id', 'st.current_run_id').replace('task_name', 'st.task_name')
+    if filter_error:
+        rows = fetch_all(
+            conn,
+            f"""SELECT st.*, s.skill_name
+                FROM scheduled_tasks st
+                LEFT JOIN skills s ON s.skill_id = st.skill_id
+                WHERE {qualified_where}
+                ORDER BY st.created_at DESC""",
+            tuple(params),
+        )
+    else:
+        rows = fetch_all(
+            conn,
+            f"""SELECT st.*, s.skill_name
+                FROM scheduled_tasks st
+                LEFT JOIN skills s ON s.skill_id = st.skill_id
+                WHERE {qualified_where}
+                ORDER BY st.created_at DESC
+                LIMIT %s OFFSET %s""",
+            tuple(params) + (limit, offset),
+        )
 
     items = []
     for r in rows:
@@ -293,10 +307,11 @@ def list_scheduled_tasks(
         item["config_error_reason"] = _check_task_config(conn, item)
         items.append(item)
 
-    # Filter error status in Python (config_error is computed)
-    if status == "error":
+    # For error filter: fetch ALL matching tasks, filter by config_error, then paginate in Python
+    if filter_error:
         items = [i for i in items if i.get("config_error_reason")]
         total = len(items)
+        items = items[offset:offset + limit]
 
     # Distinct skills for filter dropdown
     distinct = fetch_all(
@@ -331,7 +346,7 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
            )
            WHERE s.execution_profile = 'general_flexible'
              AND s.status = 'published'
-             AND si.user_id IN ('system', %s)
+             AND si.user_id IN ('system', 'default', %s)
              AND si.status = 'active'
              AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
              AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
@@ -376,13 +391,14 @@ def _try_acquire_lease(conn: Any, task_id: str, new_run_id: str) -> bool:
         return False
 
     if row["overlap_policy"] == "skip" and row.get("current_run_id"):
-        # Check if previous run is still active
+        # Check if previous run is still active.
+        # If no row found (run not yet created), treat as active (queued in arq).
         prev = fetch_one(
             conn,
             "SELECT status FROM general_runs WHERE run_id = %s",
             (row["current_run_id"],),
         )
-        if prev and prev["status"] in ("queued", "running"):
+        if not prev or prev["status"] in ("queued", "running"):
             return False
 
     now = utc_now_iso()

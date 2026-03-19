@@ -80,12 +80,19 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             return
 
     # Step 4-6: Create run + execute
+    actual_run_id = run_id  # will be overwritten by run_skill_sync's actual ID
     try:
         result = _run_skill(task, run_id, attempt)
+        actual_run_id = result.get("run_id", run_id)
 
-        # Step 7: Update stats
+        # Step 7: Update stats (use actual run_id from run_skill_sync)
         with get_conn() as conn:
-            release_lease(conn, task_id, run_id, "success")
+            # Update lease to point at actual run_id before releasing
+            if actual_run_id != run_id:
+                execute(conn, "UPDATE scheduled_tasks SET current_run_id = %s WHERE task_id = %s AND current_run_id = %s",
+                        (actual_run_id, task_id, run_id))
+                conn.commit()
+            release_lease(conn, task_id, actual_run_id, "success")
 
         # Step 8: Notify
         _notify_if_needed(task, result)
@@ -97,26 +104,18 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         retry_delay = task.get("retry_delay_seconds", 60)
 
         if attempt < max_retries:
-            # Update retry attempt in run record
-            with get_conn() as conn:
-                _update_run_retry(conn, run_id, attempt + 1, str(exc))
-
             # Re-enqueue with delay (releases worker slot)
             try:
                 import asyncio as _aio
-                _aio.run(_enqueue_retry(task_id, run_id, attempt + 1, retry_delay))
+                _aio.run(_enqueue_retry(task_id, actual_run_id, attempt + 1, retry_delay))
             except Exception as enq_exc:
-                # Enqueue failed → immediately fail + release lease
                 logger.error("Retry enqueue failed for task %s: %s", task_id, enq_exc)
                 with get_conn() as conn:
-                    _update_run_failed(conn, run_id, f"retry enqueue failed: {enq_exc} (original: {exc})")
-                    release_lease(conn, task_id, run_id, "failed")
+                    release_lease(conn, task_id, actual_run_id, "failed")
                 _notify_if_needed(task, {"status": "failed", "error": f"重试入队失败: {enq_exc}"})
         else:
-            # Final failure
             with get_conn() as conn:
-                _update_run_failed(conn, run_id, str(exc))
-                release_lease(conn, task_id, run_id, "failed")
+                release_lease(conn, task_id, actual_run_id, "failed")
             _notify_if_needed(task, {"status": "failed", "error": str(exc)[:500]})
 
 
@@ -141,11 +140,48 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
                     f"{input_text}"
                 )
 
-        # Step 6: Resolve version and execute
-        from app.services.general_task_service import _resolve_version_for_skill
-        version = _resolve_version_for_skill(conn, task["skill_id"], task["user_id"])
+        # Step 6: Resolve version (same logic as create_general_task gates 4-5)
+        skill_id = task["skill_id"]
+        user_id = task["user_id"]
+        install = fetch_one(
+            conn,
+            """SELECT installed_version_id, pin_version FROM skill_installs
+               WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
+               ORDER BY (user_id = %s) DESC LIMIT 1""",
+            (skill_id, user_id, user_id),
+        )
+        if not install:
+            raise RuntimeError(f"Skill {skill_id} not installed for user {user_id}")
+        pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+        if pinned_vid:
+            version = fetch_one(
+                conn,
+                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+                (pinned_vid,),
+            )
+        else:
+            version = fetch_one(
+                conn,
+                "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+                (skill_id,),
+            )
         if not version:
-            raise RuntimeError(f"No published version found for skill {task['skill_id']}")
+            raise RuntimeError(f"No published version found for skill {skill_id}")
+        version = dict(version)  # make mutable
+
+        # Inject task-level network + timeout into agent_policy
+        import json as _json
+        policy = {}
+        if version.get("agent_policy_json"):
+            try:
+                policy = _json.loads(version["agent_policy_json"]) if isinstance(version["agent_policy_json"], str) else version["agent_policy_json"]
+            except (ValueError, TypeError):
+                policy = {}
+        if task.get("network_enabled"):
+            policy["network_enabled"] = True
+        if task.get("timeout_seconds"):
+            policy["timeout_override"] = task["timeout_seconds"]
+        version["agent_policy_json"] = _json.dumps(policy)
 
         result = run_skill_sync(
             conn,
