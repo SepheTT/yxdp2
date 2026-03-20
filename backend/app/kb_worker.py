@@ -75,7 +75,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 # isn't stuck as locked; for reparses index_status was never changed
                 # so writing 'failed' when it was 'queued' is correct either way.
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
-                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
+                    index_status = CASE WHEN index_status IN ('queued', 'pending') THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     (str(exc)[:500], did))
@@ -86,7 +86,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             # Check for non-raising failure (e.g. ODL no Java, VLM all pages failed)
             if parsed.parse_status == "failed":
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
-                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
+                    index_status = CASE WHEN index_status IN ('queued', 'pending') THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     ("解析引擎返回失败（无可用文本）", did))
@@ -123,7 +123,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             except Exception as exc:
                 execute(conn, "ROLLBACK TO SAVEPOINT kb_chunk_replace", ())
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
-                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
+                    index_status = CASE WHEN index_status IN ('queued', 'pending') THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     (f"chunk replacement failed: {str(exc)[:400]}", did))
@@ -132,10 +132,16 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 return {"doc_id": did, "status": "chunk_replace_failed"}
 
             # ── Phase 3-4: Remote index refresh ──
+            # Persist parse metadata NOW so it survives even if remote refresh fails.
             # Mark entering remote refresh: is_searchable=false (old remote data about to be deleted)
+            parse_sources = parsed.parse_sources or []
             execute(conn, """UPDATE kb_documents SET parse_status = 'success',
                 index_status = 'running', is_searchable = FALSE,
-                status_updated_at = NOW() WHERE doc_id = %s""", (did,))
+                parse_sources_json = %s, total_pages = %s, ocr_pages = %s,
+                parse_failed_pages = %s,
+                status_updated_at = NOW() WHERE doc_id = %s""",
+                (json.dumps(parse_sources), parsed.total_pages, parsed.ocr_pages,
+                 parsed.parse_failed_pages, did))
             conn.commit()
 
             try:
@@ -198,19 +204,15 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 graph_status = "disabled"
 
             # ── All success ──
-            parse_sources = parsed.parse_sources or []
+            # parse metadata (sources, pages) was already persisted in Phase 3-4 entry
             execute(conn, """UPDATE kb_documents SET
                 index_status = 'success', is_searchable = TRUE,
                 active_job_id = NULL,
-                parse_sources_json = %s,
-                total_pages = %s, ocr_pages = %s,
-                parse_failed_pages = %s,
                 graph_status = %s, graph_built_at = %s,
                 last_parse_error_text = NULL, last_index_error_text = NULL,
                 status_updated_at = NOW()
                 WHERE doc_id = %s""",
-                (json.dumps(parse_sources), parsed.total_pages, parsed.ocr_pages,
-                 parsed.parse_failed_pages, graph_status, graph_built_at, did))
+                (graph_status, graph_built_at, did))
 
             # Clear fast-path inline context
             if row.get("source_file_id"):
