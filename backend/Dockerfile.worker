@@ -13,4 +13,6 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --tru
 
 COPY . .
 
-CMD ["python", "-m", "arq", "app.worker.WorkerSettings"]
+# Default to KB ingest worker. The review workflow worker uses a compose-level
+# command override: ["python", "-m", "arq", "app.worker.WorkerSettings"]
+CMD ["python", "-m", "arq", "app.kb_worker.KBWorkerSettings"]

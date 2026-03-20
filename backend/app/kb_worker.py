@@ -172,6 +172,31 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 logger.error("KB remote index failed for doc_id=%s: %s", did, exc)
                 return {"doc_id": did, "status": "index_failed", "chunk_count": len(chunks)}
 
+            # ── Tri-Graph (optional, savepoint-isolated) ──
+            graph_status = "skipped"
+            graph_built_at = None
+            from app.core.config import get_settings as _gs
+            if _gs().feature_linearrag:
+                from app.services.ingest_service import should_build_trigraph
+                doc_type = str(row.get("doc_type") or "unknown")
+                bound_row = fetch_one(conn,
+                    "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
+                    " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1", (did,))
+                if should_build_trigraph(doc_type=doc_type, chunk_count=len(chunks), is_skill_bound=bool(bound_row)):
+                    try:
+                        execute(conn, "SAVEPOINT trigraph_build", ())
+                        from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
+                        build_trigraph_for_document(conn, doc_id=did)
+                        execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
+                        graph_status = "success"
+                        graph_built_at = _utc_now().isoformat()
+                    except Exception as tg_exc:
+                        execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
+                        graph_status = "failed"
+                        logger.warning("Trigraph build failed for %s: %s", did, tg_exc)
+            else:
+                graph_status = "disabled"
+
             # ── All success ──
             parse_sources = parsed.parse_sources or []
             execute(conn, """UPDATE kb_documents SET
@@ -180,11 +205,12 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 parse_sources_json = %s,
                 total_pages = %s, ocr_pages = %s,
                 parse_failed_pages = %s,
+                graph_status = %s, graph_built_at = %s,
                 last_parse_error_text = NULL, last_index_error_text = NULL,
                 status_updated_at = NOW()
                 WHERE doc_id = %s""",
                 (json.dumps(parse_sources), parsed.total_pages, parsed.ocr_pages,
-                 parsed.parse_failed_pages, did))
+                 parsed.parse_failed_pages, graph_status, graph_built_at, did))
 
             # Clear fast-path inline context
             if row.get("source_file_id"):

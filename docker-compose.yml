@@ -130,6 +130,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
+    command: ["python", "-m", "arq", "app.worker.WorkerSettings"]
     env_file:
       - ./backend/.env
     depends_on:

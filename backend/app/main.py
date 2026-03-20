@@ -92,12 +92,16 @@ def _sync_kb_background() -> None:
     """
     try:
         from app.services.kb_service import rebuild_remote_index
-        with get_conn() as conn:
-            result = rebuild_remote_index(conn)
-            conn.commit()
-        enqueued = result.get("enqueued", 0)
-        if enqueued:
-            logger.info("Background KB sync: enqueued %d docs for remote index rebuild", enqueued)
+        total_enqueued = 0
+        while True:
+            with get_conn() as conn:
+                result = rebuild_remote_index(conn)
+                conn.commit()
+            total_enqueued += result.get("enqueued", 0)
+            if not result.get("has_more", False):
+                break
+        if total_enqueued:
+            logger.info("Background KB sync: enqueued %d docs for remote index rebuild", total_enqueued)
     except Exception:
         logger.exception("Background KB sync failed")
 
