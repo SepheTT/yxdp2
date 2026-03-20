@@ -327,3 +327,25 @@ def count_retrieval_chunks(*, source_scope: str | None = None) -> int:
     except Exception:
         return 0
     return int(row.get("count_value") or 0)
+
+
+def delete_retrieval_chunks_by_doc(doc_id: str, *, source_scope: str = "kb") -> int:
+    """Delete all retrieval_chunks for a given doc_id and source_scope.
+
+    Used by reparse/reindex to clear stale remote index entries before re-writing.
+    Returns number of deleted rows.
+    """
+    if not pg_available() or not ensure_pg_schema():
+        return 0
+    table_name = _table_name()
+    sql = f"DELETE FROM {table_name} WHERE doc_id = %s AND source_scope = %s"
+    try:
+        with _connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (doc_id, source_scope))
+                deleted = cur.rowcount
+            conn.commit()
+        return deleted
+    except Exception as exc:
+        logger.warning("Failed to delete retrieval_chunks for doc_id=%s: %s", doc_id, exc)
+        raise

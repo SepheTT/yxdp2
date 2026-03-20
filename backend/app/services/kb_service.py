@@ -19,6 +19,59 @@ from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks
 from app.core.parse_status_util import decompose_parse_status as _decompose_parse_status
 
 
+class IngestEnqueueError(Exception):
+    """Raised when ARQ enqueue fails for KB ingest."""
+    def __init__(self, doc_id: str, reason: str):
+        self.doc_id = doc_id
+        self.reason = reason
+        super().__init__(f"Enqueue failed for doc {doc_id}: {reason}")
+
+
+def _generate_job_id(doc_id: str, action: str) -> str:
+    """Generate a unique job ID for ARQ enqueue + DB active_job_id tracking."""
+    return f"kb:{action}:{doc_id}:{uuid.uuid4().hex[:8]}"
+
+
+def _sync_enqueue(func_name: str, *args, _job_id: str, _queue_name: str) -> None:
+    """Synchronous wrapper for ARQ enqueue_job (handles sync/async boundary)."""
+    import asyncio
+    from arq import create_pool
+    from arq.connections import RedisSettings
+    from urllib.parse import urlparse
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    parsed_url = urlparse(settings.redis_url)
+    redis_settings = RedisSettings(
+        host=parsed_url.hostname or "127.0.0.1",
+        port=parsed_url.port or 6379,
+    )
+
+    async def _do():
+        pool = await create_pool(redis_settings)
+        await pool.enqueue_job(func_name, *args, _job_id=_job_id, _queue_name=_queue_name)
+        await pool.close()
+
+    try:
+        loop = asyncio.get_running_loop()
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(asyncio.run, _do()).result(timeout=5)
+    except RuntimeError:
+        asyncio.run(_do())
+
+
+def _check_doc_ingest_lock(conn, doc_id: str) -> bool:
+    """Return True if doc has an active ingest job (locked)."""
+    row = fetch_one(conn,
+        "SELECT parse_status, index_status FROM kb_documents WHERE doc_id = %s FOR UPDATE",
+        (doc_id,))
+    if not row:
+        return True
+    return (row["parse_status"] in ("pending", "running")
+            or row["index_status"] in ("queued", "running"))
+
+
 def _fts_query(query: str) -> str:
     normalized = (query or "").strip().lower()
     if not normalized:
@@ -115,7 +168,7 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
     return chunk_text(parsed.text, chunk_size=700, overlap=100)
 
 
-def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optional[ParseResult] = None) -> int:
+def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: ParseResult) -> int:
     from app.core.config import normalize_stored_path
     stored_path = normalize_stored_path(stored_path)
     doc_row = fetch_one(
@@ -138,7 +191,7 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Optio
         file_row = fetch_one(conn, "SELECT folder_id FROM files WHERE file_id = %s", (source_fid,))
         folder_id = (file_row or {}).get("folder_id")
 
-    result = parsed or parse_document(Path(stored_path))
+    result = parsed
     chunks = _build_document_chunks(doc_id, result)
     if not chunks:
         # Keep the retrieval chain stable even when parsing is unavailable.
@@ -312,10 +365,8 @@ def create_kb_document_async(
 ) -> tuple[str, str]:
     """Create a KB document record and enqueue parse+index to ARQ.
 
-    Returns (doc_id, index_status) where index_status is 'queued' if ARQ
-    accepted the job, or 'success' if we fell back to synchronous indexing.
-    The document is inserted with parse_status='pending' — the worker handles
-    parse → chunk → index so the upload request returns immediately.
+    Returns (doc_id, index_status). No sync fallback — if ARQ is unavailable,
+    marks the document as failed and raises IngestEnqueueError.
     """
     file_row = fetch_one(
         conn,
@@ -325,7 +376,16 @@ def create_kb_document_async(
     if not file_row:
         raise ValueError("file_id not found")
 
+    # Determine parse_strategy for PDF files
+    parse_strategy = None
+    stored_path = file_row.get("stored_path") or ""
+    if stored_path.lower().endswith(".pdf"):
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+
     doc_id = str(uuid.uuid4())
+    job_id = _generate_job_id(doc_id, "parse")
+
     execute(
         conn,
         """
@@ -333,174 +393,174 @@ def create_kb_document_async(
           doc_id, doc_title, doc_type, version_label, effective_date,
           source_file_id, upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
-          visibility_scope, owner_user_id, source_channel, is_searchable
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          visibility_scope, owner_user_id, source_channel, is_searchable,
+          parse_strategy, active_job_id, status_updated_at
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
         """,
         (
-            doc_id,
-            doc_title,
-            doc_type,
-            version_label,
-            effective_date,
-            file_id,
-            "uploaded",
-            "pending",
-            "queued",
-            0,
-            0,
-            0,
-            0.0,
-            utc_now_iso(),
+            doc_id, doc_title, doc_type, version_label, effective_date,
+            file_id, "uploaded", "pending", "queued",
+            0, 0, 0, 0.0, utc_now_iso(),
             file_row.get("visibility_scope") or "user",
             file_row.get("owner_user_id"),
             file_row.get("source_channel") or "legacy",
             False,
+            parse_strategy, job_id,
         ),
     )
-    conn.commit()
+    conn.commit()  # Must commit before enqueue so worker can see the row
 
-    # Try to enqueue to ARQ
-    index_status = "queued"
+    # Enqueue to kb-worker queue (no sync fallback)
     try:
-        import asyncio
-        from arq import create_pool
-        from arq.connections import RedisSettings
-        from urllib.parse import urlparse
-        from app.core.config import get_settings
-
-        settings = get_settings()
-        parsed_url = urlparse(settings.redis_url)
-        redis_settings = RedisSettings(
-            host=parsed_url.hostname or "127.0.0.1",
-            port=parsed_url.port or 6379,
-        )
-
-        async def _enqueue():
-            pool = await create_pool(redis_settings)
-            await pool.enqueue_job("index_kb_document", doc_id, file_row["stored_path"])
-            await pool.close()
-
-        def _on_enqueue_done(task):
-            if task.cancelled():
-                return
-            exc = task.exception()
-            if exc:
-                logger.error("ARQ enqueue failed (fire-and-forget): %s", exc)
-
-        try:
-            loop = asyncio.get_running_loop()
-            task = loop.create_task(_enqueue())
-            task.add_done_callback(_on_enqueue_done)
-        except RuntimeError:
-            asyncio.run(_enqueue())
+        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+        return doc_id, "queued"
     except Exception as exc:
-        logger.warning("ARQ enqueue failed, falling back to sync parse+index: %s", exc)
-        parsed = parse_document(Path(file_row["stored_path"]))
+        logger.error("ARQ enqueue failed for new doc %s: %s", doc_id, exc)
+        # Mark as failed (document row is preserved for manual retry)
         execute(
             conn,
-            "UPDATE kb_documents SET parse_status = %s, total_pages = %s, ocr_pages = %s WHERE doc_id = %s",
-            (parsed.parse_status, parsed.total_pages, parsed.ocr_pages, doc_id),
+            """UPDATE kb_documents SET parse_status = 'failed', index_status = 'failed',
+               active_job_id = NULL, last_parse_error_text = %s, status_updated_at = NOW()
+               WHERE doc_id = %s""",
+            ("任务队列不可用", doc_id),
         )
-        _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
-        index_status = "success"
+        conn.commit()
+        raise IngestEnqueueError(doc_id, str(exc)) from exc
 
-    return doc_id, index_status
+
+KB_REPAIR_LOCK_ID = 20260320  # Fixed advisory lock ID for repair
 
 
 def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
-    if force:
-        rows = fetch_all(
-            conn,
-            """
-            SELECT d.doc_id, f.stored_path
-            FROM kb_documents d
-            JOIN files f ON f.file_id = d.source_file_id
-            ORDER BY d.created_at ASC
-            """,
-        )
-    else:
-        rows = fetch_all(
-            conn,
-            """
-            SELECT d.doc_id, f.stored_path
-            FROM kb_documents d
-            JOIN files f ON f.file_id = d.source_file_id
-            LEFT JOIN (
-              SELECT doc_id, COUNT(1) AS chunk_count
-              FROM kb_chunks
-              GROUP BY doc_id
-            ) kc ON kc.doc_id = d.doc_id
-            WHERE COALESCE(kc.chunk_count, 0) = 0
-            ORDER BY d.created_at ASC
-            """,
-        )
+    """Lightweight startup repair: discover problematic docs and enqueue fixes.
 
-    reindexed_docs = 0
-    for row in rows:
-        _index_document_chunks(conn, doc_id=row["doc_id"], stored_path=row["stored_path"])
-        reindexed_docs += 1
-    return reindexed_docs
-
-
-def sync_external_kb_index(conn) -> int:
+    Does NOT parse or do remote index refresh — only discovers and enqueues.
+    Uses pg_try_advisory_lock for global mutex (only one process runs repair).
     """
-    Push existing local KB chunks to PG+Qdrant when external index is empty or stale.
-    This avoids reparsing all source files on every startup.
+    # Try to acquire global repair lock
+    lock_row = fetch_one(conn, "SELECT pg_try_advisory_lock(%s) AS acquired", (KB_REPAIR_LOCK_ID,))
+    if not (lock_row and lock_row.get("acquired")):
+        logger.info("KB repair: another process holds the lock, skipping")
+        return 0
+
+    try:
+        return _do_repair(conn, force=force)
+    finally:
+        fetch_one(conn, "SELECT pg_advisory_unlock(%s)", (KB_REPAIR_LOCK_ID,))
+
+
+def _do_repair(conn, *, force: bool = False) -> int:
+    """Internal repair logic. Discovers and enqueues, max 20 docs per run."""
+    repaired = 0
+    max_repair = 20
+
+    # a. Docs with no chunks → enqueue full parse+index
+    no_chunk_rows = fetch_all(conn, """
+        SELECT d.doc_id FROM kb_documents d
+        LEFT JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
+        WHERE COALESCE(kc.cnt, 0) = 0 AND d.parse_status NOT IN ('pending', 'running')
+        ORDER BY d.created_at ASC LIMIT %s
+    """, (max_repair,))
+    for row in no_chunk_rows:
+        if repaired >= max_repair:
+            break
+        try:
+            job_id = _generate_job_id(row["doc_id"], "repair")
+            execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
+                active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                (job_id, row["doc_id"]))
+            conn.commit()
+            _sync_enqueue("index_kb_document", row["doc_id"], _job_id=job_id, _queue_name="arq:kb_ingest")
+            repaired += 1
+        except Exception as exc:
+            logger.warning("Repair enqueue failed for doc %s: %s", row["doc_id"], exc)
+
+    # b. index_status='failed' + parse_status='success' → enqueue reindex
+    if repaired < max_repair:
+        failed_rows = fetch_all(conn, """
+            SELECT doc_id FROM kb_documents
+            WHERE parse_status = 'success' AND index_status = 'failed'
+              AND active_job_id IS NULL
+            ORDER BY created_at ASC LIMIT %s
+        """, (max_repair - repaired,))
+        for row in failed_rows:
+            if repaired >= max_repair:
+                break
+            try:
+                job_id = _generate_job_id(row["doc_id"], "repair-reindex")
+                execute(conn, """UPDATE kb_documents SET index_status = 'queued',
+                    active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (job_id, row["doc_id"]))
+                conn.commit()
+                _sync_enqueue("reindex_kb_document", row["doc_id"], _job_id=job_id, _queue_name="arq:kb_ingest")
+                repaired += 1
+            except Exception as exc:
+                logger.warning("Repair reindex enqueue failed for doc %s: %s", row["doc_id"], exc)
+
+    if repaired:
+        logger.info("KB startup repair: enqueued %d documents", repaired)
+    return repaired
+
+
+def rebuild_remote_index(conn) -> dict:
+    """Enqueue reindex jobs for docs that may have lost remote index.
+
+    Replaces sync_external_kb_index(). Only enqueues — actual rebuild done
+    by kb-worker reindex_kb_document job.
+    Skips active ingest docs. Max 200 per call.
     """
-    local_total_row = fetch_one(conn, "SELECT COUNT(1) AS count_value FROM kb_chunks")
-    local_total = int((local_total_row or {}).get("count_value") or 0)
-    if local_total <= 0:
-        return 0
+    max_enqueue = 200
+    rows = fetch_all(conn, """
+        SELECT d.doc_id FROM kb_documents d
+        JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
+        WHERE d.parse_status = 'success' AND d.active_job_id IS NULL AND kc.cnt > 0
+        ORDER BY d.created_at ASC LIMIT %s
+    """, (max_enqueue + 100,))  # over-scan for skips
 
-    remote_total = count_retrieval_chunks(source_scope="kb")
-    if remote_total >= local_total:
-        return 0
+    enqueued = 0
+    skipped_active = 0
+    failed_enqueue = 0
+    errors: list[dict] = []
 
-    rows = fetch_all(
-        conn,
-        """
-        SELECT
-          kc.kb_chunk_id AS chunk_id,
-          kc.page_no,
-          kc.paragraph_id,
-          kc.chunk_text AS text,
-          d.doc_id,
-          d.doc_title,
-          COALESCE(d.version_label, 'uploaded') AS doc_version
-        FROM kb_chunks kc
-        JOIN kb_documents d ON d.doc_id = kc.doc_id
-        ORDER BY d.created_at ASC, kc.chunk_order ASC
-        """,
-    )
-    if not rows:
-        return 0
-
-    batch: list[dict] = []
-    synced = 0
     for row in rows:
-        text = str(row.get("text") or "").strip()
-        chunk_id = str(row.get("chunk_id") or "").strip()
-        if not text or not chunk_id:
+        if enqueued >= max_enqueue:
+            break
+        did = row["doc_id"]
+        if _check_doc_ingest_lock(conn, did):
+            skipped_active += 1
             continue
-        batch.append(
-            {
-                "chunk_id": chunk_id,
-                "source_scope": "kb",
-                "run_id": None,
-                "doc_id": row.get("doc_id"),
-                "doc_title": row.get("doc_title"),
-                "doc_version": row.get("doc_version"),
-                "page_no": row.get("page_no"),
-                "paragraph_id": row.get("paragraph_id"),
-                "text": text,
-            }
-        )
-        if len(batch) >= 500:
-            synced += index_kb_chunks(batch)
-            batch = []
-    if batch:
-        synced += index_kb_chunks(batch)
-    return synced
+        try:
+            old_row = fetch_one(conn, "SELECT index_status FROM kb_documents WHERE doc_id = %s", (did,))
+            old_index = (old_row or {}).get("index_status", "success")
+            job_id = _generate_job_id(did, "rebuild")
+            execute(conn, """UPDATE kb_documents SET index_status = 'queued',
+                active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                (job_id, did))
+            conn.commit()
+            _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+            enqueued += 1
+        except Exception as exc:
+            # Rollback state on enqueue failure
+            try:
+                execute(conn, """UPDATE kb_documents SET index_status = %s,
+                    active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (old_index, did))
+                conn.commit()
+            except Exception:
+                pass
+            failed_enqueue += 1
+            errors.append({"doc_id": did, "error": str(exc)[:200]})
+            logger.warning("rebuild_remote_index enqueue failed for %s: %s", did, exc)
+
+    has_more = len(rows) > enqueued + skipped_active + failed_enqueue
+    return {
+        "total": len(rows),
+        "enqueued": enqueued,
+        "skipped_active": skipped_active,
+        "failed_enqueue": failed_enqueue,
+        "has_more": has_more,
+        "errors": errors[:20],
+    }
 
 
 def list_kb_documents(
@@ -906,20 +966,38 @@ def reparse_kb_document(
     if current_user_role != "admin" and row.get("owner_user_id") != current_user_id:
         raise ValueError("permission denied: you do not own this document")
 
-    execute(
-        conn,
-        "UPDATE kb_documents SET parse_status = %s, index_status = %s WHERE doc_id = %s",
-        ("running", "pending", doc_id),
-    )
-    parsed = parse_document(Path(row["stored_path"]))
-    chunk_count = _index_document_chunks(conn, doc_id=doc_id, stored_path=row["stored_path"], parsed=parsed)
+    # Async enqueue — only change parse_status, preserve index_status/is_searchable
+    if _check_doc_ingest_lock(conn, doc_id):
+        raise ValueError("该文档正在处理中，请稍后重试")
+
+    old_row = fetch_one(conn, "SELECT parse_status, last_parse_error_text FROM kb_documents WHERE doc_id = %s", (doc_id,))
+    old_parse = (old_row or {}).get("parse_status", "success")
+    old_error = (old_row or {}).get("last_parse_error_text")
+
+    job_id = _generate_job_id(doc_id, "parse")
+    execute(conn,
+        """UPDATE kb_documents SET parse_status = 'pending',
+           last_parse_error_text = NULL, active_job_id = %s, status_updated_at = NOW()
+           WHERE doc_id = %s""",
+        (job_id, doc_id))
+    conn.commit()
+
+    try:
+        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+    except Exception as exc:
+        # Restore old state on enqueue failure
+        execute(conn,
+            """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
+               active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+            (old_parse, old_error, doc_id))
+        conn.commit()
+        raise ValueError("任务队列不可用，请稍后重试") from exc
+
     return {
         "doc_id": doc_id,
         "doc_title": row["doc_title"],
-        "chunk_count": chunk_count,
-        "parse_status": parsed.parse_status,
-        "total_pages": parsed.total_pages,
-        "ocr_pages": parsed.ocr_pages,
+        "parse_status": "pending",
+        "parse_strategy": row.get("parse_strategy"),
     }
 
 
@@ -930,12 +1008,15 @@ def reindex_kb_document(
     current_user_id: str = "system",
     current_user_role: str = "admin",
 ) -> dict:
+    """Enqueue index-only retry (remote refresh, no re-parse).
+
+    Precondition: parse_status='success' AND index_status='failed'.
+    """
     row = fetch_one(
         conn,
         """
-        SELECT d.doc_id, d.doc_title, d.owner_user_id, f.stored_path
+        SELECT d.doc_id, d.doc_title, d.owner_user_id, d.parse_status, d.index_status
         FROM kb_documents d
-        JOIN files f ON f.file_id = d.source_file_id
         WHERE d.doc_id = %s
         """,
         (doc_id,),
@@ -944,58 +1025,73 @@ def reindex_kb_document(
         raise ValueError("doc_id not found")
     if current_user_role != "admin" and row.get("owner_user_id") != current_user_id:
         raise ValueError("permission denied: you do not own this document")
+    if row.get("parse_status") != "success" or row.get("index_status") != "failed":
+        raise ValueError("仅在解析成功且索引失败时可重建索引")
 
-    execute(conn, "UPDATE kb_documents SET index_status = %s WHERE doc_id = %s", ("running", doc_id))
-    parsed = parse_document(Path(row["stored_path"]))
-    chunk_count = _index_document_chunks(conn, doc_id=doc_id, stored_path=row["stored_path"], parsed=parsed)
+    if _check_doc_ingest_lock(conn, doc_id):
+        raise ValueError("该文档正在处理中，请稍后重试")
+
+    old_index = row["index_status"]
+    job_id = _generate_job_id(doc_id, "reindex")
+    execute(conn,
+        """UPDATE kb_documents SET index_status = 'queued',
+           active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+        (job_id, doc_id))
+    conn.commit()
+
+    try:
+        _sync_enqueue("reindex_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+    except Exception as exc:
+        execute(conn,
+            """UPDATE kb_documents SET index_status = %s,
+               active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+            (old_index, doc_id))
+        conn.commit()
+        raise ValueError("任务队列不可用，请稍后重试") from exc
+
     return {
         "doc_id": doc_id,
         "doc_title": row["doc_title"],
-        "chunk_count": chunk_count,
-        "index_status": "success",
+        "index_status": "queued",
     }
 
 
-def reindex_all_kb_documents(conn) -> dict:
-    """Re-parse and re-index all KB documents.
+def batch_enqueue_failed_reindex(conn) -> dict:
+    """Batch enqueue reindex jobs for all index_status='failed' documents.
 
-    Processes documents one by one; a single failure does not stop the batch.
-    Commits every 10 documents to avoid holding a huge transaction.
+    Replaces the old reindex_all_kb_documents() synchronous approach.
     """
     rows = fetch_all(
         conn,
         """
-        SELECT d.doc_id, f.stored_path
-        FROM kb_documents d
-        JOIN files f ON f.file_id = d.source_file_id
+        SELECT d.doc_id FROM kb_documents d
+        WHERE d.parse_status = 'success' AND d.index_status = 'failed'
         ORDER BY d.created_at ASC
         """,
     )
 
-    total_docs = len(rows)
-    reindexed = 0
-    total_chunks = 0
+    enqueued = 0
     errors: list[dict] = []
 
-    for i, row in enumerate(rows):
-        doc_id = row["doc_id"]
+    for row in rows:
+        did = row["doc_id"]
         try:
-            chunk_count = _index_document_chunks(conn, doc_id=doc_id, stored_path=row["stored_path"])
-            total_chunks += chunk_count
-            reindexed += 1
-        except Exception as exc:
-            logger.error("reindex_all: failed doc_id=%s: %s", doc_id, exc)
-            errors.append({"doc_id": doc_id, "error": str(exc)})
-
-        if (i + 1) % 10 == 0:
+            job_id = _generate_job_id(did, "reindex")
+            execute(conn,
+                """UPDATE kb_documents SET index_status = 'queued',
+                   active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                (job_id, did))
             conn.commit()
+            _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+            enqueued += 1
+        except Exception as exc:
+            logger.error("batch_enqueue_failed_reindex: failed doc_id=%s: %s", did, exc)
+            errors.append({"doc_id": did, "error": str(exc)[:200]})
 
-    conn.commit()
     return {
-        "total_docs": total_docs,
-        "reindexed": reindexed,
-        "total_chunks": total_chunks,
-        "errors": errors[:20],  # cap error list
+        "total": len(rows),
+        "enqueued": enqueued,
+        "errors": errors[:20],
     }
 
 

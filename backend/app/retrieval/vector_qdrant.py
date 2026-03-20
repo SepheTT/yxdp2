@@ -335,3 +335,33 @@ def search_semantic_remote(
             break
     hits.sort(key=lambda item: float(item.get("_semantic_score", 0.0)), reverse=True)
     return hits[:limit]
+
+
+def delete_qdrant_by_doc(doc_id: str, *, source_scope: str = "kb") -> bool:
+    """Delete all Qdrant points for a given doc_id + source_scope.
+
+    Used by reparse/reindex to clear stale vectors before re-indexing.
+    Returns True on success, raises on failure.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return True  # No Qdrant configured, nothing to delete
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+
+    payload = {
+        "filter": {
+            "must": [
+                {"key": "doc_id", "match": {"value": doc_id}},
+                {"key": "source_scope", "match": {"value": source_scope}},
+            ]
+        }
+    }
+    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/delete", payload)
+    if code >= 300:
+        logger.warning("Qdrant delete failed for doc_id=%s: status=%d, response=%s", doc_id, code, data)
+        raise RuntimeError(f"Qdrant delete failed: status={code}")
+    return True

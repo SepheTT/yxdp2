@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.database import close_pool, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
 from app.services.bootstrap import ensure_seed_data
-from app.services.kb_service import ensure_kb_chunk_index, sync_external_kb_index
+from app.services.kb_service import ensure_kb_chunk_index
 
 logger = logging.getLogger(__name__)
 
@@ -85,15 +85,12 @@ async def _stop_mcp_lifespan_if_needed() -> None:
 
 
 def _sync_kb_background() -> None:
-    """Run KB sync in background thread to avoid blocking startup."""
-    try:
-        with get_conn() as conn:
-            synced = sync_external_kb_index(conn)
-            conn.commit()
-        if synced:
-            logger.info("Background KB sync completed: %d chunks pushed", synced)
-    except Exception:
-        logger.exception("Background KB sync failed")
+    """DEPRECATED: sync_external_kb_index has been replaced by rebuild_remote_index().
+
+    Remote index recovery is now handled by POST /api/v1/kb/rebuild-remote-index (admin-only).
+    Startup repair (ensure_kb_chunk_index) handles doc-level failures.
+    """
+    pass
 
 
 @app.on_event("startup")

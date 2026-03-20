@@ -71,29 +71,14 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
     return result
 
 
-async def index_kb_document(ctx: dict[str, Any], doc_id: str, stored_path: str) -> dict[str, Any]:
-    """Index a KB document asynchronously via ARQ."""
-    logger.info("Starting KB indexing for doc_id=%s", doc_id)
-
-    def _execute_sync(did: str, path: str) -> dict[str, Any]:
-        from app.core.config import normalize_stored_path
-        from app.services.kb_service import _index_document_chunks
-        resolved_path = normalize_stored_path(path)
-        with get_conn() as conn:
-            chunk_count = _index_document_chunks(conn, doc_id=did, stored_path=resolved_path)
-            conn.commit()
-            return {"doc_id": did, "chunk_count": chunk_count, "index_status": "success"}
-
-    loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(None, _execute_sync, doc_id, stored_path)
-    logger.info("Completed KB indexing for doc_id=%s chunks=%s", doc_id, result.get("chunk_count"))
-    return result
-
-
 class WorkerSettings:
-    """ARQ worker configuration."""
+    """ARQ worker configuration — review workflow only.
 
-    functions = [run_review_workflow, index_kb_document]
+    KB ingest jobs (index_kb_document, reindex_kb_document) have been moved
+    to the dedicated kb-worker queue (see kb_worker.py / KBWorkerSettings).
+    """
+
+    functions = [run_review_workflow]
     _parsed_url = urlparse(get_settings().redis_url)
     redis_settings = RedisSettings(
         host=_parsed_url.hostname or "127.0.0.1",

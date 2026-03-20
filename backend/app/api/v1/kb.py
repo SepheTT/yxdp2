@@ -4,13 +4,16 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.schemas.common import ok
+from app.schemas.common import fail, ok
 from app.schemas.kb import BindExistingDocRequest, UpdateBindingRequest
 from app.services.kb_service import (
+    IngestEnqueueError,
+    batch_enqueue_failed_reindex,
     bind_existing_doc,
     create_kb_document,
     create_kb_document_async,
@@ -18,7 +21,6 @@ from app.services.kb_service import (
     get_selectable_kb,
     list_kb_documents,
     list_skill_bindings,
-    reindex_all_kb_documents,
     reindex_kb_document,
     reparse_kb_document,
     update_binding,
@@ -64,19 +66,31 @@ def upload_kb_documents(
 
     doc_ids: list[str] = []
     index_statuses: list[str] = []
+    failed: list[dict] = []
     for rec in upload_result.uploaded:
-        doc_id, index_status = create_kb_document_async(
-            conn,
-            file_id=rec["file_id"],
-            doc_title=rec["original_name"],
-            doc_type=doc_type,
-            version_label=version_label,
-            effective_date=effective_date.isoformat() if effective_date else None,
-        )
-        doc_ids.append(doc_id)
-        index_statuses.append(index_status)
+        try:
+            doc_id, index_status = create_kb_document_async(
+                conn,
+                file_id=rec["file_id"],
+                doc_title=rec["original_name"],
+                doc_type=doc_type,
+                version_label=version_label,
+                effective_date=effective_date.isoformat() if effective_date else None,
+            )
+            doc_ids.append(doc_id)
+            index_statuses.append(index_status)
+        except IngestEnqueueError as exc:
+            failed.append({"doc_id": exc.doc_id, "file_name": rec["original_name"], "error": "任务队列不可用"})
 
-    return ok({"doc_ids": doc_ids, "index_statuses": index_statuses})
+    if failed and not doc_ids:
+        return JSONResponse(status_code=503, content=fail("任务队列不可用", code="queue_unavailable",
+            data={"failed": failed}))
+    if failed:
+        return JSONResponse(status_code=207, content=ok({
+            "doc_ids": doc_ids, "index_statuses": index_statuses,
+            "failed": failed, "partial_success": True,
+        }))
+    return JSONResponse(status_code=201, content=ok({"doc_ids": doc_ids, "index_statuses": index_statuses}))
 
 
 @router.get("/kb/documents")
@@ -103,8 +117,13 @@ def reparse_kb(
         msg = str(exc)
         if "permission denied" in msg.lower():
             raise HTTPException(status_code=403, detail=msg) from exc
+        if "正在处理中" in msg:
+            raise HTTPException(status_code=409, detail=msg) from exc
+        if "任务队列不可用" in msg:
+            return JSONResponse(status_code=503, content=fail(msg, code="queue_unavailable",
+                data={"doc_id": doc_id}))
         raise HTTPException(status_code=400, detail=msg) from exc
-    return ok(result)
+    return JSONResponse(status_code=202, content=ok(result))
 
 
 @router.post("/kb/documents/{doc_id}/reindex")
@@ -123,13 +142,21 @@ def reindex_kb(
         msg = str(exc)
         if "permission denied" in msg.lower():
             raise HTTPException(status_code=403, detail=msg) from exc
+        if "正在处理中" in msg:
+            raise HTTPException(status_code=409, detail=msg) from exc
+        if "任务队列不可用" in msg:
+            return JSONResponse(status_code=503, content=fail(msg, code="queue_unavailable",
+                data={"doc_id": doc_id}))
         raise HTTPException(status_code=400, detail=msg) from exc
-    return ok(result)
+    return JSONResponse(status_code=202, content=ok(result))
 
 
 @router.post("/kb/reindex-all")
-def reindex_all_kb(conn=Depends(get_db)):
-    result = reindex_all_kb_documents(conn)
+def reindex_all_kb(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    result = batch_enqueue_failed_reindex(conn)
     return ok(result)
 
 

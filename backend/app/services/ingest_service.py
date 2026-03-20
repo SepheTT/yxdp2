@@ -33,28 +33,38 @@ def enqueue_library_ingest(
 ) -> str:
     """Enqueue async ingest for a placeholder kb_document.
 
-    Updates index_status to 'queued', commits (so the ARQ worker can see the row),
-    then enqueues the job.  Falls back to synchronous indexing if ARQ fails.
+    Commit-then-enqueue: updates status, commits, then enqueues to arq:kb_ingest.
+    No sync fallback — if ARQ fails, marks doc as failed.
 
-    Returns index_status: 'queued' or 'success'.
+    Returns index_status: 'queued'.
+    Raises IngestEnqueueError if enqueue fails.
     """
+    import uuid
+    from app.services.kb_service import _generate_job_id, _sync_enqueue, IngestEnqueueError
+
+    job_id = _generate_job_id(doc_id, "lib-ingest")
     execute(
         conn,
-        "UPDATE kb_documents SET index_status = 'queued' WHERE doc_id = %s AND index_status = 'pending'",
-        (doc_id,),
+        """UPDATE kb_documents SET index_status = 'queued', active_job_id = %s,
+           status_updated_at = NOW() WHERE doc_id = %s AND index_status = 'pending'""",
+        (job_id, doc_id),
     )
     conn.commit()
 
     try:
-        _enqueue_arq_job(doc_id, stored_path)
+        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
         return "queued"
     except Exception as exc:
-        logger.warning("ARQ enqueue failed for doc %s, falling back to sync: %s", doc_id, exc)
-        from app.services.kb_service import _index_document_chunks
-
-        _index_document_chunks(conn, doc_id=doc_id, stored_path=stored_path)
+        logger.error("ARQ enqueue failed for doc %s, marking as failed: %s", doc_id, exc)
+        execute(
+            conn,
+            """UPDATE kb_documents SET parse_status = 'failed', index_status = 'failed',
+               active_job_id = NULL, last_parse_error_text = %s, status_updated_at = NOW()
+               WHERE doc_id = %s""",
+            ("任务队列不可用", doc_id),
+        )
         conn.commit()
-        return "success"
+        raise IngestEnqueueError(doc_id, str(exc)) from exc
 
 
 def _is_worker_alive() -> bool:
