@@ -510,15 +510,14 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 logger.warning("Repair reindex enqueue failed for doc %s: %s", did, exc)
 
     # c. Stale pending/queued/running docs → reset to failed
-    #    Covers two cases:
-    #    - active_job_id IS NULL: commit happened but enqueue never ran (crash)
-    #    - active_job_id IS NOT NULL: job_id was written but enqueue failed or
-    #      job was never picked up; since we can't cheaply query Redis here,
-    #      we reset all stuck docs and let the user reparse if needed.
+    #    Only reset docs whose status_updated_at is older than 10 minutes,
+    #    so we don't kill jobs that were just enqueued (including by phases a/b above)
+    #    or jobs actively running in kb-worker.
     if repaired < max_repair:
         stale_rows = fetch_all(conn, """
             SELECT doc_id, parse_status, index_status FROM kb_documents
             WHERE (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
+              AND (status_updated_at IS NULL OR status_updated_at < NOW() - INTERVAL '10 minutes')
             ORDER BY created_at ASC LIMIT %s
         """, (max_repair - repaired,))
         for row in stale_rows:

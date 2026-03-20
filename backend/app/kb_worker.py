@@ -341,6 +341,22 @@ def _build_external_payload(
 # ─── Worker Settings ─────────────────────────────────────────────────
 
 
+async def _kb_worker_startup(ctx: dict) -> None:
+    """Run KB repair on worker startup to recover stale docs."""
+    logger.info("kb-worker starting: running startup repair")
+    try:
+        from app.services.kb_service import ensure_kb_chunk_index
+        from app.core.database import init_pool, get_conn
+        init_pool()
+        with get_conn() as conn:
+            repaired = ensure_kb_chunk_index(conn)
+            conn.commit()
+        if repaired:
+            logger.info("kb-worker startup repair: processed %d documents", repaired)
+    except Exception:
+        logger.exception("kb-worker startup repair failed")
+
+
 class KBWorkerSettings:
     """ARQ worker configuration for KB ingest queue."""
 
@@ -350,5 +366,6 @@ class KBWorkerSettings:
     job_timeout = 1800  # 30 minutes (VLM worst case ~17 min)
     retry_jobs = False
     health_check_interval = 30
+    on_startup = _kb_worker_startup
 
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
