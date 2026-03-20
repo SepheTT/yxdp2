@@ -18,9 +18,11 @@ from app.services.kb_service import (
     create_kb_document,
     create_kb_document_async,
     delete_binding,
+    ensure_kb_chunk_index,
     get_selectable_kb,
     list_kb_documents,
     list_skill_bindings,
+    rebuild_remote_index,
     reindex_kb_document,
     reparse_kb_document,
     update_binding,
@@ -158,6 +160,30 @@ def reindex_all_kb(
 ):
     result = batch_enqueue_failed_reindex(conn)
     return ok(result)
+
+
+# ─── Admin maintenance endpoints ─────────────────────────────────────
+
+
+@router.post("/kb/repair")
+def repair_kb(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Manually trigger startup repair logic (advisory-locked)."""
+    repaired = ensure_kb_chunk_index(conn)
+    conn.commit()
+    return ok({"repaired": repaired})
+
+
+@router.post("/kb/rebuild-remote-index")
+def rebuild_remote_index_kb(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Enqueue remote index rebuild for docs with local chunks. Admin-only."""
+    result = rebuild_remote_index(conn)
+    return JSONResponse(status_code=202, content=ok(result))
 
 
 # ─── Legacy binding endpoint (retrofitted with admin + flag + new service) ───

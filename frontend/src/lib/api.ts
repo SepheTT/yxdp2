@@ -341,6 +341,10 @@ export type KbDocument = {
     skill_code: string;
   }>;
   created_at: string;
+  // KB PDF engine upgrade
+  parse_strategy?: "legacy" | "opendataloader" | "vlm_ocr" | null;
+  last_parse_error_text?: string | null;
+  last_index_error_text?: string | null;
 };
 
 export type SandboxRunPayload = {
@@ -927,10 +931,8 @@ export async function listKbDocuments(): Promise<KbDocument[]> {
 export async function reparseKbDocument(docId: string): Promise<{
   doc_id: string;
   doc_title: string;
-  chunk_count: number;
   parse_status: string;
-  total_pages: number;
-  ocr_pages: number;
+  parse_strategy?: string;
 }> {
   return requestJson(`/kb/documents/${docId}/reparse`, {
     method: "POST",
@@ -941,12 +943,32 @@ export async function reparseKbDocument(docId: string): Promise<{
 export async function reindexKbDocument(docId: string): Promise<{
   doc_id: string;
   doc_title: string;
-  chunk_count: number;
   index_status: string;
 }> {
   return requestJson(`/kb/documents/${docId}/reindex`, {
     method: "POST",
     body: JSON.stringify({})
+  });
+}
+
+// ─── PDF Parse Engine Settings ──────────────────────────────────────
+
+export type PdfParseEngineInfo = {
+  default_engine: string;
+  available_engines: string[];
+  vlm_ocr_enabled: boolean;
+};
+
+export async function getPdfParseEngine(): Promise<PdfParseEngineInfo> {
+  return requestJson<PdfParseEngineInfo>("/settings/pdf-parse-engine");
+}
+
+export async function updatePdfParseEngine(
+  engine: string
+): Promise<PdfParseEngineInfo> {
+  return requestJson<PdfParseEngineInfo>("/settings/pdf-parse-engine", {
+    method: "PATCH",
+    body: JSON.stringify({ default_engine: engine }),
   });
 }
 
