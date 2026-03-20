@@ -68,39 +68,54 @@ class TestShouldBuildTrigraph(unittest.TestCase):
 class TestEnqueueLibraryIngest(unittest.TestCase):
     """Tests for enqueue_library_ingest."""
 
-    @patch("app.services.ingest_service._enqueue_arq_job")
-    def test_enqueue_success(self, mock_enqueue):
+    @patch("app.services.ingest_service.execute")
+    @patch("app.services.kb_service._generate_job_id", return_value="job-1")
+    @patch("app.services.kb_service._sync_enqueue")
+    def test_enqueue_success(self, mock_sync_enqueue, _mock_job_id, mock_execute):
         conn = MagicMock()
         result = enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
 
-        self.assertEqual(result, "queued")
-        # Should update index_status before enqueuing
-        conn.execute.assert_called()  # execute via the module-level import
+        self.assertEqual(result, "pending")
         conn.commit.assert_called_once()
-        mock_enqueue.assert_called_once_with("doc-1", "/tmp/test.pdf")
+        mock_sync_enqueue.assert_called_once_with(
+            "index_kb_document",
+            "doc-1",
+            _job_id="job-1",
+            _queue_name="arq:kb_ingest",
+        )
+        sql = mock_execute.call_args[0][1]
+        self.assertIn("active_job_id = %s", sql)
+        self.assertIn("index_status = 'pending'", sql)
 
-    @patch("app.services.ingest_service._enqueue_arq_job", side_effect=ConnectionError("no redis"))
     @patch("app.services.ingest_service.execute")
-    def test_fallback_to_sync_on_arq_failure(self, mock_execute, mock_enqueue):
+    @patch("app.services.kb_service._generate_job_id", return_value="job-1")
+    @patch("app.services.kb_service._sync_enqueue", side_effect=ConnectionError("no redis"))
+    def test_marks_failed_when_arq_enqueue_fails(self, mock_sync_enqueue, _mock_job_id, mock_execute):
+        from app.services.kb_service import IngestEnqueueError
+
         conn = MagicMock()
-        with patch("app.services.kb_service._index_document_chunks", return_value=5) as mock_index:
-            result = enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+        with self.assertRaises(IngestEnqueueError):
+            enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
 
-        self.assertEqual(result, "success")
-        mock_index.assert_called_once_with(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
-        # commit called twice: once before enqueue attempt, once after sync fallback
+        self.assertEqual(mock_execute.call_count, 2)
+        failure_sql = mock_execute.call_args_list[-1][0][1]
+        self.assertIn("parse_status = 'failed'", failure_sql)
+        self.assertIn("index_status = 'failed'", failure_sql)
         self.assertEqual(conn.commit.call_count, 2)
+        mock_sync_enqueue.assert_called_once()
 
-    @patch("app.services.ingest_service._enqueue_arq_job")
     @patch("app.services.ingest_service.execute")
-    def test_updates_index_status_to_queued(self, mock_execute, mock_enqueue):
+    @patch("app.services.kb_service._generate_job_id", return_value="job-1")
+    @patch("app.services.kb_service._sync_enqueue")
+    def test_records_active_job_id_while_doc_is_pending(self, mock_sync_enqueue, _mock_job_id, mock_execute):
         conn = MagicMock()
         enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
 
         mock_execute.assert_called_once()
         sql = mock_execute.call_args[0][1]
-        self.assertIn("index_status = 'queued'", sql)
+        self.assertIn("active_job_id = %s", sql)
         self.assertIn("index_status = 'pending'", sql)
+        mock_sync_enqueue.assert_called_once()
 
 
 class TestLibraryUploadTriggersIngest(unittest.TestCase):

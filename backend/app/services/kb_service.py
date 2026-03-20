@@ -7,6 +7,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+from arq.constants import default_queue_name, health_check_key_suffix
+
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -27,14 +29,79 @@ class IngestEnqueueError(Exception):
         super().__init__(f"Enqueue failed for doc {doc_id}: {reason}")
 
 
+KB_INGEST_QUEUE_NAME = "arq:kb_ingest"
+
+
 def _generate_job_id(doc_id: str, action: str) -> str:
     """Generate a unique job ID for ARQ enqueue + DB active_job_id tracking."""
     return f"kb:{action}:{doc_id}:{uuid.uuid4().hex[:8]}"
 
 
+def _run_async_blocking(async_factory, *, timeout_seconds: float):
+    """Run an async callable from sync code, even if this thread already has a loop.
+
+    The timeout is enforced *inside* the coroutine via asyncio.wait_for so a timeout
+    cancels the Redis operation instead of leaving a background thread running.
+    """
+    import asyncio
+
+    async def _timed():
+        return await asyncio.wait_for(async_factory(), timeout=timeout_seconds)
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_timed())
+
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        return executor.submit(asyncio.run, _timed()).result()
+
+
+def _has_live_arq_worker(queue_name: str) -> bool:
+    """Return True when Redis reports a fresh ARQ health key for queue_name."""
+    import redis as redis_lib
+    from app.core.config import get_settings
+
+    client = None
+    try:
+        client = redis_lib.Redis.from_url(
+            get_settings().redis_url,
+            socket_connect_timeout=1,
+            socket_timeout=1,
+        )
+        health_key = queue_name + health_check_key_suffix
+        return bool(client.exists(health_key))
+    except Exception:
+        return False
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
+def _resolve_enqueue_queue_name(preferred_queue_name: str) -> str:
+    """Choose the safest queue for KB ingest during the worker migration.
+
+    Prefer the dedicated KB queue when a kb-worker is healthy. Otherwise fall
+    back to ARQ's default queue so installs still running only WorkerSettings
+    continue to process KB jobs instead of leaving them stuck forever.
+    """
+    if preferred_queue_name != KB_INGEST_QUEUE_NAME:
+        return preferred_queue_name
+    if _has_live_arq_worker(KB_INGEST_QUEUE_NAME):
+        return KB_INGEST_QUEUE_NAME
+    if _has_live_arq_worker(default_queue_name):
+        logger.info("KB ingest worker not healthy; falling back to %s", default_queue_name)
+        return default_queue_name
+    return default_queue_name
+
+
 def _sync_enqueue(func_name: str, *args, _job_id: str, _queue_name: str) -> None:
     """Synchronous wrapper for ARQ enqueue_job (handles sync/async boundary)."""
-    import asyncio
     from arq import create_pool
     from arq.connections import RedisSettings
     from app.core.config import get_settings
@@ -42,19 +109,25 @@ def _sync_enqueue(func_name: str, *args, _job_id: str, _queue_name: str) -> None
     settings = get_settings()
     # Use from_dsn to preserve password, TLS, and database number from REDIS_URL
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    effective_queue_name = _resolve_enqueue_queue_name(_queue_name)
 
     async def _do():
         pool = await create_pool(redis_settings)
-        await pool.enqueue_job(func_name, *args, _job_id=_job_id, _queue_name=_queue_name)
-        await pool.close()
+        try:
+            await pool.enqueue_job(
+                func_name,
+                *args,
+                _job_id=_job_id,
+                _queue_name=effective_queue_name,
+            )
+        finally:
+            close_coro = getattr(pool, "aclose", None)
+            if close_coro is not None:
+                await close_coro()
+            else:
+                await pool.close()
 
-    try:
-        loop = asyncio.get_running_loop()
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            executor.submit(asyncio.run, _do()).result(timeout=5)
-    except RuntimeError:
-        asyncio.run(_do())
+    _run_async_blocking(_do, timeout_seconds=5)
 
 
 def _is_arq_job_alive(job_id: str) -> bool:
@@ -64,7 +137,6 @@ def _is_arq_job_alive(job_id: str) -> bool:
     On Redis errors, returns False (let repair proceed).
     """
     try:
-        import asyncio
         from arq import create_pool
         from arq.connections import RedisSettings
         from arq.jobs import Job
@@ -74,18 +146,21 @@ def _is_arq_job_alive(job_id: str) -> bool:
 
         async def _check():
             pool = await create_pool(redis_settings)
-            job = Job(job_id, pool)
-            status = await job.status()
-            await pool.close()
-            return status.value in ("queued", "in_progress")
+            try:
+                for queue_name in (KB_INGEST_QUEUE_NAME, default_queue_name):
+                    job = Job(job_id, pool, _queue_name=queue_name)
+                    status = await job.status()
+                    if status.value in ("queued", "deferred", "in_progress"):
+                        return True
+                return False
+            finally:
+                close_coro = getattr(pool, "aclose", None)
+                if close_coro is not None:
+                    await close_coro()
+                else:
+                    await pool.close()
 
-        try:
-            loop = asyncio.get_running_loop()
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                return ex.submit(asyncio.run, _check()).result(timeout=3)
-        except RuntimeError:
-            return asyncio.run(_check())
+        return bool(_run_async_blocking(_check, timeout_seconds=3))
     except Exception:
         return False  # Redis error → treat as dead, let repair proceed
 
@@ -198,7 +273,13 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
     return chunk_text(parsed.text, chunk_size=700, overlap=100)
 
 
-def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: ParseResult) -> int:
+def _index_document_chunks(
+    conn,
+    *,
+    doc_id: str,
+    stored_path: str,
+    parsed: Optional[ParseResult] = None,
+) -> int:
     from app.core.config import normalize_stored_path
     stored_path = normalize_stored_path(stored_path)
     doc_row = fetch_one(
@@ -221,7 +302,7 @@ def _index_document_chunks(conn, *, doc_id: str, stored_path: str, parsed: Parse
         file_row = fetch_one(conn, "SELECT folder_id FROM files WHERE file_id = %s", (source_fid,))
         folder_id = (file_row or {}).get("folder_id")
 
-    result = parsed
+    result = parsed or parse_document(Path(stored_path))
     chunks = _build_document_chunks(doc_id, result)
     if not chunks:
         # Keep the retrieval chain stable even when parsing is unavailable.

@@ -122,7 +122,14 @@ export default function KbPage(): JSX.Element {
     try {
       const info = await updatePdfParseEngine(engine);
       setEngineInfo(info);
-      toast.success(`默认解析引擎已切换为 ${STRATEGY_LABELS[engine] || engine}`);
+      const effectiveEngine = info.default_engine;
+      if (effectiveEngine === engine) {
+        toast.success(`默认解析引擎已切换为 ${STRATEGY_LABELS[effectiveEngine] || effectiveEngine}`);
+      } else {
+        toast.warning(
+          `设置已保存，但当前实际生效为 ${STRATEGY_LABELS[effectiveEngine] || effectiveEngine}`
+        );
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "切换失败");
     } finally {

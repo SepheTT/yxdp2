@@ -85,9 +85,10 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str, stored_path: str =
 class WorkerSettings:
     """ARQ worker configuration — review workflow + legacy KB drain.
 
-    New KB ingest jobs go to the dedicated arq:kb_ingest queue (kb_worker.py).
-    The legacy index_kb_document handler is kept here to drain any jobs that
-    were enqueued before the migration to the new queue.
+    New KB ingest jobs prefer the dedicated arq:kb_ingest queue (kb_worker.py),
+    but upload paths can still fall back to the default queue for deployments
+    that only run this worker. Keep the KB handler here for that compatibility
+    path and to drain any older default-queue KB jobs.
     """
 
     functions = [run_review_workflow, index_kb_document]
