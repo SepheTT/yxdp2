@@ -387,14 +387,7 @@ def reprocess_file(
         from app.services.kb_service import _check_doc_ingest_lock, _generate_job_id, _sync_enqueue
 
         if _check_doc_ingest_lock(conn, doc_id):
-            return {
-                "file_id": file_id,
-                "doc_id": doc_id,
-                "index_status": doc["index_status"],
-                "parse_status": doc["parse_status"],
-                "is_searchable": False,
-                "message": "文档正在处理中",
-            }
+            raise ValueError("CONFLICT:文档正在处理中，请稍后重试")
 
         old_parse = doc["parse_status"]
         old_error_row = fetch_one(conn, "SELECT last_parse_error_text FROM kb_documents WHERE doc_id = %s", (doc_id,))

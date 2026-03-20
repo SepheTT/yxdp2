@@ -1286,14 +1286,16 @@ def init_pg_tables() -> None:
         # Normalize compound parse_status values
         _migrate_kb_parse_status(conn)
 
-        # system_settings: seed default PDF parse engine.
-        # Default to 'legacy' so existing installations keep working without ODL/Java.
-        # Admins switch to 'opendataloader' after installing the runtime.
-        conn.execute(text("""
-            INSERT INTO system_settings (setting_key, setting_value_json, updated_at)
-            VALUES ('kb_default_pdf_parse_strategy', '"legacy"', NOW()::text)
-            ON CONFLICT (setting_key) DO NOTHING
-        """))
+        # system_settings: seed default PDF parse engine from env config.
+        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to 'legacy'.
+        import json as _json
+        from app.core.config import get_settings as _get_settings
+        _seed_engine = _get_settings().pdf_parse_engine_default or "legacy"
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
+            "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps(_seed_engine)})
 
         conn.commit()
 

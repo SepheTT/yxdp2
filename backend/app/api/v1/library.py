@@ -507,6 +507,8 @@ def file_reprocess(
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
             raise HTTPException(status_code=403, detail=msg)
+        if "CONFLICT:" in msg:
+            raise HTTPException(status_code=409, detail=msg.replace("CONFLICT:", ""))
         raise HTTPException(status_code=400, detail=msg)
     except IngestEnqueueError as e:
         return JSONResponse(status_code=503, content=fail_response(

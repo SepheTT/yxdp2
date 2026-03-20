@@ -509,8 +509,34 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 conn.commit()
                 logger.warning("Repair reindex enqueue failed for doc %s: %s", did, exc)
 
+    # c. Stale pending/queued/running docs with no active job → reset to failed
+    #    These are docs where commit-then-enqueue succeeded but the job was never
+    #    created (crash) or already completed but status wasn't updated.
+    if repaired < max_repair:
+        stale_rows = fetch_all(conn, """
+            SELECT doc_id, parse_status, index_status FROM kb_documents
+            WHERE active_job_id IS NULL
+              AND (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
+            ORDER BY created_at ASC LIMIT %s
+        """, (max_repair - repaired,))
+        for row in stale_rows:
+            if repaired >= max_repair:
+                break
+            did = row["doc_id"]
+            new_parse = "failed" if row["parse_status"] in ("pending", "running") else row["parse_status"]
+            new_index = "failed" if row["index_status"] in ("queued", "running") else row["index_status"]
+            execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,
+                last_parse_error_text = CASE WHEN %s = 'failed' AND parse_status != 'failed'
+                    THEN '启动修复：任务异常中断' ELSE last_parse_error_text END,
+                status_updated_at = NOW() WHERE doc_id = %s""",
+                (new_parse, new_index, new_parse, did))
+            conn.commit()
+            repaired += 1
+            logger.info("Repair: reset stale doc %s from %s/%s to %s/%s",
+                did, row["parse_status"], row["index_status"], new_parse, new_index)
+
     if repaired:
-        logger.info("KB startup repair: enqueued %d documents", repaired)
+        logger.info("KB startup repair: processed %d documents", repaired)
     return repaired
 
 
@@ -592,7 +618,9 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
             errors.append({"doc_id": did, "error": str(exc)[:200]})
             logger.warning("rebuild_remote_index enqueue failed for %s: %s", did, exc)
 
-    has_more = len(rows) > enqueued + skipped_active + failed_enqueue
+    # has_more = true if we hit the enqueue cap OR the fetch window was full
+    # (meaning there may be more candidates beyond this batch)
+    has_more = enqueued >= max_enqueue or len(rows) >= max_enqueue + 100
     return {
         "total": len(rows),
         "enqueued": enqueued,
