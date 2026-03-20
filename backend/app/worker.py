@@ -71,14 +71,26 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
     return result
 
 
-class WorkerSettings:
-    """ARQ worker configuration — review workflow only.
+async def index_kb_document(ctx: dict[str, Any], doc_id: str, stored_path: str = "") -> dict[str, Any]:
+    """Drain handler for legacy KB index jobs still on the default queue.
 
-    KB ingest jobs (index_kb_document, reindex_kb_document) have been moved
-    to the dedicated kb-worker queue (see kb_worker.py / KBWorkerSettings).
+    During migration, old jobs may still be queued with the (doc_id, stored_path)
+    signature on the default queue. This handler delegates to the new kb_worker
+    implementation (which only needs doc_id).
+    """
+    from app.kb_worker import index_kb_document as _new_index
+    return await _new_index(ctx, doc_id)
+
+
+class WorkerSettings:
+    """ARQ worker configuration — review workflow + legacy KB drain.
+
+    New KB ingest jobs go to the dedicated arq:kb_ingest queue (kb_worker.py).
+    The legacy index_kb_document handler is kept here to drain any jobs that
+    were enqueued before the migration to the new queue.
     """
 
-    functions = [run_review_workflow]
+    functions = [run_review_workflow, index_kb_document]
     _parsed_url = urlparse(get_settings().redis_url)
     redis_settings = RedisSettings(
         host=_parsed_url.hostname or "127.0.0.1",

@@ -57,6 +57,39 @@ def _sync_enqueue(func_name: str, *args, _job_id: str, _queue_name: str) -> None
         asyncio.run(_do())
 
 
+def _is_arq_job_alive(job_id: str) -> bool:
+    """Best-effort check if an ARQ job is still queued or running in Redis.
+
+    Returns True if the job appears alive, False if missing/done/unknown.
+    On Redis errors, returns False (let repair proceed).
+    """
+    try:
+        import asyncio
+        from arq import create_pool
+        from arq.connections import RedisSettings
+        from arq.jobs import Job
+        from app.core.config import get_settings
+
+        redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+
+        async def _check():
+            pool = await create_pool(redis_settings)
+            job = Job(job_id, pool)
+            status = await job.status()
+            await pool.close()
+            return status.value in ("queued", "in_progress")
+
+        try:
+            loop = asyncio.get_running_loop()
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(asyncio.run, _check()).result(timeout=3)
+        except RuntimeError:
+            return asyncio.run(_check())
+    except Exception:
+        return False  # Redis error → treat as dead, let repair proceed
+
+
 def _check_doc_ingest_lock(conn, doc_id: str) -> bool:
     """Return True if doc has an active ingest job (locked)."""
     row = fetch_one(conn,
@@ -510,20 +543,28 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 logger.warning("Repair reindex enqueue failed for doc %s: %s", did, exc)
 
     # c. Stale pending/queued/running docs → reset to failed
-    #    Only reset docs whose status_updated_at is older than 10 minutes,
-    #    so we don't kill jobs that were just enqueued (including by phases a/b above)
-    #    or jobs actively running in kb-worker.
+    #    Threshold is 35 minutes (above job_timeout=30min) so we don't kill
+    #    legitimate long-running VLM OCR jobs (~17 min worst case).
+    #    For docs with active_job_id, we also check ARQ job state when possible.
     if repaired < max_repair:
         stale_rows = fetch_all(conn, """
-            SELECT doc_id, parse_status, index_status FROM kb_documents
+            SELECT doc_id, parse_status, index_status, active_job_id FROM kb_documents
             WHERE (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
-              AND (status_updated_at IS NULL OR status_updated_at < NOW() - INTERVAL '10 minutes')
+              AND (status_updated_at IS NULL OR status_updated_at < NOW() - INTERVAL '35 minutes')
             ORDER BY created_at ASC LIMIT %s
         """, (max_repair - repaired,))
         for row in stale_rows:
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
+            job_id = row.get("active_job_id")
+
+            # If doc has a job_id, verify it's truly gone before resetting
+            if job_id:
+                if _is_arq_job_alive(job_id):
+                    logger.debug("Repair: skipping doc %s — ARQ job %s still alive", did, job_id)
+                    continue
+
             new_parse = "failed" if row["parse_status"] in ("pending", "running") else row["parse_status"]
             new_index = "failed" if row["index_status"] in ("queued", "running") else row["index_status"]
             execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,

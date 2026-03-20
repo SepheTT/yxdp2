@@ -10,7 +10,11 @@ except Exception:  # pragma: no cover - optional runtime dependency
     psycopg = None
     dict_row = None
 
+import logging
+
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def pg_available() -> bool:

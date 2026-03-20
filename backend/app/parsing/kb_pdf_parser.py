@@ -27,10 +27,13 @@ def parse_kb_document(path: Path, *, parse_strategy: str | None) -> ParseResult:
     if path.suffix.lower() != ".pdf":
         return parse_document(path)
 
-    # Rollback switch: force all PDFs to legacy parser
+    # Rollback switch: force all PDFs to legacy parser.
+    # Override parse_sources so the audit trail reflects what actually ran.
     from app.core.config import get_settings
     if not get_settings().kb_pdf_engine_router_enabled:
-        return parse_document(path)
+        result = parse_document(path)
+        result.parse_sources = ["legacy_rollback"]
+        return result
 
     if parse_strategy == "opendataloader":
         return parse_pdf_with_opendataloader(path)
