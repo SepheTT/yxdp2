@@ -27,8 +27,9 @@ PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -
 # Run single test
 PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_phase1_workflow -v
 
-# Start async job worker (Redis required)
-arq app.worker.WorkerSettings
+# Start async job workers (Redis required)
+arq app.worker.WorkerSettings         # review worker + KB compatibility fallback
+arq app.kb_worker.KBWorkerSettings    # dedicated KB ingest worker (recommended)
 
 # Install backend deps
 pip install .

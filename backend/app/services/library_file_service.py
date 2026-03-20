@@ -365,34 +365,65 @@ def reprocess_file(
     user_id: str,
     is_admin: bool = False,
 ) -> dict[str, Any]:
-    """Re-trigger ingest for a file. Creates or resets kb_document + enqueues job."""
+    """Re-trigger ingest for a file.
+
+    Two branches:
+    - Existing kb_document: use reparse semantics (enqueue failure → restore old state)
+    - No kb_document: create placeholder + enqueue (new upload semantics)
+    """
     row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     _check_write_permission(row, user_id=user_id, is_admin=is_admin)
     stored_path = row["stored_path"]
 
-    # Check if kb_document exists
     doc = fetch_one(
         conn,
-        "SELECT doc_id FROM kb_documents WHERE source_file_id = %s",
+        "SELECT doc_id, parse_status, index_status FROM kb_documents WHERE source_file_id = %s",
         (file_id,),
     )
 
     if doc:
+        # Existing doc → reparse semantics (preserve old state on failure)
         doc_id = doc["doc_id"]
-        # Reset statuses
-        execute(conn, """
-            UPDATE kb_documents
-            SET parse_status = 'pending', index_status = 'pending',
-                is_searchable = FALSE, graph_status = 'pending', graph_built_at = NULL
-            WHERE doc_id = %s
-        """, (doc_id,))
+        from app.services.kb_service import _check_doc_ingest_lock, _generate_job_id, _sync_enqueue
+
+        if _check_doc_ingest_lock(conn, doc_id):
+            raise ValueError("CONFLICT:文档正在处理中，请稍后重试")
+
+        old_parse = doc["parse_status"]
+        old_error_row = fetch_one(conn, "SELECT last_parse_error_text FROM kb_documents WHERE doc_id = %s", (doc_id,))
+        old_error = (old_error_row or {}).get("last_parse_error_text")
+
+        job_id = _generate_job_id(doc_id, "reprocess")
+        execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
+            last_parse_error_text = NULL, active_job_id = %s, status_updated_at = NOW()
+            WHERE doc_id = %s""", (job_id, doc_id))
         conn.commit()
+
+        try:
+            _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+        except Exception as exc:
+            # Restore old state
+            execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
+                active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                (old_parse, old_error, doc_id))
+            conn.commit()
+            from app.services.kb_service import IngestEnqueueError
+            raise IngestEnqueueError(doc_id, str(exc)) from exc
+
+        return {
+            "file_id": file_id,
+            "doc_id": doc_id,
+            "index_status": doc["index_status"],
+            "parse_status": "pending",
+            "is_searchable": False,
+        }
     else:
-        # Create new placeholder
+        # No doc → create placeholder + enqueue (new upload semantics)
         from app.services.upload_service import create_pending_kb_document
         file_record = {
             "file_id": file_id,
             "original_name": row["original_name"],
+            "stored_path": stored_path,
             "visibility_scope": row["visibility_scope"],
             "owner_user_id": row["owner_user_id"],
             "source_channel": row.get("source_channel", "library_upload"),
@@ -400,14 +431,13 @@ def reprocess_file(
         doc_meta = create_pending_kb_document(conn, file_record=file_record)
         doc_id = doc_meta["doc_id"]
 
-    # Enqueue ingest via the standard pipeline
-    from app.services.ingest_service import enqueue_library_ingest
-    index_status = enqueue_library_ingest(conn, doc_id=doc_id, stored_path=stored_path)
+        from app.services.ingest_service import enqueue_library_ingest
+        index_status = enqueue_library_ingest(conn, doc_id=doc_id, stored_path=stored_path)
 
-    return {
-        "file_id": file_id,
-        "doc_id": doc_id,
-        "index_status": index_status,
-        "parse_status": "pending",
-        "is_searchable": False,
-    }
+        return {
+            "file_id": file_id,
+            "doc_id": doc_id,
+            "index_status": index_status,
+            "parse_status": "pending",
+            "is_searchable": False,
+        }

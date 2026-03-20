@@ -130,6 +130,21 @@ kb_documents = Table(
     Column("graph_status", String, server_default="pending"),
     Column("graph_built_at", String),
     Column("is_searchable", Boolean, server_default="false"),
+    # KB PDF engine upgrade
+    Column("parse_strategy", String),
+    Column("last_parse_error_text", Text),
+    Column("last_index_error_text", Text),
+    Column("status_updated_at", DateTime(timezone=True)),
+    Column("active_job_id", String),
+)
+
+system_settings = Table(
+    "system_settings",
+    metadata,
+    Column("setting_key", String, primary_key=True),
+    Column("setting_value_json", Text, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Column("updated_by", String),
 )
 
 kb_chunks = Table(
@@ -1246,7 +1261,86 @@ def init_pg_tables() -> None:
         # Eval: backfill updated_by for existing skills
         conn.execute(text("UPDATE skills SET updated_by = 'admin' WHERE updated_by IS NULL"))
 
+        # ── KB PDF engine upgrade: new columns + backfill ──────────────
+        conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS parse_strategy VARCHAR"))
+        conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS last_parse_error_text TEXT"))
+        conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS last_index_error_text TEXT"))
+        conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ"))
+        conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_job_id VARCHAR"))
+
+        # Backfill parse_strategy='legacy' for PDF documents
+        conn.execute(text("""
+            UPDATE kb_documents AS d SET parse_strategy = 'legacy'
+            FROM files AS f
+            WHERE d.parse_strategy IS NULL
+              AND d.source_file_id = f.file_id
+              AND LOWER(f.stored_path) LIKE '%.pdf'
+        """))
+
+        # Backfill status_updated_at from created_at
+        conn.execute(text("""
+            UPDATE kb_documents SET status_updated_at = created_at::timestamptz
+            WHERE status_updated_at IS NULL AND created_at IS NOT NULL
+        """))
+
+        # Normalize compound parse_status values
+        _migrate_kb_parse_status(conn)
+
+        # system_settings: seed default PDF parse engine from env config.
+        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to 'legacy'.
+        import json as _json
+        from app.core.config import get_settings as _get_settings
+        _seed_engine = _get_settings().pdf_parse_engine_default or "legacy"
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
+            "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps(_seed_engine)})
+
         conn.commit()
+
+
+def _migrate_kb_parse_status(conn: Any) -> None:
+    """Normalize compound parse_status values to pure states + parse_sources_json.
+
+    Idempotent: rows already in pure state are skipped.
+    """
+    import json
+    import logging
+    from app.core.parse_status_util import decompose_parse_status
+
+    logger = logging.getLogger(__name__)
+
+    rows = conn.execute(text(
+        "SELECT doc_id, parse_status, parse_sources_json FROM kb_documents "
+        "WHERE parse_status LIKE 'success\\_%' ESCAPE '\\'"
+    )).fetchall()
+
+    if not rows:
+        return
+
+    migrated = 0
+    for row in rows:
+        doc_id = row[0]
+        old_status = row[1]
+        existing_sources = row[2]
+
+        normalized, sources = decompose_parse_status(old_status)
+
+        updates = {"status": normalized, "doc_id": doc_id}
+        if existing_sources is None and sources:
+            conn.execute(text(
+                "UPDATE kb_documents SET parse_status = :status, parse_sources_json = :sources "
+                "WHERE doc_id = :doc_id"
+            ), {"status": normalized, "sources": json.dumps(sources), "doc_id": doc_id})
+        else:
+            conn.execute(text(
+                "UPDATE kb_documents SET parse_status = :status WHERE doc_id = :doc_id"
+            ), {"status": normalized, "doc_id": doc_id})
+
+        migrated += 1
+
+    logger.info("Migrated %d kb_documents parse_status to pure values", migrated)
 
 
 # ─── Convenience Helpers ─────────────────────────────────────────────

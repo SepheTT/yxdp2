@@ -306,13 +306,29 @@ def upload_library_files(
             store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
 
     # Create placeholder kb_documents and enqueue async ingest
+    from app.services.kb_service import IngestEnqueueError
+    enqueue_failed: list[dict] = []
+    enqueue_failed_file_ids: set[str] = set()
     for rec in result.uploaded:
         doc_meta = create_pending_kb_document(conn, file_record=rec, doc_type=effective_doc_type)
-        enqueue_library_ingest(
-            conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
-        )
+        try:
+            enqueue_library_ingest(
+                conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
+            )
+        except IngestEnqueueError:
+            enqueue_failed.append({
+                "original_name": rec.get("original_name", ""),
+                "reason": "queue_unavailable",
+            })
+            enqueue_failed_file_ids.add(rec.get("file_id", ""))
 
-    response_files = build_upload_response(conn, result.uploaded)
+    all_response_files = build_upload_response(conn, result.uploaded)
+    # Exclude enqueue-failed files from the success list so frontend doesn't
+    # show the same file in both success and failure sections
+    if enqueue_failed_file_ids:
+        response_files = [f for f in all_response_files if f.get("file_id") not in enqueue_failed_file_ids]
+    else:
+        response_files = all_response_files
 
     summary = {
         "received": len(files),
@@ -320,15 +336,24 @@ def upload_library_files(
         "skipped_duplicate": sum(1 for s in result.skipped if s.get("reason") == "skipped_duplicate"),
         "skipped_unsupported": sum(1 for s in result.skipped if s.get("reason") == "skipped_unsupported"),
         "skipped_empty": sum(1 for s in result.skipped if s.get("reason") == "skipped_empty"),
-        "failed": len(result.failed),
+        "failed": len(result.failed) + len(enqueue_failed),
     }
 
-    return ok({
+    from fastapi.responses import JSONResponse
+    from app.schemas.common import fail as fail_response
+
+    resp_data = {
         "summary": summary,
         "files": response_files,
         "skipped": result.skipped,
-        "failed": result.failed,
-    })
+        "failed": result.failed + enqueue_failed,
+    }
+
+    if enqueue_failed:
+        resp_data["partial_success"] = True
+        return JSONResponse(status_code=207, content=ok(resp_data))
+
+    return ok(resp_data)
 
 
 def _parse_bool_form(value: Optional[str], *, default: bool) -> bool:
@@ -476,6 +501,9 @@ def file_reprocess(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    from app.services.kb_service import IngestEnqueueError
+    from fastapi.responses import JSONResponse
+    from app.schemas.common import fail as fail_response
     try:
         result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
@@ -484,7 +512,12 @@ def file_reprocess(
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
             raise HTTPException(status_code=403, detail=msg)
+        if "CONFLICT:" in msg:
+            raise HTTPException(status_code=409, detail=msg.replace("CONFLICT:", ""))
         raise HTTPException(status_code=400, detail=msg)
+    except IngestEnqueueError as e:
+        return JSONResponse(status_code=503, content=fail_response(
+            "任务队列不可用", code="queue_unavailable", data={"doc_id": e.doc_id}))
     return ok(result)
 
 

@@ -111,6 +111,20 @@ class Settings:
     nsjail_bin: str
     nsjail_cfg: str
     nsjail_rootfs: str
+    # KB PDF engine upgrade
+    kb_pdf_engine_router_enabled: bool
+    pdf_parse_engine_default: str  # "legacy" | "opendataloader" | "vlm_ocr"
+    odl_force_ocr: bool
+    odl_ocr_lang: str
+    vlm_ocr_enabled: bool
+    vlm_ocr_api_base: str
+    vlm_ocr_api_key: str
+    vlm_ocr_model: str
+    vlm_ocr_render_dpi: int
+    vlm_ocr_max_pages: int
+    vlm_ocr_timeout_seconds: int
+    vlm_ocr_concurrency: int
+    vlm_ocr_render_max_mb: int
     # Auth
     auth_user_tokens: str  # format: "user1:token1,user2:token2" (deprecated, use user_api_tokens table)
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
@@ -334,6 +348,20 @@ def get_settings() -> Settings:
         nsjail_bin=os.getenv("NSJAIL_BIN", "/usr/local/bin/nsjail").strip(),
         nsjail_cfg=os.getenv("NSJAIL_CFG", "/etc/nsjail/skill-sandbox.cfg").strip(),
         nsjail_rootfs=os.getenv("NSJAIL_ROOTFS", "/opt/skill-runtime").strip(),
+        # KB PDF engine upgrade
+        kb_pdf_engine_router_enabled=os.getenv("KB_PDF_ENGINE_ROUTER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        pdf_parse_engine_default=os.getenv("PDF_PARSE_ENGINE_DEFAULT", "legacy").strip(),
+        odl_force_ocr=os.getenv("ODL_FORCE_OCR", "true").lower() in {"1", "true", "yes", "on"},
+        odl_ocr_lang=os.getenv("ODL_OCR_LANG", "zh,en").strip(),
+        vlm_ocr_enabled=os.getenv("VLM_OCR_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        vlm_ocr_api_base=os.getenv("VLM_OCR_API_BASE", "").strip() or llm_api_base,
+        vlm_ocr_api_key=os.getenv("VLM_OCR_API_KEY", "").strip() or llm_api_key,
+        vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-4v-flash").strip(),
+        vlm_ocr_render_dpi=int(os.getenv("VLM_OCR_RENDER_DPI", "200")),
+        vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "50")),
+        vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "60")),
+        vlm_ocr_concurrency=int(os.getenv("VLM_OCR_CONCURRENCY", "3")),
+        vlm_ocr_render_max_mb=int(os.getenv("VLM_OCR_RENDER_MAX_MB", "5")),
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
         jwt_secret=os.getenv("JWT_SECRET", "").strip() or _auto_jwt_secret(),

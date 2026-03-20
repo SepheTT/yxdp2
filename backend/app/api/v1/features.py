@@ -17,4 +17,6 @@ def get_features() -> dict:
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,
         "scheduler": s.feature_scheduler,
+        "kb_pdf_engine_router_enabled": s.kb_pdf_engine_router_enabled,
+        "vlm_ocr_enabled": s.vlm_ocr_enabled,
     }

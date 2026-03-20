@@ -17,12 +17,13 @@ from app.api.v1.kb import router as kb_router
 from app.api.v1.reviews import router as reviews_router
 from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
+from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
 from app.core.database import close_pool, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
 from app.services.bootstrap import ensure_seed_data
-from app.services.kb_service import ensure_kb_chunk_index, sync_external_kb_index
+from app.services.kb_service import ensure_kb_chunk_index
 
 logger = logging.getLogger(__name__)
 
@@ -84,15 +85,15 @@ async def _stop_mcp_lifespan_if_needed() -> None:
 
 
 def _sync_kb_background() -> None:
-    """Run KB sync in background thread to avoid blocking startup."""
-    try:
-        with get_conn() as conn:
-            synced = sync_external_kb_index(conn)
-            conn.commit()
-        if synced:
-            logger.info("Background KB sync completed: %d chunks pushed", synced)
-    except Exception:
-        logger.exception("Background KB sync failed")
+    """No-op: automatic remote index rebuild removed.
+
+    Remote index recovery is now admin-only via POST /api/v1/kb/rebuild-remote-index.
+    Automatic startup rebuild was silently re-queuing index_status='failed' docs,
+    making failure states non-sticky and harder to diagnose.
+
+    Startup repair (ensure_kb_chunk_index) still runs and handles stale/stuck docs.
+    """
+    pass
 
 
 @app.on_event("startup")
@@ -153,6 +154,7 @@ app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
+app.include_router(settings_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)

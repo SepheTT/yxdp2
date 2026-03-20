@@ -302,6 +302,13 @@ def create_pending_kb_document(
     doc_id = str(uuid.uuid4())
     file_id = file_record["file_id"]
 
+    # Determine parse_strategy for PDF files
+    parse_strategy = None
+    stored_path = file_record.get("stored_path") or ""
+    if stored_path.lower().endswith(".pdf"):
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+
     execute(
         conn,
         """
@@ -309,8 +316,9 @@ def create_pending_kb_document(
           doc_id, doc_title, doc_type, source_file_id,
           upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
-          visibility_scope, owner_user_id, source_channel, is_searchable
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          visibility_scope, owner_user_id, source_channel, is_searchable,
+          parse_strategy, status_updated_at
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
         """,
         (
             doc_id,
@@ -329,6 +337,7 @@ def create_pending_kb_document(
             file_record["owner_user_id"],
             file_record["source_channel"],
             False,
+            parse_strategy,
         ),
     )
 
