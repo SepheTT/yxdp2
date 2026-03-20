@@ -144,7 +144,12 @@ export default function KbPage(): JSX.Element {
         version_label: uploadVersionLabel.trim() || undefined,
         effective_date: uploadEffectiveDate || undefined,
       });
-      toast.success(`上传成功，新增 ${result.doc_ids.length} 份文档`);
+      if ((result as any).partial_success) {
+        const failedCount = ((result as any).failed || []).length;
+        toast.warning(`${result.doc_ids.length} 份文档已入队，${failedCount} 份入队失败（任务队列不可用）`);
+      } else {
+        toast.success(`上传成功，新增 ${result.doc_ids.length} 份文档`);
+      }
       setSelectedFiles([]);
       setUploadDocType("guideline");
       setUploadVersionLabel("");

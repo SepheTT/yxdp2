@@ -36,16 +36,17 @@ def enqueue_library_ingest(
     Commit-then-enqueue: updates status, commits, then enqueues to arq:kb_ingest.
     No sync fallback — if ARQ fails, marks doc as failed.
 
-    Returns index_status: 'queued'.
+    Returns index_status: 'pending' (kept as-is for existing UI compatibility).
     Raises IngestEnqueueError if enqueue fails.
     """
-    import uuid
     from app.services.kb_service import _generate_job_id, _sync_enqueue, IngestEnqueueError
 
     job_id = _generate_job_id(doc_id, "lib-ingest")
+    # Keep index_status='pending' (not 'queued') — existing library UI only recognizes
+    # pending/running as in-flight states. The worker will set 'running' when it starts.
     execute(
         conn,
-        """UPDATE kb_documents SET index_status = 'queued', active_job_id = %s,
+        """UPDATE kb_documents SET active_job_id = %s,
            status_updated_at = NOW() WHERE doc_id = %s AND index_status = 'pending'""",
         (job_id, doc_id),
     )
@@ -53,7 +54,7 @@ def enqueue_library_ingest(
 
     try:
         _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-        return "queued"
+        return "pending"
     except Exception as exc:
         logger.error("ARQ enqueue failed for doc %s, marking as failed: %s", doc_id, exc)
         execute(

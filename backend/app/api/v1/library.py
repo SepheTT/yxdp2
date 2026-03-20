@@ -315,7 +315,11 @@ def upload_library_files(
                 conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
             )
         except IngestEnqueueError:
-            enqueue_failed.append({"doc_id": doc_meta["doc_id"], "file_name": rec.get("original_name", ""), "error": "任务队列不可用"})
+            # Use existing UploadFailedItem schema so frontend renders correctly
+            enqueue_failed.append({
+                "original_name": rec.get("original_name", ""),
+                "reason": "queue_unavailable",
+            })
 
     response_files = build_upload_response(conn, result.uploaded)
 
