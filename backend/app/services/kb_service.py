@@ -461,16 +461,25 @@ def _do_repair(conn, *, force: bool = False) -> int:
     for row in no_chunk_rows:
         if repaired >= max_repair:
             break
+        did = row["doc_id"]
+        # Save old state for rollback
+        old = fetch_one(conn, "SELECT parse_status FROM kb_documents WHERE doc_id = %s", (did,))
+        old_parse = (old or {}).get("parse_status", "failed")
         try:
-            job_id = _generate_job_id(row["doc_id"], "repair")
+            job_id = _generate_job_id(did, "repair")
             execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
                 active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                (job_id, row["doc_id"]))
+                (job_id, did))
             conn.commit()
-            _sync_enqueue("index_kb_document", row["doc_id"], _job_id=job_id, _queue_name="arq:kb_ingest")
+            _sync_enqueue("index_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
             repaired += 1
         except Exception as exc:
-            logger.warning("Repair enqueue failed for doc %s: %s", row["doc_id"], exc)
+            # Rollback so the doc isn't stuck in pending with no job
+            execute(conn, """UPDATE kb_documents SET parse_status = %s,
+                active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                (old_parse, did))
+            conn.commit()
+            logger.warning("Repair enqueue failed for doc %s: %s", did, exc)
 
     # b. index_status='failed' + parse_status='success' → enqueue reindex
     if repaired < max_repair:
@@ -483,47 +492,70 @@ def _do_repair(conn, *, force: bool = False) -> int:
         for row in failed_rows:
             if repaired >= max_repair:
                 break
+            did = row["doc_id"]
             try:
-                job_id = _generate_job_id(row["doc_id"], "repair-reindex")
+                job_id = _generate_job_id(did, "repair-reindex")
                 execute(conn, """UPDATE kb_documents SET index_status = 'queued',
                     active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                    (job_id, row["doc_id"]))
+                    (job_id, did))
                 conn.commit()
-                _sync_enqueue("reindex_kb_document", row["doc_id"], _job_id=job_id, _queue_name="arq:kb_ingest")
+                _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
                 repaired += 1
             except Exception as exc:
-                logger.warning("Repair reindex enqueue failed for doc %s: %s", row["doc_id"], exc)
+                # Rollback so the doc isn't stuck in queued with no job
+                execute(conn, """UPDATE kb_documents SET index_status = 'failed',
+                    active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (did,))
+                conn.commit()
+                logger.warning("Repair reindex enqueue failed for doc %s: %s", did, exc)
 
     if repaired:
         logger.info("KB startup repair: enqueued %d documents", repaired)
     return repaired
 
 
-def rebuild_remote_index(conn) -> dict:
+def rebuild_remote_index(conn, *, force: bool = False) -> dict:
     """Enqueue reindex jobs for docs that may have lost remote index.
 
     Replaces sync_external_kb_index(). Only enqueues — actual rebuild done
     by kb-worker reindex_kb_document job.
     Skips active ingest docs. Max 200 per call.
+
+    Args:
+        force: If True, re-enqueue all success docs with local chunks regardless
+               of retrieval_chunks count. Use when Qdrant was wiped but PG FTS
+               is intact (retrieval_chunks count would still match).
     """
     max_enqueue = 200
 
-    # Only select docs where local chunks exist but remote retrieval_chunks
-    # are missing or fewer — avoids re-queuing already-healthy documents.
-    rows = fetch_all(conn, """
-        SELECT d.doc_id FROM kb_documents d
-        JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
-            ON kc.doc_id = d.doc_id
-        LEFT JOIN (
-            SELECT doc_id, COUNT(1) AS remote_cnt FROM retrieval_chunks
-            WHERE source_scope = 'kb' GROUP BY doc_id
-        ) rc ON rc.doc_id = d.doc_id
-        WHERE d.parse_status = 'success'
-          AND d.active_job_id IS NULL
-          AND kc.local_cnt > 0
-          AND (rc.remote_cnt IS NULL OR rc.remote_cnt < kc.local_cnt)
-        ORDER BY d.created_at ASC LIMIT %s
-    """, (max_enqueue + 100,))  # over-scan for skips
+    if force:
+        # Force mode: select all success docs with local chunks
+        rows = fetch_all(conn, """
+            SELECT d.doc_id FROM kb_documents d
+            JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
+                ON kc.doc_id = d.doc_id
+            WHERE d.parse_status = 'success'
+              AND d.active_job_id IS NULL
+              AND kc.local_cnt > 0
+            ORDER BY d.created_at ASC LIMIT %s
+        """, (max_enqueue + 100,))
+    else:
+        # Normal mode: only select docs where remote retrieval_chunks are
+        # missing or fewer than local — avoids re-queuing healthy documents.
+        rows = fetch_all(conn, """
+            SELECT d.doc_id FROM kb_documents d
+            JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
+                ON kc.doc_id = d.doc_id
+            LEFT JOIN (
+                SELECT doc_id, COUNT(1) AS remote_cnt FROM retrieval_chunks
+                WHERE source_scope = 'kb' GROUP BY doc_id
+            ) rc ON rc.doc_id = d.doc_id
+            WHERE d.parse_status = 'success'
+              AND d.active_job_id IS NULL
+              AND kc.local_cnt > 0
+              AND (rc.remote_cnt IS NULL OR rc.remote_cnt < kc.local_cnt)
+            ORDER BY d.created_at ASC LIMIT %s
+        """, (max_enqueue + 100,))
 
     enqueued = 0
     skipped_active = 0
@@ -1093,6 +1125,13 @@ def batch_enqueue_failed_reindex(conn) -> dict:
             _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
             enqueued += 1
         except Exception as exc:
+            # Rollback so the doc isn't stuck in queued with no job
+            try:
+                execute(conn, """UPDATE kb_documents SET index_status = 'failed',
+                    active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""", (did,))
+                conn.commit()
+            except Exception:
+                pass
             logger.error("batch_enqueue_failed_reindex: failed doc_id=%s: %s", did, exc)
             errors.append({"doc_id": did, "error": str(exc)[:200]})
 

@@ -71,8 +71,11 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             try:
                 parsed = parse_kb_document(Path(stored_path), parse_strategy=parse_strategy)
             except Exception as exc:
-                # Parse raised: index_status unchanged, old data stays searchable
+                # Parse raised: clear queued index_status for new uploads so the doc
+                # isn't stuck as locked; for reparses index_status was never changed
+                # so writing 'failed' when it was 'queued' is correct either way.
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
+                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     (str(exc)[:500], did))
@@ -83,6 +86,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             # Check for non-raising failure (e.g. ODL no Java, VLM all pages failed)
             if parsed.parse_status == "failed":
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
+                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     ("解析引擎返回失败（无可用文本）", did))

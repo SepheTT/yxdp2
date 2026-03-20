@@ -178,11 +178,16 @@ def repair_kb(
 
 @router.post("/kb/rebuild-remote-index")
 def rebuild_remote_index_kb(
+    force: bool = False,
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    """Enqueue remote index rebuild for docs with local chunks. Admin-only."""
-    result = rebuild_remote_index(conn)
+    """Enqueue remote index rebuild for docs with local chunks. Admin-only.
+
+    Pass ?force=true to rebuild all docs regardless of remote count
+    (use when Qdrant was wiped but PG FTS is intact).
+    """
+    result = rebuild_remote_index(conn, force=force)
     return JSONResponse(status_code=202, content=ok(result))
 
 
