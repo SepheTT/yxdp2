@@ -168,7 +168,8 @@ export default function SkillsPage(): JSX.Element {
                     </Button>
                   </form>
                   <p className="mt-1.5 text-muted-foreground text-xs">
-                    支持 ClawHub、GitHub、Gitee 等公开仓库的 SKILL.md 地址
+                    支持 ClawHub（clawhub.ai/owner/skill）、GitHub、Gitee 等公开仓库的
+                    SKILL.md 地址（需 HTTPS）
                   </p>
                 </div>
 
