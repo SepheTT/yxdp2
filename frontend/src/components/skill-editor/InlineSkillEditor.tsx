@@ -6,6 +6,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   getSkillDetail,
   listSkillVersions,
@@ -381,8 +389,8 @@ export default function InlineSkillEditor({
                   <label className="text-xs font-medium text-zinc-500">
                     用途说明
                   </label>
-                  <textarea
-                    className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                  <Textarea
+                    className="resize-none text-sm"
                     rows={2}
                     placeholder="描述此技能的用途..."
                     value={draft.clinical_intent ?? ""}
@@ -437,19 +445,23 @@ export default function InlineSkillEditor({
                       <label className="text-xs font-medium text-zinc-500">
                         Runtime Mode
                       </label>
-                      <select
-                        className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                      <Select
                         value={draft.runtime_mode ?? "default"}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           dispatch({
                             type: "SET_RUNTIME_MODE",
-                            payload: e.target.value as "default" | "deep_agent",
+                            payload: val as "default" | "deep_agent",
                           })
                         }
                       >
-                        <option value="default">Default（纯 LLM）</option>
-                        <option value="deep_agent">Deep Agent（沙箱执行）</option>
-                      </select>
+                        <SelectTrigger className="text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                          <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
 
                     {draft.runtime_mode === "deep_agent" && (
@@ -457,8 +469,8 @@ export default function InlineSkillEditor({
                         <label className="text-xs font-medium text-zinc-500">
                           Agent Policy (JSON)
                         </label>
-                        <textarea
-                          className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                        <Textarea
+                          className="text-sm font-mono resize-none"
                           rows={6}
                           placeholder='{"sandbox_image": "skill-runtime:latest", ...}'
                           value={draft.agent_policy_text ?? ""}
@@ -519,13 +531,14 @@ export default function InlineSkillEditor({
                           </pre>
                         )}
                         {versionMeta.runtime_status !== "ready" && (
-                          <button
-                            className="text-xs px-3 py-1.5 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          <Button
+                            size="sm"
+                            className="text-xs h-7"
                             disabled={revalidating}
                             onClick={handleRevalidate}
                           >
                             {revalidating ? "验证中..." : "重新验证运行时"}
-                          </button>
+                          </Button>
                         )}
                       </div>
                     )}

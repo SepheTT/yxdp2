@@ -1,8 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
   getSkillDetail,
@@ -275,8 +284,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <label className="text-xs font-medium text-zinc-500">
                       临床意图
                     </label>
-                    <textarea
-                      className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                    <Textarea
+                      className="resize-none text-sm"
                       rows={2}
                       placeholder="描述此 Skill 的临床用途..."
                       value={draft.clinical_intent ?? ""}
@@ -332,19 +341,23 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         <label className="text-xs font-medium text-zinc-500">
                           Runtime Mode
                         </label>
-                        <select
-                          className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                        <Select
                           value={draft.runtime_mode ?? "default"}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             dispatch({
                               type: "SET_RUNTIME_MODE",
-                              payload: e.target.value as "default" | "deep_agent",
+                              payload: val as "default" | "deep_agent",
                             })
                           }
                         >
-                          <option value="default">Default（纯 LLM）</option>
-                          <option value="deep_agent">Deep Agent（沙箱执行）</option>
-                        </select>
+                          <SelectTrigger className="text-sm">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                            <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                          </SelectContent>
+                        </Select>
                       </div>
 
                       {draft.runtime_mode === "deep_agent" && (
@@ -352,8 +365,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           <label className="text-xs font-medium text-zinc-500">
                             Agent Policy (JSON)
                           </label>
-                        <textarea
-                            className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                        <Textarea
+                            className="text-sm font-mono resize-none"
                             rows={6}
                             placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
                             value={draft.agent_policy_text ?? ""}
@@ -404,13 +417,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           )}
                           {selectedVersion.runtime_mode === "deep_agent" &&
                             selectedVersion.runtime_status !== "ready" && (
-                              <button
-                                className="text-xs px-3 py-1.5 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                              <Button
+                                size="sm"
+                                className="text-xs h-7"
                                 disabled={revalidating}
                                 onClick={handleRevalidate}
                               >
                                 {revalidating ? "验证中..." : "重新验证运行时"}
-                              </button>
+                              </Button>
                             )}
                         </div>
                       )}
@@ -427,8 +441,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       <CardTitle className="text-sm">规则模板</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <textarea
-                        className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                      <Textarea
+                        className="text-sm font-mono resize-none"
                         rows={12}
                         placeholder="规则模板 JSON (数组)..."
                         value={JSON.stringify(
@@ -457,8 +471,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <textarea
-                        className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                      <Textarea
+                        className="text-sm font-mono resize-none"
                         rows={8}
                         placeholder="风险映射规则 JSON (数组)..."
                         value={JSON.stringify(
@@ -541,8 +555,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   <CardTitle className="text-sm">禁忌说明</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <textarea
-                    className="w-full rounded-md border border-zinc-200 px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                  <Textarea
+                    className="resize-none text-sm"
                     rows={4}
                     placeholder="填写禁忌症相关说明..."
                     value={draft.contraindication_notes ?? ""}
