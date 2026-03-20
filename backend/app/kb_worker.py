@@ -95,6 +95,14 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 return {"doc_id": did, "status": "parse_failed"}
 
             chunks = _build_document_chunks(did, parsed)
+            if not chunks:
+                # Fallback placeholder so the doc has at least one chunk
+                chunks = [{
+                    "chunk_id": f"{did}::kb::fallback",
+                    "page_no": 1,
+                    "paragraph_id": "p1_1_1",
+                    "text": "[document-content-unavailable]",
+                }]
 
             # ── Phase 2: Local chunk replacement (savepoint protected) ──
             try:
@@ -115,6 +123,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             except Exception as exc:
                 execute(conn, "ROLLBACK TO SAVEPOINT kb_chunk_replace", ())
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
+                    index_status = CASE WHEN index_status = 'queued' THEN 'failed' ELSE index_status END,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     (f"chunk replacement failed: {str(exc)[:400]}", did))
@@ -305,7 +314,8 @@ def _build_external_payload(
     payload = []
     for idx, chunk in enumerate(chunks):
         text = str(chunk.get("text", ""))
-        chunk_id = chunk.get("chunk_id") or f"{doc_id}::kb::{idx}"
+        # Always use doc-scoped IDs to prevent cross-document overwrites
+        chunk_id = f"{doc_id}::kb::{idx}"
         if not text:
             continue
         payload.append({
