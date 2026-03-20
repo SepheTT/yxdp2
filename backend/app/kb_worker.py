@@ -166,7 +166,18 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                     row.get("folder_id"),
                 )
                 if external_payload:
-                    index_kb_chunks(external_payload)
+                    from app.retrieval.pg_fts import upsert_retrieval_chunks
+                    from app.retrieval.vector_qdrant import upsert_semantic_chunks
+                    from app.retrieval.pg_fts import ensure_pg_schema
+                    ensure_pg_schema()
+                    fts_count = upsert_retrieval_chunks(external_payload)
+                    vec_count = upsert_semantic_chunks(external_payload)
+                    # Verify writes actually persisted
+                    if fts_count == 0 and vec_count == 0:
+                        raise RuntimeError(
+                            f"Remote index write returned 0 for both PG FTS and Qdrant "
+                            f"({len(external_payload)} chunks expected)"
+                        )
             except Exception as exc:
                 # Index failure: parse succeeded, local chunks updated, but remote broken
                 execute(conn, """UPDATE kb_documents SET index_status = 'failed',
@@ -307,7 +318,16 @@ async def reindex_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any
                         "is_searchable": True,
                     })
                 if external_payload:
-                    index_kb_chunks(external_payload)
+                    from app.retrieval.pg_fts import upsert_retrieval_chunks, ensure_pg_schema
+                    from app.retrieval.vector_qdrant import upsert_semantic_chunks
+                    ensure_pg_schema()
+                    fts_count = upsert_retrieval_chunks(external_payload)
+                    vec_count = upsert_semantic_chunks(external_payload)
+                    if fts_count == 0 and vec_count == 0:
+                        raise RuntimeError(
+                            f"Remote index write returned 0 for both PG FTS and Qdrant "
+                            f"({len(external_payload)} chunks expected)"
+                        )
             except Exception as exc:
                 execute(conn, """UPDATE kb_documents SET index_status = 'failed',
                     is_searchable = FALSE, active_job_id = NULL,

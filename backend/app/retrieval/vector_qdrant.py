@@ -360,7 +360,9 @@ def delete_qdrant_by_doc(doc_id: str, *, source_scope: str = "kb") -> bool:
             ]
         }
     }
-    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/delete", payload)
+    # wait=true ensures delete completes before we return, preventing race with
+    # subsequent upsert that would otherwise be erased by the deferred delete.
+    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/delete?wait=true", payload)
     if code >= 300:
         logger.warning("Qdrant delete failed for doc_id=%s: status=%d, response=%s", doc_id, code, data)
         raise RuntimeError(f"Qdrant delete failed: status={code}")
