@@ -17,6 +17,7 @@ from app.api.v1.kb import router as kb_router
 from app.api.v1.reviews import router as reviews_router
 from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
+from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
 from app.core.database import close_pool, get_conn, init_db, init_pool
@@ -153,6 +154,7 @@ app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
+app.include_router(settings_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
