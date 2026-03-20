@@ -38,6 +38,14 @@ def parse_kb_document(path: Path, *, parse_strategy: str | None) -> ParseResult:
     if parse_strategy == "opendataloader":
         return parse_pdf_with_opendataloader(path)
     if parse_strategy == "vlm_ocr":
+        # Honor VLM_OCR_ENABLED — fall back to legacy if disabled after doc was stamped
+        if not get_settings().vlm_ocr_enabled:
+            import logging
+            logging.getLogger(__name__).warning(
+                "VLM OCR disabled but doc has parse_strategy=vlm_ocr, falling back to legacy: %s", path.name)
+            result = parse_document(path)
+            result.parse_sources = ["legacy_vlm_disabled"]
+            return result
         return parse_pdf_with_vlm(path)
 
     # legacy / None / unknown → existing parser

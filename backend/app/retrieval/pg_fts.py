@@ -46,6 +46,11 @@ def _table_name() -> str:
     return f"{_schema_name()}.retrieval_chunks"
 
 
+def get_retrieval_chunks_table() -> str:
+    """Return the schema-qualified retrieval_chunks table name."""
+    return _table_name()
+
+
 def ensure_pg_schema() -> bool:
     if not pg_available():
         return False

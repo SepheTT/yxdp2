@@ -565,6 +565,7 @@ def _do_repair(conn, *, force: bool = False) -> int:
                     logger.debug("Repair: skipping doc %s — ARQ job %s still alive", did, job_id)
                     continue
 
+            # Reset to failed first, then try to re-enqueue immediately
             new_parse = "failed" if row["parse_status"] in ("pending", "running") else row["parse_status"]
             new_index = "failed" if row["index_status"] in ("queued", "running") else row["index_status"]
             execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,
@@ -574,9 +575,35 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 status_updated_at = NOW() WHERE doc_id = %s""",
                 (new_parse, new_index, new_parse, did))
             conn.commit()
-            repaired += 1
             logger.info("Repair: reset stale doc %s from %s/%s to %s/%s",
                 did, row["parse_status"], row["index_status"], new_parse, new_index)
+
+            # Try to re-enqueue so work resumes in this repair pass
+            try:
+                re_job_id = _generate_job_id(did, "repair-stale")
+                if new_parse == "failed":
+                    # Was stuck in parse phase → re-enqueue full parse+index
+                    execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
+                        active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                        (re_job_id, did))
+                    conn.commit()
+                    _sync_enqueue("index_kb_document", did, _job_id=re_job_id, _queue_name="arq:kb_ingest")
+                elif new_index == "failed":
+                    # Was stuck in index phase → re-enqueue index-only
+                    execute(conn, """UPDATE kb_documents SET index_status = 'queued',
+                        active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                        (re_job_id, did))
+                    conn.commit()
+                    _sync_enqueue("reindex_kb_document", did, _job_id=re_job_id, _queue_name="arq:kb_ingest")
+            except Exception as re_exc:
+                # Enqueue failed — doc stays in failed state, user can manually retry
+                execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,
+                    active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (new_parse, new_index, did))
+                conn.commit()
+                logger.warning("Repair: re-enqueue failed for stale doc %s: %s", did, re_exc)
+
+            repaired += 1
 
     if repaired:
         logger.info("KB startup repair: processed %d documents", repaired)
@@ -597,6 +624,10 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
     """
     max_enqueue = 200
 
+    # Use schema-aware table name for retrieval_chunks
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+    rc_table = get_retrieval_chunks_table()
+
     if force:
         # Force mode: select all success docs with local chunks
         rows = fetch_all(conn, """
@@ -611,12 +642,12 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
     else:
         # Normal mode: only select docs where remote retrieval_chunks are
         # missing or fewer than local — avoids re-queuing healthy documents.
-        rows = fetch_all(conn, """
+        rows = fetch_all(conn, f"""
             SELECT d.doc_id FROM kb_documents d
             JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
                 ON kc.doc_id = d.doc_id
             LEFT JOIN (
-                SELECT doc_id, COUNT(1) AS remote_cnt FROM retrieval_chunks
+                SELECT doc_id, COUNT(1) AS remote_cnt FROM {rc_table}
                 WHERE source_scope = 'kb' GROUP BY doc_id
             ) rc ON rc.doc_id = d.doc_id
             WHERE d.parse_status = 'success'
