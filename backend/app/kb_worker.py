@@ -105,6 +105,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                     owner_user_id=row.get("owner_user_id"),
                     file_id=row.get("source_file_id"),
                     folder_id=row.get("folder_id"),
+                    skip_remote_index=True,  # Phase 3-4 handles remote write separately
                 )
                 execute(conn, "RELEASE SAVEPOINT kb_chunk_replace", ())
             except Exception as exc:
@@ -336,6 +337,4 @@ class KBWorkerSettings:
     retry_jobs = False
     health_check_interval = 30
 
-    @staticmethod
-    def redis_settings() -> RedisSettings:
-        return RedisSettings.from_dsn(get_settings().redis_url)
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

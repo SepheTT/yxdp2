@@ -408,13 +408,14 @@ def reprocess_file(
 
         try:
             _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-        except Exception:
+        except Exception as exc:
             # Restore old state
             execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
                 active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
                 (old_parse, old_error, doc_id))
             conn.commit()
-            raise
+            from app.services.kb_service import IngestEnqueueError
+            raise IngestEnqueueError(doc_id, str(exc)) from exc
 
         return {
             "file_id": file_id,

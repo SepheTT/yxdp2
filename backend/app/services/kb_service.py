@@ -95,6 +95,7 @@ def _replace_kb_chunk_rows(
     owner_user_id: Optional[str] = None,
     file_id: Optional[str] = None,
     folder_id: Optional[str] = None,
+    skip_remote_index: bool = False,
 ) -> None:
     execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
 
@@ -141,7 +142,7 @@ def _replace_kb_chunk_rows(
             }
         )
 
-    if external_payload:
+    if external_payload and not skip_remote_index:
         index_kb_chunks(external_payload)
 
 
@@ -506,10 +507,21 @@ def rebuild_remote_index(conn) -> dict:
     Skips active ingest docs. Max 200 per call.
     """
     max_enqueue = 200
+
+    # Only select docs where local chunks exist but remote retrieval_chunks
+    # are missing or fewer — avoids re-queuing already-healthy documents.
     rows = fetch_all(conn, """
         SELECT d.doc_id FROM kb_documents d
-        JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
-        WHERE d.parse_status = 'success' AND d.active_job_id IS NULL AND kc.cnt > 0
+        JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
+            ON kc.doc_id = d.doc_id
+        LEFT JOIN (
+            SELECT doc_id, COUNT(1) AS remote_cnt FROM retrieval_chunks
+            WHERE source_scope = 'kb' GROUP BY doc_id
+        ) rc ON rc.doc_id = d.doc_id
+        WHERE d.parse_status = 'success'
+          AND d.active_job_id IS NULL
+          AND kc.local_cnt > 0
+          AND (rc.remote_cnt IS NULL OR rc.remote_cnt < kc.local_cnt)
         ORDER BY d.created_at ASC LIMIT %s
     """, (max_enqueue + 100,))  # over-scan for skips
 

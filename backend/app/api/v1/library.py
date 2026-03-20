@@ -331,7 +331,8 @@ def upload_library_files(
     from fastapi.responses import JSONResponse
     from app.schemas.common import fail as fail_response
 
-    if enqueue_failed and not any(r.get("doc_id") for r in result.uploaded if r.get("original_name") not in [f["file_name"] for f in enqueue_failed]):
+    successfully_enqueued = len(result.uploaded) - len(enqueue_failed)
+    if enqueue_failed and successfully_enqueued <= 0:
         # All enqueue failed
         return JSONResponse(status_code=503, content=fail_response("任务队列不可用", code="queue_unavailable",
             data={"summary": summary, "files": response_files, "failed": enqueue_failed}))
