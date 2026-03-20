@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.llm.chat_stream import stream_chat_completion
-from app.llm.chat_tools import CHAT_TOOLS, TOOL_EXECUTORS
+from app.llm.chat_tools import CHAT_TOOLS as _ALL_CHAT_TOOLS, TOOL_EXECUTORS
 
 # Module-level bounded thread pool for chat tool execution.
 # Limits cross-request concurrency so timed-out threads don't exhaust the default pool.
@@ -63,7 +63,8 @@ _SYSTEM_PROMPT = (
     "你拥有以下工具能力：\n"
     "1. 使用 search_knowledge_base 工具搜索知识库中的文档（指南、说明书等）\n"
     "2. 使用 list_review_skills 工具列出可用的技能\n"
-    "3. 使用 run_skill 工具执行用户已安装的技能（仅限 runnable=true 的技能）\n\n"
+    "3. 使用 run_skill 工具执行用户已安装的技能（仅限 runnable=true 的技能）\n"
+    "4. 使用 create_scheduled_task 工具创建定时任务，让技能按计划自动执行\n\n"
     "重要行为准则：\n"
     "- 当用户明确提到技能名称时（如\"用小灵通19查询...\"、\"用翻译助手翻译...\"），"
     "直接调用 run_skill(skill_name=\"小灵通19\", input_text=\"...\")，"
@@ -103,7 +104,7 @@ _GRACE_CALL_PATTERN_RE = re.compile(
     r"(?:一下)?"
 )
 _GRACE_TOOL_NOUN_RE = re.compile(
-    r"search_knowledge_base|run_skill|list_review_skills|知识库|技能列表|技能",
+    r"search_knowledge_base|run_skill|list_review_skills|create_scheduled_task|知识库|技能列表|技能|定时|计划任务",
     re.IGNORECASE,
 )
 
@@ -629,6 +630,12 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
     if all_file_ids:
         tool_context["attachment_file_ids"] = all_file_ids
 
+    # Filter tools based on feature flags
+    _active_chat_tools = [
+        t for t in _ALL_CHAT_TOOLS
+        if t["function"]["name"] != "create_scheduled_task" or settings.feature_scheduler
+    ]
+
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal llm_messages
         orch_v2 = settings.chat_orchestration_v2
@@ -650,7 +657,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 async for event in stream_chat_completion(
                     llm_messages,
                     model=session.get("model_name"),
-                    tools=CHAT_TOOLS,
+                    tools=_active_chat_tools,
                     max_tokens=8000,
                 ):
                     if event.type == "text":

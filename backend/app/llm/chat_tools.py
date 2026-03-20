@@ -23,6 +23,7 @@ TOOL_ROLE_GATE: Dict[str, str] = {
     "search_knowledge_base": "viewer",
     "list_review_skills": "viewer",
     "run_skill": "member",
+    "create_scheduled_task": "member",
 }
 
 CHAT_ROLE_HIERARCHY: Dict[str, int] = {"viewer": 0, "member": 1, "admin": 2}
@@ -109,6 +110,49 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
                     },
                 },
                 "required": ["input_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_scheduled_task",
+            "description": (
+                "创建定时任务，让指定技能按 cron 表达式或固定间隔自动执行。"
+                "用户说'每天早上8点执行xxx'或'每隔1小时运行yyy'时使用此工具。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_name": {
+                        "type": "string",
+                        "description": "任务名称，如'每日用药审查'",
+                    },
+                    "skill_name": {
+                        "type": "string",
+                        "description": "要定时执行的技能名称（模糊匹配）",
+                    },
+                    "input_text": {
+                        "type": "string",
+                        "description": "每次执行时传给技能的输入内容",
+                        "default": "",
+                    },
+                    "trigger_type": {
+                        "type": "string",
+                        "enum": ["cron", "interval"],
+                        "description": "调度类型：cron（定时表达式）或 interval（固定间隔）",
+                        "default": "cron",
+                    },
+                    "cron_expression": {
+                        "type": "string",
+                        "description": "cron 表达式（trigger_type=cron 时必填），如 '0 8 * * *' 表示每天8:00",
+                    },
+                    "interval_seconds": {
+                        "type": "integer",
+                        "description": "执行间隔秒数（trigger_type=interval 时必填），最小300秒",
+                    },
+                },
+                "required": ["task_name", "skill_name"],
             },
         },
     },
@@ -436,10 +480,88 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     return json.dumps(response, ensure_ascii=False)
 
 
+def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
+    """Create a scheduled task that runs a skill on a cron/interval schedule."""
+    task_name = args.get("task_name", "").strip()
+    skill_name = args.get("skill_name", "").strip()
+    input_text = args.get("input_text", "").strip()
+    trigger_type = args.get("trigger_type", "cron").strip()
+    cron_expression = args.get("cron_expression", "").strip() or None
+    interval_seconds = args.get("interval_seconds")
+    user_id = (context or {}).get("user_id", "system")
+
+    if not task_name:
+        return json.dumps({"error": "task_name 不能为空"}, ensure_ascii=False)
+    if not skill_name:
+        return json.dumps({"error": "skill_name 不能为空，请指定要定时执行的技能名称"}, ensure_ascii=False)
+
+    from app.core.database import fetch_one, get_conn
+
+    try:
+        with get_conn() as conn:
+            # Find skill by name (fuzzy match, same logic as run_skill)
+            escaped = _escape_like(skill_name)
+            skill_row = fetch_one(conn, """
+                SELECT s.skill_id, s.skill_name FROM skills s
+                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                WHERE s.execution_profile = 'general_flexible'
+                  AND s.status = 'published'
+                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND s.skill_name ILIKE %s ESCAPE '\\\\'
+                ORDER BY
+                  CASE WHEN s.skill_name ILIKE %s ESCAPE '\\\\' THEN 0
+                       WHEN s.skill_name ILIKE %s ESCAPE '\\\\' THEN 1
+                       ELSE 2 END,
+                  s.updated_at DESC
+                LIMIT 1
+            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+
+            if not skill_row:
+                return json.dumps(
+                    {"error": f"未找到匹配的技能: {skill_name}"},
+                    ensure_ascii=False,
+                )
+
+            # Create scheduled task
+            from app.services.scheduled_task_service import create_scheduled_task
+
+            task = create_scheduled_task(
+                conn,
+                user_id,
+                task_name=task_name,
+                skill_id=skill_row["skill_id"],
+                trigger_type=trigger_type,
+                cron_expression=cron_expression,
+                interval_seconds=int(interval_seconds) if interval_seconds else None,
+                input_text=input_text,
+            )
+
+        return json.dumps({
+            "success": True,
+            "task_id": task.get("task_id"),
+            "task_name": task_name,
+            "skill_name": skill_row["skill_name"],
+            "trigger_type": trigger_type,
+            "cron_expression": cron_expression,
+            "interval_seconds": interval_seconds,
+            "message": f"定时任务 [{task_name}] 已创建，将使用技能 [{skill_row['skill_name']}] 按计划执行",
+        }, ensure_ascii=False)
+
+    except ValueError as exc:
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
+    except Exception as exc:
+        logger.exception("create_scheduled_task failed")
+        return json.dumps(
+            {"error": f"创建定时任务失败: {str(exc)[:200]}"},
+            ensure_ascii=False,
+        )
+
+
 # ─── Registry ──────────────────────────────────────────────────────
 
 TOOL_EXECUTORS: Dict[str, Callable[..., str]] = {
     "search_knowledge_base": execute_search_kb,
     "list_review_skills": execute_list_skills,
     "run_skill": execute_run_skill,
+    "create_scheduled_task": execute_create_scheduled_task,
 }
