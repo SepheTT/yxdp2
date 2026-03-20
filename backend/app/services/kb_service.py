@@ -509,14 +509,16 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 conn.commit()
                 logger.warning("Repair reindex enqueue failed for doc %s: %s", did, exc)
 
-    # c. Stale pending/queued/running docs with no active job → reset to failed
-    #    These are docs where commit-then-enqueue succeeded but the job was never
-    #    created (crash) or already completed but status wasn't updated.
+    # c. Stale pending/queued/running docs → reset to failed
+    #    Covers two cases:
+    #    - active_job_id IS NULL: commit happened but enqueue never ran (crash)
+    #    - active_job_id IS NOT NULL: job_id was written but enqueue failed or
+    #      job was never picked up; since we can't cheaply query Redis here,
+    #      we reset all stuck docs and let the user reparse if needed.
     if repaired < max_repair:
         stale_rows = fetch_all(conn, """
             SELECT doc_id, parse_status, index_status FROM kb_documents
-            WHERE active_job_id IS NULL
-              AND (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
+            WHERE (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
             ORDER BY created_at ASC LIMIT %s
         """, (max_repair - repaired,))
         for row in stale_rows:
@@ -526,6 +528,7 @@ def _do_repair(conn, *, force: bool = False) -> int:
             new_parse = "failed" if row["parse_status"] in ("pending", "running") else row["parse_status"]
             new_index = "failed" if row["index_status"] in ("queued", "running") else row["index_status"]
             execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,
+                active_job_id = NULL,
                 last_parse_error_text = CASE WHEN %s = 'failed' AND parse_status != 'failed'
                     THEN '启动修复：任务异常中断' ELSE last_parse_error_text END,
                 status_updated_at = NOW() WHERE doc_id = %s""",

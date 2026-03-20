@@ -2,6 +2,9 @@
 
 Routes KB document parsing to the appropriate engine based on parse_strategy.
 Non-PDF documents and legacy strategy always fall through to parse_document().
+
+Respects KB_PDF_ENGINE_ROUTER_ENABLED: when False, all PDFs use legacy parser
+regardless of parse_strategy, providing a rollback switch during incidents.
 """
 from __future__ import annotations
 
@@ -16,11 +19,17 @@ def parse_kb_document(path: Path, *, parse_strategy: str | None) -> ParseResult:
     """Route KB document parsing based on parse_strategy.
 
     - Non-PDF files: always use parse_document() regardless of strategy
+    - KB_PDF_ENGINE_ROUTER_ENABLED=false: force legacy for all PDFs
     - PDF + opendataloader: use OpenDataLoader (in-process library)
     - PDF + vlm_ocr: use VLM Vision API (remote)
     - PDF + legacy/None: use existing parse_document()
     """
     if path.suffix.lower() != ".pdf":
+        return parse_document(path)
+
+    # Rollback switch: force all PDFs to legacy parser
+    from app.core.config import get_settings
+    if not get_settings().kb_pdf_engine_router_enabled:
         return parse_document(path)
 
     if parse_strategy == "opendataloader":

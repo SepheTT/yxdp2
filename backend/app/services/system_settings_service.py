@@ -60,14 +60,8 @@ def set_kb_default_pdf_parse_strategy(
     if strategy == "vlm_ocr" and not get_settings().vlm_ocr_enabled:
         raise ValueError("VLM OCR is not enabled. Set VLM_OCR_ENABLED=true first.")
 
-    if strategy == "opendataloader":
-        try:
-            import opendataloader_pdf  # type: ignore[import-untyped]  # noqa: F401
-        except ImportError:
-            raise ValueError(
-                "opendataloader-pdf is not installed. "
-                "Install it (pip install opendataloader-pdf) and ensure Java 11+ is available before switching."
-            )
+    # No import check for opendataloader — parsing runs in kb-worker (Dockerfile.worker),
+    # not in the API container (Dockerfile). The API just stores the setting.
 
     now = utc_now_iso()
     execute(
@@ -96,13 +90,8 @@ def get_pdf_engine_info(conn) -> dict:
     s = get_settings()
     current = get_kb_default_pdf_parse_strategy(conn)
 
-    available = ["legacy"]
-    # Check if ODL runtime is actually importable
-    try:
-        import opendataloader_pdf  # type: ignore[import-untyped]  # noqa: F401
-        available.append("opendataloader")
-    except ImportError:
-        pass
+    # All engines are always listed — parsing runs in kb-worker, not the API container
+    available = ["legacy", "opendataloader"]
     if s.vlm_ocr_enabled:
         available.append("vlm_ocr")
 
