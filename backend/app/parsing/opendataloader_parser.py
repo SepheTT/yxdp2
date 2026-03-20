@@ -66,19 +66,15 @@ def parse_pdf_with_opendataloader(path: Path) -> ParseResult:
     try:
         tmpdir = Path(tempfile.mkdtemp(prefix="odl_parse_"))
 
-        # Build convert kwargs — ODL v2 uses 'hybrid' for OCR enhancement
+        # Build convert kwargs.
+        # ODL v2 has built-in OCR — no need for 'hybrid' mode (which is a separate
+        # backend selector, not an OCR toggle). OCR happens automatically for
+        # scanned pages when the text layer is missing or sparse.
         convert_kwargs: dict = {
             "input_path": str(path),
             "output_dir": str(tmpdir),
             "format": "markdown,json",
         }
-        # If ODL_FORCE_OCR is set, enable hybrid mode for better scanned-PDF support.
-        # ODL's hybrid mode uses an external VLM for pages that lack extractable text.
-        if s.odl_force_ocr:
-            convert_kwargs["hybrid"] = s.vlm_ocr_model or "glm-4v-flash"
-            if s.vlm_ocr_api_base:
-                convert_kwargs["hybrid_url"] = s.vlm_ocr_api_base
-            convert_kwargs["hybrid_fallback"] = True  # fall back to non-hybrid on failure
 
         logger.info("ODL converting %s → %s", path.name, tmpdir)
         convert(**convert_kwargs)

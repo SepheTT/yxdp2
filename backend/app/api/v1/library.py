@@ -308,6 +308,7 @@ def upload_library_files(
     # Create placeholder kb_documents and enqueue async ingest
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
+    enqueue_failed_file_ids: set[str] = set()
     for rec in result.uploaded:
         doc_meta = create_pending_kb_document(conn, file_record=rec, doc_type=effective_doc_type)
         try:
@@ -315,13 +316,19 @@ def upload_library_files(
                 conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
             )
         except IngestEnqueueError:
-            # Use existing UploadFailedItem schema so frontend renders correctly
             enqueue_failed.append({
                 "original_name": rec.get("original_name", ""),
                 "reason": "queue_unavailable",
             })
+            enqueue_failed_file_ids.add(rec.get("file_id", ""))
 
-    response_files = build_upload_response(conn, result.uploaded)
+    all_response_files = build_upload_response(conn, result.uploaded)
+    # Exclude enqueue-failed files from the success list so frontend doesn't
+    # show the same file in both success and failure sections
+    if enqueue_failed_file_ids:
+        response_files = [f for f in all_response_files if f.get("file_id") not in enqueue_failed_file_ids]
+    else:
+        response_files = all_response_files
 
     summary = {
         "received": len(files),
