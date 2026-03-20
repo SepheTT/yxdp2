@@ -85,25 +85,15 @@ async def _stop_mcp_lifespan_if_needed() -> None:
 
 
 def _sync_kb_background() -> None:
-    """Background thread: rebuild remote KB index if it has drifted.
+    """No-op: automatic remote index rebuild removed.
 
-    Uses rebuild_remote_index() which enqueues reindex jobs for docs whose
-    local chunks exist but may be missing from PG FTS / Qdrant.
+    Remote index recovery is now admin-only via POST /api/v1/kb/rebuild-remote-index.
+    Automatic startup rebuild was silently re-queuing index_status='failed' docs,
+    making failure states non-sticky and harder to diagnose.
+
+    Startup repair (ensure_kb_chunk_index) still runs and handles stale/stuck docs.
     """
-    try:
-        from app.services.kb_service import rebuild_remote_index
-        total_enqueued = 0
-        while True:
-            with get_conn() as conn:
-                result = rebuild_remote_index(conn)
-                conn.commit()
-            total_enqueued += result.get("enqueued", 0)
-            if not result.get("has_more", False):
-                break
-        if total_enqueued:
-            logger.info("Background KB sync: enqueued %d docs for remote index rebuild", total_enqueued)
-    except Exception:
-        logger.exception("Background KB sync failed")
+    pass
 
 
 @app.on_event("startup")

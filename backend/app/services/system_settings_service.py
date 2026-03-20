@@ -16,24 +16,34 @@ _VALID_PDF_STRATEGIES = {"legacy", "opendataloader", "vlm_ocr"}
 
 
 def get_kb_default_pdf_parse_strategy(conn) -> str:
-    """Return the current default PDF parse strategy.
+    """Return the current *effective* default PDF parse strategy.
 
     Reads from system_settings table; falls back to env var if not set.
+    Then validates the engine is actually usable given current feature flags.
+    Returns 'legacy' if the configured engine is disabled.
     """
     row = fetch_one(
         conn,
         "SELECT setting_value_json FROM system_settings WHERE setting_key = %s",
         ("kb_default_pdf_parse_strategy",),
     )
+    raw = None
     if row and row.get("setting_value_json"):
         try:
-            value = json.loads(row["setting_value_json"])
-            if value in _VALID_PDF_STRATEGIES:
-                return value
+            raw = json.loads(row["setting_value_json"])
         except (json.JSONDecodeError, TypeError):
             pass
 
-    return get_settings().pdf_parse_engine_default
+    strategy = raw if raw in _VALID_PDF_STRATEGIES else get_settings().pdf_parse_engine_default
+
+    # Validate the engine is actually usable
+    s = get_settings()
+    if strategy == "vlm_ocr" and not s.vlm_ocr_enabled:
+        return "legacy"
+    if strategy in ("opendataloader", "vlm_ocr") and not s.kb_pdf_engine_router_enabled:
+        return "legacy"
+
+    return strategy
 
 
 def set_kb_default_pdf_parse_strategy(
