@@ -70,9 +70,8 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
 
             try:
                 parsed = parse_kb_document(Path(stored_path), parse_strategy=parse_strategy)
-                chunks = _build_document_chunks(did, parsed)
             except Exception as exc:
-                # Parse failure: index_status unchanged, old data stays searchable
+                # Parse raised: index_status unchanged, old data stays searchable
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
@@ -80,6 +79,18 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 conn.commit()
                 logger.error("KB parse failed for doc_id=%s: %s", did, exc)
                 return {"doc_id": did, "status": "parse_failed"}
+
+            # Check for non-raising failure (e.g. ODL no Java, VLM all pages failed)
+            if parsed.parse_status == "failed":
+                execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
+                    active_job_id = NULL, last_parse_error_text = %s,
+                    status_updated_at = NOW() WHERE doc_id = %s""",
+                    ("解析引擎返回失败（无可用文本）", did))
+                conn.commit()
+                logger.warning("KB parse returned failed for doc_id=%s (strategy=%s)", did, parse_strategy)
+                return {"doc_id": did, "status": "parse_failed"}
+
+            chunks = _build_document_chunks(did, parsed)
 
             # ── Phase 2: Local chunk replacement (savepoint protected) ──
             try:

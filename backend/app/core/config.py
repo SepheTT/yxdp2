@@ -113,7 +113,7 @@ class Settings:
     nsjail_rootfs: str
     # KB PDF engine upgrade
     kb_pdf_engine_router_enabled: bool
-    pdf_parse_engine_default: str  # "opendataloader" | "vlm_ocr"
+    pdf_parse_engine_default: str  # "legacy" | "opendataloader" | "vlm_ocr"
     odl_force_ocr: bool
     odl_ocr_lang: str
     vlm_ocr_enabled: bool
@@ -350,7 +350,7 @@ def get_settings() -> Settings:
         nsjail_rootfs=os.getenv("NSJAIL_ROOTFS", "/opt/skill-runtime").strip(),
         # KB PDF engine upgrade
         kb_pdf_engine_router_enabled=os.getenv("KB_PDF_ENGINE_ROUTER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
-        pdf_parse_engine_default=os.getenv("PDF_PARSE_ENGINE_DEFAULT", "opendataloader").strip(),
+        pdf_parse_engine_default=os.getenv("PDF_PARSE_ENGINE_DEFAULT", "legacy").strip(),
         odl_force_ocr=os.getenv("ODL_FORCE_OCR", "true").lower() in {"1", "true", "yes", "on"},
         odl_ocr_lang=os.getenv("ODL_OCR_LANG", "zh,en").strip(),
         vlm_ocr_enabled=os.getenv("VLM_OCR_ENABLED", "false").lower() in {"1", "true", "yes", "on"},

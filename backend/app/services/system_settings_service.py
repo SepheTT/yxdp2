@@ -12,7 +12,7 @@ from app.core.database import execute, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-_VALID_PDF_STRATEGIES = {"opendataloader", "vlm_ocr"}
+_VALID_PDF_STRATEGIES = {"legacy", "opendataloader", "vlm_ocr"}
 
 
 def get_kb_default_pdf_parse_strategy(conn) -> str:

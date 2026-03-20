@@ -224,7 +224,8 @@ export default function KbPage(): JSX.Element {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="opendataloader">OpenDataLoader（本地）</SelectItem>
+                      <SelectItem value="legacy">Legacy（默认）</SelectItem>
+                      <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java）</SelectItem>
                       <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
                         GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled && " — 未配置"}
                       </SelectItem>

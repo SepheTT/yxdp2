@@ -37,15 +37,11 @@ def _sync_enqueue(func_name: str, *args, _job_id: str, _queue_name: str) -> None
     import asyncio
     from arq import create_pool
     from arq.connections import RedisSettings
-    from urllib.parse import urlparse
     from app.core.config import get_settings
 
     settings = get_settings()
-    parsed_url = urlparse(settings.redis_url)
-    redis_settings = RedisSettings(
-        host=parsed_url.hostname or "127.0.0.1",
-        port=parsed_url.port or 6379,
-    )
+    # Use from_dsn to preserve password, TLS, and database number from REDIS_URL
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
 
     async def _do():
         pool = await create_pool(redis_settings)

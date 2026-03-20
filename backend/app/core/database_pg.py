@@ -1286,10 +1286,12 @@ def init_pg_tables() -> None:
         # Normalize compound parse_status values
         _migrate_kb_parse_status(conn)
 
-        # system_settings: seed default PDF parse engine
+        # system_settings: seed default PDF parse engine.
+        # Default to 'legacy' so existing installations keep working without ODL/Java.
+        # Admins switch to 'opendataloader' after installing the runtime.
         conn.execute(text("""
             INSERT INTO system_settings (setting_key, setting_value_json, updated_at)
-            VALUES ('kb_default_pdf_parse_strategy', '"opendataloader"', NOW()::text)
+            VALUES ('kb_default_pdf_parse_strategy', '"legacy"', NOW()::text)
             ON CONFLICT (setting_key) DO NOTHING
         """))
 
