@@ -129,6 +129,9 @@ kb_documents = Table(
     Column("parse_sources_json", Text),
     Column("graph_status", String, server_default="pending"),
     Column("graph_built_at", String),
+    Column("graph_domain", String),
+    Column("graph_domain_stale", Boolean, server_default="false"),
+    Column("graph_entity_count", Integer, server_default="0"),
     Column("is_searchable", Boolean, server_default="false"),
     # KB PDF engine upgrade
     Column("parse_strategy", String),
@@ -1145,6 +1148,9 @@ def init_pg_tables() -> None:
             "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS parse_sources_json TEXT",
             "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_status VARCHAR DEFAULT 'pending'",
             "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_built_at VARCHAR",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_domain VARCHAR",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_domain_stale BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS graph_entity_count INTEGER DEFAULT 0",
             "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN DEFAULT FALSE",
         ]:
             conn.execute(text(col_sql))

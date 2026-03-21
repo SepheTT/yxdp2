@@ -35,6 +35,18 @@ def _make_app(*, user: Optional[CurrentUser] = None) -> FastAPI:
 
 
 class TestNanobotAdminAPI(unittest.TestCase):
+    def setUp(self):
+        from app.core.config import get_settings
+
+        self._auth_debug_patch = patch.dict(os.environ, {"AUTH_DEBUG_MODE": "false"}, clear=False)
+        self._auth_debug_patch.start()
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        from app.core.config import get_settings
+
+        self._auth_debug_patch.stop()
+        get_settings.cache_clear()
 
     def test_no_auth_returns_401(self):
         """No auth → get_current_user raises 401."""

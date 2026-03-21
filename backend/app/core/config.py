@@ -108,6 +108,10 @@ class Settings:
     feature_scheduler: bool
     scheduler_max_tasks_per_user: int
     scheduler_min_interval_seconds: int
+    # LinearRAG General
+    feature_linearrag_general_enabled: bool
+    linearrag_general_mode: str  # off | shadow | live
+    linearrag_general_skill_allowlist: str
     # Deep Agents sandbox
     sandbox_backend: str  # "docker" | "nsjail"
     sandbox_nsjail_strict: bool  # True = no fallback to Docker (for gray/prod)
@@ -347,6 +351,9 @@ def get_settings() -> Settings:
         feature_scheduler=os.getenv("FEATURE_SCHEDULER", "false").lower() in {"1", "true", "yes", "on"},
         scheduler_max_tasks_per_user=int(os.getenv("SCHEDULER_MAX_TASKS_PER_USER", "10")),
         scheduler_min_interval_seconds=int(os.getenv("SCHEDULER_MIN_INTERVAL_SECONDS", "300")),
+        feature_linearrag_general_enabled=os.getenv("FEATURE_LINEARRAG_GENERAL", "false").lower() in {"1", "true", "yes", "on"},
+        linearrag_general_mode=os.getenv("LINEARRAG_GENERAL_MODE", "off"),
+        linearrag_general_skill_allowlist=os.getenv("LINEARRAG_GENERAL_SKILL_ALLOWLIST", ""),
         sandbox_backend=os.getenv("SANDBOX_BACKEND", "docker").strip().lower(),
         sandbox_nsjail_strict=os.getenv("SANDBOX_NSJAIL_STRICT", "false").lower() in {"1", "true", "yes", "on"},
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
@@ -392,7 +399,24 @@ def get_settings() -> Settings:
             f"Must be 'docker' or 'nsjail'."
         )
 
+    _validate_linearrag_general(s)
+
     return s
+
+
+def _validate_linearrag_general(s: "Settings") -> None:
+    """Validate LinearRAG General config consistency."""
+    if not s.feature_linearrag_general_enabled:
+        return
+    if s.linearrag_general_mode not in ("off", "shadow", "live"):
+        raise RuntimeError(
+            f"LINEARRAG_GENERAL_MODE must be off|shadow|live, "
+            f"got '{s.linearrag_general_mode}'"
+        )
+    if not s.feature_linearrag:
+        raise RuntimeError(
+            "FEATURE_LINEARRAG_GENERAL requires FEATURE_LINEARRAG=true"
+        )
 
 
 def normalize_stored_path(raw_path: str) -> str:

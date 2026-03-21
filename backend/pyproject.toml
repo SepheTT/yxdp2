@@ -36,10 +36,12 @@ dependencies = [
   "PyJWT>=2.8.0",
   "bcrypt>=4.0.0",
   "APScheduler>=3.10.0,<4",
+  "jieba>=0.42.1",
 ]
 
 [project.optional-dependencies]
 linearrag = ["spacy>=3.7"]
+nlp = ["spacy>=3.7"]
 
 [tool.uvicorn]
 factory = false

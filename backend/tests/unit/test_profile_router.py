@@ -162,7 +162,7 @@ class TestProfileRouterIntegration(unittest.TestCase):
         with get_conn() as conn:
             with self.assertRaises(ValueError) as ctx:
                 _apply_engine_routing(conn, [general_skill_id], ["ppi_medication_review"])
-        self.assertIn("General skills", str(ctx.exception))
+        self.assertIn("/general-tasks", str(ctx.exception))
 
     # -- T-R7 --
     def test_mixed_effective_profiles_raises(self) -> None:

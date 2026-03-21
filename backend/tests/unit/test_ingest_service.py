@@ -205,7 +205,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
             return None
 
         with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
-            with patch("app.services.kb_service.execute") as mock_exec:
+            with patch("app.services.trigraph_orchestrator.maybe_build_trigraph") as mock_build:
                 with patch("app.services.kb_service._build_document_chunks", return_value=[
                     {"text": "chunk1", "page_no": 1, "paragraph_id": "p1"},
                     {"text": "chunk2", "page_no": 1, "paragraph_id": "p2"},
@@ -214,10 +214,13 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
                 ]):
                     _index_document_chunks(conn, doc_id="d1", stored_path="/tmp/test.pdf")
 
-                # Verify trigraph build was NOT called (no SAVEPOINT)
-                execute_calls = [str(c) for c in mock_exec.call_args_list]
-                savepoint_calls = [c for c in execute_calls if "trigraph_build" in c]
-                self.assertEqual(len(savepoint_calls), 0, "Trigraph should not be built for unknown doc_type")
+                mock_build.assert_called_once_with(
+                    conn,
+                    doc_id="d1",
+                    doc_type="unknown",
+                    chunk_count=4,
+                    is_skill_bound=False,
+                )
 
     @patch("app.core.config.get_settings")
     @patch("app.services.kb_service.index_kb_chunks", return_value=5)
@@ -257,17 +260,20 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
             return None
 
         with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
-            with patch("app.services.kb_service.execute") as mock_exec:
+            with patch("app.services.trigraph_orchestrator.maybe_build_trigraph") as mock_build:
                 with patch("app.services.kb_service._build_document_chunks", return_value=[
                     {"text": f"chunk{i}", "page_no": 1, "paragraph_id": f"p{i}"}
                     for i in range(5)
                 ]):
-                    with patch("app.retrieval.linearrag.trigraph_builder.build_trigraph_for_document"):
-                        _index_document_chunks(conn, doc_id="d1", stored_path="/tmp/test.pdf")
+                    _index_document_chunks(conn, doc_id="d1", stored_path="/tmp/test.pdf")
 
-                execute_calls = [str(c) for c in mock_exec.call_args_list]
-                savepoint_calls = [c for c in execute_calls if "SAVEPOINT trigraph_build" in c]
-                self.assertTrue(len(savepoint_calls) > 0, "Trigraph should be built for guideline doc_type")
+                mock_build.assert_called_once_with(
+                    conn,
+                    doc_id="d1",
+                    doc_type="guideline",
+                    chunk_count=5,
+                    is_skill_bound=False,
+                )
 
 
 class TestExtractInlineContext(unittest.TestCase):
@@ -404,7 +410,7 @@ class TestUploadFastPathFlow(unittest.TestCase):
 
 
 class TestGraphStatusWriteback(unittest.TestCase):
-    """Test that graph_status and graph_built_at are written back after ingest."""
+    """Test that ingest delegates graph status handling to the orchestrator."""
 
     @patch("app.core.config.get_settings")
     @patch("app.services.kb_service.index_kb_chunks", return_value=5)
@@ -434,22 +440,19 @@ class TestGraphStatusWriteback(unittest.TestCase):
             return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
 
         with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
-            with patch("app.services.kb_service.execute") as mock_exec:
+            with patch("app.services.trigraph_orchestrator.maybe_build_trigraph") as mock_build:
                 with patch("app.services.kb_service._build_document_chunks", return_value=[
                     {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(5)
                 ]):
                     _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
 
-                # Find the final UPDATE call
-                final_update = None
-                for call in mock_exec.call_args_list:
-                    sql = str(call[0][1]) if len(call[0]) > 1 else ""
-                    if "graph_status" in sql:
-                        final_update = call
-                self.assertIsNotNone(final_update, "Should write graph_status in final UPDATE")
-                params = final_update[0][2]
-                # graph_status should be 'skipped' (ineligible doc_type, not bound)
-                self.assertIn("skipped", params)
+                mock_build.assert_called_once_with(
+                    unittest.mock.ANY,
+                    doc_id="d1",
+                    doc_type="unknown",
+                    chunk_count=5,
+                    is_skill_bound=False,
+                )
 
     @patch("app.core.config.get_settings")
     @patch("app.services.kb_service.index_kb_chunks", return_value=5)
@@ -478,20 +481,19 @@ class TestGraphStatusWriteback(unittest.TestCase):
             return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
 
         with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
-            with patch("app.services.kb_service.execute") as mock_exec:
+            with patch("app.services.trigraph_orchestrator.maybe_build_trigraph") as mock_build:
                 with patch("app.services.kb_service._build_document_chunks", return_value=[
                     {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(5)
                 ]):
                     _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
 
-                final_update = None
-                for call in mock_exec.call_args_list:
-                    sql = str(call[0][1]) if len(call[0]) > 1 else ""
-                    if "graph_status" in sql:
-                        final_update = call
-                self.assertIsNotNone(final_update)
-                params = final_update[0][2]
-                self.assertIn("disabled", params)
+                mock_build.assert_called_once_with(
+                    unittest.mock.ANY,
+                    doc_id="d1",
+                    doc_type="guideline",
+                    chunk_count=5,
+                    is_skill_bound=False,
+                )
 
 
 class TestChatFastPathConsumption(unittest.TestCase):

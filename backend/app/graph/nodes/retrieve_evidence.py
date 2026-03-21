@@ -654,10 +654,15 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         f_kb_binding_count = len(f_kb_doc_ids)
         _linearrag_used = False
         _linearrag_fallback_reason = None
+        _linearrag_general_shadow = None
         if get_settings().feature_linearrag and f_kb_doc_ids:
-            f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(query=query, doc_ids=f_kb_doc_ids, top_k=40)
+            f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(
+                query=query, doc_ids=f_kb_doc_ids, top_k=40,
+                domain="medical", mode="live", conn=conn,
+            )
             _linearrag_used = True
             _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
+            _linearrag_general_shadow = _lr_meta.get("linearrag_general_shadow")
         elif f_kb_doc_ids:
             f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40)
         else:
@@ -775,6 +780,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "case_fallback_query": case_fallback_query if case_fallback_used else "",
             "linearrag_used": _linearrag_used,
             "linearrag_fallback_reason": _linearrag_fallback_reason,
+            **({"linearrag_general_shadow": _linearrag_general_shadow} if _linearrag_general_shadow else {}),
         }
         return finding, selected_hits, trace_entry
 

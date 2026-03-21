@@ -150,33 +150,62 @@ def search_kb_hybrid(
 
 
 def search_kb_linearrag_with_meta(
-    *, query: str, doc_ids: list[str], top_k: int = 40
+    *,
+    query: str,
+    doc_ids: list[str],
+    top_k: int = 40,
+    domain: str = "medical",
+    mode: str = "live",
+    conn: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """LinearRAG KB retrieval with metadata. Self-managed connection.
+    """LinearRAG KB retrieval with metadata.
 
-    Returns: (hits, meta) where meta = {"fallback_reason": str | None, "router_decision": ...}
+    Args:
+        domain: 'medical' (default) or 'general'.
+        mode: 'live' (default), 'shadow' (run graph but return hybrid only), 'off'.
+        conn: optional DB connection. If None, a fresh connection is opened.
+
+    Returns: (hits, meta) where meta = {"fallback_reason": str | None, ...}
     """
+    import time as _time
+
     from app.retrieval.linearrag.entity_activation import activate_entities
-    from app.retrieval.linearrag.medical_ner import extract_entities
     from app.retrieval.linearrag.passage_retrieval import retrieve_passages
     from app.retrieval.linearrag.query_router import should_use_linearrag
 
     if not doc_ids:
         return [], {"fallback_reason": "no_doc_ids"}
 
-    # Query router gate: only activate LinearRAG for pharma-relation queries
-    query_entities = extract_entities(query)
-    router_decision = should_use_linearrag(query, query_entities)
+    # ── Domain-aware NER + routing ──
+    if domain == "medical":
+        from app.retrieval.linearrag.medical_ner import extract_entities
+        query_entities = extract_entities(query)
+        router_decision = should_use_linearrag(query, query_entities, domain="medical")
+    else:
+        from app.retrieval.linearrag.ner_strategy import get_ner_strategy
+        _ner = get_ner_strategy(domain)
+        query_entities = _ner.extract_entities(query)
+        # For general, check if any doc has a ready trigraph
+        has_trigraph = _has_trigraph_data(conn, doc_ids, domain) if conn else False
+        router_decision = should_use_linearrag(
+            query, query_entities, domain="general", has_trigraph_data=has_trigraph,
+        )
+
     if not router_decision.use_linearrag:
-        return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {
+        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+        return hybrid_hits, {
             "fallback_reason": f"router_rejected:{router_decision.reason}",
         }
 
-    from app.core.database import get_conn
+    # ── Graph retrieval ──
+    from app.core.database import get_conn as _get_conn
 
-    with get_conn() as conn:
+    def _do_graph(c: Any) -> tuple[list[dict], dict]:
+        t0 = _time.monotonic()
         try:
-            activated, embed_status = activate_entities(conn, query=query, doc_ids=doc_ids)
+            activated, embed_status = activate_entities(
+                c, query=query, doc_ids=doc_ids, domain=domain,
+            )
 
             if not activated:
                 if embed_status == "timeout":
@@ -187,13 +216,131 @@ def search_kb_linearrag_with_meta(
                     reason = "no_activated_entities"
                 return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": reason}
 
-            hits = retrieve_passages(conn, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
+            hits = retrieve_passages(c, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
             if not hits:
                 return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "empty_passages"}
+
+            # General domain: merge graph + hybrid results
+            if domain == "general":
+                hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+                merged = _dedupe_merge_graph_hybrid(hits, hybrid_hits, max_total=top_k)
+                return merged, {"fallback_reason": None}
+
             return hits, {"fallback_reason": None}
 
         except Exception:
             return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "activation_error"}
+
+    # Shadow mode: run graph path but return hybrid results, record comparison
+    if mode == "shadow" and domain == "general":
+        t0 = _time.monotonic()
+        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+        hybrid_ms = (_time.monotonic() - t0) * 1000
+
+        shadow_meta: dict[str, Any] = {
+            "mode": "shadow",
+            "domain": domain,
+            "router_decision": {
+                "use_linearrag": router_decision.use_linearrag,
+                "reason": router_decision.reason,
+            },
+        }
+
+        # Run graph path in background for comparison
+        try:
+            t1 = _time.monotonic()
+            if conn:
+                graph_hits, _ = _do_graph(conn)
+            else:
+                with _get_conn() as c:
+                    graph_hits, _ = _do_graph(c)
+            graph_ms = (_time.monotonic() - t1) * 1000
+
+            hybrid_ids = {h.get("chunk_id") for h in hybrid_hits if h.get("chunk_id")}
+            graph_ids = {h.get("chunk_id") for h in graph_hits if h.get("chunk_id")}
+            shadow_meta.update({
+                "graph_hits_count": len(graph_hits),
+                "hybrid_hits_count": len(hybrid_hits),
+                "overlap_count": len(hybrid_ids & graph_ids),
+                "graph_unique_in_top10": len(
+                    [h for h in graph_hits[:10] if h.get("chunk_id") not in hybrid_ids]
+                ),
+                "latency_graph_ms": round(graph_ms, 1),
+                "latency_hybrid_ms": round(hybrid_ms, 1),
+            })
+        except Exception:
+            shadow_meta["graph_error"] = True
+
+        return hybrid_hits, {
+            "fallback_reason": None,
+            "linearrag_general_shadow": shadow_meta,
+        }
+
+    # Live mode
+    if conn:
+        return _do_graph(conn)
+    with _get_conn() as c:
+        return _do_graph(c)
+
+
+def _has_trigraph_data(conn: Any, doc_ids: list[str], domain: str) -> bool:
+    """Check if any doc in the set has a non-empty graph matching the domain.
+
+    Accepts an optional open connection. When absent, the helper opens a short-lived
+    connection so the general-domain router still works via the public API.
+    """
+    if not doc_ids:
+        return False
+    from app.core.database import fetch_one, get_conn
+    from app.services.trigraph_orchestrator import _normalize_domain
+
+    placeholders = ",".join(["%s"] * len(doc_ids))
+
+    def _query(c: Any) -> bool:
+        row = fetch_one(
+            c,
+            f"SELECT 1 AS ok FROM kb_documents "
+            f"WHERE doc_id IN ({placeholders}) "
+            f"  AND graph_status = 'success' AND graph_entity_count > 0 "
+            f"  AND COALESCE(graph_domain, 'medical') = %s "
+            f"LIMIT 1",
+            (*doc_ids, _normalize_domain(domain)),
+        )
+        return bool(row)
+
+    if conn is not None:
+        return _query(conn)
+
+    with get_conn() as c:
+        return _query(c)
+
+
+def _dedupe_merge_graph_hybrid(
+    graph_hits: list[dict],
+    hybrid_hits: list[dict],
+    *,
+    max_total: int,
+) -> list[dict]:
+    """Deduplicate and merge graph + hybrid results.
+
+    Graph hits get a slight boost (1.05x) to prefer structured matches.
+    Dedup by chunk_id, keeping the higher-scored version.
+    """
+    seen: dict[str, dict] = {}
+
+    for hit in graph_hits:
+        cid = hit.get("chunk_id") or id(hit)
+        boosted = dict(hit)
+        boosted["retrieval_score"] = float(hit.get("retrieval_score", 0)) * 1.05
+        seen[cid] = boosted
+
+    for hit in hybrid_hits:
+        cid = hit.get("chunk_id") or id(hit)
+        if cid not in seen or float(hit.get("retrieval_score", 0)) > seen[cid].get("retrieval_score", 0):
+            seen[cid] = hit
+
+    merged = sorted(seen.values(), key=lambda h: float(h.get("retrieval_score", 0)), reverse=True)
+    return merged[:max_total]
 
 
 def search_kb_linearrag(*, query: str, doc_ids: list[str], top_k: int = 40) -> list[dict[str, Any]]:

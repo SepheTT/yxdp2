@@ -14,8 +14,11 @@ from app.retrieval.linearrag.drug_normalizer import get_canonical_for_entity
 from app.retrieval.linearrag.medical_ner import extract_entities
 
 
-def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
+def build_trigraph_for_document(conn, *, doc_id: str, domain: str = "medical") -> dict[str, int]:
     """Build Tri-Graph for a single KB document.
+
+    Args:
+        domain: 'medical' uses existing medical NER; 'general' uses GeneralNerStrategy.
 
     Idempotent: deletes old trigraph data for doc_id before inserting.
     Returns: {"entities": N, "contain_edges": M, "mention_edges": K}
@@ -41,13 +44,21 @@ def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
     # chunk_id -> list of entity keys
     chunk_entity_keys: dict[str, list[tuple[str, str]]] = {}
 
+    # Select NER strategy based on domain
+    if domain == "medical":
+        _ner_extract = extract_entities
+    else:
+        from app.retrieval.linearrag.ner_strategy import get_ner_strategy
+        _ner_strategy = get_ner_strategy(domain)
+        _ner_extract = _ner_strategy.extract_entities
+
     for chunk in chunks:
         chunk_id = str(chunk.get("kb_chunk_id") or "")
         chunk_text = str(chunk.get("chunk_text") or "")
         if not chunk_text.strip():
             continue
 
-        ents = extract_entities(chunk_text)
+        ents = _ner_extract(chunk_text)
         keys: list[tuple[str, str]] = []
         for ent in ents:
             key = (ent.text.lower(), ent.type)
@@ -102,7 +113,7 @@ def build_trigraph_for_document(conn, *, doc_id: str) -> dict[str, int]:
             if not sentence.strip():
                 continue
             sentence_id = f"{chunk_id}::s{s_idx}"
-            ents = extract_entities(sentence)
+            ents = _ner_extract(sentence)
             seen_edges: set[str] = set()
             for ent in ents:
                 key = (ent.text.lower(), ent.type)

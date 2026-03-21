@@ -220,12 +220,13 @@ class TestDefaultToolLoop(unittest.TestCase):
             "app.services.kb_service.list_bound_doc_ids_for_skills",
             return_value=["doc-1"],
         ):
-            tools, executors = _build_skill_runtime_tools(conn, "skill-1")
+            tools, executors, lr_trace = _build_skill_runtime_tools(conn, "skill-1")
 
         tool_names = {tool["function"]["name"] for tool in tools}
         self.assertEqual(tool_names, {"query_data_table", "search_skill_kb"})
         self.assertIn("query_data_table", executors)
         self.assertIn("search_skill_kb", executors)
+        self.assertEqual(lr_trace, [])
 
     def test_execute_default_tool_loop_preserves_tool_results_for_final_answer(self):
         from app.services.general_task_service import _execute_default

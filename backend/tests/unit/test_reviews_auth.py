@@ -1,6 +1,7 @@
 """Tests for reviews endpoint auth (require_role on list, detail, export)."""
 from __future__ import annotations
 
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -36,6 +37,19 @@ def _make_client(*, user: CurrentUser | None = None) -> TestClient:
 
 class TestReviewsRequireRole(unittest.TestCase):
     """Verify that list, detail, and export endpoints reject unauthenticated / low-role requests."""
+
+    def setUp(self):
+        from app.core.config import get_settings
+
+        self._auth_debug_patch = patch.dict(os.environ, {"AUTH_DEBUG_MODE": "false"}, clear=False)
+        self._auth_debug_patch.start()
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        from app.core.config import get_settings
+
+        self._auth_debug_patch.stop()
+        get_settings.cache_clear()
 
     # --- GET /reviews (list) ---
 

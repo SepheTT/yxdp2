@@ -115,7 +115,8 @@ def list_library_files(
                f.folder_id, f.source_channel, f.lifecycle_status,
                f.created_at,
                kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
-               kd.is_searchable, kd.graph_status
+               kd.is_searchable, kd.graph_status,
+               kd.graph_domain, kd.graph_domain_stale, kd.graph_entity_count
         FROM files f
         LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
         WHERE {where_sql}
@@ -142,6 +143,9 @@ def list_library_files(
             "index_status": r.get("index_status"),
             "is_searchable": bool(r.get("is_searchable")),
             "graph_status": r.get("graph_status"),
+            "graph_domain": r.get("graph_domain"),
+            "graph_domain_stale": bool(r.get("graph_domain_stale", False)),
+            "graph_entity_count": r.get("graph_entity_count", 0),
         })
 
     return {

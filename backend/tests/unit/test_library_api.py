@@ -378,10 +378,12 @@ class TestGetFileReferences(unittest.TestCase):
 
 
 class TestReprocessFile(unittest.TestCase):
-    @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
+    @patch("app.services.kb_service._sync_enqueue")
+    @patch("app.services.kb_service._generate_job_id", return_value="job-reprocess-1")
+    @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
     @patch(f"{_FILE_SVC}.execute")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_reprocess_existing_doc(self, mock_one, mock_exec, mock_enqueue):
+    def test_reprocess_existing_doc(self, mock_one, mock_exec, _mock_lock, mock_job_id, mock_sync_enqueue):
         mock_one.side_effect = [
             # get_file_or_raise
             {"file_id": "f1", "stored_path": "/path/to/file.pdf",
@@ -389,14 +391,22 @@ class TestReprocessFile(unittest.TestCase):
              "visibility_scope": "user", "owner_user_id": "u1",
              "source_channel": "library_upload"},
             # existing doc
-            {"doc_id": "d1"},
+            {"doc_id": "d1", "parse_status": "success", "index_status": "success"},
+            # existing parse error state
+            {"last_parse_error_text": None},
         ]
         conn = _mock_conn()
 
         result = reprocess_file(conn, file_id="f1", user_id="u1")
         self.assertEqual(result["doc_id"], "d1")
         self.assertEqual(result["parse_status"], "pending")
-        mock_enqueue.assert_called_once()
+        mock_job_id.assert_called_once_with("d1", "reprocess")
+        mock_sync_enqueue.assert_called_once_with(
+            "index_kb_document",
+            "d1",
+            _job_id="job-reprocess-1",
+            _queue_name="arq:kb_ingest",
+        )
 
     @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
     @patch(f"{_FILE_SVC}.fetch_one")
