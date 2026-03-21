@@ -53,21 +53,18 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-[100dvh]">
       {/* Left — brand panel */}
-      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-teal-950 to-slate-900 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(20,184,166,0.2),transparent_50%)]" />
-        {/* Dot grid texture */}
-        <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.8) 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+      <div className="hidden lg:flex lg:w-[55%] bg-[#262626] relative overflow-hidden">
         <div className="relative z-10 flex flex-col justify-center px-16 xl:px-24">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="size-10 rounded-lg bg-gradient-to-br from-teal-400 to-teal-600 flex items-center justify-center">
+          <div className="flex items-center gap-3 mb-10">
+            <div className="size-9 rounded-[6px] bg-primary flex items-center justify-center">
               <Activity className="size-5 text-white" />
             </div>
-            <span className="text-xl font-semibold text-white tracking-tight">MedAI OS</span>
+            <span className="text-lg font-semibold text-white tracking-tight">MedAI OS</span>
           </div>
-          <h1 className="text-5xl xl:text-6xl font-bold text-white tracking-tighter leading-[1.05] mb-5">
+          <h1 className="text-4xl xl:text-5xl font-semibold text-white tracking-tight leading-[1.15] mb-5">
             医疗智能体<br />一体化平台
           </h1>
-          <p className="text-base text-teal-200/80 leading-relaxed max-w-[40ch]">
+          <p className="text-base text-white/50 leading-relaxed max-w-[40ch]">
             创建、管理、应用药学点评技能，获取循证审查报告，让每一个临床结论都有据可查。
           </p>
         </div>
@@ -78,7 +75,7 @@ export default function LoginPage() {
         <div className="w-full max-w-sm animate-fade-in-up">
           {/* Mobile-only brand */}
           <div className="flex items-center gap-2 mb-8 lg:hidden">
-            <div className="size-8 rounded-lg bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center">
+            <div className="size-8 rounded-[6px] bg-primary flex items-center justify-center">
               <Activity className="size-4 text-white" />
             </div>
             <span className="text-lg font-semibold tracking-tight">MedAI OS</span>

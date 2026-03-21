@@ -37,28 +37,28 @@ const QUICK_LINKS: DashboardLink[] = [
     title: "开始任务",
     desc: "上传医疗文档，运行智能分析",
     href: "/reviews/new",
-    icon: <ClipboardList className="size-5 text-teal-600" />,
+    icon: <ClipboardList className="size-5 text-primary" />,
     minRole: "member",
   },
   {
     title: "任务看板",
     desc: "查看历史任务结果与报告",
     href: "/reviews",
-    icon: <FileText className="size-5 text-slate-500" />,
+    icon: <FileText className="size-5 text-muted-foreground" />,
     minRole: "viewer",
   },
   {
     title: "Skill 管理",
     desc: "创建和管理分析技能",
     href: "/skills",
-    icon: <Settings className="size-5 text-slate-500" />,
+    icon: <Settings className="size-5 text-muted-foreground" />,
     minRole: "admin",
   },
   {
     title: "知识库",
     desc: "上传知识文档与参考文献",
     href: "/kb",
-    icon: <BookOpen className="size-5 text-slate-500" />,
+    icon: <BookOpen className="size-5 text-muted-foreground" />,
     minRole: "admin",
   },
 ];
@@ -105,12 +105,12 @@ export default function HomePage() {
             </div>
 
             {/* Right — quick navigation list */}
-            <div className="border rounded-lg divide-y bg-card stagger-children">
+            <div className="border border-border rounded-[6px] divide-y divide-border bg-card stagger-children">
               {visibleQuickLinks.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="flex items-center gap-4 px-5 py-4 no-underline text-inherit transition-all border-l-2 border-transparent hover:border-teal-500 hover:bg-accent group"
+                  className="flex items-center gap-4 px-5 py-4 no-underline text-inherit transition-colors hover:bg-[rgba(0,0,0,0.02)] group"
                 >
                   <div className="shrink-0">{item.icon}</div>
                   <div className="min-w-0 flex-1">

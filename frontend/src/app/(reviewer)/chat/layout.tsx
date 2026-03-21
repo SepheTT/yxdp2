@@ -131,8 +131,8 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors group ${
                   isActive
-                    ? "bg-teal-50 text-foreground dark:bg-teal-950/50"
-                    : "text-muted-foreground hover:bg-muted"
+                    ? "bg-[rgba(0,0,0,0.04)] text-foreground"
+                    : "text-muted-foreground hover:bg-[rgba(0,0,0,0.02)]"
                 }${s.session_type === "scheduled_notify" ? " border-l-2 border-amber-400" : ""}`}
               >
                 <span className="overflow-hidden text-ellipsis whitespace-nowrap flex-1">
@@ -161,7 +161,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="flex h-full overflow-hidden">
       {/* Desktop sidebar (hidden on mobile) */}
-      <div className="hidden md:flex w-[280px] min-w-[280px] border-r flex-col bg-muted/40">
+      <div className="hidden md:flex w-[280px] min-w-[280px] border-r border-border flex-col bg-card">
         {sessionListContent}
       </div>
 

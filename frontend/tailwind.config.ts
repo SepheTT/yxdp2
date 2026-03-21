@@ -81,6 +81,7 @@ const config: Config = {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        "6": "6px",
       },
       fontFamily: {
         sans: ["var(--font-geist-sans)", "Noto Sans SC", "system-ui", "sans-serif"],

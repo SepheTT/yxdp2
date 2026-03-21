@@ -119,7 +119,7 @@ export default function ReviewListPage(): JSX.Element {
       <Main>
         <div className="max-w-[1400px] mx-auto">
             {/* Filters */}
-            <div className="flex flex-wrap gap-3 mb-6 bg-muted rounded-lg px-4 py-3">
+            <div className="flex flex-wrap gap-3 mb-6 border border-border rounded-[6px] bg-card px-4 py-3">
               <Select
                 onValueChange={(v) =>
                   setQuery((prev) => ({
@@ -219,7 +219,7 @@ export default function ReviewListPage(): JSX.Element {
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto rounded-lg border shadow-sm bg-card">
+            <div className="overflow-x-auto rounded-[6px] border border-border bg-card">
               <Table className="min-w-[1500px]">
                 <TableHeader>
                   <TableRow>
