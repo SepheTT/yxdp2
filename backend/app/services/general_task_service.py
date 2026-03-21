@@ -395,9 +395,12 @@ def run_skill_sync(
         if runtime_file_ids:
             runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
 
-    # For non-deep_agent mode, runtime_files is not used
+    # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
     if runtime_mode != "deep_agent":
-        runtime_files = []
+        if runtime_file_ids:
+            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+        else:
+            runtime_files = []
 
     # Build file role context (system metadata + sample data).
     # Built before the NO_BOUND_FILES gate so the visibility-checked sample
@@ -544,7 +547,9 @@ def run_skill_sync(
         if runtime_mode == "deep_agent":
             result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override, file_role_context=file_role_context, sample_data_context=sample_data_context)
         else:
-            runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(conn, skill_id)
+            runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
+                conn, skill_id, runtime_files=runtime_files,
+            )
             result = _execute_default(
                 version,
                 input_text,
@@ -792,15 +797,21 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
 _DEFAULT_MAX_TOOL_ROUNDS = 5
 
 
-def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
+def _build_skill_runtime_tools(
+    conn: Any,
+    skill_id: str,
+    *,
+    runtime_files: list[dict] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
     Returns: (tools, executors, linearrag_trace_collector)
 
-    Three optional tool chains are supported:
+    Tool chains:
     - query_data_table: SQL over data_source files imported into PG
     - search_skill_kb: semantic retrieval over reference files bound to KB
     - read_reference_file: on-demand full-text read of bound reference files
+    - read_uploaded_file: read user-uploaded file content from KB parsed results
     """
     from app.services.data_table_service import list_skill_data_tables, query_data_table
     from app.services.kb_service import list_bound_doc_ids_for_skills
@@ -1087,6 +1098,90 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
 
                 executors["run_script"] = _exec_run_script
 
+    # ─── read_uploaded_file: read user-uploaded files via KB parsed results ───
+    if runtime_files:
+        file_list_desc = "\n".join(
+            f'- file_id="{rf["file_id"]}", name="{rf["original_name"]}"'
+            for rf in runtime_files
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_uploaded_file",
+                    "description": (
+                        "读取用户上传文件的完整内容。文件已由系统解析，返回高质量文本。"
+                        "对于大文件，可通过 page_start/page_end 指定页码范围分批读取。\n"
+                        f"可用文件：\n{file_list_desc}"
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "file_id": {"type": "string", "description": "文件 ID"},
+                            "page_start": {"type": "integer", "description": "起始页码（从1开始，可选）"},
+                            "page_end": {"type": "integer", "description": "结束页码（包含，可选）"},
+                        },
+                        "required": ["file_id"],
+                    },
+                },
+            }
+        )
+
+        # Build lookup for allowed file IDs
+        _allowed_file_ids = {rf["file_id"] for rf in runtime_files}
+
+        def _exec_read_uploaded(args: dict, *, _run_id: str | None = None) -> str:
+            fid = args.get("file_id", "")
+            if fid not in _allowed_file_ids:
+                return _json.dumps({"error": f"文件不可访问: {fid}"}, ensure_ascii=False)
+
+            page_start = args.get("page_start")
+            page_end = args.get("page_end")
+
+            # Try KB parsed chunks first (high quality)
+            doc_row = fetch_one(conn,
+                "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
+                (fid,))
+            if doc_row:
+                query = "SELECT page_no, chunk_text FROM kb_chunks WHERE doc_id = %s"
+                params: list = [doc_row["doc_id"]]
+                if page_start is not None and page_end is not None:
+                    query += " AND page_no >= %s AND page_no <= %s"
+                    params.extend([page_start, page_end])
+                elif page_start is not None:
+                    query += " AND page_no >= %s"
+                    params.append(page_start)
+                elif page_end is not None:
+                    query += " AND page_no <= %s"
+                    params.append(page_end)
+                query += " ORDER BY chunk_order"
+                chunks = fetch_all(conn, query, tuple(params))
+                if chunks:
+                    text = "\n\n".join(c["chunk_text"] for c in chunks)
+                    total_chunks = len(chunks)
+                    return _json.dumps({
+                        "file_id": fid,
+                        "source": "kb_parsed",
+                        "chunks": total_chunks,
+                        "content": text[:32000],
+                        "truncated": len(text) > 32000,
+                    }, ensure_ascii=False)
+
+            # Fallback: extract_inline_context
+            from app.services.ingest_service import extract_inline_context
+            for rf in runtime_files:
+                if rf["file_id"] == fid:
+                    text = extract_inline_context(rf["stored_path"], max_chars=32000)
+                    return _json.dumps({
+                        "file_id": fid,
+                        "source": "inline_extract",
+                        "content": text,
+                    }, ensure_ascii=False)
+
+            return _json.dumps({"error": "文件内容无法读取"}, ensure_ascii=False)
+
+        executors["read_uploaded_file"] = _exec_read_uploaded
+
     return tools, executors, _linearrag_trace
 
 
@@ -1127,6 +1222,7 @@ def _finalize_default_result(
     artifacts: list | None = None,
     warnings: list | None = None,
     linearrag_trace: list[dict] | None = None,
+    tool_trace: list[dict] | None = None,
 ) -> dict:
     """Unified exit point for _execute_default. All return branches must use this."""
     result: dict[str, Any] = {
@@ -1134,8 +1230,13 @@ def _finalize_default_result(
         "artifacts": artifacts or [],
         "warnings": warnings or [],
     }
+    trace_data: dict = {}
     if linearrag_trace:
-        result["trace"] = {"linearrag_general": linearrag_trace}
+        trace_data["linearrag_general"] = linearrag_trace
+    if tool_trace:
+        trace_data["tool_calls"] = tool_trace
+    if trace_data:
+        result["trace"] = trace_data
     return result
 
 
@@ -1338,6 +1439,7 @@ def _execute_default(
         {"role": "user", "content": input_text},
     ]
     executors = tool_executors or {}
+    tool_trace: list[dict] = []  # Collect tool call trace for audit
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
         response = _call_llm_with_tools(
@@ -1348,9 +1450,8 @@ def _execute_default(
             max_tokens=max_tokens,
         )
         tool_calls = response.get("tool_calls") or []
-        import sys; print(f"[TOOL_DBG] round={_round} content={repr((response.get('content') or '')[:150])} tool_calls={_json.dumps(tool_calls, ensure_ascii=False)[:500]}", file=sys.stderr, flush=True)
         if not tool_calls:
-            return _finalize_default_result(response.get("content", ""), linearrag_trace=linearrag_trace)
+            return _finalize_default_result(response.get("content", ""), linearrag_trace=linearrag_trace, tool_trace=tool_trace)
 
         messages.append(
             {
@@ -1390,7 +1491,12 @@ def _execute_default(
                     tool_result = executor(tool_args, _run_id=run_id)
                 except Exception as exc:  # noqa: BLE001
                     tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
-            import sys; print(f"[TOOL_DBG] tool={tool_name} args={str(tool_args)[:300]} result={str(tool_result)[:500]}", file=sys.stderr, flush=True)
+            # Collect trace for audit
+            tool_trace.append({
+                "tool": tool_name,
+                "args": {k: str(v)[:200] for k, v in tool_args.items()},
+                "result_preview": str(tool_result)[:500],
+            })
 
             messages.append(
                 {
@@ -1411,6 +1517,7 @@ def _execute_default(
         response.get("content", ""),
         warnings=["tool_loop_max_rounds_reached"],
         linearrag_trace=linearrag_trace,
+        tool_trace=tool_trace,
     )
 
 
