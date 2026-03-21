@@ -1112,15 +1112,16 @@ def _build_skill_runtime_tools(
                     "description": (
                         "读取用户上传文件的解析内容。返回高质量文本（系统已做 OCR/排版识别）。\n"
                         "默认返回前 16000 字符。如果文件较大（truncated=true），"
-                        "请使用 page_start/page_end 分批读取不同页码范围。\n"
+                        "请使用 chunk_start/chunk_end 分批读取不同段落范围。\n"
+                        "注意：一次调用即可获得足够信息，不要重复读取同一文件。\n"
                         f"可用文件：\n{file_list_desc}"
                     ),
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "file_id": {"type": "string", "description": "文件 ID"},
-                            "page_start": {"type": "integer", "description": "起始页码（从1开始，可选）"},
-                            "page_end": {"type": "integer", "description": "结束页码（包含，可选）"},
+                            "chunk_start": {"type": "integer", "description": "起始段落序号（从0开始，可选）"},
+                            "chunk_end": {"type": "integer", "description": "结束段落序号（包含，可选）"},
                         },
                         "required": ["file_id"],
                     },
@@ -1136,8 +1137,8 @@ def _build_skill_runtime_tools(
             if fid not in _allowed_file_ids:
                 return _json.dumps({"error": f"文件不可访问: {fid}"}, ensure_ascii=False)
 
-            page_start = args.get("page_start")
-            page_end = args.get("page_end")
+            chunk_start = args.get("chunk_start")
+            chunk_end = args.get("chunk_end")
 
             _CONTENT_LIMIT = 16000  # Default content limit per call
 
@@ -1146,24 +1147,22 @@ def _build_skill_runtime_tools(
                 "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
                 (fid,))
             if doc_row:
-                # Get total page range for pagination hints
-                page_range = fetch_one(conn,
-                    "SELECT MIN(page_no) AS min_p, MAX(page_no) AS max_p, COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
+                total_row = fetch_one(conn,
+                    "SELECT COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
                     (doc_row["doc_id"],))
-                total_chunks = (page_range or {}).get("cnt", 0)
-                max_page = (page_range or {}).get("max_p", 0)
+                total_chunks = (total_row or {}).get("cnt", 0)
 
-                query = "SELECT page_no, chunk_text FROM kb_chunks WHERE doc_id = %s"
+                query = "SELECT chunk_order, chunk_text FROM kb_chunks WHERE doc_id = %s"
                 params: list = [doc_row["doc_id"]]
-                if page_start is not None and page_end is not None:
-                    query += " AND page_no >= %s AND page_no <= %s"
-                    params.extend([page_start, page_end])
-                elif page_start is not None:
-                    query += " AND page_no >= %s"
-                    params.append(page_start)
-                elif page_end is not None:
-                    query += " AND page_no <= %s"
-                    params.append(page_end)
+                if chunk_start is not None and chunk_end is not None:
+                    query += " AND chunk_order >= %s AND chunk_order <= %s"
+                    params.extend([chunk_start, chunk_end])
+                elif chunk_start is not None:
+                    query += " AND chunk_order >= %s"
+                    params.append(chunk_start)
+                elif chunk_end is not None:
+                    query += " AND chunk_order <= %s"
+                    params.append(chunk_end)
                 query += " ORDER BY chunk_order"
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
@@ -1173,13 +1172,12 @@ def _build_skill_runtime_tools(
                         "file_id": fid,
                         "source": "kb_parsed",
                         "total_chunks": total_chunks,
-                        "total_pages": max_page,
                         "returned_chunks": len(chunks),
                         "content": text[:_CONTENT_LIMIT],
                         "truncated": truncated,
                     }
                     if truncated:
-                        result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。请使用 page_start/page_end 分批读取，总页数约{max_page}页。"
+                        result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。文件共{total_chunks}段，请使用 chunk_start/chunk_end 分批读取（如 chunk_start=30, chunk_end=60）。"
                     return _json.dumps(result_obj, ensure_ascii=False)
 
             # Fallback: extract_inline_context
@@ -1455,8 +1453,16 @@ def _execute_default(
     ]
     executors = tool_executors or {}
     tool_trace: list[dict] = []  # Collect tool call trace for audit
+    _TOOL_RESULT_HISTORY_LIMIT = 2000  # Truncate older tool results in message history
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
+        # Compress old tool results to keep context manageable.
+        # Only the most recent tool results are kept in full; older ones are truncated.
+        if _round > 0:
+            for msg in messages[:-2]:  # Don't touch the latest 2 messages
+                if msg.get("role") == "tool" and len(msg.get("content", "")) > _TOOL_RESULT_HISTORY_LIMIT:
+                    msg["content"] = msg["content"][:_TOOL_RESULT_HISTORY_LIMIT] + "\n...[历史结果已压缩]"
+
         response = _call_llm_with_tools(
             messages,
             tools,
