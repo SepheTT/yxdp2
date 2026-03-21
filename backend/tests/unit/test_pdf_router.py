@@ -309,6 +309,37 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         self.assertFalse(result.get("errors", []))
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_one_file_failed_in_batch_writes_warning(self, mock_router):
+        """One failed file + one successful file → warning names the failed file."""
+        from app.graph.nodes.parse_pdf import parse_pdf
+        failed = _make_parse_result(text="", pages=[], total_pages=10, parse_status="failed")
+        success = _make_parse_result(text="good text", total_pages=5)
+        mock_router.side_effect = [failed, success]
+        state = self._make_state(files=[
+            {"stored_path": "/tmp/bad.pdf", "original_name": "bad.pdf"},
+            {"stored_path": "/tmp/good.pdf", "original_name": "good.pdf"},
+        ])
+        result = parse_pdf(state)
+        # Should have warning about bad.pdf, not an error
+        warnings = result.get("warnings", [])
+        self.assertTrue(any("bad.pdf" in w.get("message", "") for w in warnings))
+        # Should NOT have errors (other file succeeded)
+        self.assertFalse(result.get("errors", []))
+        # parsed_text should contain the good file's text
+        self.assertIn("good text", result["parsed_text"])
+
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_single_file_failed_writes_error_not_warning(self, mock_router):
+        """Single file review that fails → error (all files empty)."""
+        from app.graph.nodes.parse_pdf import parse_pdf
+        mock_router.return_value = _make_parse_result(text="", pages=[], total_pages=10, parse_status="failed")
+        state = self._make_state(files=[{"stored_path": "/tmp/bad.pdf", "original_name": "bad.pdf"}])
+        result = parse_pdf(state)
+        self.assertTrue(any("解析失败" in e.get("message", "") for e in result.get("errors", [])))
+        # Single file: no per-file warning (the error covers it)
+        self.assertFalse(result.get("warnings", []))
+
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
     def test_legacy_normal_no_alerts(self, mock_router):
         from app.graph.nodes.parse_pdf import parse_pdf
         mock_router.return_value = _make_parse_result()

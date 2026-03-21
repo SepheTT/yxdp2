@@ -14,6 +14,7 @@ def parse_pdf(state: GraphState) -> GraphState:
     total_skipped = 0
     total_real_failed = 0
     total_pages_all = 0
+    failed_file_names: list[str] = []
     page_offset = 0
 
     for file_item in files:
@@ -21,6 +22,9 @@ def parse_pdf(state: GraphState) -> GraphState:
         parsed = parse_pdf_routed(path, parse_strategy=strategy, vlm_page_limit_mode="truncate")
         if parsed.text:
             file_texts.append(parsed.text)
+        elif len(files) > 1:
+            # Track individual file failures in multi-file reviews
+            failed_file_names.append(file_item.get("original_name") or path.name)
         for page in parsed.pages:
             page_no = int(page.get("page_no") or 0)
             if page_no <= 0:
@@ -57,6 +61,12 @@ def parse_pdf(state: GraphState) -> GraphState:
         state.setdefault("errors", []).append({
             "node": "parse_pdf",
             "message": "PDF 解析失败：未能从上传文件中提取任何文本内容",
+        })
+
+    if failed_file_names:
+        state.setdefault("warnings", []).append({
+            "node": "parse_pdf",
+            "message": f"以下文件解析失败，未纳入分析：{', '.join(failed_file_names)}",
         })
 
     if total_skipped > 0:
