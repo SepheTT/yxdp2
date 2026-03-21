@@ -1,0 +1,48 @@
+# Skill sandbox runtime — lightweight container for deep_agent skill execution.
+#
+# Provides: Python 3.11, Node.js 20, common CLI tools.
+# Used by: Docker sandbox mode (SANDBOX_BACKEND=docker, SANDBOX_IMAGE=skill-runtime:latest)
+#
+# Build:
+#   docker build -f Dockerfile.sandbox -t skill-runtime:latest .
+#
+# For nsjail mode on Linux, prepare an equivalent rootfs at /opt/skill-runtime instead.
+
+FROM python:3.11-slim
+
+# Use China mirrors for apt
+RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware" > /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list
+
+# System tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    jq \
+    pandoc \
+    poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 20 (use China mirror)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm config set registry https://registry.npmmirror.com
+
+# Global npm packages for skill scripts
+RUN npm install -g pptxgenjs docx
+
+# Python packages commonly needed by skills (use tuna mirror)
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn \
+    defusedxml \
+    openpyxl \
+    python-docx \
+    Pillow
+
+# Sandbox working directories
+RUN mkdir -p /input /work /output /skill
+
+WORKDIR /work
+
+# Default: sleep (container kept alive, commands exec'd into it)
+CMD ["sleep", "infinity"]
