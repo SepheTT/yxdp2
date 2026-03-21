@@ -342,12 +342,21 @@ def upload_library_files(
     from fastapi.responses import JSONResponse
     from app.schemas.common import fail as fail_response
 
+    # Check worker health and warn if no worker is consuming the queue
+    worker_warning = None
+    if result.uploaded and not enqueue_failed:
+        from app.services.ingest_service import _is_worker_alive
+        if not _is_worker_alive():
+            worker_warning = "KB 解析服务未运行，文件已上传但可能无法自动解析。请确认 KB Worker 已启动。"
+
     resp_data = {
         "summary": summary,
         "files": response_files,
         "skipped": result.skipped,
         "failed": result.failed + enqueue_failed,
     }
+    if worker_warning:
+        resp_data["warning"] = worker_warning
 
     if enqueue_failed:
         resp_data["partial_success"] = True
