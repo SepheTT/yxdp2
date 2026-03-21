@@ -114,7 +114,7 @@ export default function KbPage(): JSX.Element {
 
   async function handleEngineChange(engine: string): Promise<void> {
     if (engine === "vlm_ocr") {
-      if (!confirm("切换到 GLM-OCR（在线模式）\n\nGLM-OCR 会将 PDF 页面图片发送到外部 API 进行识别。每页产生一次 API 调用，可能产生费用。\n\n确认切换？")) {
+      if (!confirm("切换到 GLM-OCR（在线模式）\n\nGLM-OCR 将使用内部 VLM API 对 PDF 页面进行 OCR 解析。每页产生一次 API 调用。\n\n此设置同时影响知识库新文档和新建的病例审核。\n\n确认切换？")) {
         return;
       }
     }
@@ -224,7 +224,7 @@ export default function KbPage(): JSX.Element {
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground mb-3">
-                  仅影响后续新上传的 PDF；已有文档重解析仍按文档自身记录的解析引擎执行。
+                  影响后续新上传的 PDF 和新建的病例审核；已有文档重解析仍按文档自身记录的解析引擎执行。
                 </p>
                 <div className="flex items-center gap-3">
                   <Select
@@ -237,7 +237,7 @@ export default function KbPage(): JSX.Element {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="legacy">Legacy（默认）</SelectItem>
-                      <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java）</SelectItem>
+                      <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java；病例审核将降级为默认解析器）</SelectItem>
                       <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
                         GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled && " — 未配置"}
                       </SelectItem>

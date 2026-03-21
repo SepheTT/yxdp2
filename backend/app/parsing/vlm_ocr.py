@@ -32,11 +32,18 @@ _PAGE_PROMPT = (
 )
 
 
-def parse_pdf_with_vlm(path: Path) -> ParseResult:
+def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResult:
     """Parse a PDF by rendering pages to PNG and calling a Vision API.
 
     Runs an async event loop internally for concurrent API calls.
     Designed to be called from synchronous worker code.
+
+    Args:
+        on_page_limit: Behavior when PDF exceeds vlm_ocr_max_pages.
+            "fail" (default): return failed ParseResult (KB behavior).
+            "truncate": process only the first vlm_ocr_max_pages pages,
+            skip the rest (review behavior). Skipped pages are recorded
+            in ParseResult.skipped_pages.
     """
     s = get_settings()
 
@@ -57,25 +64,36 @@ def parse_pdf_with_vlm(path: Path) -> ParseResult:
         )
 
     total_pages = len(doc)
+    skipped_pages = 0
 
     # Page limit check
     if total_pages > s.vlm_ocr_max_pages:
-        doc.close()
-        return ParseResult(
-            text="",
-            pages=[],
-            total_pages=total_pages,
-            ocr_pages=0,
-            parse_status="failed",
-            parse_failed_pages=total_pages,
-            parse_sources=["vlm_ocr"],
+        if on_page_limit == "fail":
+            doc.close()
+            return ParseResult(
+                text="",
+                pages=[],
+                total_pages=total_pages,
+                ocr_pages=0,
+                parse_status="failed",
+                parse_failed_pages=total_pages,
+                parse_sources=["vlm_ocr"],
+            )
+        # truncate mode: process first N pages only
+        pages_to_process = s.vlm_ocr_max_pages
+        skipped_pages = total_pages - pages_to_process
+        logger.info(
+            "PDF has %d pages, VLM OCR limit is %d — processing first %d pages (truncate mode)",
+            total_pages, s.vlm_ocr_max_pages, pages_to_process,
         )
+    else:
+        pages_to_process = total_pages
 
     # Render pages to PNG
     page_images: list[tuple[int, bytes | None, str | None]] = []  # (page_no, png_bytes, error)
     max_bytes = s.vlm_ocr_render_max_mb * 1024 * 1024
 
-    for page_idx in range(total_pages):
+    for page_idx in range(pages_to_process):
         page_no = page_idx + 1
         try:
             page = doc[page_idx]
@@ -108,7 +126,7 @@ def parse_pdf_with_vlm(path: Path) -> ParseResult:
             results = executor.submit(
                 asyncio.run,
                 _process_pages_async(page_images, s),
-            ).result(timeout=s.vlm_ocr_timeout_seconds * total_pages + 30)
+            ).result(timeout=s.vlm_ocr_timeout_seconds * pages_to_process + 30)
     except RuntimeError:
         # No running loop — safe to use asyncio.run
         results = asyncio.run(_process_pages_async(page_images, s))
@@ -141,6 +159,7 @@ def parse_pdf_with_vlm(path: Path) -> ParseResult:
         ocr_pages=ocr_pages,
         parse_status=parse_status,
         parse_failed_pages=failed_count,
+        skipped_pages=skipped_pages,
         parse_sources=["vlm_ocr"],
     )
 

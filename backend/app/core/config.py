@@ -7,6 +7,13 @@ from functools import lru_cache
 from pathlib import Path
 
 
+def _parse_optional_bool(val: str | None) -> bool | None:
+    """Parse an optional boolean env var. Returns None if unset/empty."""
+    if val is None or val.strip() == "":
+        return None
+    return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
@@ -113,6 +120,7 @@ class Settings:
     nsjail_rootfs: str
     # KB PDF engine upgrade
     kb_pdf_engine_router_enabled: bool
+    pdf_engine_router_enabled: bool | None  # New: overrides kb_pdf_engine_router_enabled when set
     pdf_parse_engine_default: str  # "legacy" | "opendataloader" | "vlm_ocr"
     odl_force_ocr: bool
     odl_ocr_lang: str
@@ -350,6 +358,7 @@ def get_settings() -> Settings:
         nsjail_rootfs=os.getenv("NSJAIL_ROOTFS", "/opt/skill-runtime").strip(),
         # KB PDF engine upgrade
         kb_pdf_engine_router_enabled=os.getenv("KB_PDF_ENGINE_ROUTER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        pdf_engine_router_enabled=_parse_optional_bool(os.getenv("PDF_ENGINE_ROUTER_ENABLED")),
         pdf_parse_engine_default=os.getenv("PDF_PARSE_ENGINE_DEFAULT", "legacy").strip(),
         odl_force_ocr=os.getenv("ODL_FORCE_OCR", "true").lower() in {"1", "true", "yes", "on"},
         odl_ocr_lang=os.getenv("ODL_OCR_LANG", "zh,en").strip(),
