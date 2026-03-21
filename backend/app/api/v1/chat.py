@@ -839,7 +839,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                 partial(executor, tc["args"], context=tool_context),
                             )
                         )
-                        deadline = time.time() + tool_timeout
+                        # run_skill needs longer timeout (multi-round LLM + tool calls)
+                        effective_timeout = 600 if tc["name"] == "run_skill" else tool_timeout
+                        deadline = time.time() + effective_timeout
                         while not tool_future.done():
                             remaining = deadline - time.time()
                             if remaining <= 0:
