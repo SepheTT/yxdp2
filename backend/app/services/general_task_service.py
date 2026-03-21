@@ -544,12 +544,13 @@ def run_skill_sync(
         if runtime_mode == "deep_agent":
             result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override, file_role_context=file_role_context, sample_data_context=sample_data_context)
         else:
-            runtime_tools, runtime_executors = _build_skill_runtime_tools(conn, skill_id)
+            runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(conn, skill_id)
             result = _execute_default(
                 version,
                 input_text,
                 tools=runtime_tools,
                 tool_executors=runtime_executors,
+                linearrag_trace=lr_trace,
                 run_id=run_id,
                 model_override=model_override,
                 temperature_override=temperature_override,
@@ -791,8 +792,10 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
 _DEFAULT_MAX_TOOL_ROUNDS = 5
 
 
-def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
+
+    Returns: (tools, executors, linearrag_trace_collector)
 
     Three optional tool chains are supported:
     - query_data_table: SQL over data_source files imported into PG
@@ -804,6 +807,7 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
 
     tools: list[dict[str, Any]] = []
     executors: dict[str, Any] = {}
+    _linearrag_trace: list[dict] = []  # side-channel for shadow data
 
     data_tables = list_skill_data_tables(conn, skill_id)
     if data_tables:
@@ -866,14 +870,33 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
         )
 
         def _exec_search_kb(args: dict, *, _run_id: str | None = None) -> str:
-            from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+            from app.core.config import get_settings as _gs
+            from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
 
             query = str(args.get("query", "")).strip()
             if not query:
                 return _json.dumps({"results": [], "total": 0}, ensure_ascii=False)
             top_k = max(1, min(int(args.get("top_k", 5)), 10))
             try:
-                hits = search_kb_hybrid(query=query, doc_ids=bound_doc_ids, top_k=top_k)
+                s = _gs()
+                general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
+                _lr_meta = None
+
+                if s.feature_linearrag and general_mode in ("live", "shadow"):
+                    hits, _lr_meta = search_kb_linearrag_with_meta(
+                        query=query, doc_ids=bound_doc_ids, top_k=top_k,
+                        domain="general", mode=general_mode, conn=conn,
+                    )
+                else:
+                    hits = search_kb_hybrid(query=query, doc_ids=bound_doc_ids, top_k=top_k)
+
+                # Shadow data → side-channel (not exposed to model)
+                if _lr_meta and _lr_meta.get("linearrag_general_shadow"):
+                    _linearrag_trace.append({
+                        "query": query[:200],
+                        **_lr_meta["linearrag_general_shadow"],
+                    })
+
                 results = [
                     {
                         "doc_title": hit.get("doc_title", ""),
@@ -1064,7 +1087,56 @@ def _build_skill_runtime_tools(conn: Any, skill_id: str) -> tuple[list[dict[str,
 
                 executors["run_script"] = _exec_run_script
 
-    return tools, executors
+    return tools, executors, _linearrag_trace
+
+
+def _get_linearrag_general_mode(skill_ids: list[str], kb_scope: str) -> str:
+    """Return the linearrag general mode for the current request: off/shadow/live.
+
+    Allowlist semantics:
+    - Empty allowlist → all skills pass (full rollout)
+    - Non-empty allowlist + kb_scope='selected_skills' → ANY match
+    - Non-empty allowlist + fallback scope → off
+    - Empty skill_ids → off
+    """
+    from app.core.config import get_settings as _gs
+
+    s = _gs()
+    if not s.feature_linearrag_general_enabled:
+        return "off"
+    if s.linearrag_general_mode == "off":
+        return "off"
+    if not skill_ids:
+        return "off"
+
+    if s.linearrag_general_skill_allowlist:
+        allowed = frozenset(
+            x.strip() for x in s.linearrag_general_skill_allowlist.split(",") if x.strip()
+        )
+        if kb_scope != "selected_skills":
+            return "off"
+        if not any(sid in allowed for sid in skill_ids):
+            return "off"
+
+    return s.linearrag_general_mode
+
+
+def _finalize_default_result(
+    output: str,
+    *,
+    artifacts: list | None = None,
+    warnings: list | None = None,
+    linearrag_trace: list[dict] | None = None,
+) -> dict:
+    """Unified exit point for _execute_default. All return branches must use this."""
+    result: dict[str, Any] = {
+        "output": output,
+        "artifacts": artifacts or [],
+        "warnings": warnings or [],
+    }
+    if linearrag_trace:
+        result["trace"] = {"linearrag_general": linearrag_trace}
+    return result
 
 
 def _coerce_message_content(content: Any) -> str:
@@ -1231,6 +1303,7 @@ def _execute_default(
     *,
     tools: list[dict[str, Any]] | None = None,
     tool_executors: dict[str, Any] | None = None,
+    linearrag_trace: list[dict] | None = None,
     run_id: str | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
@@ -1258,7 +1331,7 @@ def _execute_default(
             temperature=temperature,
             max_tokens=max_tokens,
         )
-        return {"output": output, "artifacts": [], "warnings": []}
+        return _finalize_default_result(output, linearrag_trace=linearrag_trace)
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -1277,7 +1350,7 @@ def _execute_default(
         tool_calls = response.get("tool_calls") or []
         import sys; print(f"[TOOL_DBG] round={_round} content={repr((response.get('content') or '')[:150])} tool_calls={_json.dumps(tool_calls, ensure_ascii=False)[:500]}", file=sys.stderr, flush=True)
         if not tool_calls:
-            return {"output": response.get("content", ""), "artifacts": [], "warnings": []}
+            return _finalize_default_result(response.get("content", ""), linearrag_trace=linearrag_trace)
 
         messages.append(
             {
@@ -1334,11 +1407,11 @@ def _execute_default(
         temperature=temperature,
         max_tokens=max_tokens,
     )
-    return {
-        "output": response.get("content", ""),
-        "artifacts": [],
-        "warnings": ["tool_loop_max_rounds_reached"],
-    }
+    return _finalize_default_result(
+        response.get("content", ""),
+        warnings=["tool_loop_max_rounds_reached"],
+        linearrag_trace=linearrag_trace,
+    )
 
 
 def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None, model_override: str | None = None, temperature_override: float | None = None, file_role_context: str = "", sample_data_context: str = "") -> dict:
@@ -1476,7 +1549,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         pass
                 result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files, file_role_context=file_role_context, sample_data_context=sample_data_context)
             else:
-                runtime_tools, runtime_executors = _build_skill_runtime_tools(
+                runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                     conn,
                     task_skill_id,
                 )
@@ -1485,6 +1558,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     user_message,
                     tools=runtime_tools,
                     tool_executors=runtime_executors,
+                    linearrag_trace=lr_trace,
                     run_id=run_id,
                     file_role_context=file_role_context,
                     sample_data_context=sample_data_context,

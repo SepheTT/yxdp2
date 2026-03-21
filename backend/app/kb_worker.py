@@ -196,40 +196,29 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 return {"doc_id": did, "status": "index_failed", "chunk_count": len(chunks)}
 
             # ── Tri-Graph (optional, savepoint-isolated) ──
-            graph_status = "skipped"
-            graph_built_at = None
-            from app.core.config import get_settings as _gs
-            if _gs().feature_linearrag:
-                from app.services.ingest_service import should_build_trigraph
-                doc_type = str(row.get("doc_type") or "unknown")
-                bound_row = fetch_one(conn,
-                    "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
-                    " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1", (did,))
-                if should_build_trigraph(doc_type=doc_type, chunk_count=len(chunks), is_skill_bound=bool(bound_row)):
-                    try:
-                        execute(conn, "SAVEPOINT trigraph_build", ())
-                        from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
-                        build_trigraph_for_document(conn, doc_id=did)
-                        execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
-                        graph_status = "success"
-                        graph_built_at = _utc_now().isoformat()
-                    except Exception as tg_exc:
-                        execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
-                        graph_status = "failed"
-                        logger.warning("Trigraph build failed for %s: %s", did, tg_exc)
-            else:
-                graph_status = "disabled"
+            from app.services.trigraph_orchestrator import maybe_build_trigraph
+            doc_type = str(row.get("doc_type") or "unknown")
+            bound_row = fetch_one(conn,
+                "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
+                " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1", (did,))
+            maybe_build_trigraph(
+                conn,
+                doc_id=did,
+                doc_type=doc_type,
+                chunk_count=len(chunks),
+                is_skill_bound=bool(bound_row),
+            )
 
             # ── All success ──
             # parse metadata (sources, pages) was already persisted in Phase 3-4 entry
+            # Note: graph_status/domain/entity_count are already persisted by maybe_build_trigraph
             execute(conn, """UPDATE kb_documents SET
                 index_status = 'success', is_searchable = TRUE,
                 active_job_id = NULL,
-                graph_status = %s, graph_built_at = %s,
                 last_parse_error_text = NULL, last_index_error_text = NULL,
                 status_updated_at = NOW()
                 WHERE doc_id = %s""",
-                (graph_status, graph_built_at, did))
+                (did,))
 
             # Clear fast-path inline context
             if row.get("source_file_id"):

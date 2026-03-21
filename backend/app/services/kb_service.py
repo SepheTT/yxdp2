@@ -327,44 +327,22 @@ def _index_document_chunks(
         folder_id=folder_id,
     )
 
-    # PR7: Build Tri-Graph if LinearRAG is enabled and document qualifies
-    graph_status = "skipped"
-    graph_built_at = None
-    from app.core.config import get_settings
-    if get_settings().feature_linearrag:
-        from app.services.ingest_service import should_build_trigraph
-
-        doc_type = str((doc_row or {}).get("doc_type") or "unknown")
-        # Check if document is bound to any skill
-        bound_row = fetch_one(
-            conn,
-            "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
-            " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1",
-            (doc_id,),
-        )
-        is_skill_bound = bool(bound_row)
-
-        if should_build_trigraph(
-            doc_type=doc_type, chunk_count=len(chunks), is_skill_bound=is_skill_bound,
-        ):
-            try:
-                execute(conn, "SAVEPOINT trigraph_build", ())
-                from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
-                build_trigraph_for_document(conn, doc_id=doc_id)
-                execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
-                graph_status = "success"
-                graph_built_at = utc_now_iso()
-            except Exception as exc:
-                execute(conn, "ROLLBACK TO SAVEPOINT trigraph_build", ())
-                graph_status = "failed"
-                logger.warning("Trigraph build failed for %s: %s", doc_id, exc)
-        else:
-            logger.debug(
-                "Skipping trigraph for %s: doc_type=%s, chunks=%d, bound=%s",
-                doc_id, doc_type, len(chunks), is_skill_bound,
-            )
-    else:
-        graph_status = "disabled"
+    # PR7: Build Tri-Graph via unified orchestrator
+    from app.services.trigraph_orchestrator import maybe_build_trigraph
+    doc_type = str((doc_row or {}).get("doc_type") or "unknown")
+    bound_row = fetch_one(
+        conn,
+        "SELECT 1 AS ok FROM skill_kb_bindings WHERE doc_id = %s"
+        " AND (binding_role IS NULL OR binding_role = 'reference') LIMIT 1",
+        (doc_id,),
+    )
+    maybe_build_trigraph(
+        conn,
+        doc_id=doc_id,
+        doc_type=doc_type,
+        chunk_count=len(chunks),
+        is_skill_bound=bool(bound_row),
+    )
 
     index_status = "success"
     # Decompose compound parse_status (e.g. 'success_docling_ocrmypdf')
@@ -380,8 +358,6 @@ def _index_document_chunks(
             ocr_pages = %s,
             parse_failed_pages = %s,
             index_status = %s,
-            graph_status = %s,
-            graph_built_at = %s,
             is_searchable = TRUE
         WHERE doc_id = %s
         """,
@@ -392,8 +368,6 @@ def _index_document_chunks(
             result.ocr_pages,
             0,
             index_status,
-            graph_status,
-            graph_built_at,
             doc_id,
         ),
     )
@@ -1416,6 +1390,9 @@ def bind_existing_doc(
             raise ValueError(already_bound_msg) from exc
         raise
 
+    from app.services.trigraph_orchestrator import _check_graph_domain_drift
+    _check_graph_domain_drift(conn, doc_id)
+
     return {
         "binding_id": binding_id,
         "skill_id": skill_id,
@@ -1454,6 +1431,9 @@ def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priori
         f"UPDATE skill_kb_bindings SET {', '.join(updates)} WHERE binding_id = %s",
         tuple(params),
     )
+    from app.services.trigraph_orchestrator import _check_graph_domain_drift
+    _check_graph_domain_drift(conn, row["doc_id"])
+
     result = dict(row)
     if enabled is not None:
         result["enabled"] = enabled
@@ -1473,4 +1453,8 @@ def delete_binding(conn, skill_id: str, binding_id: str) -> dict:
         raise ValueError(f"binding {binding_id} not found or does not belong to skill {skill_id}")
 
     execute(conn, "DELETE FROM skill_kb_bindings WHERE binding_id = %s", (binding_id,))
+
+    from app.services.trigraph_orchestrator import _check_graph_domain_drift
+    _check_graph_domain_drift(conn, row["doc_id"])
+
     return dict(row)

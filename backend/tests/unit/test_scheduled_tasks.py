@@ -269,7 +269,7 @@ class TestRunSkillSync(unittest.TestCase):
 
         mock_fetch.return_value = {"run_id": "run-1"}
         mock_frc.return_value = {"system": "", "data": ""}
-        mock_tools.return_value = ({}, {})
+        mock_tools.return_value = ({}, {}, [])
         mock_execute_default.return_value = {"output": "ok", "trace": [], "artifacts": []}
 
         conn = MagicMock()

@@ -27,8 +27,13 @@ def activate_entities(
     doc_ids: list[str],
     max_rounds: int = 4,
     activation_threshold: float = 0.5,
+    domain: str = "medical",
 ) -> tuple[dict[str, float], str | None]:
     """Activate trigraph entities matching the query.
+
+    Args:
+        domain: 'medical' uses medical NER + drug canonicalization;
+                'general' uses GeneralNerStrategy and skips drug normalisation.
 
     Returns: (activated_entities {entity_id: score}, embed_status)
     embed_status: None=normal | "timeout" | "error"
@@ -36,22 +41,28 @@ def activate_entities(
     if not query or not query.strip() or not doc_ids:
         return {}, None
 
-    # Step 1: NER on query + DRUG canonicalization
-    query_entities = extract_entities(query)
+    # Step 1: NER on query
+    if domain == "medical":
+        query_entities = extract_entities(query)
+    else:
+        from app.retrieval.linearrag.ner_strategy import get_ner_strategy
+        query_entities = get_ner_strategy(domain).extract_entities(query)
+
     query_terms = list({ent.text.lower() for ent in query_entities})
-    # Add canonical DRUG names for NER-extracted entities
-    canonical_terms = normalize_query_drug_terms(query_entities)
-    for ct in canonical_terms:
-        ct_lower = ct.lower()
-        if ct_lower not in set(query_terms):
-            query_terms.append(ct_lower)
-    # Alias-map fallback: scan raw query for drug aliases NER missed
-    # (e.g. brand names 诺欣妥, 格华止, English names aspirin)
-    alias_canonical = extract_drug_aliases_from_query(query)
-    for ac in alias_canonical:
-        ac_lower = ac.lower()
-        if ac_lower not in set(query_terms):
-            query_terms.append(ac_lower)
+
+    # DRUG canonicalization (medical only)
+    if domain == "medical":
+        canonical_terms = normalize_query_drug_terms(query_entities)
+        for ct in canonical_terms:
+            ct_lower = ct.lower()
+            if ct_lower not in set(query_terms):
+                query_terms.append(ct_lower)
+        # Alias-map fallback: scan raw query for drug aliases NER missed
+        alias_canonical = extract_drug_aliases_from_query(query)
+        for ac in alias_canonical:
+            ac_lower = ac.lower()
+            if ac_lower not in set(query_terms):
+                query_terms.append(ac_lower)
     if not query_terms:
         # Use raw query tokens as fallback
         query_terms = [query.strip().lower()]

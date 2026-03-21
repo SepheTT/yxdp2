@@ -214,6 +214,23 @@ class TestFeatureFlagOff(_MarketTestBase):
 class TestCreateListingSourceFields(unittest.TestCase):
     """PR6: Verify create_listing persists source_repo/source_path/source_ref."""
 
+    @patch("app.services.market_service.fetch_one")
+    def test_direct_github_create_is_rejected(self, mock_fetch):
+        from app.services.market_service import create_listing
+
+        mock_fetch.return_value = {"skill_id": "sk-1", "skill_name": "Test"}
+        conn = MagicMock()
+        with self.assertRaises(ValueError) as ctx:
+            create_listing(conn, {
+                "skill_id": "sk-1",
+                "source_type": "github",
+                "source_repo": "org/repo",
+                "source_path": "skills/foo",
+                "source_ref": "sha123",
+                "trust_level": "untrusted",
+            })
+        self.assertIn("import-from-github", str(ctx.exception))
+
     @patch("app.services.market_service.execute")
     @patch("app.services.market_service.fetch_one")
     def test_source_fields_in_insert(self, mock_fetch, mock_execute):
@@ -222,7 +239,7 @@ class TestCreateListingSourceFields(unittest.TestCase):
         conn = MagicMock()
         create_listing(conn, {
             "skill_id": "sk-1",
-            "source_type": "github",
+            "source_type": "local",
             "source_repo": "org/repo",
             "source_path": "skills/foo",
             "source_ref": "sha123",
@@ -273,6 +290,15 @@ class TestInstallServiceLogic(unittest.TestCase):
         mock_uuid4.return_value = "new-inst"
         listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
         skill = {"status": "published"}
+        version = {
+            "skill_id": "sk-1",
+            "is_published": True,
+            "compatibility_status": "compatible",
+            "bundle_status": None,
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "origin_listing_id": None,
+        }
         upserted = {
             "install_id": "new-inst",
             "user_id": "system",
@@ -280,8 +306,8 @@ class TestInstallServiceLogic(unittest.TestCase):
             "status": "active",
             "updated_at": "2026-02-28T00:00:00Z",
         }
-        # fetch listing -> fetch skill status -> fetch upsert RETURNING row
-        mock_fetch_one.side_effect = [listing, skill, upserted]
+        # listing -> skill -> version -> existing_install -> upsert RETURNING row
+        mock_fetch_one.side_effect = [listing, skill, version, None, upserted]
 
         conn = self._make_conn()
         result = install_skill(conn, "lst-1")
@@ -290,7 +316,7 @@ class TestInstallServiceLogic(unittest.TestCase):
         self.assertEqual(mock_execute.call_count, 1)
         self.assertIn("install_count + 1", mock_execute.call_args_list[0][0][1])
         # Assert upsert query includes active-row guard.
-        upsert_query = mock_fetch_one.call_args_list[2][0][1]
+        upsert_query = mock_fetch_one.call_args_list[4][0][1]
         self.assertIn("ON CONFLICT ON CONSTRAINT uq_installs_user_listing", upsert_query)
         self.assertIn("WHERE skill_installs.status <> 'active'", upsert_query)
 
@@ -305,11 +331,20 @@ class TestInstallServiceLogic(unittest.TestCase):
         mock_now.return_value = now
         listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
         skill = {"status": "published"}
+        version = {
+            "skill_id": "sk-1",
+            "is_published": True,
+            "compatibility_status": "compatible",
+            "bundle_status": None,
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "origin_listing_id": None,
+        }
         # After upsert, the record has a different install_id (existing) but updated_at == now
         reactivated = {"install_id": "old-inst", "user_id": "system", "listing_id": "lst-1",
                        "status": "active", "updated_at": now}
 
-        mock_fetch_one.side_effect = [listing, skill, reactivated]
+        mock_fetch_one.side_effect = [listing, skill, version, None, reactivated]
 
         conn = self._make_conn()
         result = install_skill(conn, "lst-1")
@@ -331,12 +366,28 @@ class TestInstallServiceLogic(unittest.TestCase):
         mock_now.return_value = now
         listing = {"listing_id": "lst-1", "skill_id": "sk-1", "version_id": "v1", "status": "published"}
         skill = {"status": "published"}
+        version = {
+            "skill_id": "sk-1",
+            "is_published": True,
+            "compatibility_status": "compatible",
+            "bundle_status": None,
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "origin_listing_id": None,
+        }
         # Record exists with different install_id and updated_at from a previous time
         existing_active = {"install_id": "old-inst", "user_id": "system", "listing_id": "lst-1",
                            "status": "active", "updated_at": "2026-02-27T00:00:00Z"}
 
-        # fetch listing -> fetch skill status -> upsert RETURNING nothing -> fetch existing
-        mock_fetch_one.side_effect = [listing, skill, None, existing_active]
+        # listing -> skill -> version -> existing_install(same listing) -> upsert no-op -> fetch actual
+        mock_fetch_one.side_effect = [
+            listing,
+            skill,
+            version,
+            {"install_id": "old-inst", "listing_id": "lst-1"},
+            None,
+            existing_active,
+        ]
 
         conn = self._make_conn()
         result = install_skill(conn, "lst-1")

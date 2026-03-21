@@ -378,16 +378,19 @@ class TestOutputFieldCompatibility(unittest.TestCase):
 class TestSavepointIsolation(unittest.TestCase):
     """T-L10: Trigraph build failure doesn't block main indexing."""
 
+    @patch("app.services.trigraph_orchestrator.get_settings")
     @patch("app.core.config.get_settings")
     @patch("app.retrieval.linearrag.trigraph_builder.build_trigraph_for_document", side_effect=RuntimeError("SQL error"))
-    def test_savepoint_rollback(self, mock_build: MagicMock, mock_settings: MagicMock) -> None:
+    def test_savepoint_rollback(self, mock_build: MagicMock, mock_settings: MagicMock, mock_orch_settings: MagicMock) -> None:
         from app.parsing.docling_parser import ParseResult
 
         settings = MagicMock()
         settings.feature_linearrag = True
+        settings.feature_linearrag_general_enabled = False
         mock_settings.return_value = settings
+        mock_orch_settings.return_value = settings
 
-        # Simulate the SAVEPOINT logic from kb_service
+        # Track execute calls across both kb_service and trigraph_orchestrator
         conn = MagicMock()
         execute_calls: list[str] = []
 
@@ -395,6 +398,9 @@ class TestSavepointIsolation(unittest.TestCase):
             execute_calls.append(sql.strip())
 
         with patch("app.services.kb_service.execute", side_effect=track_execute), \
+             patch("app.services.trigraph_orchestrator.execute", side_effect=track_execute), \
+             patch("app.services.trigraph_orchestrator.fetch_one", return_value=None), \
+             patch("app.services.trigraph_orchestrator.fetch_all", return_value=[]), \
              patch(
                  "app.services.kb_service.fetch_one",
                  side_effect=[

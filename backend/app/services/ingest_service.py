@@ -229,9 +229,14 @@ def should_build_trigraph(
 
     Conditions (all must be true):
     1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES OR file is bound to a skill
+       (when FEATURE_LINEARRAG_GENERAL is enabled, any doc_type is eligible)
     2. chunk_count >= TRIGRAPH_MIN_CHUNKS
     """
-    type_eligible = (doc_type or "").lower() in TRIGRAPH_ELIGIBLE_DOC_TYPES
+    if get_settings().feature_linearrag_general_enabled:
+        # General mode: any doc_type qualifies (as long as chunk count is sufficient)
+        type_eligible = True
+    else:
+        type_eligible = (doc_type or "").lower() in TRIGRAPH_ELIGIBLE_DOC_TYPES
     if not (type_eligible or is_skill_bound):
         return False
     if chunk_count < TRIGRAPH_MIN_CHUNKS:
