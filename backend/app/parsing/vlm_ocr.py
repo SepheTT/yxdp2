@@ -126,7 +126,7 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
             results = executor.submit(
                 asyncio.run,
                 _process_pages_async(page_images, s),
-            ).result(timeout=s.vlm_ocr_timeout_seconds * total_pages + 30)
+            ).result(timeout=s.vlm_ocr_timeout_seconds * pages_to_process + 30)
     except RuntimeError:
         # No running loop — safe to use asyncio.run
         results = asyncio.run(_process_pages_async(page_images, s))

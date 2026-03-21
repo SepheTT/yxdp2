@@ -14,7 +14,7 @@ from app.graph.state import GraphState
 from app.skills_runtime.validator import validate_compiled_skill
 
 
-def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str) -> GraphState:
+def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str, parse_strategy: str = "legacy") -> GraphState:
     return GraphState(
         run_id=f"sandbox::{uuid.uuid4()}",
         case_id=f"sandbox_case::{uuid.uuid4()}",
@@ -23,6 +23,7 @@ def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict,
             "strict_mode": True,
             "evidence_detail_level": "brief" if run_mode == "quick" else "full",
             "allow_insufficient_judgement": True,
+            "_parse_strategy": parse_strategy,
         },
         patient_context={},
         files=[test_file],
@@ -147,9 +148,14 @@ def run_sandbox(conn, payload: dict) -> dict:
     if result == "error":
         hard_blockers.append("compiled dsl invalid")
 
+    # Inject PDF parse strategy so sandbox uses the same engine as review runs.
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+    sandbox_parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+
     state = _build_sandbox_state(
         test_file=file_row,
         review_type=str(version["applicable_review_type"]),
+        parse_strategy=sandbox_parse_strategy,
         skill_meta={
             "skill_id": str(version["skill_id"]),
             "skill_name": str(version.get("skill_name") or ""),
