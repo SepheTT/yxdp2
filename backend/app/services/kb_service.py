@@ -285,7 +285,7 @@ def _index_document_chunks(
     doc_row = fetch_one(
         conn,
         """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
-                  visibility_scope, owner_user_id, source_file_id, doc_type
+                  visibility_scope, owner_user_id, source_file_id, doc_type, parse_strategy
            FROM kb_documents WHERE doc_id = %s""",
         (doc_id,),
     )
@@ -1177,7 +1177,7 @@ def reparse_kb_document(
     row = fetch_one(
         conn,
         """
-        SELECT d.doc_id, d.doc_title, d.owner_user_id, f.stored_path
+        SELECT d.doc_id, d.doc_title, d.owner_user_id, d.parse_strategy, f.stored_path
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
         WHERE d.doc_id = %s

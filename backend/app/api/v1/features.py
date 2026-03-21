@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.core.config import get_settings
+from app.parsing.pdf_router import _is_router_enabled
 
 router = APIRouter(tags=["features"])
 
@@ -17,6 +18,6 @@ def get_features() -> dict:
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,
         "scheduler": s.feature_scheduler,
-        "kb_pdf_engine_router_enabled": s.kb_pdf_engine_router_enabled,
+        "kb_pdf_engine_router_enabled": _is_router_enabled(),
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
     }

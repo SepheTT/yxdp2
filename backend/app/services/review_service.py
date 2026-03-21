@@ -1305,6 +1305,10 @@ def create_review_with_progress(
     )
     runtime_options["_accessible_kb_doc_ids"] = accessible_kb_ids
 
+    # Freeze PDF parse strategy at run creation time for audit traceability.
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
+
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,

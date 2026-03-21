@@ -40,7 +40,9 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
     s = get_settings()
     if strategy == "vlm_ocr" and not s.vlm_ocr_enabled:
         return "legacy"
-    if strategy in ("opendataloader", "vlm_ocr") and not s.kb_pdf_engine_router_enabled:
+    # Check router enabled: new flag overrides old when explicitly set
+    from app.parsing.pdf_router import _is_router_enabled
+    if strategy in ("opendataloader", "vlm_ocr") and not _is_router_enabled():
         return "legacy"
 
     return strategy
@@ -96,11 +98,16 @@ def set_kb_default_pdf_parse_strategy(
 
 
 def get_pdf_engine_info(conn) -> dict:
-    """Return PDF engine configuration summary for API responses."""
+    """Return PDF engine configuration summary for API responses.
+
+    NOTE: available_engines is from KB perspective — KB parsing runs in
+    kb-worker (has Java/ODL). For review (runs in API container),
+    opendataloader degrades to legacy at runtime.
+    """
     s = get_settings()
     current = get_kb_default_pdf_parse_strategy(conn)
 
-    # All engines are always listed — parsing runs in kb-worker, not the API container
+    # KB perspective: all engines listed; review may degrade ODL to legacy at runtime
     available = ["legacy", "opendataloader"]
     if s.vlm_ocr_enabled:
         available.append("vlm_ocr")

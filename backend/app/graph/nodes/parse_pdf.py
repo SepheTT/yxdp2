@@ -2,20 +2,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.parsing.docling_parser import parse_document
+from app.parsing.pdf_router import parse_pdf_routed
 from app.graph.state import GraphState
 
 
 def parse_pdf(state: GraphState) -> GraphState:
+    strategy = state.get("runtime_options", {}).get("_parse_strategy", "legacy")
     files = state.get("files", [])
-    texts: list[str] = []
+    file_texts: list[str] = []
     pages: list[dict] = []
+    total_skipped = 0
+    total_real_failed = 0
+    total_pages_all = 0
     page_offset = 0
+
     for file_item in files:
         path = Path(file_item["stored_path"])
-        parsed = parse_document(path)
+        parsed = parse_pdf_routed(path, parse_strategy=strategy, vlm_page_limit_mode="truncate")
         if parsed.text:
-            texts.append(parsed.text)
+            file_texts.append(parsed.text)
         for page in parsed.pages:
             page_no = int(page.get("page_no") or 0)
             if page_no <= 0:
@@ -28,13 +33,42 @@ def parse_pdf(state: GraphState) -> GraphState:
                     "file_name": file_item.get("original_name"),
                 }
             )
+        total_real_failed += parsed.parse_failed_pages
+        total_skipped += parsed.skipped_pages
+        total_pages_all += parsed.total_pages
         page_offset += max(1, parsed.total_pages)
 
+    # manual_notes (existing behavior, tracked separately)
+    all_texts = list(file_texts)
     context = state.get("patient_context", {})
     manual_notes = context.get("manual_notes") or ""
     if manual_notes.strip():
-        texts.append(f"manual_notes: {manual_notes.strip()}")
+        all_texts.append(f"manual_notes: {manual_notes.strip()}")
 
-    state["parsed_text"] = "\n".join(texts)
+    state["parsed_text"] = "\n".join(all_texts)
     state["parsed_pages"] = pages
+
+    # Parse result alerts
+    # Key constraint: finalize_run.py:16 — "errors non-empty → status=failed"
+    # Fatal → errors (run fails); non-fatal → warnings (run succeeds)
+    file_text_joined = "\n".join(file_texts)
+
+    if not file_text_joined.strip():
+        state.setdefault("errors", []).append({
+            "node": "parse_pdf",
+            "message": "PDF 解析失败：未能从上传文件中提取任何文本内容",
+        })
+
+    if total_skipped > 0:
+        state.setdefault("warnings", []).append({
+            "node": "parse_pdf",
+            "message": f"PDF 共 {total_pages_all} 页，仅解析前 {total_pages_all - total_skipped} 页（超出解析引擎页数上限），后续页面未被分析",
+        })
+
+    if total_real_failed > 0:
+        state.setdefault("warnings", []).append({
+            "node": "parse_pdf",
+            "message": f"PDF 解析过程中 {total_real_failed} 页 OCR 失败，相关内容可能缺失",
+        })
+
     return state
