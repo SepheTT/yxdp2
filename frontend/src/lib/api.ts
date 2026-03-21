@@ -693,6 +693,17 @@ export async function uploadChatFiles(files: File[]): Promise<(string | null)[]>
   return results;
 }
 
+/** Query parse/index status of a chat attachment file. */
+export async function getChatFileParseStatus(fileId: string): Promise<{
+  file_id: string;
+  parse_status: string;
+  index_status: string;
+  is_ready: boolean;
+  progress: number;
+}> {
+  return requestJson(`/chat/files/${fileId}/parse-status`);
+}
+
 export async function createReview(payload: CreateReviewPayload): Promise<CreateReviewResult> {
   return requestJson<CreateReviewResult>("/reviews", {
     method: "POST",

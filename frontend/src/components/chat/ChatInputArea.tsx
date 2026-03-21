@@ -74,6 +74,10 @@ export type AttachedFile = {
   fileId?: string;
   uploading: boolean;
   error?: string;
+  /** Parse progress: 0-100. Only tracked after upload completes. */
+  parseProgress?: number;
+  /** Whether KB parsing is complete and high-quality text is ready. */
+  parseReady?: boolean;
 };
 
 type ChatInputAreaProps = {
@@ -339,29 +343,41 @@ const ChatInputArea = React.memo(function ChatInputArea({
         {/* Attached files (new uploads) */}
         {attachedFiles.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-2">
-            {attachedFiles.map((af, i) => (
-              <Badge
-                key={i}
-                variant={af.error ? "destructive" : "secondary"}
-                className="gap-1 text-xs pr-1"
-              >
-                {af.uploading && (
-                  <span className="animate-spin mr-1">⏳</span>
-                )}
-                <span className="text-[10px] mr-0.5">📎</span>
-                {af.file.name.length > 20
-                  ? af.file.name.slice(0, 17) + "..."
-                  : af.file.name}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
-                  onClick={() => onRemoveFile(i)}
+            {attachedFiles.map((af, i) => {
+              const isParsing = !af.uploading && af.fileId && !af.parseReady && !af.error;
+              const displayName = af.file.name.length > 20
+                ? af.file.name.slice(0, 17) + "..."
+                : af.file.name;
+              return (
+                <Badge
+                  key={i}
+                  variant={af.error ? "destructive" : "secondary"}
+                  className="gap-1 text-xs pr-1"
                 >
-                  ×
-                </Button>
-              </Badge>
-            ))}
+                  {af.uploading && (
+                    <span className="animate-spin mr-1">⏳</span>
+                  )}
+                  {isParsing && (
+                    <span className="text-[10px] mr-0.5 text-blue-500">{af.parseProgress ?? 0}%</span>
+                  )}
+                  {af.parseReady && (
+                    <span className="text-[10px] mr-0.5 text-green-500">&#10003;</span>
+                  )}
+                  {!af.uploading && !isParsing && !af.parseReady && !af.error && (
+                    <span className="text-[10px] mr-0.5">📎</span>
+                  )}
+                  {displayName}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
+                    onClick={() => onRemoveFile(i)}
+                  >
+                    ×
+                  </Button>
+                </Badge>
+              );
+            })}
           </div>
         )}
 
