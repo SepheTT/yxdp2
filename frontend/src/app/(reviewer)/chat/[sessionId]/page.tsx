@@ -30,6 +30,7 @@ import {
   updateChatSession,
   clearChatMessages,
   uploadChatFiles,
+  getChatFileParseStatus,
   listSkills,
   type ChatModel,
   type ChatSession,
@@ -349,6 +350,34 @@ function ChatView({
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  // Poll parse status for uploaded files until all are ready
+  useEffect(() => {
+    const pending = attachedFiles.filter((af) => af.fileId && !af.parseReady && !af.error);
+    if (!pending.length) return;
+
+    const interval = setInterval(async () => {
+      for (const af of pending) {
+        if (!af.fileId) continue;
+        try {
+          const status = await getChatFileParseStatus(af.fileId);
+          setAttachedFiles((prev) =>
+            prev.map((f) => {
+              if (f.fileId !== af.fileId) return f;
+              return {
+                ...f,
+                parseProgress: status.progress,
+                parseReady: status.is_ready || status.parse_status === "failed",
+              };
+            })
+          );
+        } catch {
+          // ignore polling errors
+        }
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [attachedFiles]);
+
   const handleAddReference = useCallback((file: LibraryFile) => {
     setRefPickerOpen(false);
     setReferencedFiles((prev) => {
@@ -403,6 +432,8 @@ function ChatView({
   );
   const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
+  // Block send while any file is still being parsed by KB worker
+  const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -481,7 +512,7 @@ function ChatView({
           onClearContext={handleClearContext}
           messagesLength={messages.length}
           canSubmit={canSubmit}
-          hasUploadingFiles={hasUploadingFiles}
+          hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
         />
         </div>{/* end main chat area */}
 

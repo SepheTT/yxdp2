@@ -147,27 +147,109 @@ def _escape_attachment(text: str) -> str:
     return text.replace("[/ATTACHED_FILE]", "[/ATTACHED\\_FILE]")
 
 
-def _read_file_content(stored_path: str) -> str:
+def _get_kb_parsed_text(conn, file_id: str) -> str | None:
+    """Read high-quality parsed text from KB chunks if available.
+
+    Returns concatenated chunk text if the file has been successfully
+    parsed and indexed by KB worker, otherwise None.
+    """
+    doc = fetch_one(conn,
+        """SELECT doc_id FROM kb_documents
+           WHERE source_file_id = %s AND is_searchable = TRUE""",
+        (file_id,))
+    if not doc:
+        return None
+    chunks = fetch_all(conn,
+        "SELECT chunk_text FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order",
+        (doc["doc_id"],))
+    if not chunks:
+        return None
+    return "\n\n".join(c["chunk_text"] for c in chunks)
+
+
+def _get_file_parse_status(conn, file_id: str) -> dict:
+    """Query parse/index status for a chat attachment file."""
+    doc = fetch_one(conn,
+        """SELECT doc_id, parse_status, index_status, is_searchable
+           FROM kb_documents WHERE source_file_id = %s
+           ORDER BY created_at DESC LIMIT 1""",
+        (file_id,))
+    if not doc:
+        return {"file_id": file_id, "parse_status": "no_doc", "is_ready": False, "progress": 0}
+
+    ps = doc["parse_status"]
+    ix = doc["index_status"]
+    is_ready = bool(doc["is_searchable"])
+
+    if is_ready:
+        progress = 100
+    elif ps == "success" and ix in ("pending", "queued", "running"):
+        progress = 70
+    elif ps == "running":
+        progress = 40
+    elif ps == "pending":
+        progress = 10
+    elif ps == "failed":
+        progress = 100  # done, just failed
+    else:
+        progress = 0
+
+    return {
+        "file_id": file_id,
+        "parse_status": ps,
+        "index_status": ix,
+        "is_ready": is_ready,
+        "progress": progress,
+    }
+
+
+@router.get("/chat/files/{file_id}/parse-status")
+def get_chat_file_parse_status(file_id: str, user_id: str = Depends(get_user_id)):
+    """Query the parse/index status of a chat attachment file.
+
+    Used by frontend to show progress and decide when to enable send button.
+    """
+    with get_conn() as conn:
+        # Verify ownership
+        row = fetch_one(conn,
+            "SELECT file_id FROM files WHERE file_id = %s AND uploaded_by = %s",
+            (file_id, user_id))
+        if not row:
+            raise HTTPException(status_code=404, detail="file not found")
+        return _get_file_parse_status(conn, file_id)
+
+
+def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
     """Read file content as text.
 
-    Uses extract_inline_context which has multi-layer fallback
-    (docling → pypdf → ocrmypdf → paddleocr) for better quality,
-    especially for table-layout and scanned PDFs.
-    Falls back to direct file read for non-PDF or if extraction fails.
+    Priority:
+    1. KB parsed text (high quality, from async KB worker with ODL/GLM-OCR)
+    2. extract_inline_context (parse_document multi-layer fallback)
+    3. Direct file read (plain text)
     """
+    # 1. Try KB parsed result first (best quality)
+    if file_id:
+        try:
+            with get_conn() as conn:
+                kb_text = _get_kb_parsed_text(conn, file_id)
+                if kb_text and kb_text.strip():
+                    return kb_text
+        except Exception:
+            pass
+
     from app.core.config import normalize_stored_path
     from app.services.ingest_service import extract_inline_context
     p = Path(normalize_stored_path(stored_path))
     if not p.exists():
         return ""
-    # Try extract_inline_context first — handles PDF, XLSX, DOCX, etc.
+    # 2. Try extract_inline_context
     try:
         result = extract_inline_context(stored_path)
         if result and result.strip():
             return result
     except Exception:
         pass
-    # Fallback: direct text read
+    # 3. Fallback: direct text read
     try:
         return p.read_text(encoding="utf-8", errors="replace")
     except Exception:
@@ -275,7 +357,7 @@ def _materialize_snapshots(
         if not row.get("is_searchable") and row.get("inline_context"):
             content = row["inline_context"]
         else:
-            content = _read_file_content(row["stored_path"])
+            content = _read_file_content(row["stored_path"], file_id=fid)
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"
         remaining = _CHAT_MAX_ATTACHMENT_CHARS - total_chars
