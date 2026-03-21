@@ -85,7 +85,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-8 mb-10">
             {/* Left — welcome + primary CTA */}
             <div className="flex flex-col justify-center py-6">
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground mb-2">
+              <h1 className="text-display text-foreground mb-2">
                 {user?.display_name ? `${user.display_name}，` : ""}欢迎回来
               </h1>
               <p className="text-muted-foreground text-base leading-relaxed max-w-[50ch] mb-6">
@@ -110,7 +110,7 @@ export default function HomePage() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="flex items-center gap-4 px-5 py-4 no-underline text-inherit transition-colors hover:bg-accent group"
+                  className="flex items-center gap-4 px-5 py-4 no-underline text-inherit transition-all border-l-2 border-transparent hover:border-teal-500 hover:bg-accent group"
                 >
                   <div className="shrink-0">{item.icon}</div>
                   <div className="min-w-0 flex-1">
@@ -130,7 +130,7 @@ export default function HomePage() {
           {/* Admin shortcuts — flat divider-separated list */}
           {role === "admin" && (
             <div className="animate-fade-in-up">
-              <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-3">
+              <h2 className="text-caption mb-3">
                 管理工具
               </h2>
               <div className="flex gap-2 flex-wrap">

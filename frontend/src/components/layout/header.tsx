@@ -19,9 +19,9 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
   return (
     <header
       className={cn(
-        'flex h-16 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12',
-        fixed && 'sticky top-0 z-50 bg-background/80 backdrop-blur-sm',
-        !fixed && 'bg-background/80 backdrop-blur-sm',
+        'flex h-16 shrink-0 items-center gap-2 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12',
+        fixed && 'sticky top-0 z-50 bg-card/90 backdrop-blur-md',
+        !fixed && 'bg-card/90 backdrop-blur-md',
         className
       )}
       {...props}
