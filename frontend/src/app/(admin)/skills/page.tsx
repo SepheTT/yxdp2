@@ -284,11 +284,10 @@ export default function SkillsPage(): JSX.Element {
                             <TableCell>{record.current_version}</TableCell>
                             <TableCell>
                               <Badge
-                                variant="secondary"
-                                className={
+                                variant={
                                   record.status === "published"
-                                    ? "bg-green-100 text-green-700"
-                                    : ""
+                                    ? "success"
+                                    : "secondary"
                                 }
                               >
                                 {record.status}

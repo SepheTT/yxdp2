@@ -25,16 +25,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Share2, Lock, Pencil } from "lucide-react";
 import { toast } from "sonner";
 
-const CATEGORY_BADGE: Record<string, string> = {
-  drug: "bg-blue-100 text-blue-700",
-  disease: "bg-green-100 text-green-700",
-  general: "bg-purple-100 text-purple-700",
+const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
+  drug: "info",
+  disease: "success",
+  general: "secondary",
 };
 
-const STATUS_BADGE: Record<string, string> = {
-  published: "bg-green-100 text-green-700",
-  draft: "bg-zinc-100 text-zinc-700",
-  archived: "bg-amber-100 text-amber-700",
+const STATUS_BADGE_VARIANT: Record<string, "success" | "secondary" | "warning"> = {
+  published: "success",
+  draft: "secondary",
+  archived: "warning",
 };
 
 function SkillCard({
@@ -57,14 +57,12 @@ function SkillCard({
         </div>
         <div className="flex gap-1 flex-shrink-0">
           <Badge
-            variant="secondary"
-            className={CATEGORY_BADGE[skill.skill_category] ?? ""}
+            variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}
           >
             {skill.skill_category}
           </Badge>
           <Badge
-            variant="secondary"
-            className={STATUS_BADGE[skill.status] ?? ""}
+            variant={STATUS_BADGE_VARIANT[skill.status] ?? "secondary"}
           >
             {skill.status}
           </Badge>
@@ -128,13 +126,12 @@ function InstallCard({ install }: { install: SkillInstall }) {
         </div>
         {install.trust_level && (
           <Badge
-            variant="secondary"
-            className={
+            variant={
               install.trust_level === "official"
-                ? "bg-green-100 text-green-700"
+                ? "success"
                 : install.trust_level === "community"
-                  ? "bg-blue-100 text-blue-700"
-                  : ""
+                  ? "info"
+                  : "secondary"
             }
           >
             {install.trust_level}

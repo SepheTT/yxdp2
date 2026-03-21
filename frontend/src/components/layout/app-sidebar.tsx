@@ -43,7 +43,7 @@ export function AppSidebar() {
     <Sidebar collapsible='icon'>
       <SidebarHeader>
         <div className='flex items-center gap-3 px-2 py-1.5'>
-          <div className='flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-slate-600 text-sm font-bold text-white'>
+          <div className='flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-teal-800 text-sm font-bold text-white'>
             M
           </div>
           <span className='truncate text-sm font-semibold group-data-[collapsible=icon]:hidden'>

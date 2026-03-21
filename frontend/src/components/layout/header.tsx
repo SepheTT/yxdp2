@@ -20,7 +20,8 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
     <header
       className={cn(
         'flex h-16 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12',
-        fixed && 'sticky top-0 z-50 bg-background',
+        fixed && 'sticky top-0 z-50 bg-background/80 backdrop-blur-sm',
+        !fixed && 'bg-background/80 backdrop-blur-sm',
         className
       )}
       {...props}
@@ -32,7 +33,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
           <nav className='flex items-center gap-1.5 text-sm'>
             {breadcrumbs.map((item, i) => (
               <span key={i} className='flex items-center gap-1.5'>
-                {i > 0 && <span className='text-muted-foreground'>/</span>}
+                {i > 0 && <span className='text-muted-foreground/50'>&rsaquo;</span>}
                 {item.href ? (
                   <a href={item.href} className='text-muted-foreground hover:text-foreground transition-colors'>
                     {item.label}

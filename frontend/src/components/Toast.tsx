@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { CheckCircle2, XCircle, Info, AlertTriangle } from "lucide-react";
 
 type ToastType = "success" | "error" | "info" | "warning";
 
@@ -30,6 +31,20 @@ export function useToast() {
 
 let _nextId = 0;
 
+const BORDER_COLORS: Record<ToastType, string> = {
+    success: "border-l-emerald-500",
+    error: "border-l-red-500",
+    info: "border-l-sky-500",
+    warning: "border-l-amber-500",
+};
+
+const ICONS: Record<ToastType, React.ReactNode> = {
+    success: <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />,
+    error: <XCircle className="size-4 text-red-600 shrink-0" />,
+    info: <Info className="size-4 text-sky-600 shrink-0" />,
+    warning: <AlertTriangle className="size-4 text-amber-600 shrink-0" />,
+};
+
 export function ToastProvider({ children }: { children: ReactNode }) {
     const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -48,20 +63,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         warning: useCallback((msg: string) => add(msg, "warning"), [add]),
     };
 
-    const ICONS: Record<ToastType, string> = {
-        success: "✓",
-        error: "✕",
-        info: "ℹ",
-        warning: "⚠",
-    };
-
     return (
         <ToastContext.Provider value={value}>
             {children}
-            <div className="toast-container">
+            <div className="fixed top-6 right-6 z-[9999] flex flex-col gap-2">
                 {toasts.map((t) => (
-                    <div key={t.id} className={`toast toast-${t.type}`}>
-                        <span style={{ fontWeight: 600 }}>{ICONS[t.type]}</span>
+                    <div
+                        key={t.id}
+                        className={`flex items-center gap-3 px-5 py-3 bg-card border border-border border-l-[3px] ${BORDER_COLORS[t.type]} rounded-lg shadow-lg text-sm animate-fade-in-up max-w-[400px]`}
+                    >
+                        {ICONS[t.type]}
                         <span>{t.message}</span>
                     </div>
                 ))}

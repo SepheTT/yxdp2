@@ -51,7 +51,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Loader2, MoreHorizontal, Plus, AlertTriangle } from "lucide-react";
+import { CheckCircle2, Loader2, MoreHorizontal, Plus, AlertTriangle, XCircle } from "lucide-react";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
 
@@ -64,17 +64,17 @@ function deriveDisplayStatus(task: ScheduledTask): TaskDisplayStatus {
   return "active";
 }
 
-const STATUS_BADGE: Record<TaskDisplayStatus, { className: string; label: string }> = {
-  active: { className: "bg-green-100 text-green-700", label: "运行中" },
-  paused: { className: "bg-zinc-100 text-zinc-700", label: "已暂停" },
-  executing: { className: "bg-blue-100 text-blue-700", label: "执行中" },
-  error: { className: "bg-red-100 text-red-700", label: "配置异常" },
+const STATUS_BADGE: Record<TaskDisplayStatus, { variant: "success" | "secondary" | "info" | "danger"; label: string }> = {
+  active: { variant: "success", label: "运行中" },
+  paused: { variant: "secondary", label: "已暂停" },
+  executing: { variant: "info", label: "执行中" },
+  error: { variant: "danger", label: "配置异常" },
 };
 
-const RUN_BADGE: Record<string, string> = {
-  success: "bg-green-100 text-green-700",
-  failed: "bg-red-100 text-red-700",
-  running: "bg-blue-100 text-blue-700",
+const RUN_BADGE: Record<string, "success" | "danger" | "info"> = {
+  success: "success",
+  failed: "danger",
+  running: "info",
 };
 
 function cronToHuman(task: ScheduledTask): string {
@@ -303,12 +303,12 @@ export default function ScheduledTasksPage() {
                               className="text-left hover:underline font-medium"
                               onClick={() => router.push(`/scheduled-tasks/${task.task_id}`)}
                             >
-                              {ds === "error" && <AlertTriangle className="h-3.5 w-3.5 inline mr-1 text-red-500" />}
+                              {ds === "error" && <AlertTriangle className="h-3.5 w-3.5 inline mr-1 text-destructive" />}
                               {task.task_name}
                             </button>
                           </TableCell>
                           <TableCell>
-                            <span className={task.skill_name ? "" : "text-red-500"}>
+                            <span className={task.skill_name ? "" : "text-destructive"}>
                               {task.skill_name || "(已下线)"}
                             </span>
                           </TableCell>
@@ -320,8 +320,8 @@ export default function ScheduledTasksPage() {
                           </TableCell>
                           <TableCell>
                             {task.last_run_status ? (
-                              <Badge className={RUN_BADGE[task.last_run_status] || ""}>
-                                {task.last_run_status === "success" ? "✅" : "❌"}
+                              <Badge variant={RUN_BADGE[task.last_run_status] || "secondary"}>
+                                {task.last_run_status === "success" ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
                               </Badge>
                             ) : "—"}
                             {task.last_run_at && (

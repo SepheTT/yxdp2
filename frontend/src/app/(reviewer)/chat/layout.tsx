@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { Menu, Search } from "lucide-react";
+import { Bell, Menu, Search, Trash2 } from "lucide-react";
 import {
   getFeatureFlags,
   listChatSessions,
@@ -89,10 +89,10 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   );
 
   if (enabled === null) {
-    return <div className="flex items-center justify-center h-full text-zinc-400">加载中...</div>;
+    return <div className="flex items-center justify-center h-full text-muted-foreground">加载中...</div>;
   }
   if (!enabled) {
-    return <div className="flex items-center justify-center h-full text-zinc-400">Chat 功能未启用</div>;
+    return <div className="flex items-center justify-center h-full text-muted-foreground">Chat 功能未启用</div>;
   }
 
   // Shared session list content (reused in desktop sidebar and mobile sheet)
@@ -129,26 +129,26 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                 key={s.session_id}
                 href={`/chat/${s.session_id}`}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors${s.session_type === "scheduled_notify" ? " border-l-2 border-amber-400" : ""}`}
-                style={{
-                  color: isActive ? "#1a1a18" : "#6b6b65",
-                  background: isActive ? "rgba(174, 86, 48, 0.08)" : "transparent",
-                }}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-lg no-underline text-[13px] mb-0.5 transition-colors group ${
+                  isActive
+                    ? "bg-teal-50 text-foreground dark:bg-teal-950/50"
+                    : "text-muted-foreground hover:bg-muted"
+                }${s.session_type === "scheduled_notify" ? " border-l-2 border-amber-400" : ""}`}
               >
                 <span className="overflow-hidden text-ellipsis whitespace-nowrap flex-1">
                   {s.session_type === "scheduled_notify" && (
-                    <span className="inline-block mr-1 text-amber-500">🔔</span>
+                    <Bell className="inline-block size-3 mr-1 text-amber-500" />
                   )}
                   {s.title}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-5 w-5 p-0 text-zinc-400 opacity-60 hover:opacity-100 shrink-0"
+                  className="h-5 w-5 p-0 text-muted-foreground opacity-0 group-hover:opacity-60 hover:!opacity-100 shrink-0"
                   onClick={(e) => handleDelete(e, s.session_id)}
                   title="删除"
                 >
-                  ×
+                  <Trash2 className="size-3" />
                 </Button>
               </Link>
             );
@@ -161,7 +161,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="flex h-full overflow-hidden">
       {/* Desktop sidebar (hidden on mobile) */}
-      <div className="hidden md:flex w-[280px] min-w-[280px] border-r flex-col bg-[#fafaf8]">
+      <div className="hidden md:flex w-[280px] min-w-[280px] border-r flex-col bg-muted/40">
         {sessionListContent}
       </div>
 

@@ -414,7 +414,7 @@ export default function KbPage(): JSX.Element {
                                     {record.bound_skills.map((skill) => (
                                       <Tooltip key={`${skill.skill_id}-${skill.skill_code}`}>
                                         <TooltipTrigger asChild>
-                                          <Badge variant="secondary" className="text-xs border-blue-200 bg-blue-50 text-blue-700 cursor-default">
+                                          <Badge variant="info" className="text-xs cursor-default">
                                             {skill.skill_name}
                                           </Badge>
                                         </TooltipTrigger>

@@ -66,22 +66,19 @@ function shortId(id: string | null | undefined, len = 8): string {
 }
 
 function StatusBadge({ value }: { value: string }) {
-  const cls: Record<string, string> = {
-    success: "bg-green-100 text-green-700",
-    ok: "bg-green-100 text-green-700",
-    running: "bg-blue-100 text-blue-700",
-    queued: "",
-    blocked: "bg-amber-100 text-amber-700",
-    forbidden: "bg-orange-100 text-orange-700",
-    auth_failed: "bg-orange-100 text-orange-700",
-    error: "",
-    failed: "",
+  const variantMap: Record<string, "success" | "info" | "secondary" | "warning" | "danger" | "destructive"> = {
+    success: "success",
+    ok: "success",
+    running: "info",
+    queued: "secondary",
+    blocked: "warning",
+    forbidden: "danger",
+    auth_failed: "danger",
+    error: "destructive",
+    failed: "destructive",
   };
-  if (value === "failed" || value === "error") {
-    return <Badge variant="destructive">{value}</Badge>;
-  }
   return (
-    <Badge variant="secondary" className={cls[value] ?? ""}>
+    <Badge variant={variantMap[value] ?? "secondary"}>
       {value}
     </Badge>
   );
@@ -93,7 +90,7 @@ function EvidenceBar({ rate }: { rate: number | null | undefined }) {
   const color = pct >= 80 ? "bg-green-500" : pct >= 50 ? "bg-amber-500" : "bg-red-500";
   return (
     <div className="flex items-center gap-2">
-      <div className="w-16 h-2 bg-zinc-100 rounded-full overflow-hidden">
+      <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
       <span className="text-xs tabular-nums">{pct}%</span>
@@ -243,7 +240,7 @@ function ReviewAuditTab() {
               ) : items.map((row) => (
                 <Collapsible key={row.run_id} asChild open={expandedId === row.run_id} onOpenChange={(open) => setExpandedId(open ? row.run_id : null)}>
                   <>
-                    <TableRow className="cursor-pointer hover:bg-zinc-50" onClick={() => setExpandedId(expandedId === row.run_id ? null : row.run_id)}>
+                    <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => setExpandedId(expandedId === row.run_id ? null : row.run_id)}>
                       <TableCell>
                         <CollapsibleTrigger asChild>
                           <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === row.run_id ? "rotate-90" : ""}`} />
@@ -263,7 +260,7 @@ function ReviewAuditTab() {
                       </TableCell>
                     </TableRow>
                     <CollapsibleContent asChild>
-                      <TableRow className="bg-zinc-50/50">
+                      <TableRow className="bg-muted/40">
                         <TableCell colSpan={9}>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-xs">
                             <div><span className="text-muted-foreground">病例 ID：</span><span className="font-mono" title={row.case_id}>{shortId(row.case_id, 12)}</span></div>
@@ -499,7 +496,7 @@ function GeneralTaskAuditTab() {
                       <Badge variant="outline" className="text-[10px]">{row.runtime_mode || "default"}</Badge>
                     </TableCell>
                     <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${(row.duration_ms / 1000).toFixed(1)}s` : "-"}</TableCell>
-                    <TableCell className="text-xs text-red-600 max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
+                    <TableCell className="text-xs text-destructive max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
                     <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
                   </TableRow>
                 ))}
