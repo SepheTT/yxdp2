@@ -129,6 +129,36 @@ class TestOdlDegradation(unittest.TestCase):
             result = _route_opendataloader(Path("/tmp/test.pdf"))
         self.assertEqual(result.parse_sources, ["legacy_odl_unavailable"])
 
+    @patch("app.parsing.pdf_router.parse_document")
+    def test_odl_failed_result_degrades_to_legacy(self, mock_parse):
+        """ODL returns ParseResult(status=failed) when Java is missing — should degrade."""
+        from app.parsing.pdf_router import _route_opendataloader
+        mock_parse.return_value = _make_parse_result(text="legacy fallback text")
+        failed_odl = _make_parse_result(text="", parse_status="failed", parse_sources=["opendataloader"])
+        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=failed_odl):
+            result = _route_opendataloader(Path("/tmp/test.pdf"))
+        self.assertEqual(result.parse_sources, ["legacy_odl_failed"])
+        self.assertEqual(result.text, "legacy fallback text")
+
+    @patch("app.parsing.pdf_router.parse_document")
+    def test_odl_empty_output_degrades_to_legacy(self, mock_parse):
+        """ODL returns success but empty text — should degrade."""
+        from app.parsing.pdf_router import _route_opendataloader
+        mock_parse.return_value = _make_parse_result(text="legacy fallback text")
+        empty_odl = _make_parse_result(text="", parse_status="success", parse_sources=["opendataloader"])
+        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=empty_odl):
+            result = _route_opendataloader(Path("/tmp/test.pdf"))
+        self.assertEqual(result.parse_sources, ["legacy_odl_failed"])
+
+    def test_odl_success_returns_odl_result(self):
+        """ODL returns valid text — should use ODL result directly."""
+        from app.parsing.pdf_router import _route_opendataloader
+        good_odl = _make_parse_result(text="ODL parsed text", parse_status="success", parse_sources=["opendataloader"])
+        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=good_odl):
+            result = _route_opendataloader(Path("/tmp/test.pdf"))
+        self.assertEqual(result.parse_sources, ["opendataloader"])
+        self.assertEqual(result.text, "ODL parsed text")
+
 
 class TestVlmOcrOnPageLimit(unittest.TestCase):
     """Tests for VLM OCR on_page_limit parameter (fail vs truncate)."""

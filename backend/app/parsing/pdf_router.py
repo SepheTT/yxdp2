@@ -79,15 +79,28 @@ def parse_pdf_routed(
 
 
 def _route_opendataloader(path: Path) -> ParseResult:
-    """Try ODL; degrade to legacy if unavailable (e.g. API container without Java)."""
+    """Try ODL; degrade to legacy if unavailable or if ODL returns a failed result.
+
+    opendataloader_parser.parse_pdf_with_opendataloader() internally catches
+    ImportError (missing package) and Java errors, returning ParseResult with
+    parse_status="failed" and empty text. We check for that and degrade to
+    legacy so that review runs in the API container (no Java) don't hard-fail.
+    """
     try:
         from app.parsing.opendataloader_parser import parse_pdf_with_opendataloader
-        return parse_pdf_with_opendataloader(path)
     except ImportError:
         logger.warning("ODL unavailable (opendataloader_pdf not installed), falling back to legacy: %s", path.name)
         result = parse_document(path)
         result.parse_sources = ["legacy_odl_unavailable"]
         return result
+
+    odl_result = parse_pdf_with_opendataloader(path)
+    if odl_result.parse_status == "failed" or not odl_result.text.strip():
+        logger.warning("ODL parse failed or produced empty output, falling back to legacy: %s", path.name)
+        result = parse_document(path)
+        result.parse_sources = ["legacy_odl_failed"]
+        return result
+    return odl_result
 
 
 def _route_vlm_ocr(path: Path, *, vlm_page_limit_mode: str) -> ParseResult:
