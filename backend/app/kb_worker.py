@@ -385,8 +385,25 @@ def _build_external_payload(
 
 
 async def _kb_worker_startup(ctx: dict) -> None:
-    """Run KB repair on worker startup to recover stale docs."""
-    logger.info("kb-worker starting: running startup repair")
+    """Run health checks and KB repair on worker startup."""
+    logger.info("kb-worker starting: running health checks")
+
+    # Check Qdrant availability before accepting jobs
+    try:
+        import httpx
+        s = get_settings()
+        qdrant_url = getattr(s, "qdrant_url", "http://127.0.0.1:6333")
+        resp = httpx.get(f"{qdrant_url}/healthz", timeout=5)
+        if resp.status_code == 200:
+            logger.info("kb-worker: Qdrant is healthy at %s", qdrant_url)
+        else:
+            logger.warning("kb-worker: Qdrant returned status %d at %s — indexing may fail", resp.status_code, qdrant_url)
+    except Exception as exc:
+        logger.warning("kb-worker: Qdrant not reachable at %s — indexing will fail until Qdrant is available: %s",
+                       getattr(get_settings(), "qdrant_url", "unknown"), exc)
+
+    # Run startup repair
+    logger.info("kb-worker: running startup repair")
     try:
         from app.services.kb_service import ensure_kb_chunk_index
         from app.core.database import init_pool, get_conn

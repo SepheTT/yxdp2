@@ -202,12 +202,20 @@ def bind_kb(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Legacy batch binding endpoint. Always creates reference bindings.
-    For sample bindings, use POST /kb-bindings/bind with binding_role."""
-    document_ids = payload.get("document_ids", [])
+    For sample bindings, use POST /kb-bindings/bind with binding_role.
+
+    Accepts both 'document_ids' and 'doc_ids' as the key for the list of doc IDs.
+    Returns 400 if no valid document IDs are provided.
+    """
+    document_ids = payload.get("document_ids") or payload.get("doc_ids") or []
     binding_scope = payload.get("binding_scope", "specific_skill")
+
+    if not document_ids:
+        raise HTTPException(status_code=400, detail="请提供 document_ids 或 doc_ids 列表")
 
     bound_count = 0
     skipped_duplicates = 0
+    errors: list[str] = []
     for doc_id in document_ids:
         try:
             bind_existing_doc(conn, skill_id, doc_id, binding_scope=binding_scope)
@@ -216,9 +224,12 @@ def bind_kb(
             if str(exc).startswith("already_bound:"):
                 skipped_duplicates += 1
                 continue
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            errors.append(f"{doc_id}: {exc}")
 
-    return ok({"skill_id": skill_id, "bound_count": bound_count, "skipped_duplicates": skipped_duplicates})
+    result = {"skill_id": skill_id, "bound_count": bound_count, "skipped_duplicates": skipped_duplicates}
+    if errors:
+        result["errors"] = errors
+    return ok(result)
 
 
 # ─── PR-K: KB Flex Binding Management Endpoints ─────────────────────

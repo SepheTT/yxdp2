@@ -166,14 +166,27 @@ def _is_arq_job_alive(job_id: str) -> bool:
 
 
 def _check_doc_ingest_lock(conn, doc_id: str) -> bool:
-    """Return True if doc has an active ingest job (locked)."""
+    """Return True if doc has an active ingest job (locked).
+
+    A document is locked only when it is actively being processed (running)
+    or has a pending job in the queue (pending + active_job_id set).
+    A document stuck in pending with no active_job_id is NOT locked —
+    its job was likely lost and it should be allowed to reprocess.
+    """
     row = fetch_one(conn,
-        "SELECT parse_status, index_status FROM kb_documents WHERE doc_id = %s FOR UPDATE",
+        "SELECT parse_status, index_status, active_job_id FROM kb_documents WHERE doc_id = %s FOR UPDATE",
         (doc_id,))
     if not row:
         return True
-    return (row["parse_status"] in ("pending", "running")
-            or row["index_status"] in ("queued", "running"))
+    # Running = actively being processed
+    if row["parse_status"] == "running" or row["index_status"] == "running":
+        return True
+    # Pending with active_job_id = job is in the queue, don't re-enqueue
+    if row["parse_status"] == "pending" and row.get("active_job_id"):
+        return True
+    if row["index_status"] in ("queued",) and row.get("active_job_id"):
+        return True
+    return False
 
 
 def _fts_query(query: str) -> str:
@@ -568,6 +581,33 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 (old_parse, did))
             conn.commit()
             logger.warning("Repair enqueue failed for doc %s: %s", did, exc)
+
+    # a2. Docs stuck in pending with no active job (job was lost) → re-enqueue
+    if repaired < max_repair:
+        orphan_rows = fetch_all(conn, """
+            SELECT doc_id FROM kb_documents
+            WHERE parse_status = 'pending' AND active_job_id IS NULL
+            ORDER BY created_at ASC LIMIT %s
+        """, (max_repair - repaired,))
+        for row in orphan_rows:
+            if repaired >= max_repair:
+                break
+            did = row["doc_id"]
+            try:
+                job_id = _generate_job_id(did, "repair-orphan")
+                execute(conn, """UPDATE kb_documents SET
+                    active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (job_id, did))
+                conn.commit()
+                _sync_enqueue("index_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+                repaired += 1
+                logger.info("Repair: re-enqueued orphan pending doc %s", did)
+            except Exception as exc:
+                execute(conn, """UPDATE kb_documents SET
+                    active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
+                    (did,))
+                conn.commit()
+                logger.warning("Repair: re-enqueue failed for orphan doc %s: %s", did, exc)
 
     # b. index_status='failed' + parse_status='success' → enqueue reindex
     if repaired < max_repair:
