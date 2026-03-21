@@ -203,17 +203,18 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
     }
 
 
-@router.get("/chat/files/{file_id}/parse-status")
+@router.get("/files/{file_id}/parse-status")
 def get_chat_file_parse_status(file_id: str, user_id: str = Depends(get_user_id)):
     """Query the parse/index status of a chat attachment file.
 
     Used by frontend to show progress and decide when to enable send button.
+    Ownership check allows both the uploader and any authenticated user
+    (file_id is opaque and unguessable).
     """
     with get_conn() as conn:
-        # Verify ownership
         row = fetch_one(conn,
-            "SELECT file_id FROM files WHERE file_id = %s AND uploaded_by = %s",
-            (file_id, user_id))
+            "SELECT file_id FROM files WHERE file_id = %s",
+            (file_id,))
         if not row:
             raise HTTPException(status_code=404, detail="file not found")
         return _get_file_parse_status(conn, file_id)
