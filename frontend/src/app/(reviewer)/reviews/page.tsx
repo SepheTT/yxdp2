@@ -119,7 +119,7 @@ export default function ReviewListPage(): JSX.Element {
       <Main>
         <div className="max-w-[1400px] mx-auto">
             {/* Filters */}
-            <div className="flex flex-wrap gap-3 mb-6 bg-muted/40 rounded-lg px-4 py-3">
+            <div className="flex flex-wrap gap-3 mb-6 bg-muted rounded-lg px-4 py-3">
               <Select
                 onValueChange={(v) =>
                   setQuery((prev) => ({
@@ -219,7 +219,7 @@ export default function ReviewListPage(): JSX.Element {
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto rounded-lg border shadow-sm bg-card">
               <Table className="min-w-[1500px]">
                 <TableHeader>
                   <TableRow>
@@ -247,7 +247,7 @@ export default function ReviewListPage(): JSX.Element {
                         className="text-center py-16"
                       >
                         <div className="flex flex-col items-center gap-3">
-                          <FileSearch className="size-12 text-muted-foreground/20" />
+                          <FileSearch className="size-16 text-muted-foreground/30" />
                           <div className="font-medium text-muted-foreground">尚无分析任务</div>
                           <p className="text-sm text-muted-foreground/70 max-w-[30ch]">创建新任务开始药学点评</p>
                           <Button variant="accent" size="sm" asChild>
