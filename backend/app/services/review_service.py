@@ -1422,6 +1422,11 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    # Freeze PDF parse strategy (consistent with create_review / create_review_with_progress)
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps2
+    runtime_options["_parse_strategy"] = _get_ps2(conn)
+
     _assert_kb_bindings_ready(
         conn,
         selected_skill_ids,
