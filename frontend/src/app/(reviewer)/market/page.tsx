@@ -19,10 +19,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-const TRUST_BADGE_CLASSES: Record<string, string> = {
-  official: "bg-green-100 text-green-700",
-  community: "bg-blue-100 text-blue-700",
-  untrusted: "",
+const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
+  official: "success",
+  community: "info",
+  untrusted: "secondary",
 };
 
 export default function MarketPage(): JSX.Element {
@@ -95,8 +95,7 @@ export default function MarketPage(): JSX.Element {
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
           <Badge
-            variant="secondary"
-            className={TRUST_BADGE_CLASSES[item.trust_level] ?? ""}
+            variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"}
           >
             {item.trust_level}
           </Badge>
@@ -140,8 +139,7 @@ export default function MarketPage(): JSX.Element {
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
           <Badge
-            variant="secondary"
-            className={TRUST_BADGE_CLASSES[item.trust_level ?? "untrusted"] ?? ""}
+            variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
           >
             {item.trust_level}
           </Badge>

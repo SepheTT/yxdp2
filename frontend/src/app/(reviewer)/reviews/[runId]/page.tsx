@@ -14,7 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { AlertCircle, AlertTriangle, Info, Share2, Lock } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Share2, Lock, XCircle } from "lucide-react";
 
 const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
 const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
@@ -281,25 +281,24 @@ function formatReasoningBlocks(raw: string | null | undefined): string[] {
   return sentenceChunks.length ? sentenceChunks : [text];
 }
 
-/** Map antd-style color tokens to tailwind Badge classes */
-function statusBadgeClass(color: string): string {
+/** Map antd-style color tokens to semantic Badge variant */
+function statusBadgeVariant(color: string): "default" | "secondary" | "destructive" | "success" | "warning" | "danger" | "info" {
   switch (color) {
     case "success":
     case "green":
-      return "bg-green-100 text-green-700";
+      return "success";
     case "error":
-      return "bg-red-100 text-red-700";
+      return "danger";
     case "warning":
-      return "bg-amber-100 text-amber-700";
+    case "gold":
+      return "warning";
     case "processing":
     case "blue":
-      return "bg-blue-100 text-blue-700";
-    case "gold":
-      return "bg-yellow-100 text-yellow-700";
+      return "info";
     case "purple":
-      return "bg-purple-100 text-purple-700";
+      return "secondary";
     default:
-      return "";
+      return "secondary";
   }
 }
 
@@ -309,12 +308,12 @@ function findingAlertProps(colorToken: string): { variant?: "destructive"; class
     case "error":
       return { variant: "destructive", icon: <AlertCircle className="h-4 w-4" /> };
     case "warning":
-      return { className: "border-amber-200 bg-amber-50 text-amber-800", icon: <AlertTriangle className="h-4 w-4" /> };
+      return { className: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200", icon: <AlertTriangle className="h-4 w-4" /> };
     case "success":
-      return { className: "border-green-200 bg-green-50 text-green-800", icon: <Info className="h-4 w-4" /> };
+      return { className: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200", icon: <CheckCircle2 className="h-4 w-4" /> };
     case "info":
     default:
-      return { className: "border-blue-200 bg-blue-50 text-blue-800", icon: <Info className="h-4 w-4" /> };
+      return { className: "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200", icon: <Info className="h-4 w-4" /> };
   }
 }
 
@@ -466,7 +465,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   </AlertDescription>
                 </Alert>
               ) : detail.status === "blocked" ? (
-                <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>本次分析被阻断</AlertTitle>
                   <AlertDescription>
@@ -482,7 +481,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   </AlertDescription>
                 </Alert>
               ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
-                <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>本次分析包含告警</AlertTitle>
                   <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>
@@ -490,18 +489,18 @@ export default function ReviewDetailPage(): JSX.Element {
               ) : null}
 
               <div className="flex flex-wrap gap-2">
-                <Badge variant="secondary" className={statusBadgeClass(STATUS_COLOR[detail.status] ?? "default")}>
+                <Badge variant={statusBadgeVariant(STATUS_COLOR[detail.status] ?? "default")}>
                   状态: {STATUS_LABEL[detail.status] ?? detail.status}
                 </Badge>
                 {detail.clinical_outcome ? (
-                  <Badge variant="secondary" className={statusBadgeClass(CLINICAL_OUTCOME_COLOR[detail.clinical_outcome] ?? "default")}>
+                  <Badge variant={statusBadgeVariant(CLINICAL_OUTCOME_COLOR[detail.clinical_outcome] ?? "default")}>
                     临床结论: {CLINICAL_OUTCOME_LABEL[detail.clinical_outcome] ?? detail.clinical_outcome}
                   </Badge>
                 ) : null}
-                <Badge variant="secondary" className={statusBadgeClass(detail.final_outcome === "insufficient_info" ? "gold" : detail.final_outcome === "blocked" ? "warning" : "blue")}>
+                <Badge variant={statusBadgeVariant(detail.final_outcome === "insufficient_info" ? "gold" : detail.final_outcome === "blocked" ? "warning" : "blue")}>
                   流程结论: {FINAL_OUTCOME_LABEL[detail.final_outcome] ?? detail.final_outcome}
                 </Badge>
-                <Badge variant="secondary" className="bg-purple-100 text-purple-700">风险: {detail.overall_risk_level ?? "未知"}</Badge>
+                <Badge variant="secondary">风险: {detail.overall_risk_level ?? "未知"}</Badge>
               </div>
 
               <div className="rounded-lg border divide-y">
@@ -523,14 +522,14 @@ export default function ReviewDetailPage(): JSX.Element {
                   </CardHeader>
                   <CardContent>
                     <div className="flex flex-col gap-3">
-                      <Alert className="border-blue-200 bg-blue-50 text-blue-800">
+                      <Alert className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
                         <Info className="h-4 w-4" />
                         <AlertTitle>{detail.doctor_report.headline || "完整报告已生成。"}</AlertTitle>
                       </Alert>
                       <div className="flex flex-wrap gap-2">
-                        <Badge variant="secondary" className="bg-red-100 text-red-700">不合理: {detail.doctor_report.counts?.issue ?? 0}</Badge>
-                        <Badge variant="secondary" className="bg-yellow-100 text-yellow-700">待核验: {detail.doctor_report.counts?.needs_plan ?? 0}</Badge>
-                        <Badge variant="secondary" className="bg-green-100 text-green-700">合理: {detail.doctor_report.counts?.ok ?? 0}</Badge>
+                        <Badge variant="danger">不合理: {detail.doctor_report.counts?.issue ?? 0}</Badge>
+                        <Badge variant="warning">待核验: {detail.doctor_report.counts?.needs_plan ?? 0}</Badge>
+                        <Badge variant="success">合理: {detail.doctor_report.counts?.ok ?? 0}</Badge>
                       </div>
 
                       <div className="flex items-center gap-3 my-3">
@@ -547,7 +546,7 @@ export default function ReviewDetailPage(): JSX.Element {
                             <Card key={item.finding_id || `doctor-unreasonable-${idx}`} className="border shadow-none">
                               <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3">
                                 <CardTitle className="text-sm">{`${idx + 1}. ${item.problem || "-"}`}</CardTitle>
-                                <Badge variant="secondary" className={statusBadgeClass(item.risk_level === "high" ? "error" : item.risk_level === "medium" ? "gold" : "default")}>
+                                <Badge variant={statusBadgeVariant(item.risk_level === "high" ? "error" : item.risk_level === "medium" ? "gold" : "default")}>
                                   {item.risk_level || "-"}
                                 </Badge>
                               </CardHeader>
@@ -658,7 +657,7 @@ export default function ReviewDetailPage(): JSX.Element {
               </div>
 
               {detail.status === "blocked" ? (
-                <Alert className="border-blue-200 bg-blue-50 text-blue-800">
+                <Alert className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
                   <Info className="h-4 w-4" />
                   <AlertTitle>任务已阻断，结构化 findings 已隐藏</AlertTitle>
                   <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起分析。</AlertDescription>
@@ -676,10 +675,10 @@ export default function ReviewDetailPage(): JSX.Element {
                         <CardTitle className="text-sm">{`结论 ${index + 1} · ${FINDING_TYPE_LABEL[finding.finding_type] ?? finding.finding_type}`}</CardTitle>
                         <div className="flex gap-2">
                           <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
-                          <Badge variant="secondary" className={statusBadgeClass(finding.risk_level === "high" ? "error" : finding.risk_level === "medium" ? "gold" : "green")}>
+                          <Badge variant={statusBadgeVariant(finding.risk_level === "high" ? "error" : finding.risk_level === "medium" ? "gold" : "green")}>
                             {finding.risk_level || "unknown"}
                           </Badge>
-                          {finding.blocked ? <Badge variant="secondary" className="bg-amber-100 text-amber-700">blocked</Badge> : null}
+                          {finding.blocked ? <Badge variant="warning">blocked</Badge> : null}
                         </div>
                       </CardHeader>
                       <CardContent>

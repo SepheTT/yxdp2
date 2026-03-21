@@ -24,11 +24,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const STATUS_BADGE: Record<string, string> = {
-  queued: "bg-zinc-100 text-zinc-700 border-zinc-200",
-  running: "bg-blue-100 text-blue-700 border-blue-200",
-  success: "bg-green-100 text-green-700 border-green-200",
-  failed: "bg-red-100 text-red-700 border-red-200",
+const STATUS_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "danger"> = {
+  queued: "secondary",
+  running: "info",
+  success: "success",
+  failed: "danger",
 };
 
 export default function GeneralTasksPage(): JSX.Element {
@@ -190,16 +190,12 @@ export default function GeneralTasksPage(): JSX.Element {
                 <div className="flex items-center gap-2">
                   <strong>状态: </strong>
                   <Badge
-                    variant="secondary"
-                    className={STATUS_BADGE[taskDetail.status] ?? ""}
+                    variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}
                   >
                     {taskDetail.status}
                   </Badge>
                   {taskDetail.runtime_mode === "deep_agent" && (
-                    <Badge
-                      variant="secondary"
-                      className="bg-purple-100 text-purple-700 border-purple-200"
-                    >
+                    <Badge variant="info">
                       Deep Agent
                     </Badge>
                   )}
@@ -221,7 +217,7 @@ export default function GeneralTasksPage(): JSX.Element {
                     <strong>警告: </strong>
                     <ul className="my-1 pl-5">
                       {taskDetail.warnings.map((w, i) => (
-                        <li key={i} className="text-amber-600">{w}</li>
+                        <li key={i} className="text-amber-700 dark:text-amber-300">{w}</li>
                       ))}
                     </ul>
                   </div>
@@ -254,7 +250,7 @@ export default function GeneralTasksPage(): JSX.Element {
                     <strong>
                       错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}:{" "}
                     </strong>
-                    <pre className="bg-red-50 p-3 rounded-md text-red-700 whitespace-pre-wrap text-sm mt-1">
+                    <pre className="bg-destructive/10 p-3 rounded-md text-destructive whitespace-pre-wrap text-sm mt-1">
                       {taskDetail.error}
                     </pre>
                   </div>

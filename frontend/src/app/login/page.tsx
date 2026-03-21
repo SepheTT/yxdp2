@@ -6,13 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Activity } from "lucide-react";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
@@ -57,15 +51,42 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">MedAI OS</CardTitle>
-          <CardDescription>
-            医疗智能体创建、管理、应用一体化平台
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <div className="flex min-h-[100dvh]">
+      {/* Left — brand panel */}
+      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-teal-950 to-slate-900 relative overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(20,184,166,0.15),transparent_60%)]" />
+        <div className="relative z-10 flex flex-col justify-center px-16 xl:px-24">
+          <div className="flex items-center gap-3 mb-8">
+            <div className="size-10 rounded-lg bg-gradient-to-br from-teal-400 to-teal-600 flex items-center justify-center">
+              <Activity className="size-5 text-white" />
+            </div>
+            <span className="text-xl font-semibold text-white tracking-tight">MedAI OS</span>
+          </div>
+          <h1 className="text-4xl xl:text-5xl font-semibold text-white tracking-tighter leading-tight mb-4">
+            医疗智能体<br />一体化平台
+          </h1>
+          <p className="text-base text-teal-200/70 leading-relaxed max-w-[40ch]">
+            创建、管理、应用药学点评技能，获取循证审查报告，让每一个临床结论都有据可查。
+          </p>
+        </div>
+      </div>
+
+      {/* Right — login form */}
+      <div className="flex-1 flex flex-col justify-center px-8 sm:px-16 lg:px-20 xl:px-28 bg-background">
+        <div className="w-full max-w-sm animate-fade-in-up">
+          {/* Mobile-only brand */}
+          <div className="flex items-center gap-2 mb-8 lg:hidden">
+            <div className="size-8 rounded-lg bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center">
+              <Activity className="size-4 text-white" />
+            </div>
+            <span className="text-lg font-semibold tracking-tight">MedAI OS</span>
+          </div>
+
+          <h2 className="text-2xl font-semibold tracking-tight mb-1">登录</h2>
+          <p className="text-sm text-muted-foreground mb-8">
+            输入你的账号信息以继续
+          </p>
+
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="username">用户名</Label>
@@ -93,14 +114,14 @@ export default function LoginPage() {
               />
             </div>
             {error && (
-              <p className="text-sm text-destructive text-center">{error}</p>
+              <p className="text-sm text-destructive">{error}</p>
             )}
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "登录中..." : "登录"}
             </Button>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

@@ -15,10 +15,10 @@ import {
   retryReview,
   reviewTypeLabel,
 } from "@/lib/api";
+import { FileSearch } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -38,17 +38,17 @@ import {
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 
-const STATUS_BADGE: Record<string, string> = {
-  queued: "bg-zinc-100 text-zinc-700",
-  running: "bg-blue-100 text-blue-700",
-  success: "bg-green-100 text-green-700",
-  failed: "bg-red-100 text-red-700",
-  blocked: "bg-amber-100 text-amber-700",
+const STATUS_VARIANT: Record<string, "secondary" | "info" | "success" | "danger" | "warning"> = {
+  queued: "secondary",
+  running: "info",
+  success: "success",
+  failed: "danger",
+  blocked: "warning",
 };
 
-const OUTCOME_BADGE: Record<string, string> = {
-  insufficient_info: "bg-yellow-100 text-yellow-700",
-  blocked: "bg-amber-100 text-amber-700",
+const OUTCOME_VARIANT: Record<string, "warning"> = {
+  insufficient_info: "warning",
+  blocked: "warning",
 };
 
 const ALL_VALUE = "__all__";
@@ -117,13 +117,9 @@ export default function ReviewListPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "任务看板" }]} />
       <Main>
-        <Card>
-          <CardHeader>
-            <CardTitle>任务看板</CardTitle>
-          </CardHeader>
-          <CardContent>
+        <div className="max-w-[1400px] mx-auto">
             {/* Filters */}
-            <div className="flex flex-wrap gap-3 mb-4">
+            <div className="flex flex-wrap gap-3 mb-6 bg-muted/40 rounded-lg px-4 py-3">
               <Select
                 onValueChange={(v) =>
                   setQuery((prev) => ({
@@ -248,9 +244,16 @@ export default function ReviewListPage(): JSX.Element {
                     <TableRow>
                       <TableCell
                         colSpan={8}
-                        className="text-center py-8 text-muted-foreground"
+                        className="text-center py-16"
                       >
-                        暂无数据
+                        <div className="flex flex-col items-center gap-3">
+                          <FileSearch className="size-12 text-muted-foreground/20" />
+                          <div className="font-medium text-muted-foreground">尚无分析任务</div>
+                          <p className="text-sm text-muted-foreground/70 max-w-[30ch]">创建新任务开始药学点评</p>
+                          <Button variant="accent" size="sm" asChild>
+                            <Link href="/reviews/new">开始新任务</Link>
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -272,8 +275,7 @@ export default function ReviewListPage(): JSX.Element {
                         </TableCell>
                         <TableCell>
                           <Badge
-                            variant="secondary"
-                            className={STATUS_BADGE[record.status] ?? ""}
+                            variant={STATUS_VARIANT[record.status] ?? "secondary"}
                           >
                             {record.status}
                           </Badge>
@@ -281,11 +283,7 @@ export default function ReviewListPage(): JSX.Element {
                         <TableCell>
                           {record.final_outcome && (
                             <Badge
-                              variant="secondary"
-                              className={
-                                OUTCOME_BADGE[record.final_outcome] ??
-                                "bg-blue-100 text-blue-700"
-                              }
+                              variant={OUTCOME_VARIANT[record.final_outcome] ?? "info"}
                             >
                               {record.final_outcome}
                             </Badge>
@@ -351,8 +349,7 @@ export default function ReviewListPage(): JSX.Element {
                 setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))
               }
             />
-          </CardContent>
-        </Card>
+        </div>
       </Main>
     </>
   );
