@@ -2,6 +2,7 @@
 name: 住院病历质控审查
 description: 基于卫健委医疗质量安全核心制度监测指标，对住院病历文书进行系统化质控审查。上传病历 PDF 后自动识别文书类型，逐条核验适用指标，输出结构化质控报告。
 pharma-profile: general_flexible
+runtime-mode: default
 metadata:
   pattern: pipeline
   secondary-patterns: [reviewer, tool-wrapper, generator]
