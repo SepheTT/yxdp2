@@ -134,7 +134,9 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
     """Extract text from a file for immediate Chat inline context.
 
     Lightweight extraction (no chunking, no indexing, no embedding).
-    For PDFs, uses pymupdf; for text-like files, reads directly.
+    For PDFs, uses parse_document which has multi-layer fallback
+    (docling → pypdf → ocrmypdf → paddleocr) for better quality
+    with table layouts and scanned documents.
     Returns truncated text up to max_chars.
     """
     from app.core.config import normalize_stored_path
@@ -145,13 +147,19 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
     text = ""
     if suffix == ".pdf":
         try:
-            import fitz  # pymupdf
-            doc = fitz.open(str(p))
-            pages = [page.get_text() for page in doc]
-            doc.close()
-            text = "\n".join(pages)
+            from app.parsing.docling_parser import parse_document
+            result = parse_document(p)
+            text = result.text or ""
         except Exception:
-            text = "[PDF 内容提取失败]"
+            # Fallback to pymupdf if parse_document fails
+            try:
+                import fitz  # pymupdf
+                doc = fitz.open(str(p))
+                pages = [page.get_text() for page in doc]
+                doc.close()
+                text = "\n".join(pages)
+            except Exception:
+                text = "[PDF 内容提取失败]"
     elif suffix == ".xlsx":
         try:
             import openpyxl

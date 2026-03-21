@@ -148,22 +148,26 @@ def _escape_attachment(text: str) -> str:
 
 
 def _read_file_content(stored_path: str) -> str:
-    """Read file content as text. For PDFs, extract text via pymupdf if available."""
+    """Read file content as text.
+
+    Uses extract_inline_context which has multi-layer fallback
+    (docling → pypdf → ocrmypdf → paddleocr) for better quality,
+    especially for table-layout and scanned PDFs.
+    Falls back to direct file read for non-PDF or if extraction fails.
+    """
     from app.core.config import normalize_stored_path
+    from app.services.ingest_service import extract_inline_context
     p = Path(normalize_stored_path(stored_path))
     if not p.exists():
         return ""
-    suffix = p.suffix.lower()
-    if suffix == ".pdf":
-        try:
-            import fitz  # pymupdf
-            doc = fitz.open(str(p))
-            texts = [page.get_text() for page in doc]
-            doc.close()
-            return "\n".join(texts)
-        except Exception:
-            return "[PDF 内容提取失败]"
-    # Plain text / markdown / csv etc
+    # Try extract_inline_context first — handles PDF, XLSX, DOCX, etc.
+    try:
+        result = extract_inline_context(stored_path)
+        if result and result.strip():
+            return result
+    except Exception:
+        pass
+    # Fallback: direct text read
     try:
         return p.read_text(encoding="utf-8", errors="replace")
     except Exception:
