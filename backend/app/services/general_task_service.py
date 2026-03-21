@@ -1110,8 +1110,9 @@ def _build_skill_runtime_tools(
                 "function": {
                     "name": "read_uploaded_file",
                     "description": (
-                        "读取用户上传文件的完整内容。文件已由系统解析，返回高质量文本。"
-                        "对于大文件，可通过 page_start/page_end 指定页码范围分批读取。\n"
+                        "读取用户上传文件的解析内容。返回高质量文本（系统已做 OCR/排版识别）。\n"
+                        "默认返回前 16000 字符。如果文件较大（truncated=true），"
+                        "请使用 page_start/page_end 分批读取不同页码范围。\n"
                         f"可用文件：\n{file_list_desc}"
                     ),
                     "parameters": {
@@ -1138,11 +1139,20 @@ def _build_skill_runtime_tools(
             page_start = args.get("page_start")
             page_end = args.get("page_end")
 
+            _CONTENT_LIMIT = 16000  # Default content limit per call
+
             # Try KB parsed chunks first (high quality)
             doc_row = fetch_one(conn,
                 "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
                 (fid,))
             if doc_row:
+                # Get total page range for pagination hints
+                page_range = fetch_one(conn,
+                    "SELECT MIN(page_no) AS min_p, MAX(page_no) AS max_p, COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
+                    (doc_row["doc_id"],))
+                total_chunks = (page_range or {}).get("cnt", 0)
+                max_page = (page_range or {}).get("max_p", 0)
+
                 query = "SELECT page_no, chunk_text FROM kb_chunks WHERE doc_id = %s"
                 params: list = [doc_row["doc_id"]]
                 if page_start is not None and page_end is not None:
@@ -1158,20 +1168,25 @@ def _build_skill_runtime_tools(
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
                     text = "\n\n".join(c["chunk_text"] for c in chunks)
-                    total_chunks = len(chunks)
-                    return _json.dumps({
+                    truncated = len(text) > _CONTENT_LIMIT
+                    result_obj: dict = {
                         "file_id": fid,
                         "source": "kb_parsed",
-                        "chunks": total_chunks,
-                        "content": text[:32000],
-                        "truncated": len(text) > 32000,
-                    }, ensure_ascii=False)
+                        "total_chunks": total_chunks,
+                        "total_pages": max_page,
+                        "returned_chunks": len(chunks),
+                        "content": text[:_CONTENT_LIMIT],
+                        "truncated": truncated,
+                    }
+                    if truncated:
+                        result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。请使用 page_start/page_end 分批读取，总页数约{max_page}页。"
+                    return _json.dumps(result_obj, ensure_ascii=False)
 
             # Fallback: extract_inline_context
             from app.services.ingest_service import extract_inline_context
             for rf in runtime_files:
                 if rf["file_id"] == fid:
-                    text = extract_inline_context(rf["stored_path"], max_chars=32000)
+                    text = extract_inline_context(rf["stored_path"], max_chars=_CONTENT_LIMIT)
                     return _json.dumps({
                         "file_id": fid,
                         "source": "inline_extract",
