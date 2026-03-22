@@ -202,9 +202,22 @@ def get_sources() -> list[dict[str, Any]]:
 
 def _get_source(source_id: str) -> GitHubSourceConfig:
     sources = _parse_sources()
-    if source_id not in sources:
-        raise ValueError(f"github source not found: {source_id}")
-    return sources[source_id]
+    if source_id in sources:
+        return sources[source_id]
+    # Support owner/repo format for ad-hoc URL imports (not pre-registered)
+    parts = source_id.split("/", 1)
+    if len(parts) == 2 and all(parts):
+        owner, repo = parts
+        logger.info("Creating ad-hoc GitHub source for %s/%s", owner, repo)
+        return GitHubSourceConfig(
+            source_id=source_id,
+            owner=owner,
+            repo=repo,
+            branch="main",
+            path="",
+            label=f"{owner}/{repo}",
+        )
+    raise ValueError(f"github source not found: {source_id}")
 
 
 def _load_listing_extra_meta(listing: dict[str, Any]) -> dict[str, Any]:
