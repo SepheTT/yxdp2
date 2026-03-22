@@ -445,20 +445,34 @@ async def _stream_default_no_tools(
 
 
 def _build_input_text(version: dict, inputs: dict[str, str]) -> str:
-    """Build input_text by substituting {{variables}} in prompt_template, or concatenating values."""
+    """Build input_text by substituting {{variables}} in prompt_template, or concatenating values.
+
+    If logic_notes contains {{variable}} placeholders matching input keys,
+    substitute them. Otherwise, logic_notes is a system prompt (not a template),
+    so just concatenate user input values directly.
+    """
     import re
 
     prompt_template = version.get("logic_notes") or ""
-    if not prompt_template.strip():
-        # No template — just concatenate input values
-        return "\n".join(f"{k}: {v}" for k, v in inputs.items() if v.strip())
 
-    # Substitute {{variable}} placeholders
-    result = prompt_template
-    for key, value in inputs.items():
-        result = re.sub(r"\{\{\s*" + re.escape(key) + r"\s*\}\}", value, result)
+    # Check if the template actually has placeholders matching our input keys
+    has_placeholders = False
+    if prompt_template.strip():
+        for key in inputs:
+            if re.search(r"\{\{\s*" + re.escape(key) + r"\s*\}\}", prompt_template):
+                has_placeholders = True
+                break
 
-    return result
+    if has_placeholders:
+        # Substitute {{variable}} placeholders
+        result = prompt_template
+        for key, value in inputs.items():
+            result = re.sub(r"\{\{\s*" + re.escape(key) + r"\s*\}\}", value, result)
+        return result
+
+    # No matching placeholders — logic_notes is a system prompt, not a template.
+    # Just concatenate user input values as the user message.
+    return "\n".join(f"{k}: {v}" for k, v in inputs.items() if v.strip())
 
 
 def _format_result(result: dict) -> str:
