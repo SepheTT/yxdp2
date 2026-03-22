@@ -812,7 +812,22 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     <div className="text-zinc-500 text-[11px]">
                       <span className="font-medium">产出文件: </span>
                       {parsedResult.artifacts.map((a: { name: string; size_bytes: number }, i: number) => (
-                        <span key={i}>{i > 0 ? ", " : ""}{a.name} ({(a.size_bytes / 1024).toFixed(1)}KB)</span>
+                        <span key={i}>
+                          {i > 0 ? ", " : ""}
+                          {parsedResult.run_id ? (
+                            <a
+                              href={`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1"}/chat/artifacts/${parsedResult.run_id}/${encodeURIComponent(a.name)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-600 hover:text-blue-800 hover:underline"
+                            >
+                              {a.name}
+                            </a>
+                          ) : (
+                            <span>{a.name}</span>
+                          )}
+                          {" "}({(a.size_bytes / 1024).toFixed(1)}KB)
+                        </span>
                       ))}
                     </div>
                   )}

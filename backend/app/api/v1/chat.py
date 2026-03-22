@@ -1055,3 +1055,37 @@ def api_list_models():
     models = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
     default_model = settings.llm_model_name
     return [{"id": m, "name": m, "default": m == default_model} for m in models]
+
+
+@router.get("/artifacts/{run_id}/{filename}")
+def download_artifact(
+    run_id: str,
+    filename: str,
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Download an artifact file produced by a skill run."""
+    from pathlib import Path
+    import mimetypes
+
+    settings = get_settings()
+    artifacts_dir = Path(settings.storage_root) / "artifacts" / run_id
+
+    # Security: sanitize filename
+    safe_name = Path(filename).name
+    if not safe_name or safe_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="invalid filename")
+
+    file_path = (artifacts_dir / safe_name).resolve()
+    if not str(file_path).startswith(str(artifacts_dir.resolve())):
+        raise HTTPException(status_code=400, detail="path traversal blocked")
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="artifact not found")
+
+    content_type = mimetypes.guess_type(safe_name)[0] or "application/octet-stream"
+
+    from fastapi.responses import FileResponse
+    return FileResponse(
+        path=str(file_path),
+        filename=safe_name,
+        media_type=content_type,
+    )
