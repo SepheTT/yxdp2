@@ -436,9 +436,10 @@ export default function SkillResourcePanel({
     );
   }
 
-  // ─── Derived: bundle reference + asset files ─────────────────
+  // ─── Derived: bundle reference + asset + root files ─────────────────
   const bundleRefFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "references");
   const bundleAssetFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "assets");
+  const bundleRootFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "root");
   const totalRefCount = refDocs.length + bundleRefFiles.length;
   const totalSampleCount = sampleFiles.length + bundleAssetFiles.length;
 
@@ -582,6 +583,35 @@ export default function SkillResourcePanel({
                 </>
         }
       </ResourceSection>
+
+      {/* 根目录附加文件 — general_flexible bundles only */}
+      {isGeneralFlexible && bundleRootFiles.length > 0 && (
+        <ResourceSection
+          icon={FileText}
+          title="附加文件"
+          count={bundleRootFiles.length}
+          badge={<Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">bundle 根目录</Badge>}
+        >
+          {bundleRootFiles.map((file) => (
+            <div
+              key={`bundle-root-${file.filename}`}
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+            >
+              <div className="flex items-center gap-2">
+                <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="text-sm">{file.filename}</span>
+                <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+              </div>
+              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
+                  onClick={() => handleViewBundleFile(file.directory, file.filename)}>
+                  <Eye className="h-3 w-3 text-zinc-400" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </ResourceSection>
+      )}
 
       {/* 脚本 — general_flexible only */}
       {isGeneralFlexible && (
