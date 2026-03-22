@@ -114,7 +114,7 @@ export default function KbPage(): JSX.Element {
 
   async function handleEngineChange(engine: string): Promise<void> {
     if (engine === "vlm_ocr") {
-      if (!confirm("切换到 GLM-OCR（在线模式）\n\nGLM-OCR 将使用内部 VLM API 对 PDF 页面进行 OCR 解析。每页产生一次 API 调用。\n\n此设置同时影响知识库新文档和新建的病例审核。\n\n确认切换？")) {
+      if (!confirm("切换到 GLM-OCR（在线模式）\n\nGLM-OCR 将整份 PDF 发送至智谱 OCR API 进行解析，支持最多 100 页。\n\n此设置同时影响知识库新文档和新建的病例审核。\n\n确认切换？")) {
         return;
       }
     }
