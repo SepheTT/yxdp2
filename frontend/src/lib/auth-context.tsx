@@ -123,7 +123,14 @@ const ADMIN_ROUTES = [
   "/admin-market", "/audits", "/nanobot-config",
 ];
 
+function isPublicSkillRunRoute(pathname: string): boolean {
+  return /^\/skills\/[^/]+\/run(?:\/|$)/.test(pathname);
+}
+
 function isAdminRoute(pathname: string): boolean {
+  if (isPublicSkillRunRoute(pathname)) {
+    return false;
+  }
   return ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix));
 }
 

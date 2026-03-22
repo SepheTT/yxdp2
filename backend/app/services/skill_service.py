@@ -488,6 +488,7 @@ def list_skills(
     *,
     user_id: str = "system",
     role: str = "viewer",  # safe default: only see shared/system skills
+    include_run_summary: bool = False,
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="")
@@ -541,6 +542,22 @@ def list_skills(
         pub_ver = published_map.get(sid)
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
+
+    # Optionally append run summary (can_run / block_reason / install_source)
+    if include_run_summary and rows:
+        from app.services.skill_run_service import batch_run_summary
+        summary = batch_run_summary(
+            conn, skill_ids,
+            user_id=user_id,
+            is_admin=(role == "admin"),
+        )
+        for row in rows:
+            sid = row["skill_id"]
+            s = summary.get(sid, {})
+            row["can_run"] = s.get("can_run", False)
+            row["run_block_reason"] = s.get("run_block_reason")
+            row["effective_install_source"] = s.get("effective_install_source")
+
     return rows
 
 

@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Lock, Pencil } from "lucide-react";
+import { Share2, Lock, Pencil, Play } from "lucide-react";
 import { toast } from "sonner";
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
@@ -41,10 +41,12 @@ function SkillCard({
   skill,
   showActions,
   onShare,
+  allowRun = false,
 }: {
   skill: SkillItem;
   showActions?: boolean;
   onShare?: (skillId: string, shared: boolean) => void;
+  allowRun?: boolean;
 }) {
   return (
     <Card>
@@ -87,32 +89,42 @@ function SkillCard({
             {skill.updated_at ? new Date(skill.updated_at).toLocaleString("zh-CN", { hour12: false }) : "-"}
           </div>
         </div>
-        {showActions && (
-          <div className="flex justify-end gap-2 mt-3">
-            <Link href={`/skills/${skill.skill_id}/edit`}>
-              <Button variant="outline" size="sm">
-                <Pencil className="mr-1 h-3.5 w-3.5" />
-                编辑
+        <div className="flex justify-end gap-2 mt-3">
+          {allowRun && skill.can_run && (
+            <Link href={`/skills/${skill.skill_id}/run`}>
+              <Button size="sm">
+                <Play className="mr-1 h-3.5 w-3.5" />
+                运行
               </Button>
             </Link>
-            {onShare && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onShare(skill.skill_id, true)}
-              >
-                <Share2 className="mr-1 h-3.5 w-3.5" />
-                分享
-              </Button>
-            )}
-          </div>
-        )}
+          )}
+          {showActions && (
+            <>
+              <Link href={`/skills/${skill.skill_id}/edit`}>
+                <Button variant="outline" size="sm">
+                  <Pencil className="mr-1 h-3.5 w-3.5" />
+                  编辑
+                </Button>
+              </Link>
+              {onShare && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onShare(skill.skill_id, true)}
+                >
+                  <Share2 className="mr-1 h-3.5 w-3.5" />
+                  分享
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
-function InstallCard({ install }: { install: SkillInstall }) {
+function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
   return (
     <Card>
       <CardHeader className="flex-row items-start justify-between gap-2">
@@ -149,8 +161,18 @@ function InstallCard({ install }: { install: SkillInstall }) {
             </Badge>
           ))}
         </div>
-        <div className="mt-2 text-xs text-muted-foreground">
-          安装时间: {install.installed_at}
+        <div className="flex items-center justify-between mt-2">
+          <span className="text-xs text-muted-foreground">
+            安装时间: {install.installed_at}
+          </span>
+          {allowRun && install.execution_profile === "general_flexible" && (
+            <Link href={`/skills/${install.installed_skill_id}/run`}>
+              <Button size="sm">
+                <Play className="mr-1 h-3.5 w-3.5" />
+                运行
+              </Button>
+            </Link>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -176,6 +198,7 @@ function LoadingGrid() {
 export default function MySkillsPage(): JSX.Element {
   const { user } = useAuth();
   const userId = user?.user_id;
+  const canUsePublicRun = user?.role === "admin" || user?.role === "member";
 
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -189,7 +212,7 @@ export default function MySkillsPage(): JSX.Element {
     setLoading(true);
     try {
       const [skillsResult, installsResult] = await Promise.all([
-        listSkills(),
+        listSkills({ include_run_summary: true }),
         listMyInstalls().catch(() => [] as SkillInstall[]),
       ]);
       setAllSkills(skillsResult);
@@ -265,6 +288,7 @@ export default function MySkillsPage(): JSX.Element {
                     skill={skill}
                     showActions
                     onShare={handleShare}
+                    allowRun={canUsePublicRun}
                   />
                 ))}
               </div>
@@ -279,7 +303,7 @@ export default function MySkillsPage(): JSX.Element {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {installs.map((install) => (
-                  <InstallCard key={install.install_id} install={install} />
+                  <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
                 ))}
               </div>
             )}
@@ -293,7 +317,7 @@ export default function MySkillsPage(): JSX.Element {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {systemSkills.map((skill) => (
-                  <SkillCard key={skill.skill_id} skill={skill} />
+                  <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                 ))}
               </div>
             )}
@@ -307,7 +331,7 @@ export default function MySkillsPage(): JSX.Element {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {sharedSkills.map((skill) => (
-                  <SkillCard key={skill.skill_id} skill={skill} />
+                  <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                 ))}
               </div>
             )}
