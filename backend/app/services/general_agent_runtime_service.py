@@ -319,22 +319,35 @@ def run_deep_agent(
                 cjs_line = (
                     "- 如需执行 /skill 目录下的 .cjs 脚本，请用 ```bash 代码块：node /skill/scripts/xxx.cjs\n"
                 )
-                node_pkg_line = "- Node.js 全局包：pptxgenjs（PPT 生成）、docx（Word 生成）\n"
             else:
                 runtime_line = "- 已预装：Python 3.11\n"
                 lang_line = "- 可以用 ```python 代码块\n"
                 cjs_line = ""
-                node_pkg_line = ""
+
+            # Dynamic package list from active manifest (or static fallback)
+            from app.services.sandbox_build_service import get_active_packages_for_prompt
+            _pkgs = get_active_packages_for_prompt()
+            _py_list = _pkgs.get("python", [])
+            _npm_list = _pkgs.get("npm", [])
+            # Truncate to 20 packages for prompt brevity
+            if len(_py_list) > 20:
+                py_pkg_line = f"- Python 包：{'、'.join(_py_list[:20])}等 {len(_py_list)} 个包\n"
+            else:
+                py_pkg_line = f"- Python 包：{'、'.join(_py_list)}\n" if _py_list else ""
+            if has_node and _npm_list:
+                npm_pkg_line = f"- Node.js 全局包：{'、'.join(_npm_list)}\n"
+            else:
+                npm_pkg_line = ""
 
             instructions = (
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
                 f"## 沙箱环境\n"
                 f"{runtime_line}"
-                f"- Python 包：duckdb、openpyxl、pandas、numpy、python-pptx、python-docx、Pillow\n"
+                f"{py_pkg_line}"
                 f"{lang_line}"
                 f"{cjs_line}"
-                f"{node_pkg_line}"
+                f"{npm_pkg_line}"
                 f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
                 f"- /work — 工作目录\n"
