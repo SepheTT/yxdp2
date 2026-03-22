@@ -153,11 +153,11 @@ export default function BenchmarkPage() {
                             key={t.iteration_number}
                             className={`text-center py-2 px-3 font-mono ${
                               pr != null && pr >= 0.8
-                                ? "text-green-600"
+                                ? "text-success-fg"
                                 : pr != null && pr > 0
-                                  ? "text-yellow-600"
+                                  ? "text-warning-fg"
                                   : pr === 0
-                                    ? "text-red-600"
+                                    ? "text-danger-fg"
                                     : ""
                             }`}
                           >
@@ -228,14 +228,14 @@ function TrendChart({
             y1={toY(v)}
             x2={W - PAD.right}
             y2={toY(v)}
-            stroke="#e5e7eb"
+            stroke="var(--border)"
             strokeDasharray={v === 0 ? undefined : "4"}
           />
           <text
             x={PAD.left - 5}
             y={toY(v) + 4}
             textAnchor="end"
-            className="text-[10px] fill-gray-500"
+            className="text-[10px] fill-muted-foreground"
           >
             {(v * 100).toFixed(0)}%
           </text>
@@ -249,7 +249,7 @@ function TrendChart({
           x={toX(i)}
           y={H - 8}
           textAnchor="middle"
-          className="text-[10px] fill-gray-500"
+          className="text-[10px] fill-muted-foreground"
         >
           #{t.iteration_number}
         </text>
@@ -257,10 +257,10 @@ function TrendChart({
 
       {/* With-skill line */}
       {withPoints.length > 1 && (
-        <path d={makePath(withPoints)} fill="none" stroke="#3b82f6" strokeWidth={2} />
+        <path d={makePath(withPoints)} fill="none" stroke="var(--info)" strokeWidth={2} />
       )}
       {withPoints.map((p, i) => (
-        <circle key={`w-${i}`} cx={p.x} cy={p.y} r={4} fill="#3b82f6" />
+        <circle key={`w-${i}`} cx={p.x} cy={p.y} r={4} fill="var(--info)" />
       ))}
 
       {/* Without-skill line */}
@@ -268,22 +268,22 @@ function TrendChart({
         <path
           d={makePath(withoutPoints)}
           fill="none"
-          stroke="#9ca3af"
+          stroke="var(--muted-foreground)"
           strokeWidth={2}
           strokeDasharray="4"
         />
       )}
       {withoutPoints.map((p, i) => (
-        <circle key={`wo-${i}`} cx={p.x} cy={p.y} r={4} fill="#9ca3af" />
+        <circle key={`wo-${i}`} cx={p.x} cy={p.y} r={4} fill="var(--muted-foreground)" />
       ))}
 
       {/* Legend */}
-      <circle cx={W - 140} cy={12} r={4} fill="#3b82f6" />
-      <text x={W - 132} y={16} className="text-[10px] fill-gray-700">
+      <circle cx={W - 140} cy={12} r={4} fill="var(--info)" />
+      <text x={W - 132} y={16} className="text-[10px] fill-foreground">
         with_skill
       </text>
-      <circle cx={W - 70} cy={12} r={4} fill="#9ca3af" />
-      <text x={W - 62} y={16} className="text-[10px] fill-gray-700">
+      <circle cx={W - 70} cy={12} r={4} fill="var(--muted-foreground)" />
+      <text x={W - 62} y={16} className="text-[10px] fill-foreground">
         baseline
       </text>
     </svg>

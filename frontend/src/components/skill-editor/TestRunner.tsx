@@ -318,43 +318,47 @@ export default function TestRunner({
           </Button>
         )}
         {running && (
-          <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         )}
       </div>
 
       {runtimeMode === "deep_agent" && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 space-y-1">
+        <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg space-y-1">
           <div>Deep Agent 测试会自动把当前 Skill 已绑定的文件挂载到 `/input`。</div>
           <div>Prompt 不应再要求用户提供宿主机文件路径；如需路径，请读取 `/input` 中的文件。</div>
           {!skillId && (
-            <div className="text-red-700">当前是未保存的新 Skill，Deep Agent 测试不可用。</div>
+            <div className="text-danger-fg">当前是未保存的新 Skill，Deep Agent 测试不可用。</div>
           )}
           {runtimeStatus === "failed" && runtimeErrorText && (
-            <div className="text-red-700">当前版本运行时未就绪：{runtimeErrorText}</div>
+            <div className="text-danger-fg">当前版本运行时未就绪：{runtimeErrorText}</div>
           )}
         </div>
       )}
 
       {/* Output area — two view modes toggled by 预览/源码 */}
-      <div className="rounded-lg border border-zinc-200 overflow-hidden">
+      <div className="rounded-lg border border-border overflow-hidden">
         {/* Tab bar: only show when output is ready */}
         {!running && output && !error && inlineArtifacts && (
-          <div className="flex items-center gap-1 px-3 py-1.5 bg-zinc-50 border-b border-zinc-200">
+          <div className="flex items-center gap-1 px-3 py-1.5 bg-muted border-b border-border" role="tablist">
             <button
+              role="tab"
+              aria-selected={showRendered}
               className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
                 showRendered
-                  ? "bg-white text-zinc-800 shadow-sm border border-zinc-200"
-                  : "text-zinc-400 hover:text-zinc-600"
+                  ? "bg-card text-foreground shadow-sm border border-border"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(true)}
             >
               预览
             </button>
             <button
+              role="tab"
+              aria-selected={!showRendered}
               className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
                 !showRendered
-                  ? "bg-white text-zinc-800 shadow-sm border border-zinc-200"
-                  : "text-zinc-400 hover:text-zinc-600"
+                  ? "bg-card text-foreground shadow-sm border border-border"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(false)}
             >
@@ -364,12 +368,12 @@ export default function TestRunner({
         )}
 
         {/* Content */}
-        <div className="min-h-[120px] max-h-[500px] overflow-auto bg-white">
+        <div className="min-h-[120px] max-h-[500px] overflow-auto bg-card">
           {error ? (
-            <div className="p-4 text-sm text-red-600">{error}</div>
+            <div className="p-4 text-sm text-danger-fg" role="alert">{error}</div>
           ) : output ? (
             running ? (
-              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-800">
+              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
                 {output}
               </pre>
             ) : inlineArtifacts && showRendered ? (
@@ -377,7 +381,7 @@ export default function TestRunner({
               inlineArtifact?.type === "html" ? (
                 <iframe
                   srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,-apple-system,sans-serif;margin:16px;color:#333;line-height:1.6}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f5f5f5}</style></head><body>${inlineArtifact.code}</body></html>`}
-                  className="w-full min-h-[300px] border-0 bg-white"
+                  className="w-full min-h-[300px] border-0 bg-card"
                   sandbox="allow-scripts"
                   title="预览"
                 />
@@ -392,12 +396,12 @@ export default function TestRunner({
               )
             ) : (
               /* Source view: raw text */
-              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-zinc-700">
+              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
                 {output}
               </pre>
             )
           ) : (
-            <div className="p-4 text-sm text-zinc-400 flex items-center justify-center h-[120px]">
+            <div className="p-4 text-sm text-muted-foreground flex items-center justify-center h-[120px]">
               {running ? "正在生成..." : "点击「测试运行」查看 AI 输出"}
             </div>
           )}
@@ -406,7 +410,7 @@ export default function TestRunner({
 
       {/* Artifact side panel (non-inline mode, lg screens) */}
       {!inlineArtifacts && artifactOpen && isLargeScreen && artifactData && (
-        <div className="rounded-lg border border-zinc-200 overflow-hidden">
+        <div className="rounded-lg border border-border overflow-hidden">
           <ArtifactPanel data={artifactData} onClose={closeArtifact} />
         </div>
       )}

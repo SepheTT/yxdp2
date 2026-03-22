@@ -166,7 +166,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   );
 
   return (
-    <div className="border-t border-zinc-100 bg-white px-6 pt-2 pb-4">
+    <div className="border-t border-border bg-card px-6 pt-2 pb-4">
       <div className="max-w-3xl mx-auto">
         {/* Toolbar */}
         <div className="flex items-center gap-1 mb-2">
@@ -177,7 +177,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-zinc-500"
+                className="h-7 px-2 text-xs text-muted-foreground"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={status === "submitted" || status === "streaming"}
               >
@@ -204,14 +204,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-zinc-500"
+                className="h-7 px-2 text-xs text-muted-foreground"
                 onClick={onOpenReferencePicker}
                 disabled={status === "submitted" || status === "streaming"}
               >
                 <BookOpenIcon className="h-3.5 w-3.5 mr-1" />
                 引用资料
                 {referencedFiles.length > 0 && (
-                  <span className="ml-1 bg-green-100 text-green-700 rounded-full px-1.5 text-[10px] font-medium">
+                  <span className="ml-1 bg-success-bg text-success-fg rounded-full px-1.5 text-[10px] font-medium">
                     {referencedFiles.length}
                   </span>
                 )}
@@ -230,7 +230,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 text-xs text-zinc-500"
+                  className="h-7 px-2 text-xs text-muted-foreground"
                 >
                   <BrainIcon className="h-3.5 w-3.5 mr-1" />
                   {currentModel || "选择模型"}
@@ -242,14 +242,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     key={m.id}
                     className={`w-full text-left px-3 py-2 text-sm rounded-md transition-colors ${
                       m.id === currentModel
-                        ? "bg-zinc-100 font-medium"
-                        : "hover:bg-zinc-50"
+                        ? "bg-muted font-medium"
+                        : "hover:bg-muted"
                     }`}
                     onClick={() => handleModelSelect(m.id)}
                   >
                     {m.name}
                     {m.default && (
-                      <span className="ml-2 text-xs text-zinc-400">
+                      <span className="ml-2 text-xs text-muted-foreground">
                         默认
                       </span>
                     )}
@@ -269,7 +269,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-xs text-zinc-500"
+                    className="h-7 px-2 text-xs text-muted-foreground"
                   >
                     <SkillIcon className="h-3.5 w-3.5 mr-1" />
                     审查技能
@@ -281,22 +281,23 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     placeholder="搜索技能..."
                     value={skillSearch}
                     onChange={(e) => setSkillSearch(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs border border-zinc-200 rounded-md mb-2 outline-none focus:border-zinc-400"
+                    aria-label="搜索技能"
+                    className="w-full px-2.5 py-1.5 text-xs border border-border rounded-md mb-2 outline-none focus:border-ring"
                   />
                   <div className="max-h-60 overflow-auto space-y-0.5">
                     {filteredSkills.length === 0 && (
-                      <div className="text-xs text-zinc-400 text-center py-3">
+                      <div className="text-xs text-muted-foreground text-center py-3">
                         无匹配技能
                       </div>
                     )}
                     {filteredSkills.map((s) => (
                       <button
                         key={s.skill_id}
-                        className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-zinc-50 transition-colors"
+                        className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-muted transition-colors"
                         onClick={() => handleSkillClick(s)}
                       >
                         <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-zinc-700 text-xs">
+                          <span className="font-medium text-foreground text-xs">
                             {s.skill_name}
                           </span>
                           <Badge
@@ -308,7 +309,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                               : "医学"}
                           </Badge>
                         </div>
-                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                        <div className="text-[11px] text-muted-foreground mt-0.5">
                           {s.skill_category} · {s.skill_code}
                         </div>
                       </button>
@@ -328,7 +329,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-zinc-500"
+                className="h-7 px-2 text-xs text-muted-foreground"
                 onClick={onClearContext}
                 disabled={status === "submitted" || status === "streaming" || messagesLength === 0}
               >
@@ -358,10 +359,10 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     <span className="animate-spin mr-1">⏳</span>
                   )}
                   {isParsing && (
-                    <span className="text-[10px] mr-0.5 text-blue-500">{af.parseProgress ?? 0}%</span>
+                    <span className="text-[10px] mr-0.5 text-info-fg">{af.parseProgress ?? 0}%</span>
                   )}
                   {af.parseReady && (
-                    <span className="text-[10px] mr-0.5 text-green-500">&#10003;</span>
+                    <span className="text-[10px] mr-0.5 text-success-fg">&#10003;</span>
                   )}
                   {!af.uploading && !isParsing && !af.parseReady && !af.error && (
                     <span className="text-[10px] mr-0.5">📎</span>
@@ -370,7 +371,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
+                    className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-muted text-xs"
                     onClick={() => onRemoveFile(i)}
                   >
                     ×

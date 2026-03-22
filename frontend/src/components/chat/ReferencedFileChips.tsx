@@ -30,8 +30,8 @@ export const ReferencedFileChips = React.memo(function ReferencedFileChips({
           variant="outline"
           className={`gap-1 text-xs pr-1 ${
             f.is_searchable
-              ? "border-green-300 bg-green-50/50 text-green-700"
-              : "border-amber-300 bg-amber-50/50 text-amber-700"
+              ? "border-success-border bg-success-bg text-success-fg"
+              : "border-warning-border bg-warning-bg text-warning-fg"
           }`}
         >
           <span className="text-[10px] mr-0.5">
@@ -43,7 +43,7 @@ export const ReferencedFileChips = React.memo(function ReferencedFileChips({
           <Button
             variant="ghost"
             size="sm"
-            className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-zinc-200 text-xs"
+            className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-muted text-xs"
             onClick={() => onRemove(f.file_id)}
             title="移除引用"
           >

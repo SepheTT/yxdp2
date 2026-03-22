@@ -308,7 +308,7 @@ function findingAlertProps(colorToken: string): { variant?: "destructive"; class
     case "error":
       return { variant: "destructive", icon: <AlertCircle className="h-4 w-4" /> };
     case "warning":
-      return { className: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200", icon: <AlertTriangle className="h-4 w-4" /> };
+      return { className: "border-warning-border bg-warning-bg text-warning-fg", icon: <AlertTriangle className="h-4 w-4" /> };
     case "success":
       return { className: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200", icon: <CheckCircle2 className="h-4 w-4" /> };
     case "info":
@@ -465,7 +465,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   </AlertDescription>
                 </Alert>
               ) : detail.status === "blocked" ? (
-                <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>本次分析被阻断</AlertTitle>
                   <AlertDescription>
@@ -481,7 +481,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   </AlertDescription>
                 </Alert>
               ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
-                <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>本次分析包含告警</AlertTitle>
                   <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>

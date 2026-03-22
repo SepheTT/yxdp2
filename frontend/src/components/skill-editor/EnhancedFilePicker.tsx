@@ -204,7 +204,7 @@ export default function EnhancedFilePicker({
       return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-green-50 text-green-700 border-green-200">已索引</Badge>;
     }
     if (file.index_status === "pending" || file.index_status === "running") {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-700 border-amber-200">处理中</Badge>;
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-warning-bg text-warning-fg border-warning-border">处理中</Badge>;
     }
     if (file.index_status === "failed") {
       return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-red-50 text-red-700 border-red-200">索引失败</Badge>;

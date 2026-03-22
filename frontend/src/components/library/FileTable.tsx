@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -33,23 +34,6 @@ type FileTableProps = {
   onSelectFile: (file: LibraryFile) => void;
   refreshKey: number;
 };
-
-function statusBadgeClass(status: string | null): string {
-  switch (status) {
-    case "success":
-    case "active":
-      return "border-green-200 bg-green-50 text-green-700";
-    case "pending":
-      return "border-orange-200 bg-orange-50 text-orange-700";
-    case "running":
-      return "border-blue-200 bg-blue-50 text-blue-700";
-    case "failed":
-    case "error":
-      return "border-red-200 bg-red-50 text-red-700";
-    default:
-      return "";
-  }
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -214,7 +198,7 @@ export default function FileTable({
                       <span className="cursor-pointer">
                         {file.original_name}
                         {file.visibility_scope === "system" && (
-                          <Badge variant="secondary" className="ml-1.5 text-[10px] px-1 py-0 h-4 border-blue-200 bg-blue-50 text-blue-700">
+                          <Badge variant="info" className="ml-1.5 text-[10px] px-1 py-0 h-4">
                             系统
                           </Badge>
                         )}
@@ -222,7 +206,7 @@ export default function FileTable({
                     </TableCell>
                     <TableCell>
                       {file.doc_type === "paper" ? (
-                        <Badge variant="secondary" className="text-[11px] px-1.5 py-0 h-5 border-purple-200 bg-purple-50 text-purple-700">
+                        <Badge variant="accent" className="text-[11px] px-1.5 py-0 h-5">
                           医疗文献
                         </Badge>
                       ) : (
@@ -234,11 +218,11 @@ export default function FileTable({
                     <TableCell>{formatBytes(file.file_size_bytes)}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        <Badge variant="secondary" className={cn("text-[11px] px-1.5 py-0 h-5", statusBadgeClass(file.lifecycle_status))}>
+                        <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-[11px] px-1.5 py-0 h-5">
                           {file.lifecycle_status}
                         </Badge>
                         {file.index_status && (
-                          <Badge variant="secondary" className={cn("text-[11px] px-1.5 py-0 h-5", statusBadgeClass(file.index_status))}>
+                          <Badge variant={statusBadgeVariant(file.index_status)} className="text-[11px] px-1.5 py-0 h-5">
                             索引:{file.index_status}
                           </Badge>
                         )}

@@ -128,7 +128,7 @@ export default function SandboxPage(): JSX.Element {
               <CardTitle>沙箱试跑</CardTitle>
             </CardHeader>
             <CardContent>
-              <Alert className="border-blue-200 bg-blue-50 text-blue-800 mb-4">
+              <Alert className="border-info-border bg-info-bg text-info-fg mb-4">
                 <Info className="h-4 w-4" />
                 <AlertDescription>
                   发布前建议先完成沙箱试跑。发布门禁要求最新沙箱运行通过。
@@ -234,10 +234,7 @@ export default function SandboxPage(): JSX.Element {
                   />
                   <div className="mt-2">
                     {selectedFile ? (
-                      <Badge
-                        variant="secondary"
-                        className="bg-blue-100 text-blue-700"
-                      >
+                      <Badge variant="info">
                         {selectedFile.name}
                       </Badge>
                     ) : (
@@ -282,10 +279,7 @@ export default function SandboxPage(): JSX.Element {
                           </Badge>
                         ))
                       ) : (
-                        <Badge
-                          variant="secondary"
-                          className="bg-green-100 text-green-700"
-                        >
+                        <Badge variant="success">
                           none
                         </Badge>
                       )}
@@ -297,11 +291,7 @@ export default function SandboxPage(): JSX.Element {
                     <div className="mt-2 flex flex-wrap gap-2">
                       {result.warnings.length ? (
                         result.warnings.map((item) => (
-                          <Badge
-                            variant="secondary"
-                            className="bg-yellow-100 text-yellow-700"
-                            key={item}
-                          >
+                          <Badge variant="warning" key={item}>
                             {item}
                           </Badge>
                         ))

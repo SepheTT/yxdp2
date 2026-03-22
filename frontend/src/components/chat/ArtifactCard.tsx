@@ -81,19 +81,19 @@ export default function ArtifactCard({
   const isEmpty = !segment.content.trim();
 
   return (
-    <div className="my-3 rounded-lg border border-zinc-200 bg-white overflow-hidden shadow-sm">
+    <div className="my-3 rounded-lg border border-border bg-card overflow-hidden shadow-sm">
       {/* Header */}
       <div
-        className="flex items-center justify-between px-3 py-2 bg-zinc-50 border-b border-zinc-100 cursor-pointer select-none"
+        className="flex items-center justify-between px-3 py-2 bg-muted border-b border-border cursor-pointer select-none"
         onClick={() => setIsExpanded(!isExpanded)}
       >
-        <div className="flex items-center gap-2 text-sm font-medium text-zinc-700">
+        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
           {isExpanded ? (
-            <ChevronDown className="h-4 w-4 text-zinc-400" />
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
           ) : (
-            <ChevronRight className="h-4 w-4 text-zinc-400" />
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
           )}
-          <Code2 className="h-4 w-4 text-zinc-500" />
+          <Code2 className="h-4 w-4 text-muted-foreground" />
           <span className="truncate max-w-[200px]">{segment.title || "Artifact"}</span>
           <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
             {segment.artifactType.toUpperCase()}
@@ -106,6 +106,7 @@ export default function ArtifactCard({
               variant="ghost"
               className="h-6 w-6 p-0"
               onClick={(e) => { e.stopPropagation(); handleCopy(); }}
+              aria-label="复制代码"
               title="复制代码"
             >
               <Copy className="h-3 w-3" />
@@ -116,6 +117,7 @@ export default function ArtifactCard({
                 variant="ghost"
                 className="h-6 w-6 p-0"
                 onClick={(e) => { e.stopPropagation(); handleOpenPanel(); }}
+                aria-label="在面板中打开"
                 title="在面板中打开"
               >
                 <Maximize2 className="h-3 w-3" />
@@ -129,11 +131,11 @@ export default function ArtifactCard({
       {isExpanded && (
         <div className="relative">
           {isEmpty ? (
-            <div className="p-4 text-sm text-zinc-400 text-center">生成内容为空</div>
+            <div className="p-4 text-sm text-muted-foreground text-center">生成内容为空</div>
           ) : renderError ? (
             <div className="p-4 space-y-2">
-              <p className="text-sm text-amber-600">{renderError}</p>
-              <pre className="text-xs bg-zinc-50 p-3 rounded overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
+              <p className="text-sm text-warning-fg">{renderError}</p>
+              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
                 {segment.content}
               </pre>
             </div>
@@ -148,7 +150,7 @@ export default function ArtifactCard({
               onLoad={handleIframeLoad}
             />
           ) : (
-            <pre className="text-xs bg-zinc-50 p-3 overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+            <pre className="text-xs bg-muted p-3 overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
               {segment.content}
             </pre>
           )}

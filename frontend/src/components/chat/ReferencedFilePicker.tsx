@@ -87,7 +87,7 @@ export function ReferencedFilePicker({
         <div className="flex gap-2 mt-1">
           <div className="relative flex-1">
             <svg
-              className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400"
+              className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -99,7 +99,8 @@ export function ReferencedFilePicker({
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
             <input
-              className="w-full rounded-md border border-zinc-200 pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+              aria-label="搜索文件"
+              className="w-full rounded-md border border-border pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               placeholder="搜索文件名..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -115,11 +116,11 @@ export function ReferencedFilePicker({
         <div className="flex-1 overflow-y-auto mt-2 -mx-1">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <span className="animate-spin text-zinc-400">⏳</span>
+              <span className="animate-spin text-muted-foreground">⏳</span>
             </div>
           ) : loadError ? (
-            <div className="text-center py-12 space-y-2">
-              <p className="text-sm text-red-500">{loadError}</p>
+            <div className="text-center py-12 space-y-2" role="alert">
+              <p className="text-sm text-danger-fg">{loadError}</p>
               <Button
                 size="sm"
                 variant="outline"
@@ -129,7 +130,7 @@ export function ReferencedFilePicker({
               </Button>
             </div>
           ) : files.length === 0 ? (
-            <p className="text-center text-sm text-zinc-400 py-12">
+            <p className="text-center text-sm text-muted-foreground py-12">
               {search ? "未找到匹配文件" : "暂无可用文件"}
             </p>
           ) : (
@@ -142,8 +143,8 @@ export function ReferencedFilePicker({
                     key={file.file_id}
                     className={`w-full text-left px-3 py-2.5 rounded-md text-sm transition-colors ${
                       alreadyRef
-                        ? "opacity-50 cursor-not-allowed bg-zinc-50"
-                        : "hover:bg-zinc-100 cursor-pointer"
+                        ? "opacity-50 cursor-not-allowed bg-muted"
+                        : "hover:bg-muted cursor-pointer"
                     }`}
                     disabled={alreadyRef}
                     onClick={() => onSelect(file)}
@@ -171,14 +172,14 @@ export function ReferencedFilePicker({
                         {file.is_searchable ? (
                           <Badge
                             variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-green-600 border-green-300"
+                            className="text-[10px] px-1.5 py-0 text-success-fg border-success-border"
                           >
                             可检索
                           </Badge>
                         ) : (
                           <Badge
                             variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-amber-600 border-amber-300"
+                            className="text-[10px] px-1.5 py-0 text-warning-fg border-warning-border"
                           >
                             临时回退
                           </Badge>
@@ -186,7 +187,7 @@ export function ReferencedFilePicker({
                         {alreadyRef && (
                           <Badge
                             variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-blue-600 border-blue-300"
+                            className="text-[10px] px-1.5 py-0 text-info-fg border-info-border"
                           >
                             已引用
                           </Badge>
@@ -194,7 +195,7 @@ export function ReferencedFilePicker({
                       </div>
                     </div>
                     {!file.is_searchable && !alreadyRef && (
-                      <p className="text-[11px] text-amber-500 mt-0.5">
+                      <p className="text-[11px] text-warning-fg mt-0.5">
                         文件尚未完成索引，将以临时方式注入上下文
                       </p>
                     )}
@@ -207,7 +208,7 @@ export function ReferencedFilePicker({
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-2 border-t border-zinc-100 text-xs text-zinc-500">
+          <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted-foreground">
             <span>
               共 {total} 个文件，第 {page}/{totalPages} 页
             </span>

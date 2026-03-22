@@ -141,7 +141,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             {data.title || `${data.language} 代码`}
           </ArtifactTitle>
           {isTruncated && (
-            <p className="text-xs text-amber-600 mt-0.5">已截断显示（{(PANEL_MAX_CHARS / 1000).toFixed(0)}K 字符上限）</p>
+            <p className="text-xs text-warning-fg mt-0.5">已截断显示（{(PANEL_MAX_CHARS / 1000).toFixed(0)}K 字符上限）</p>
           )}
         </div>
         <ArtifactActions>
@@ -158,13 +158,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           {data.type === "html" ? (
             data.interactive ? (
               /* Interactive artifacts: only raw HTML download (Word/PDF won't work with JS) */
-              <Button className="h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700" size="sm" variant="ghost" onClick={handleDownloadRaw} title="下载 HTML">
+              <Button className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground" size="sm" variant="ghost" onClick={handleDownloadRaw} title="下载 HTML">
                 <Download className="h-4 w-4" />
               </Button>
             ) : (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button className="h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700" size="sm" variant="ghost">
+                <Button className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground" size="sm" variant="ghost">
                   <Download className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -192,7 +192,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           <textarea
             value={editedCode}
             onChange={(e) => setEditedCode(e.target.value)}
-            className="w-full h-full min-h-[400px] p-4 font-mono text-sm resize-none border-0 focus:outline-none bg-white"
+            className="w-full h-full min-h-[400px] p-4 font-mono text-sm resize-none border-0 focus:outline-none bg-card"
           />
         ) : data.type === "html" ? (
           <iframe
@@ -200,7 +200,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               ? wrapHtmlArtifact(displayCode)
               : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"></head><body>${displayCode}</body></html>`
             }
-            className="w-full h-full min-h-[400px] border-0 bg-white"
+            className="w-full h-full min-h-[400px] border-0 bg-card"
             sandbox={data.interactive ? "allow-scripts" : ""}
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />

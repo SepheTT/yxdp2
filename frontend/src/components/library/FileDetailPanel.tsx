@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -44,23 +44,6 @@ type FileDetailPanelProps = {
   onClose: () => void;
   onFileChanged: () => void;
 };
-
-function statusBadgeClass(status: string | null): string {
-  switch (status) {
-    case "success":
-    case "active":
-      return "border-green-200 bg-green-50 text-green-700";
-    case "pending":
-      return "border-orange-200 bg-orange-50 text-orange-700";
-    case "running":
-      return "border-blue-200 bg-blue-50 text-blue-700";
-    case "failed":
-    case "error":
-      return "border-red-200 bg-red-50 text-red-700";
-    default:
-      return "";
-  }
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -205,7 +188,7 @@ export default function FileDetailPanel({
         <h3 className="file-detail-title" title={file.original_name}>
           {file.original_name}
         </h3>
-        <Button variant="ghost" className="file-detail-close h-6 w-6 p-0" onClick={onClose} title="关闭">
+        <Button variant="ghost" className="file-detail-close h-6 w-6 p-0" onClick={onClose} title="关闭" aria-label="关闭详情">
           ×
         </Button>
       </div>
@@ -216,7 +199,7 @@ export default function FileDetailPanel({
 
         <dt className="text-muted-foreground text-xs">可见范围</dt>
         <dd>
-          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", file.visibility_scope === "system" ? "border-blue-200 bg-blue-50 text-blue-700" : "")}>
+          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-xs px-1.5 py-0 h-5">
             {file.visibility_scope === "system" ? "系统" : "个人"}
           </Badge>
         </dd>
@@ -230,7 +213,7 @@ export default function FileDetailPanel({
         <dt className="text-muted-foreground text-xs">文档类型</dt>
         <dd>
           {file.doc_type === "paper" ? (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5 border-purple-200 bg-purple-50 text-purple-700">医疗文献</Badge>
+            <Badge variant="accent" className="text-xs px-1.5 py-0 h-5">医疗文献</Badge>
           ) : file.doc_type ? (
             <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">{file.doc_type}</Badge>
           ) : (
@@ -240,21 +223,21 @@ export default function FileDetailPanel({
 
         <dt className="text-muted-foreground text-xs">生命周期</dt>
         <dd>
-          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.lifecycle_status))}>
+          <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-xs px-1.5 py-0 h-5">
             {file.lifecycle_status}
           </Badge>
         </dd>
 
         <dt className="text-muted-foreground text-xs">解析状态</dt>
         <dd>
-          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.parse_status))}>
+          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-xs px-1.5 py-0 h-5">
             {file.parse_status || "-"}
           </Badge>
         </dd>
 
         <dt className="text-muted-foreground text-xs">索引状态</dt>
         <dd>
-          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.index_status))}>
+          <Badge variant={statusBadgeVariant(file.index_status)} className="text-xs px-1.5 py-0 h-5">
             {file.index_status || "-"}
           </Badge>
         </dd>
@@ -262,7 +245,7 @@ export default function FileDetailPanel({
         <dt className="text-muted-foreground text-xs">可检索</dt>
         <dd>
           {file.is_searchable ? (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5 border-green-200 bg-green-50 text-green-700">是</Badge>
+            <Badge variant="success" className="text-xs px-1.5 py-0 h-5">是</Badge>
           ) : (
             <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">否</Badge>
           )}
@@ -270,7 +253,7 @@ export default function FileDetailPanel({
 
         <dt className="text-muted-foreground text-xs">图谱状态</dt>
         <dd>
-          <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 h-5", statusBadgeClass(file.graph_status))}>
+          <Badge variant={statusBadgeVariant(file.graph_status)} className="text-xs px-1.5 py-0 h-5">
             {file.graph_status || "-"}
           </Badge>
         </dd>

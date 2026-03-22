@@ -96,7 +96,7 @@ export default function PromptNewPage() {
       <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: '新建技能' }]} />
       <div className="flex flex-col flex-1 overflow-hidden bg-zinc-50">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white sticky top-0 z-10">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-card sticky top-0 z-10">
         <Link href="/skill-studio" className="shrink-0">
           <Button variant="ghost" size="icon" className="h-8 w-8">
             <ArrowLeft className="h-4 w-4" />
@@ -262,7 +262,7 @@ export default function PromptNewPage() {
         </div>
 
         {/* Right Panel — Preview + Test (45%) */}
-        <div className="w-[45%] overflow-y-auto bg-white">
+        <div className="w-[45%] overflow-y-auto bg-card">
           <div className="p-4 space-y-4">
             <Card>
               <CardHeader className="py-3">

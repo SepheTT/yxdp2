@@ -143,20 +143,12 @@ export default function ReleasesPage(): JSX.Element {
 
   function ValidationBadge({ value }: { value: string | null | undefined }) {
     if (value === "pass") {
-      return (
-        <Badge variant="secondary" className="bg-green-100 text-green-700">
-          {value}
-        </Badge>
-      );
+      return <Badge variant="success">{value}</Badge>;
     }
     if (value === "error") {
       return <Badge variant="destructive">{value}</Badge>;
     }
-    return (
-      <Badge variant="secondary" className="bg-yellow-100 text-yellow-700">
-        {value || "-"}
-      </Badge>
-    );
+    return <Badge variant="warning">{value || "-"}</Badge>;
   }
 
   return (
@@ -220,10 +212,7 @@ export default function ReleasesPage(): JSX.Element {
                           </TableCell>
                           <TableCell>
                             {row.is_published ? (
-                              <Badge
-                                variant="secondary"
-                                className="bg-green-100 text-green-700"
-                              >
+                              <Badge variant="success">
                                 published
                               </Badge>
                             ) : (

@@ -195,7 +195,7 @@ export default function SkillPreviewModal({
               <div className="mt-1">
                 {preview.is_bundle ? (
                   <div className="flex flex-wrap gap-1">
-                    <Badge variant="secondary" className="bg-blue-100 text-blue-700">
+                    <Badge variant="info">
                       Bundle · {preview.bundle_summary.file_count} files
                     </Badge>
                     {preview.bundle_summary.has_scripts && <Badge variant="secondary">scripts</Badge>}
@@ -241,7 +241,7 @@ export default function SkillPreviewModal({
                     </AlertDescription>
                   </Alert>
                 ) : hasWarnings ? (
-                  <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                  <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                     <AlertTriangle className="h-4 w-4" />
                     <AlertDescription>
                       <p>该技能存在兼容性风险，导入后可能需要额外配置</p>
@@ -255,7 +255,7 @@ export default function SkillPreviewModal({
                     </AlertDescription>
                   </Alert>
                 ) : (
-                  <Alert className="border-green-200 bg-green-50 text-green-800">
+                  <Alert className="border-success-border bg-success-bg text-success-fg">
                     <CheckCircle className="h-4 w-4" />
                     <AlertDescription>兼容</AlertDescription>
                   </Alert>
@@ -302,7 +302,7 @@ export default function SkillPreviewModal({
                   <span className="text-sm">自动发布：</span>
                   <Switch checked={autoPublish} onCheckedChange={setAutoPublish} />
                   {autoPublish && (
-                    <span className="text-amber-600 text-xs">将直接发布到市场</span>
+                    <span className="text-warning-fg text-xs">将直接发布到市场</span>
                   )}
                 </div>
               </div>

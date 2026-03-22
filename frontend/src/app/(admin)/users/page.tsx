@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { roleBadgeVariant } from "@/lib/badge-styles";
 import {
   Dialog,
   DialogContent,
@@ -44,12 +45,6 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2, Plus, Pencil, KeyRound } from "lucide-react";
 import { toast } from "sonner";
-
-const ROLE_BADGE: Record<string, string> = {
-  admin: "bg-red-100 text-red-700",
-  member: "bg-blue-100 text-blue-700",
-  viewer: "bg-zinc-100 text-zinc-700",
-};
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
@@ -280,23 +275,13 @@ export default function UsersPage(): JSX.Element {
                         <TableCell className="font-medium">{user.username}</TableCell>
                         <TableCell>{user.display_name || "-"}</TableCell>
                         <TableCell>
-                          <Badge
-                            variant="secondary"
-                            className={ROLE_BADGE[user.role] ?? ""}
-                          >
+                          <Badge variant={roleBadgeVariant(user.role)}>
                             {ROLE_LABEL[user.role] ?? user.role}
                           </Badge>
                         </TableCell>
                         <TableCell>{user.department || "-"}</TableCell>
                         <TableCell>
-                          <Badge
-                            variant="secondary"
-                            className={
-                              user.is_active
-                                ? "bg-green-100 text-green-700"
-                                : "bg-zinc-100 text-zinc-500"
-                            }
-                          >
+                          <Badge variant={user.is_active ? "success" : "secondary"}>
                             {user.is_active ? "正常" : "停用"}
                           </Badge>
                         </TableCell>

@@ -158,7 +158,7 @@ function ProgressPanel({
                       "text-sm font-medium",
                       ps.status === "running" && "text-primary",
                       ps.status === "done" && "text-green-600",
-                      ps.status === "error" && "text-destructive",
+                      ps.status === "error" && "text-danger-fg",
                       ps.status === "waiting" && "text-muted-foreground",
                     )}
                   >
@@ -175,7 +175,7 @@ function ProgressPanel({
                     </div>
                   )}
                   {ps.status === "error" && (
-                    <div className="text-xs text-destructive mt-0.5">执行出错</div>
+                    <div className="text-xs text-danger-fg mt-0.5">执行出错</div>
                   )}
                 </div>
               </div>

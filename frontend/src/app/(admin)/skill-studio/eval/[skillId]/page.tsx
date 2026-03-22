@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -39,18 +40,6 @@ import {
 import { ArrowLeft, Plus, Pencil, Trash2, Play, BarChart3, Loader2 } from "lucide-react";
 
 type AssertionDraft = { text: string; weight: number };
-
-function statusBadge(status: string) {
-  const map: Record<string, string> = {
-    pending: "bg-gray-100 text-gray-700",
-    running: "bg-blue-100 text-blue-700",
-    grading: "bg-yellow-100 text-yellow-700",
-    review: "bg-purple-100 text-purple-700",
-    completed: "bg-green-100 text-green-700",
-    failed: "bg-red-100 text-red-700",
-  };
-  return <Badge className={map[status] ?? ""}>{status}</Badge>;
-}
 
 export default function EvalConfigPage() {
   const params = useParams();
@@ -302,6 +291,7 @@ export default function EvalConfigPage() {
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7"
+                        aria-label="编辑"
                         onClick={() => openEditDialog(c)}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -309,7 +299,8 @@ export default function EvalConfigPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-red-500"
+                        className="h-7 w-7 text-destructive"
+                        aria-label="删除"
                         onClick={() => handleDeactivate(c.case_id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -370,7 +361,7 @@ export default function EvalConfigPage() {
                     <span>
                       {passRate != null ? `${(passRate * 100).toFixed(0)}%` : "—"}
                     </span>
-                    <span>{statusBadge(it.status)}</span>
+                    <span><Badge variant={statusBadgeVariant(it.status)}>{it.status}</Badge></span>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -444,7 +435,7 @@ export default function EvalConfigPage() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 shrink-0 text-red-500"
+                      className="h-8 w-8 shrink-0 text-destructive"
                       onClick={() =>
                         setAssertions(assertions.filter((_, j) => j !== i))
                       }

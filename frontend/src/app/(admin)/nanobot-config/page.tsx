@@ -110,7 +110,7 @@ export default function NanobotConfigPage(): JSX.Element {
           ]}
         />
         <Main>
-          <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+          <Alert className="border-warning-border bg-warning-bg text-warning-fg">
             <AlertTriangle className="h-4 w-4" />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
@@ -152,10 +152,7 @@ export default function NanobotConfigPage(): JSX.Element {
                       </span>
                     </span>
                     {status.running ? (
-                      <Badge
-                        variant="secondary"
-                        className="bg-green-100 text-green-700"
-                      >
+                      <Badge variant="success">
                         运行中
                       </Badge>
                     ) : (

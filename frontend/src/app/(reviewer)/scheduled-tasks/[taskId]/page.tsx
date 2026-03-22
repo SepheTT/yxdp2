@@ -44,18 +44,12 @@ import {
 } from "@/components/ui/collapsible";
 import { Loader2, AlertTriangle, ChevronDown } from "lucide-react";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 
 const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
   skill_missing: { badge: "技能已下线", alert: "关联技能已下线，任务无法继续执行。请编辑任务更换技能或删除任务。" },
   version_unavailable: { badge: "无可用版本", alert: "技能无已发布版本，任务无法执行。请联系技能发布者。" },
   runtime_not_ready: { badge: "运行时未就绪", alert: "技能运行时未就绪（deep_agent 模式）。请等待 preflight 完成或联系管理员。" },
-};
-
-const RUN_BADGE: Record<string, string> = {
-  success: "bg-green-100 text-green-700",
-  failed: "bg-red-100 text-red-700",
-  running: "bg-blue-100 text-blue-700",
-  queued: "bg-zinc-100 text-zinc-700",
 };
 
 type RunDetailCache = Record<string, {
@@ -242,7 +236,7 @@ export default function ScheduledTaskDetailPage() {
                         <>
                           <TableRow>
                             <TableCell>
-                              <Badge className={RUN_BADGE[run.status] || ""}>{run.status === "success" ? "✅" : run.status === "failed" ? "❌" : "⏳"}</Badge>
+                              <Badge variant={statusBadgeVariant(run.status)}>{run.status === "success" ? "✅" : run.status === "failed" ? "❌" : "⏳"}</Badge>
                             </TableCell>
                             <TableCell className="text-sm">{relativeTime(run.started_at)}</TableCell>
                             <TableCell className="text-sm">{formatDuration(run.duration_ms)}</TableCell>
@@ -264,7 +258,7 @@ export default function ScheduledTaskDetailPage() {
                                 ) : detail?.output ? (
                                   <pre className="whitespace-pre-wrap text-xs max-h-[300px] overflow-y-auto">{detail.output}</pre>
                                 ) : detail?.error ? (
-                                  <div className="text-sm text-destructive">
+                                  <div className="text-sm text-danger-fg">
                                     <p>{detail.error}</p>
                                     {detail.errorStage && <p className="text-xs text-muted-foreground mt-1">阶段: {detail.errorStage}</p>}
                                   </div>
