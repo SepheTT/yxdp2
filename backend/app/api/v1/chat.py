@@ -702,6 +702,35 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
         system_prompt += _ARTIFACT_INSTRUCTION
     llm_messages = build_core_messages_for_llm(system_prompt, core_history, "")
 
+    # Phase 2 disconnect recovery: if history ends with a tool_result that was
+    # never summarized (SSE dropped before LLM could generate summary), prepend
+    # a hint to the user's new message so the LLM addresses it naturally.
+    _last_core = core_history[-1] if core_history else {}
+    _second_last = core_history[-2] if len(core_history) >= 2 else {}
+    if (
+        _last_core.get("message_type") == "text"
+        and _last_core.get("role") == "user"
+        and _second_last.get("message_type") == "tool_result"
+    ):
+        # The user sent a new message right after a tool_result with no assistant
+        # summary in between — this means the previous session was interrupted.
+        # Check if there's an assistant text between tool_result and current user msg
+        has_summary = False
+        for row in reversed(core_history[:-1]):
+            if row.get("message_type") == "tool_result":
+                break
+            if row.get("role") == "assistant" and row.get("message_type") == "text":
+                has_summary = True
+                break
+        if not has_summary and llm_messages:
+            # Inject hint into the last user message
+            for i in range(len(llm_messages) - 1, -1, -1):
+                if llm_messages[i].get("role") == "user":
+                    existing = llm_messages[i].get("content") or ""
+                    hint = "\n\n[系统提示：上一次的技能执行结果已返回但尚未总结。请先简要总结技能执行结果，然后回答用户当前的问题。]"
+                    llm_messages[i]["content"] = existing + hint
+                    break
+
     # Build reference marker for searchable files (names only, no content)
     # This tells the LLM that the user has explicitly referenced these documents
     # and it should use search_knowledge_base to find relevant content within them.
