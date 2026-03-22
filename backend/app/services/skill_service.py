@@ -501,8 +501,19 @@ def list_skills(
         query += " AND status = %s"
         params.append(status)
     if keyword:
-        query += " AND (skill_name LIKE %s OR skill_code LIKE %s)"
-        params.extend([f"%{keyword}%", f"%{keyword}%"])
+        query += (
+            " AND (skill_name LIKE %s OR skill_code LIKE %s"
+            " OR skill_id IN ("
+            "   SELECT sv2.skill_id FROM skill_versions sv2"
+            "   WHERE sv2.clinical_intent LIKE %s AND sv2.is_published = 1"
+            " )"
+            " OR skill_id IN ("
+            "   SELECT l2.skill_id FROM skill_market_listings l2"
+            "   WHERE l2.display_name LIKE %s OR l2.display_description LIKE %s OR l2.tags LIKE %s"
+            " ))"
+        )
+        kw_pat = f"%{keyword}%"
+        params.extend([kw_pat, kw_pat, kw_pat, kw_pat, kw_pat, kw_pat])
     if analysis_only:
         query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published'"
 
