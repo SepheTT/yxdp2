@@ -176,6 +176,11 @@ def trigger_sandbox_rebuild(
                 data={"build_id": build_id},
             ))
         return JSONResponse(status_code=400, content=fail(str(exc), code))
+    except Exception as exc:
+        logger.exception("Sandbox rebuild trigger failed")
+        return JSONResponse(status_code=500, content=fail(
+            f"内部错误: {str(exc)[:200]}", "internal_error",
+        ))
 
     return ok(result)
 
@@ -208,6 +213,11 @@ def trigger_sandbox_rollback(
             ))
         status = 409 if code in ("build_image_missing",) else 404
         return JSONResponse(status_code=status, content=fail(str(exc), code))
+    except Exception as exc:
+        logger.exception("Sandbox rollback failed")
+        return JSONResponse(status_code=500, content=fail(
+            f"回滚失败: {str(exc)[:200]}", "internal_error",
+        ))
 
     return ok(result)
 

@@ -95,15 +95,15 @@ def trigger_rebuild(conn, *, updated_by: str) -> dict:
 
     try:
         _enqueue_build(build_id)
-    except Exception:
-        # P1-3 fix: if enqueue fails, mark queued job as failed so it doesn't block forever
+    except Exception as enq_exc:
+        # If enqueue fails, mark queued job as failed so it doesn't block forever
         logger.exception("Failed to enqueue sandbox build %s, marking as failed", build_id)
         execute(conn, """
             UPDATE sandbox_build_jobs SET status = 'failed', error_text = 'enqueue_failed',
                    finished_at = %s WHERE build_id = %s AND status = 'queued'
         """, (utc_now_iso(), build_id))
         conn.commit()
-        raise
+        raise RuntimeError(f"构建任务入队失败: {enq_exc}") from enq_exc
 
     return {
         "build_id": build_id,
@@ -485,9 +485,14 @@ async def recover_orphaned_builds() -> int:
 
 
 async def _is_arq_job_alive_async(job_id: str) -> bool:
-    """Check if an ARQ job still exists in Redis (async version)."""
+    """Check if an ARQ job is still queued or running on the sandbox_build queue.
+
+    Uses Job.status() which returns the real execution state, not just key existence.
+    A job that has completed/failed will return JobStatus.not_found or .complete,
+    not be mistaken for alive.
+    """
     from arq.connections import RedisSettings, create_pool
-    from arq.jobs import Job
+    from arq.jobs import Job, JobStatus
     from urllib.parse import urlparse
 
     settings = get_settings()
@@ -497,9 +502,10 @@ async def _is_arq_job_alive_async(job_id: str) -> bool:
         port=parsed.port or 6379,
     ))
     try:
-        job = Job(job_id, redis)
-        info = await job.info()
-        return info is not None
+        job = Job(job_id, redis, _queue_name="arq:sandbox_build")
+        status = await job.status()
+        # Only queued/in_progress means the job is still alive
+        return status in (JobStatus.queued, JobStatus.in_progress)
     finally:
         await redis.close()
 

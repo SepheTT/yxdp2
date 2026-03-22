@@ -141,6 +141,7 @@ function AddPackageInput({
 export default function SandboxSettingsPage() {
   const [state, setState] = useState<SandboxPackagesState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [building, setBuilding] = useState(false);
 
@@ -161,13 +162,16 @@ export default function SandboxSettingsPage() {
     try {
       const data = await getSandboxPackages();
       setState(data);
+      setLoadError(null);
       // Sync local state from desired (only if no unsaved local edits)
       if (!localDirty && data.desired) {
         setPyPackages(data.desired.python);
         setNpmPackages(data.desired.npm);
       }
-    } catch (err) {
-      toast.error("加载沙箱配置失败");
+    } catch (err: any) {
+      const msg = err?.message || "加载沙箱配置失败";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -288,7 +292,26 @@ export default function SandboxSettingsPage() {
     );
   }
 
-  if (!state) return null;
+  if (!state) {
+    return (
+      <>
+        <Header fixed>
+          <h1 className="text-lg font-semibold">沙箱环境管理</h1>
+        </Header>
+        <Main>
+          <div className="mx-auto max-w-3xl p-6">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
+              <XCircle className="mb-1 mr-2 inline-block h-4 w-4" />
+              {loadError || "无法加载沙箱配置"}
+              <Button variant="outline" size="sm" className="ml-4" onClick={() => { setLoading(true); load(); }}>
+                重试
+              </Button>
+            </div>
+          </div>
+        </Main>
+      </>
+    );
+  }
 
   const isBuildActive =
     state.current_job?.status === "building" ||
@@ -474,7 +497,7 @@ export default function SandboxSettingsPage() {
                           <div className="flex items-center gap-1">
                             {job.status === "ready" &&
                               job.action_type === "build" &&
-                              job.build_id !== state.active?.build_id && (
+                              job.image_tag !== state.active?.image_tag && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
