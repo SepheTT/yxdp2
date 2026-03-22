@@ -1,6 +1,7 @@
 import {
   Plus,
   FileText,
+  Wrench,
   ShoppingCart,
   FolderOpen,
   MessageSquare,
@@ -34,6 +35,11 @@ export const MEMBER_ITEMS = [
     title: '任务看板',
     url: '/reviews',
     icon: FileText,
+  },
+  {
+    title: '通用任务',
+    url: '/general-tasks',
+    icon: Wrench,
   },
   {
     title: '我的技能',
