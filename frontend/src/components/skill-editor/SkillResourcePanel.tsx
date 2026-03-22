@@ -37,12 +37,15 @@ import {
   readSkillScript,
   deleteSkillScript,
   listSkillDataTables,
+  listSkillBundleFiles,
+  readSkillBundleFile,
   ApiRequestError,
 } from "@/lib/api";
 import type {
   FileBinding,
   SkillScript,
   SkillDataTable,
+  SkillBundleFile,
 } from "@/lib/api";
 import FileBindingPicker from "./FileBindingPicker";
 
@@ -62,6 +65,12 @@ type QueryState<T> = {
 
 type ScriptsData = {
   scripts: SkillScript[];
+  total: number;
+  published_version_id: string;
+};
+
+type BundleFilesData = {
+  files: SkillBundleFile[];
   total: number;
   published_version_id: string;
 };
@@ -116,6 +125,11 @@ export default function SkillResourcePanel({
     data: null,
     error: null,
   });
+  const [bundleQ, setBundleQ] = useState<QueryState<BundleFilesData>>({
+    loading: false,
+    data: null,
+    error: null,
+  });
 
   // Picker state
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -126,6 +140,13 @@ export default function SkillResourcePanel({
   // Script viewer
   const [viewScript, setViewScript] = useState<{
     filename: string;
+    content: string;
+  } | null>(null);
+
+  // Bundle file viewer
+  const [viewBundleFile, setViewBundleFile] = useState<{
+    filename: string;
+    directory: string;
     content: string;
   } | null>(null);
 
@@ -188,13 +209,36 @@ export default function SkillResourcePanel({
     }
   }, [skillId]);
 
+  const loadBundleFiles = useCallback(async () => {
+    setBundleQ((q) => ({ ...q, loading: true, error: null }));
+    try {
+      const data = await listSkillBundleFiles(skillId);
+      setBundleQ({ loading: false, data, error: null });
+    } catch (err) {
+      if (
+        err instanceof ApiRequestError &&
+        err.status === 404 &&
+        err.detail === "NO_PUBLISHED_VERSION"
+      ) {
+        setBundleQ({ loading: false, data: null, error: "NO_PUBLISHED_VERSION" });
+      } else {
+        setBundleQ({
+          loading: false,
+          data: null,
+          error: err instanceof Error ? err.message : "加载资源文件失败",
+        });
+      }
+    }
+  }, [skillId]);
+
   useEffect(() => {
     void loadBindings();
     if (isGeneralFlexible) {
       void loadTables();
       void loadScripts();
+      void loadBundleFiles();
     }
-  }, [loadBindings, loadTables, loadScripts, isGeneralFlexible]);
+  }, [loadBindings, loadTables, loadScripts, loadBundleFiles, isGeneralFlexible]);
 
   // ─── Derived Data ────────────────────────────────────────────
 
@@ -255,6 +299,15 @@ export default function SkillResourcePanel({
     try {
       const res = await readSkillScript(skillId, filename);
       setViewScript({ filename: res.filename, content: res.content });
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "读取失败");
+    }
+  }
+
+  async function handleViewBundleFile(directory: string, filename: string) {
+    try {
+      const res = await readSkillBundleFile(skillId, directory, filename);
+      setViewBundleFile({ filename: res.filename, directory: res.directory, content: res.content });
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "读取失败");
     }
@@ -568,6 +621,51 @@ export default function SkillResourcePanel({
         </ResourceSection>
       )}
 
+      {/* Bundle 资源文件 (references + assets) — general_flexible only */}
+      {isGeneralFlexible && bundleQ.data && bundleQ.data.total > 0 && (
+        <ResourceSection
+          icon={Paperclip}
+          title="Bundle 资源"
+          count={bundleQ.data.total}
+          badge={
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">
+              只读
+            </Badge>
+          }
+        >
+          {bundleQ.loading ? (
+            renderLoading()
+          ) : bundleQ.error ? (
+            renderError(bundleQ.error, loadBundleFiles)
+          ) : (
+            bundleQ.data.files.map((file) => (
+              <div
+                key={`${file.directory}/${file.filename}`}
+                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+              >
+                <div className="flex items-center gap-2">
+                  <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                  <span className="text-sm">{file.directory}/{file.filename}</span>
+                  <span className="text-xs text-zinc-400">
+                    ({formatSize(file.size_bytes)})
+                  </span>
+                </div>
+                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 w-6 p-0"
+                    onClick={() => handleViewBundleFile(file.directory, file.filename)}
+                  >
+                    <Eye className="h-3 w-3 text-zinc-400" />
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </ResourceSection>
+      )}
+
       {/* File Binding Picker */}
       <FileBindingPicker
         open={pickerOpen}
@@ -588,6 +686,20 @@ export default function SkillResourcePanel({
           </DialogHeader>
           <pre className="bg-zinc-50 rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
             {viewScript?.content}
+          </pre>
+        </DialogContent>
+      </Dialog>
+      {/* Bundle File Viewer Dialog */}
+      <Dialog
+        open={!!viewBundleFile}
+        onOpenChange={(v) => !v && setViewBundleFile(null)}
+      >
+        <DialogContent className="max-w-2xl max-h-[80vh]">
+          <DialogHeader>
+            <DialogTitle>{viewBundleFile?.directory}/{viewBundleFile?.filename}</DialogTitle>
+          </DialogHeader>
+          <pre className="bg-zinc-50 rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
+            {viewBundleFile?.content}
           </pre>
         </DialogContent>
       </Dialog>

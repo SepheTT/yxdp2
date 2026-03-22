@@ -787,6 +787,66 @@ def _resolve_bundle_dir(conn, skill_id: str):
     return vid, bundle_root, scripts_dir
 
 
+@router.get("/skills/{skill_id}/bundle-files")
+def list_skill_bundle_files(
+    skill_id: str,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
+    """List reference and asset files in a skill's bundle directory."""
+    _assert_skill_access(conn, skill_id, _current_user)
+    vid, bundle_root, _ = _resolve_bundle_dir(conn, skill_id)
+
+    from pathlib import Path
+    root = Path(bundle_root)
+    files: list[dict] = []
+    for subdir in ("references", "assets"):
+        d = root / subdir
+        if not d.is_dir():
+            continue
+        for f in sorted(d.iterdir()):
+            if f.is_file():
+                files.append({
+                    "filename": f.name,
+                    "directory": subdir,
+                    "size_bytes": f.stat().st_size,
+                    "extension": f.suffix,
+                })
+
+    return ok({"files": files, "total": len(files), "published_version_id": vid})
+
+
+@router.get("/skills/{skill_id}/bundle-files/{directory}/{filename}/content")
+def read_skill_bundle_file(
+    skill_id: str,
+    directory: str,
+    filename: str,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Read the content of a bundle reference or asset file."""
+    _assert_skill_access(conn, skill_id, _current_user)
+    if directory not in ("references", "assets"):
+        raise HTTPException(status_code=400, detail="只允许访问 references 和 assets 目录")
+
+    _, bundle_root, _ = _resolve_bundle_dir(conn, skill_id)
+
+    from pathlib import Path
+    file_path = (Path(bundle_root) / directory / filename).resolve()
+    bundle_resolved = Path(bundle_root).resolve()
+    if not str(file_path).startswith(str(bundle_resolved)):
+        raise HTTPException(status_code=400, detail="路径不合法")
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+
+    try:
+        content = file_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        content = f"[二进制文件，{file_path.stat().st_size} bytes]"
+
+    return ok({"filename": filename, "directory": directory, "content": content})
+
+
 @router.get("/skills/{skill_id}/scripts")
 def list_skill_scripts(
     skill_id: str,

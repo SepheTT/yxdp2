@@ -2144,6 +2144,33 @@ export async function deleteSkillScript(
   });
 }
 
+// ─── Skill Bundle Files (references + assets) ──────────────────────
+
+export type SkillBundleFile = {
+  filename: string;
+  directory: string;
+  size_bytes: number;
+  extension: string;
+};
+
+export async function listSkillBundleFiles(
+  skillId: string
+): Promise<{ files: SkillBundleFile[]; total: number; published_version_id: string }> {
+  return requestJson(`/library/skills/${skillId}/bundle-files`, {
+    headers: libraryHeaders(),
+  });
+}
+
+export async function readSkillBundleFile(
+  skillId: string,
+  directory: string,
+  filename: string
+): Promise<{ filename: string; directory: string; content: string }> {
+  return requestJson(`/library/skills/${skillId}/bundle-files/${encodeURIComponent(directory)}/${encodeURIComponent(filename)}/content`, {
+    headers: libraryHeaders(),
+  });
+}
+
 // ─── Skill Data Tables ──────────────────────────────────────────────
 
 export type SkillDataTable = {
