@@ -436,15 +436,21 @@ export default function SkillResourcePanel({
     );
   }
 
+  // ─── Derived: bundle reference + asset files ─────────────────
+  const bundleRefFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "references");
+  const bundleAssetFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "assets");
+  const totalRefCount = refDocs.length + bundleRefFiles.length;
+  const totalSampleCount = sampleFiles.length + bundleAssetFiles.length;
+
   // ─── Main Render ─────────────────────────────────────────────
 
   return (
     <div className="space-y-1">
-      {/* 参考文档 */}
+      {/* 参考文档 (KB bindings + bundle references) */}
       <ResourceSection
         icon={FileText}
         title="参考文档"
-        count={refDocs.length}
+        count={totalRefCount}
         action={
           <Button
             size="sm"
@@ -461,9 +467,31 @@ export default function SkillResourcePanel({
           ? renderLoading()
           : bindingsQ.error
             ? renderError(bindingsQ.error, loadBindings)
-            : refDocs.length === 0
+            : totalRefCount === 0
               ? renderEmpty("暂无参考文档")
-              : refDocs.map(renderBindingRow)}
+              : <>
+                  {refDocs.map(renderBindingRow)}
+                  {bundleRefFiles.map((file) => (
+                    <div
+                      key={`bundle-ref-${file.filename}`}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                        <span className="text-sm">{file.filename}</span>
+                        <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+                        <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
+                      </div>
+                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
+                          onClick={() => handleViewBundleFile(file.directory, file.filename)}>
+                          <Eye className="h-3 w-3 text-zinc-400" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+        }
       </ResourceSection>
 
       {/* 数据表 — general_flexible only */}
@@ -507,11 +535,11 @@ export default function SkillResourcePanel({
         </ResourceSection>
       )}
 
-      {/* 样例文件 */}
+      {/* 样例文件 (KB bindings + bundle assets) */}
       <ResourceSection
         icon={Paperclip}
         title="样例文件"
-        count={sampleFiles.length}
+        count={totalSampleCount}
         action={
           <Button
             size="sm"
@@ -528,9 +556,31 @@ export default function SkillResourcePanel({
           ? renderLoading()
           : bindingsQ.error
             ? renderError(bindingsQ.error, loadBindings)
-            : sampleFiles.length === 0
+            : totalSampleCount === 0
               ? renderEmpty("暂无样例文件")
-              : sampleFiles.map(renderBindingRow)}
+              : <>
+                  {sampleFiles.map(renderBindingRow)}
+                  {bundleAssetFiles.map((file) => (
+                    <div
+                      key={`bundle-asset-${file.filename}`}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                        <span className="text-sm">{file.filename}</span>
+                        <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+                        <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
+                      </div>
+                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
+                          onClick={() => handleViewBundleFile(file.directory, file.filename)}>
+                          <Eye className="h-3 w-3 text-zinc-400" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+        }
       </ResourceSection>
 
       {/* 脚本 — general_flexible only */}
@@ -613,51 +663,6 @@ export default function SkillResourcePanel({
                     onClick={() => handleDeleteScript(script.filename)}
                   >
                     <Trash2 className="h-3 w-3 text-zinc-400" />
-                  </Button>
-                </div>
-              </div>
-            ))
-          )}
-        </ResourceSection>
-      )}
-
-      {/* Bundle 资源文件 (references + assets) — general_flexible only */}
-      {isGeneralFlexible && bundleQ.data && bundleQ.data.total > 0 && (
-        <ResourceSection
-          icon={Paperclip}
-          title="Bundle 资源"
-          count={bundleQ.data.total}
-          badge={
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">
-              只读
-            </Badge>
-          }
-        >
-          {bundleQ.loading ? (
-            renderLoading()
-          ) : bundleQ.error ? (
-            renderError(bundleQ.error, loadBundleFiles)
-          ) : (
-            bundleQ.data.files.map((file) => (
-              <div
-                key={`${file.directory}/${file.filename}`}
-                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
-              >
-                <div className="flex items-center gap-2">
-                  <FileText className="h-3.5 w-3.5 text-zinc-400" />
-                  <span className="text-sm">{file.directory}/{file.filename}</span>
-                  <span className="text-xs text-zinc-400">
-                    ({formatSize(file.size_bytes)})
-                  </span>
-                </div>
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 w-6 p-0"
-                    onClick={() => handleViewBundleFile(file.directory, file.filename)}
-                  >
-                    <Eye className="h-3 w-3 text-zinc-400" />
                   </Button>
                 </div>
               </div>
