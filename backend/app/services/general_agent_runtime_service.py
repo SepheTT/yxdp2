@@ -319,19 +319,22 @@ def run_deep_agent(
                 cjs_line = (
                     "- 如需执行 /skill 目录下的 .cjs 脚本，请用 ```bash 代码块：node /skill/scripts/xxx.cjs\n"
                 )
+                node_pkg_line = "- Node.js 全局包：pptxgenjs（PPT 生成）、docx（Word 生成）\n"
             else:
                 runtime_line = "- 已预装：Python 3.11\n"
                 lang_line = "- 可以用 ```python 代码块\n"
                 cjs_line = ""
+                node_pkg_line = ""
 
             instructions = (
                 f"{system_prompt}\n\n"
                 f"## 可用文件\n{file_listing}\n\n"
                 f"## 沙箱环境\n"
                 f"{runtime_line}"
-                f"- Python 包：duckdb、openpyxl、pandas + numpy\n"
+                f"- Python 包：duckdb、openpyxl、pandas、numpy、python-pptx、python-docx、Pillow\n"
                 f"{lang_line}"
                 f"{cjs_line}"
+                f"{node_pkg_line}"
                 f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
                 f"- /work — 工作目录\n"

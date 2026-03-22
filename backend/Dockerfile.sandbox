@@ -35,9 +35,13 @@ RUN npm install -g pptxgenjs docx
 # Python packages commonly needed by skills (use tuna mirror)
 RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn \
     defusedxml \
+    duckdb \
+    numpy \
     openpyxl \
+    pandas \
+    Pillow \
     python-docx \
-    Pillow
+    python-pptx
 
 # Sandbox working directories
 RUN mkdir -p /input /work /output /skill

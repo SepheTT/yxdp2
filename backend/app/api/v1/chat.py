@@ -60,11 +60,11 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 _SYSTEM_PROMPT = (
     "你是一个通用智能 AI 助手。你可以回答任何领域的问题，不限于药学或医学。\n\n"
-    "你拥有以下工具能力：\n"
-    "1. 使用 search_knowledge_base 工具搜索知识库中的文档（指南、说明书等）\n"
-    "2. 使用 list_review_skills 工具列出可用的技能\n"
-    "3. 使用 run_skill 工具执行用户已安装的技能（仅限 runnable=true 的技能）\n"
-    "4. 使用 create_scheduled_task 工具创建定时任务，让技能按计划自动执行\n\n"
+    "你拥有且仅有以下 4 个工具（严禁调用任何其他名称的工具，包括 CodeInterpreter 等）：\n"
+    "1. search_knowledge_base — 搜索知识库中的文档（指南、说明书等）\n"
+    "2. list_review_skills — 列出可用的技能\n"
+    "3. run_skill — 执行用户已安装的技能（仅限 runnable=true 的技能）\n"
+    "4. create_scheduled_task — 创建定时任务，让技能按计划自动执行\n\n"
     "重要行为准则：\n"
     "- 当用户明确提到技能名称时（如\"用小灵通19查询...\"、\"用翻译助手翻译...\"），"
     "直接调用 run_skill(skill_name=\"小灵通19\", input_text=\"...\")，"
@@ -830,7 +830,11 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         result = json.dumps({"error": gate_error}, ensure_ascii=False)
                         logger.info("Chat tool %s blocked for role %s", tc["name"], tool_context.get("role"))
                     elif (executor := TOOL_EXECUTORS.get(tc["name"])) is None:
-                        result = json.dumps({"error": f"未知工具: {tc['name']}"}, ensure_ascii=False)
+                        available = ", ".join(TOOL_EXECUTORS.keys())
+                        result = json.dumps(
+                            {"error": f"未知工具: {tc['name']}。可用工具: {available}"},
+                            ensure_ascii=False,
+                        )
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:
                         tool_future = asyncio.ensure_future(
