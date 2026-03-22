@@ -160,10 +160,22 @@ def build_core_messages_for_llm(
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
 
-    pending_tool_calls: list[dict] = []
+    # Build tool_call_id → tool_result index (same approach as core_to_ui_messages)
+    _result_by_tcid: dict[str, dict] = {}
+    for row in core_history:
+        if row.get("message_type") == "tool_result" and row.get("tool_call_id"):
+            _result_by_tcid[row["tool_call_id"]] = row
+    # Adjacent fallback for legacy data without tool_call_id
+    _adjacent_result_idx: dict[int, int] = {}
+    for i, row in enumerate(core_history):
+        if row.get("message_type") == "tool_call" and not row.get("tool_call_id"):
+            if i + 1 < len(core_history) and core_history[i + 1].get("message_type") == "tool_result":
+                _adjacent_result_idx[i] = i + 1
+    _matched_result_ids: set[str] = set()
+
     pending_assistant_text: Optional[str] = None
 
-    for row in core_history:
+    for idx, row in enumerate(core_history):
         role = row.get("role", "user")
         content = row.get("content", "")
         msg_type = row.get("message_type", "text")
@@ -178,48 +190,49 @@ def build_core_messages_for_llm(
             tool_call_id = row.get("tool_call_id") or row.get("message_id", "")
             tool_name = row.get("tool_name", "unknown")
             tool_args = row.get("tool_args_json") or "{}"
-            pending_tool_calls.append({
+
+            # Find matching result (by tool_call_id or adjacency)
+            result_row = None
+            if row.get("tool_call_id"):
+                result_row = _result_by_tcid.get(row["tool_call_id"])
+            elif idx in _adjacent_result_idx:
+                result_row = core_history[_adjacent_result_idx[idx]]
+
+            tc_entry = {
                 "id": tool_call_id,
                 "type": "function",
                 "function": {"name": tool_name, "arguments": tool_args},
-            })
-            continue
+            }
 
-        if msg_type == "tool_result":
-            if pending_tool_calls:
-                # Merge pending assistant text into tool_calls message (v2)
+            if result_row:
+                _matched_result_ids.add(result_row.get("message_id", ""))
+                # Emit paired assistant(tool_calls) + tool(result) immediately
                 merged_content = pending_assistant_text if orch_v2 else None
                 messages.append({
                     "role": "assistant",
                     "content": merged_content,
-                    "tool_calls": pending_tool_calls,
+                    "tool_calls": [tc_entry],
                 })
                 pending_assistant_text = None
-                tool_call_id = row.get("tool_call_id") or (
-                    pending_tool_calls[-1]["id"] if pending_tool_calls else ""
-                )
-                pending_tool_calls = []
+                result_content = result_row.get("content", "")
+                if orch_v2:
+                    result_content = _truncate_tool_content_for_replay(result_content)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "content": result_content,
+                })
             else:
-                tool_call_id = row.get("tool_call_id", "")
-
-            # Truncate tool result on replay (v2)
-            tool_content = _truncate_tool_content_for_replay(content) if orch_v2 else content
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call_id,
-                "content": tool_content,
-            })
+                # No result — skip this tool_call in LLM replay (pending execution)
+                pass
             continue
 
-        # Flush orphaned tool_calls
-        if pending_tool_calls:
-            messages.append({
-                "role": "assistant",
-                "content": pending_assistant_text if orch_v2 else None,
-                "tool_calls": pending_tool_calls,
-            })
-            pending_tool_calls = []
-            pending_assistant_text = None
+        if msg_type == "tool_result":
+            # Skip if already matched above
+            if row.get("message_id", "") in _matched_result_ids:
+                continue
+            # Unmatched result — skip (should not happen with proper data)
+            continue
 
         if role == "assistant" and orch_v2:
             # Buffer assistant text — may merge with following tool_calls
@@ -250,14 +263,7 @@ def build_core_messages_for_llm(
                 messages.append({"role": role, "content": msg_content})
 
     # EOF flush
-    if pending_tool_calls:
-        messages.append({
-            "role": "assistant",
-            "content": pending_assistant_text if orch_v2 else None,
-            "tool_calls": pending_tool_calls,
-        })
-        pending_assistant_text = None
-    elif pending_assistant_text is not None:
+    if pending_assistant_text is not None:
         messages.append({"role": "assistant", "content": pending_assistant_text})
 
     if new_user_text:

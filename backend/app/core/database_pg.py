@@ -743,8 +743,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
         # PR5: skill_ids dual-stack transition
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
-        # Chat tool_result idempotency: only one tool_result per (session_id, tool_call_id)
-        # Scoped to session_id because tool_call_id is only unique within a session
+        # Chat tool_result idempotency: drop old (tool_call_id) index if exists, recreate as (session_id, tool_call_id)
+        "DROP INDEX IF EXISTS idx_chat_messages_tool_result_unique",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_tool_result_unique
            ON chat_messages (session_id, tool_call_id)
            WHERE tool_call_id IS NOT NULL AND message_type = 'tool_result'""",
