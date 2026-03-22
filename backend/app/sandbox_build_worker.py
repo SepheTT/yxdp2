@@ -38,7 +38,7 @@ async def build_sandbox_image(ctx: dict[str, Any], build_id: str) -> dict[str, A
 async def startup(ctx: dict[str, Any]) -> None:
     """Recover orphaned builds on worker startup."""
     from app.services.sandbox_build_service import recover_orphaned_builds
-    count = recover_orphaned_builds()
+    count = await recover_orphaned_builds()
     if count:
         logger.warning("Recovered %d orphaned sandbox build jobs", count)
 

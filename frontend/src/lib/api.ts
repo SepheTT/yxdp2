@@ -2744,7 +2744,7 @@ export async function triggerSandboxRollback(
 
 export async function getSandboxBuildLog(buildId: string): Promise<string> {
   const res = await fetch(`${API_BASE}/settings/sandbox-packages/builds/${buildId}/log`, {
-    headers: authHeaders(),
+    headers: userHeaders(),
   });
   if (!res.ok) throw new ApiRequestError(res.status, "Failed to fetch build log");
   return res.text();

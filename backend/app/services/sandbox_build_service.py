@@ -242,20 +242,41 @@ def build_sync(build_id: str) -> dict:
         logger.info("Sandbox build %s succeeded: %s", build_id, image_digest[:20])
         return {"build_id": build_id, "status": "ready", "image_digest": image_digest}
 
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as te:
+        timeout_msg = f"docker build timed out after {_DOCKER_BUILD_TIMEOUT}s"
+        # Write whatever partial output we have to the log file
+        partial_log = ""
+        if te.stdout or te.stderr:
+            partial_log = (te.stdout or "") + "\n" + (te.stderr or "") + f"\n\n[TIMEOUT] {timeout_msg}"
+        else:
+            partial_log = f"[TIMEOUT] {timeout_msg}"
+        _write_log_file(log_path, partial_log)
+        log_tail = partial_log[-4000:]
         _finalize_build(build_id, success=False,
-                        error_text=f"docker build timed out after {_DOCKER_BUILD_TIMEOUT}s",
-                        log_tail="(timeout)", log_path=log_path)
+                        error_text=timeout_msg,
+                        log_tail=log_tail, log_path=log_path)
         return {"build_id": build_id, "status": "failed"}
     except Exception as exc:
         logger.exception("Sandbox build %s failed", build_id)
+        error_msg = str(exc)[:500]
+        _write_log_file(log_path, f"[ERROR] {error_msg}\n\n{__import__('traceback').format_exc()}")
         _finalize_build(build_id, success=False,
-                        error_text=str(exc)[:500],
-                        log_tail="", log_path=log_path)
+                        error_text=error_msg,
+                        log_tail=error_msg, log_path=log_path)
         return {"build_id": build_id, "status": "failed"}
     finally:
         if tmp_dir and os.path.exists(tmp_dir):
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _write_log_file(log_path: str, content: str) -> None:
+    """Write build log to file, creating parent dirs if needed. Never raises."""
+    try:
+        Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "w") as f:
+            f.write(content)
+    except Exception:
+        logger.warning("Failed to write build log to %s", log_path)
 
 
 def _finalize_build(
@@ -429,10 +450,10 @@ def get_build_log(build_id: str) -> str | None:
 # ─── Recovery (called on worker startup) ─────────────────────────
 
 
-def recover_orphaned_builds() -> int:
+async def recover_orphaned_builds() -> int:
     """Mark abandoned building/queued jobs as failed.
 
-    Called once on sandbox-build-worker startup.
+    Called once on sandbox-build-worker startup (async context).
     Covers both 'building' (worker crashed) and 'queued' (enqueue succeeded
     but worker never picked it up, or previous worker restarted).
     """
@@ -446,8 +467,8 @@ def recover_orphaned_builds() -> int:
             return 0
 
         for orphan in orphans:
-            # Check if ARQ job is still alive
-            if _is_arq_job_alive(orphan["job_id"]):
+            # Check if ARQ job is still alive (async — we're in startup coroutine)
+            if await _is_arq_job_alive_async(orphan["job_id"]):
                 continue
             reason = "worker lost" if orphan["status"] == "building" else "enqueue lost"
             execute(conn, """
@@ -463,34 +484,37 @@ def recover_orphaned_builds() -> int:
     return count
 
 
-def _is_arq_job_alive(job_id: str) -> bool:
-    """Check if an ARQ job still exists in Redis."""
-    import asyncio
+async def _is_arq_job_alive_async(job_id: str) -> bool:
+    """Check if an ARQ job still exists in Redis (async version)."""
     from arq.connections import RedisSettings, create_pool
     from arq.jobs import Job
     from urllib.parse import urlparse
 
     settings = get_settings()
     parsed = urlparse(settings.redis_url)
-
-    async def _check():
-        redis = await create_pool(RedisSettings(
-            host=parsed.hostname or "127.0.0.1",
-            port=parsed.port or 6379,
-        ))
-        try:
-            job = Job(job_id, redis)
-            info = await job.info()
-            return info is not None
-        finally:
-            await redis.close()
-
+    redis = await create_pool(RedisSettings(
+        host=parsed.hostname or "127.0.0.1",
+        port=parsed.port or 6379,
+    ))
     try:
-        loop = asyncio.get_running_loop()
-        # Can't nest — assume alive if we're already in async context
-        return True
-    except RuntimeError:
-        return asyncio.run(_check())
+        job = Job(job_id, redis)
+        info = await job.info()
+        return info is not None
+    finally:
+        await redis.close()
+
+
+def _is_arq_job_alive(job_id: str) -> bool:
+    """Check if an ARQ job still exists in Redis (sync wrapper)."""
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+        # In async context — can't use asyncio.run(). Caller should use async version.
+        raise RuntimeError("Use _is_arq_job_alive_async in async context")
+    except RuntimeError as e:
+        if "Use _is_arq_job_alive_async" in str(e):
+            raise
+        return asyncio.run(_is_arq_job_alive_async(job_id))
 
 
 # ─── Cached runtime accessors ────────────────────────────────────
