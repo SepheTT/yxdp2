@@ -97,6 +97,135 @@ def set_kb_default_pdf_parse_strategy(
     return strategy
 
 
+# ─── Sandbox Package Management ──────────────────────────────────
+
+
+def _read_setting(conn, key: str) -> dict | None:
+    """Read a JSON setting from system_settings. Returns parsed dict or None."""
+    row = fetch_one(
+        conn,
+        "SELECT setting_value_json FROM system_settings WHERE setting_key = %s",
+        (key,),
+    )
+    if not row or not row.get("setting_value_json"):
+        return None
+    try:
+        return json.loads(row["setting_value_json"])
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def _write_setting(conn, key: str, value, *, updated_by: str = "system") -> None:
+    """Upsert a JSON setting into system_settings."""
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (setting_key) DO UPDATE
+        SET setting_value_json = EXCLUDED.setting_value_json,
+            updated_at = EXCLUDED.updated_at,
+            updated_by = EXCLUDED.updated_by
+        """,
+        (key, json.dumps(value, ensure_ascii=False), now, updated_by),
+    )
+
+
+def get_sandbox_desired_packages(conn) -> dict | None:
+    """Read desired sandbox packages. Returns {python, npm, manifest_hash} or None."""
+    return _read_setting(conn, "sandbox_desired_packages")
+
+
+def set_sandbox_desired_packages(
+    conn,
+    *,
+    python_packages: list[str],
+    npm_packages: list[str],
+    updated_by: str,
+) -> dict:
+    """Update desired sandbox packages. Returns the new desired dict."""
+    from app.services.sandbox_package_metadata import (
+        build_manifest_hash,
+        deduplicate_python_packages,
+        deduplicate_npm_packages,
+    )
+    py = deduplicate_python_packages(python_packages)
+    npm = deduplicate_npm_packages(npm_packages)
+    desired = {
+        "python": py,
+        "npm": npm,
+        "manifest_hash": build_manifest_hash(py, npm),
+    }
+    _write_setting(conn, "sandbox_desired_packages", desired, updated_by=updated_by)
+    logger.info("Sandbox desired packages updated by %s: %d python, %d npm",
+                updated_by, len(py), len(npm))
+    return desired
+
+
+def get_sandbox_active_manifest(conn) -> dict | None:
+    """Read active sandbox manifest. Returns {python, npm, manifest_hash, image_tag, ...} or None."""
+    return _read_setting(conn, "sandbox_active_manifest")
+
+
+def set_sandbox_active_manifest(
+    conn,
+    *,
+    python_packages: list[str],
+    npm_packages: list[str],
+    image_tag: str,
+    image_digest: str,
+    build_id: str,
+    updated_by: str = "system",
+) -> dict:
+    """Update active sandbox manifest after a successful build or rollback."""
+    from app.services.sandbox_package_metadata import build_manifest_hash
+    manifest = {
+        "python": python_packages,
+        "npm": npm_packages,
+        "manifest_hash": build_manifest_hash(python_packages, npm_packages),
+        "image_tag": image_tag,
+        "image_digest": image_digest,
+        "build_id": build_id,
+        "activated_at": utc_now_iso(),
+    }
+    _write_setting(conn, "sandbox_active_manifest", manifest, updated_by=updated_by)
+    logger.info("Sandbox active manifest updated: build_id=%s, digest=%s",
+                build_id, image_digest[:20])
+    return manifest
+
+
+def is_sandbox_bootstrap_required(conn) -> bool:
+    """Check if active_manifest has never been set (first-time setup needed)."""
+    return get_sandbox_active_manifest(conn) is None
+
+
+def is_sandbox_packages_dirty(conn) -> bool:
+    """Check if desired packages differ from active manifest."""
+    desired = get_sandbox_desired_packages(conn)
+    active = get_sandbox_active_manifest(conn)
+    if not desired or not active:
+        return True
+    return desired.get("manifest_hash") != active.get("manifest_hash")
+
+
+def get_sandbox_packages_for_runtime(conn) -> dict:
+    """Get packages for LLM instructions / scanner.
+
+    Reads active_manifest. Falls back to static defaults during bootstrap.
+    """
+    from app.services.sandbox_package_metadata import (
+        DEFAULT_PYTHON_PACKAGES, DEFAULT_NPM_PACKAGES,
+    )
+    active = get_sandbox_active_manifest(conn)
+    if active:
+        return {"python": active["python"], "npm": active["npm"]}
+    return {"python": DEFAULT_PYTHON_PACKAGES, "npm": DEFAULT_NPM_PACKAGES}
+
+
+# ─── PDF Engine ──────────────────────────────────────────────────
+
+
 def get_pdf_engine_info(conn) -> dict:
     """Return PDF engine configuration summary for API responses.
 
