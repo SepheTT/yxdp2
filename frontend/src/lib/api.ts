@@ -1753,7 +1753,9 @@ export type ChatSession = {
   title: string;
   user_id: string;
   model_name?: string | null;
-  session_type?: "chat" | "scheduled_notify";
+  session_type?: "chat" | "scheduled_notify" | "pinned_skill";
+  pinned_skill_id?: string | null;
+  pinned_inputs_json?: string | null;
   artifactsEnabled?: boolean;
   status: string;
   message_count: number;
@@ -1788,7 +1790,29 @@ export type SendChatMessageBody = {
   content: string;
   file_ids?: string[];
   referenced_file_ids?: string[];
+  pinned_inputs?: Record<string, string>;
 };
+
+// ─── Pinned skill sessions ──────────────────────────────────────────
+
+export async function resolvePinnedSession(
+  skillId: string,
+): Promise<ChatSession> {
+  return requestJson("/chat/pinned-sessions/resolve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify({ skill_id: skillId }),
+  });
+}
+
+export async function newPinnedSession(
+  sessionId: string,
+): Promise<ChatSession> {
+  return requestJson(`/chat/pinned-sessions/${sessionId}/new`, {
+    method: "POST",
+    headers: userHeaders(),
+  });
+}
 
 export async function createChatSession(
   title?: string,
