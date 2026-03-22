@@ -12,6 +12,8 @@ from typing import Any
 
 # ── Distribution name → import name mapping ────────────────────────
 # Keys must be normalized (lowercase, hyphens replaced with underscores).
+# To add a new mapping: normalize the PyPI name and map to the import name.
+# Only needed when dist name != import name after normalization.
 _DIST_TO_IMPORT: dict[str, str] = {
     "python_pptx": "pptx",
     "python_docx": "docx",
@@ -19,6 +21,22 @@ _DIST_TO_IMPORT: dict[str, str] = {
     "python_dateutil": "dateutil",
     "pyyaml": "yaml",
     "scikit_learn": "sklearn",
+    "beautifulsoup4": "bs4",
+    "opencv_python": "cv2",
+    "opencv_python_headless": "cv2",
+    "pymupdf": "fitz",
+    "attrs": "attr",
+    "google_cloud_storage": "google.cloud.storage",
+    "msgpack_python": "msgpack",
+    "pycryptodome": "Crypto",
+    "git_python": "git",
+    "python_magic": "magic",
+    "python_jose": "jose",
+    "python_multipart": "multipart",
+    "ujson": "ujson",
+    "markupsafe": "markupsafe",
+    "pysocks": "socks",
+    "charset_normalizer": "charset_normalizer",
 }
 
 # ── Regex for validating package specs ──────────────────────────────

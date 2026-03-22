@@ -29,9 +29,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && rm -rf /var/lib/apt/lists/* \
     && npm config set registry https://registry.npmmirror.com
 
-# Global npm packages — from build-time generated file
+# Global npm packages — from build-time generated file (skip if empty)
 COPY sandbox-npm-packages.txt /tmp/sandbox-npm-packages.txt
-RUN xargs npm install -g < /tmp/sandbox-npm-packages.txt \
+RUN if [ -s /tmp/sandbox-npm-packages.txt ]; then \
+      xargs npm install -g < /tmp/sandbox-npm-packages.txt; \
+    fi \
     && rm /tmp/sandbox-npm-packages.txt
 
 # Python packages — from build-time generated file (use tuna mirror)

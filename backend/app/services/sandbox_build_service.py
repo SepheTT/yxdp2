@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.services.sandbox_arq_utils import get_arq_redis_settings
 from app.services.sandbox_package_metadata import (
     DEFAULT_NPM_PACKAGES,
     DEFAULT_PYTHON_PACKAGES,
@@ -115,17 +116,10 @@ def trigger_rebuild(conn, *, updated_by: str) -> dict:
 def _enqueue_build(build_id: str) -> None:
     """Enqueue build job to ARQ sandbox_build queue."""
     import asyncio
-    from arq.connections import RedisSettings, create_pool
-    from urllib.parse import urlparse
-
-    settings = get_settings()
-    parsed = urlparse(settings.redis_url)
+    from arq.connections import create_pool
 
     async def _do_enqueue():
-        redis = await create_pool(RedisSettings(
-            host=parsed.hostname or "127.0.0.1",
-            port=parsed.port or 6379,
-        ))
+        redis = await create_pool(get_arq_redis_settings())
         try:
             await redis.enqueue_job(
                 "build_sandbox_image",
@@ -245,9 +239,14 @@ def build_sync(build_id: str) -> dict:
     except subprocess.TimeoutExpired as te:
         timeout_msg = f"docker build timed out after {_DOCKER_BUILD_TIMEOUT}s"
         # Write whatever partial output we have to the log file
+        # te.stdout/stderr may be bytes or str depending on subprocess settings
+        def _to_str(v):
+            if v is None:
+                return ""
+            return v.decode("utf-8", errors="replace") if isinstance(v, bytes) else str(v)
         partial_log = ""
         if te.stdout or te.stderr:
-            partial_log = (te.stdout or "") + "\n" + (te.stderr or "") + f"\n\n[TIMEOUT] {timeout_msg}"
+            partial_log = _to_str(te.stdout) + "\n" + _to_str(te.stderr) + f"\n\n[TIMEOUT] {timeout_msg}"
         else:
             partial_log = f"[TIMEOUT] {timeout_msg}"
         _write_log_file(log_path, partial_log)
@@ -491,16 +490,10 @@ async def _is_arq_job_alive_async(job_id: str) -> bool:
     A job that has completed/failed will return JobStatus.not_found or .complete,
     not be mistaken for alive.
     """
-    from arq.connections import RedisSettings, create_pool
+    from arq.connections import create_pool
     from arq.jobs import Job, JobStatus
-    from urllib.parse import urlparse
 
-    settings = get_settings()
-    parsed = urlparse(settings.redis_url)
-    redis = await create_pool(RedisSettings(
-        host=parsed.hostname or "127.0.0.1",
-        port=parsed.port or 6379,
-    ))
+    redis = await create_pool(get_arq_redis_settings())
     try:
         job = Job(job_id, redis, _queue_name="arq:sandbox_build")
         status = await job.status()

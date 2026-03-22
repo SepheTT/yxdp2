@@ -11,11 +11,8 @@ import asyncio
 import logging
 from functools import partial
 from typing import Any
-from urllib.parse import urlparse
 
-from arq.connections import RedisSettings
-
-from app.core.config import get_settings
+from app.services.sandbox_arq_utils import get_arq_redis_settings
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +47,7 @@ class SandboxBuildWorkerSettings:
     on_startup = startup
     queue_name = "arq:sandbox_build"
 
-    _parsed_url = urlparse(get_settings().redis_url)
-    redis_settings = RedisSettings(
-        host=_parsed_url.hostname or "127.0.0.1",
-        port=_parsed_url.port or 6379,
-    )
+    redis_settings = get_arq_redis_settings()
 
     max_jobs = 1
     job_timeout = 1800       # 30 minutes max

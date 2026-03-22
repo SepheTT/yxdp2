@@ -1357,6 +1357,8 @@ export type ImportResult = {
   auto_publish_failed: boolean;
   auto_publish_failure_reason?: string;
   post_commit_error?: string;
+  required_dependencies?: string[];
+  missing_dependencies?: string[];
 };
 
 export type RefreshResult = {
