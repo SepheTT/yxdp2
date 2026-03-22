@@ -1061,7 +1061,6 @@ def api_list_models():
 def download_artifact(
     run_id: str,
     filename: str,
-    current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Download an artifact file produced by a skill run."""
     from pathlib import Path
