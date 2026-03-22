@@ -1,16 +1,27 @@
-"""System settings API — PDF parse engine configuration."""
+"""System settings API — PDF parse engine + sandbox package management."""
 from __future__ import annotations
 
+import logging
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
-from app.schemas.common import ok
+from app.schemas.common import fail, ok
 from app.services.system_settings_service import (
     get_pdf_engine_info,
+    get_sandbox_active_manifest,
+    get_sandbox_desired_packages,
+    is_sandbox_bootstrap_required,
+    is_sandbox_packages_dirty,
     set_kb_default_pdf_parse_strategy,
+    set_sandbox_desired_packages,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -45,3 +56,182 @@ def update_pdf_parse_engine(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return ok(get_pdf_engine_info(conn))
+
+
+# ─── Sandbox Package Management ──────────────────────────────────
+
+
+class SandboxPackagesUpdate(BaseModel):
+    python_packages: list[str]
+    npm_packages: list[str]
+
+
+class SandboxRollbackRequest(BaseModel):
+    target_build_id: str
+
+
+def _sandbox_management_enabled() -> tuple[bool, str, str]:
+    """Check if sandbox package management is available."""
+    from app.core.config import get_settings
+    from app.services.sandbox_backend_adapter import resolve_effective_backend
+    settings = get_settings()
+    backend = resolve_effective_backend()
+    if backend != "docker":
+        return False, backend, f"Sandbox backend is '{backend}', management requires 'docker'"
+    return True, backend, ""
+
+
+@router.get("/sandbox-packages")
+def get_sandbox_packages(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Get sandbox package management state."""
+    from app.services.sandbox_build_service import get_build_history, get_current_build_job
+
+    enabled, backend, reason = _sandbox_management_enabled()
+
+    desired = get_sandbox_desired_packages(conn)
+    active = get_sandbox_active_manifest(conn)
+    current_job = get_current_build_job(conn) if enabled else None
+    history = get_build_history(conn) if enabled else []
+
+    return ok({
+        "management_enabled": enabled,
+        "backend": backend,
+        "reason": reason or None,
+        "bootstrap_required": is_sandbox_bootstrap_required(conn),
+        "desired": desired,
+        "active": active,
+        "packages_dirty": is_sandbox_packages_dirty(conn),
+        "current_job": current_job,
+        "build_history": history,
+    })
+
+
+@router.patch("/sandbox-packages")
+def update_sandbox_packages(
+    payload: SandboxPackagesUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Update desired sandbox package list. Admin only."""
+    enabled, _, _ = _sandbox_management_enabled()
+    if not enabled:
+        return JSONResponse(status_code=409, content=fail(
+            "Sandbox package management not available", "sandbox_backend_unsupported",
+        ))
+
+    # Validate package specs
+    from app.services.sandbox_package_metadata import validate_npm_spec, validate_python_spec
+    errors = []
+    for spec in payload.python_packages:
+        err = validate_python_spec(spec)
+        if err:
+            errors.append(err)
+    for spec in payload.npm_packages:
+        err = validate_npm_spec(spec)
+        if err:
+            errors.append(err)
+    if errors:
+        return JSONResponse(status_code=422, content=fail(
+            "; ".join(errors), "invalid_package_name",
+        ))
+
+    desired = set_sandbox_desired_packages(
+        conn,
+        python_packages=payload.python_packages,
+        npm_packages=payload.npm_packages,
+        updated_by=current_user.user_id,
+    )
+    conn.commit()
+
+    return ok({
+        "desired": desired,
+        "packages_dirty": is_sandbox_packages_dirty(conn),
+    })
+
+
+@router.post("/sandbox-packages/rebuild")
+def trigger_sandbox_rebuild(
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Trigger a sandbox image rebuild. Admin only."""
+    enabled, _, _ = _sandbox_management_enabled()
+    if not enabled:
+        return JSONResponse(status_code=409, content=fail(
+            "Sandbox package management not available", "sandbox_backend_unsupported",
+        ))
+
+    from app.services.sandbox_build_service import trigger_rebuild
+    try:
+        result = trigger_rebuild(conn, updated_by=current_user.user_id)
+    except ValueError as exc:
+        code = str(exc)
+        if code.startswith("build_in_progress:"):
+            build_id = code.split(":", 1)[1]
+            return JSONResponse(status_code=409, content=fail(
+                f"Build already in progress: {build_id}", "build_in_progress",
+                data={"build_id": build_id},
+            ))
+        return JSONResponse(status_code=400, content=fail(str(exc), code))
+    except Exception as exc:
+        logger.exception("Sandbox rebuild trigger failed")
+        return JSONResponse(status_code=500, content=fail(
+            f"内部错误: {str(exc)[:200]}", "internal_error",
+        ))
+
+    return ok(result)
+
+
+@router.post("/sandbox-packages/rollback")
+def trigger_sandbox_rollback(
+    payload: SandboxRollbackRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Rollback to a previous successful build. Admin only."""
+    enabled, _, _ = _sandbox_management_enabled()
+    if not enabled:
+        return JSONResponse(status_code=409, content=fail(
+            "Sandbox package management not available", "sandbox_backend_unsupported",
+        ))
+
+    from app.services.sandbox_build_service import rollback_to_build
+    try:
+        result = rollback_to_build(
+            conn,
+            target_build_id=payload.target_build_id,
+            updated_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code.startswith("build_in_progress:"):
+            return JSONResponse(status_code=409, content=fail(
+                "Build in progress", "build_in_progress",
+            ))
+        status = 409 if code in ("build_image_missing",) else 404
+        return JSONResponse(status_code=status, content=fail(str(exc), code))
+    except Exception as exc:
+        logger.exception("Sandbox rollback failed")
+        return JSONResponse(status_code=500, content=fail(
+            f"回滚失败: {str(exc)[:200]}", "internal_error",
+        ))
+
+    return ok(result)
+
+
+@router.get("/sandbox-packages/builds/{build_id}/log")
+def get_sandbox_build_log(
+    build_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Get full build log for a specific build. Admin only."""
+    from app.services.sandbox_build_service import get_build_log
+    log_content = get_build_log(build_id)
+    if log_content is None:
+        return JSONResponse(status_code=404, content=fail(
+            "Build log not found", "build_not_found",
+        ))
+    return PlainTextResponse(log_content)

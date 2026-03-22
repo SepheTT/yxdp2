@@ -104,6 +104,11 @@ def scan_bundle(
     skill_md_content: str,
     tree_entries: List[dict],
     script_contents: Optional[Dict[str, str]] = None,
+    *,
+    required_packages: Optional[dict] = None,
+    extra_allowed_imports: frozenset = frozenset(),
+    active_python_packages: frozenset = frozenset(),
+    active_npm_packages: frozenset = frozenset(),
 ) -> CompatibilityReport:
     """Scan a skill bundle for compatibility.
 
@@ -116,6 +121,15 @@ def scan_bundle(
                          source code. When provided, enables content-aware
                          scanning (import checking, dangerous call detection).
                          When empty/None, only tree-level heuristics are used.
+        required_packages: From SKILL.md frontmatter ``required-packages``.
+                           Dict with ``python`` and ``npm`` lists.
+                           Caller provides; scanner does not parse frontmatter for this.
+        extra_allowed_imports: Additional Python import names considered safe
+                               (e.g. sandbox-installed packages converted to import names).
+                               Applied only when runtime_mode would be deep_agent.
+        active_python_packages: Normalized names of packages in the active sandbox image.
+                                Used for missing-dependency detection against required_packages.
+        active_npm_packages: Normalized names of npm packages in the active sandbox image.
 
     Returns:
         CompatibilityReport with status, suggested runtime mode, and notes.
@@ -222,7 +236,7 @@ def scan_bundle(
                     all_bundle_paths=all_bundle_paths,
                 )
             else:
-                issues = _scan_script(script_path, content)
+                issues = _scan_script(script_path, content, extra_allowed=extra_allowed_imports)
             if issues:
                 blocking = [i for i in issues if not _is_deep_agent_safe_issue(i)]
                 warnings = [i for i in issues if _is_deep_agent_safe_issue(i)]
@@ -269,6 +283,34 @@ def scan_bundle(
             report.notes.append(
                 "Bundle contains references/assets but no scripts. "
                 "These files will be mounted read-only in deep_agent mode."
+            )
+
+    # ── Missing dependencies (frontmatter required-packages) ──────
+    if required_packages:
+        _norm = lambda n: re.sub(r"[-_.]+", "_", n).lower()
+        # Strip version specs before comparing: "Pillow>=10" → "pillow"
+        _strip_py_ver = lambda s: re.split(r"[><=!~\s]", s, maxsplit=1)[0]
+        # Strip npm version: "docx@9.x" → "docx", "@scope/pkg@1.2" → "@scope/pkg"
+        def _strip_npm_ver(s: str) -> str:
+            if s.startswith("@"):
+                parts = s.split("@")  # ['', 'scope/pkg', '1.2'] or ['', 'scope/pkg']
+                return f"@{parts[1]}"
+            return s.split("@")[0]
+        for pkg in required_packages.get("python", []):
+            report.required_dependencies.append(f"python:{pkg}")
+            if _norm(_strip_py_ver(pkg)) not in active_python_packages:
+                report.missing_dependencies.append(f"python:{pkg}")
+        for pkg in required_packages.get("npm", []):
+            report.required_dependencies.append(f"npm:{pkg}")
+            if _strip_npm_ver(pkg).lower() not in active_npm_packages:
+                report.missing_dependencies.append(f"npm:{pkg}")
+        if report.missing_dependencies:
+            if report.status == "compatible":
+                report.status = "compatible_with_warnings"
+            missing_str = ", ".join(report.missing_dependencies)
+            report.notes.append(
+                f"缺失沙箱包: {missing_str}。"
+                f"请在管理后台「沙箱环境」页面添加后重建镜像。"
             )
 
     return report
@@ -346,11 +388,22 @@ def _is_deep_agent_safe_issue(issue: str) -> bool:
     )
 
 
-def _scan_script(path: str, content: str) -> List[str]:
+def _scan_script(
+    path: str,
+    content: str,
+    *,
+    extra_allowed: frozenset = frozenset(),
+) -> List[str]:
     """Statically scan a script file for dangerous patterns.
+
+    Args:
+        extra_allowed: Additional import names considered safe (e.g. sandbox
+                       packages when runtime_mode is deep_agent). Merged with
+                       ALLOWED_PACKAGES for import checking only.
 
     Returns list of issue descriptions (empty = clean).
     """
+    effective_allowed = ALLOWED_PACKAGES | extra_allowed
     issues: List[str] = []
 
     # Check for dangerous calls
@@ -364,7 +417,7 @@ def _scan_script(path: str, content: str) -> List[str]:
             pkgs = _extract_import_packages(stripped)
             for pkg in pkgs:
                 top_level = pkg.split(".")[0]
-                if top_level and top_level not in ALLOWED_PACKAGES:
+                if top_level and top_level not in effective_allowed:
                     issues.append(f"disallowed_import:{top_level}")
 
     return issues

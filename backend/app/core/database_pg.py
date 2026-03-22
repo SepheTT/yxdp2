@@ -150,6 +150,27 @@ system_settings = Table(
     Column("updated_by", String),
 )
 
+sandbox_build_jobs = Table(
+    "sandbox_build_jobs",
+    metadata,
+    Column("build_id", String, primary_key=True),
+    Column("job_id", String, unique=True, nullable=False),
+    Column("action_type", String, nullable=False),          # build | rollback
+    Column("status", String, nullable=False),               # queued | building | ready | failed
+    Column("snapshot_python_json", Text),
+    Column("snapshot_npm_json", Text),
+    Column("snapshot_manifest_hash", String),
+    Column("image_tag", String),
+    Column("image_digest", String),
+    Column("log_path", String),
+    Column("log_tail", Text),
+    Column("error_text", Text),
+    Column("requested_by", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("started_at", String),
+    Column("finished_at", String),
+)
+
 kb_chunks = Table(
     "kb_chunks",
     metadata,
@@ -1321,6 +1342,21 @@ def init_pg_tables() -> None:
             "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_seed_engine)})
+
+        # system_settings: seed sandbox desired packages.
+        from app.services.sandbox_package_metadata import (
+            DEFAULT_PYTHON_PACKAGES, DEFAULT_NPM_PACKAGES, build_manifest_hash,
+        )
+        _desired = {
+            "python": DEFAULT_PYTHON_PACKAGES,
+            "npm": DEFAULT_NPM_PACKAGES,
+            "manifest_hash": build_manifest_hash(DEFAULT_PYTHON_PACKAGES, DEFAULT_NPM_PACKAGES),
+        }
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
+            "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps(_desired)})
 
         conn.commit()
 

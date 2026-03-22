@@ -1357,6 +1357,8 @@ export type ImportResult = {
   auto_publish_failed: boolean;
   auto_publish_failure_reason?: string;
   post_commit_error?: string;
+  required_dependencies?: string[];
+  missing_dependencies?: string[];
 };
 
 export type RefreshResult = {
@@ -2665,4 +2667,87 @@ export async function previewCron(
     method: "POST",
     body: JSON.stringify({ cron_expression: cronExpression }),
   });
+}
+
+// ─── Sandbox Package Management ──────────────────────────────────
+
+export type SandboxBuildJob = {
+  build_id: string;
+  action_type: string;
+  status: string;
+  snapshot_manifest_hash?: string;
+  image_tag?: string;
+  image_digest?: string;
+  error_text?: string;
+  requested_by: string;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+};
+
+export type SandboxPackagesState = {
+  management_enabled: boolean;
+  backend: string;
+  reason?: string | null;
+  bootstrap_required: boolean;
+  desired: {
+    python: string[];
+    npm: string[];
+    manifest_hash: string;
+  } | null;
+  active: {
+    python: string[];
+    npm: string[];
+    manifest_hash: string;
+    image_tag: string;
+    image_digest: string;
+    build_id: string;
+    activated_at: string;
+  } | null;
+  packages_dirty: boolean;
+  current_job: SandboxBuildJob | null;
+  build_history: SandboxBuildJob[];
+};
+
+export async function getSandboxPackages(): Promise<SandboxPackagesState> {
+  return requestJson("/settings/sandbox-packages");
+}
+
+export async function updateSandboxPackages(
+  pythonPackages: string[],
+  npmPackages: string[],
+): Promise<{ desired: SandboxPackagesState["desired"]; packages_dirty: boolean }> {
+  return requestJson("/settings/sandbox-packages", {
+    method: "PATCH",
+    body: JSON.stringify({
+      python_packages: pythonPackages,
+      npm_packages: npmPackages,
+    }),
+  });
+}
+
+export async function triggerSandboxRebuild(): Promise<{
+  build_id: string;
+  status: string;
+}> {
+  return requestJson("/settings/sandbox-packages/rebuild", {
+    method: "POST",
+  });
+}
+
+export async function triggerSandboxRollback(
+  targetBuildId: string,
+): Promise<{ rollback_id: string; status: string }> {
+  return requestJson("/settings/sandbox-packages/rollback", {
+    method: "POST",
+    body: JSON.stringify({ target_build_id: targetBuildId }),
+  });
+}
+
+export async function getSandboxBuildLog(buildId: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/settings/sandbox-packages/builds/${buildId}/log`, {
+    headers: userHeaders(),
+  });
+  if (!res.ok) throw new ApiRequestError(res.status, "Failed to fetch build log");
+  return res.text();
 }

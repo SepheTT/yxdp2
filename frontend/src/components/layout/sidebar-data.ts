@@ -16,6 +16,7 @@ import {
   Component,
   Users,
   Clock,
+  Container,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -106,6 +107,11 @@ export const ADMIN_ITEMS = [
     title: '市场管理',
     url: '/admin-market',
     icon: Briefcase,
+  },
+  {
+    title: '沙箱环境',
+    url: '/sandbox-settings',
+    icon: Container,
   },
   {
     title: '运行审计',

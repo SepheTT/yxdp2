@@ -119,6 +119,12 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
     if extra_meta:
         overrides["extra_meta"] = extra_meta
 
+    # Required packages (sandbox dependencies)
+    from app.services.sandbox_package_metadata import parse_required_packages
+    req_pkgs = parse_required_packages(frontmatter)
+    if req_pkgs.get("python") or req_pkgs.get("npm"):
+        overrides["required_packages"] = req_pkgs
+
     return SkillMdParseResult(
         frontmatter=frontmatter,
         body=body,
