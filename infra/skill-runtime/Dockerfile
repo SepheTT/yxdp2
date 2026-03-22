@@ -1,3 +1,8 @@
+# DEPRECATED: Use backend/Dockerfile.sandbox instead.
+# This file is kept for backward compatibility only.
+# Sandbox packages are now managed via the admin UI and built dynamically.
+# See: tasks/sandbox-package-management-plan.md
+
 FROM python:3.11-slim
 
 # Node.js 20 LTS (via NodeSource)
