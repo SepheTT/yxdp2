@@ -722,7 +722,7 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
         return _newest(candidates), "auto_recency"
 
     ranked = _rank_skills(candidates, input_text)
-    if ranked[0]["_score"] == 0:
+    if ranked[0].get("_lexical_score", ranked[0]["_score"]) == 0:
         return _newest(candidates), "auto_recency"
     return ranked[0]["skill_id"], "auto_keyword"
 
@@ -734,12 +734,42 @@ def _newest(candidates: list[dict]) -> str:
 
 # ─── BM25 keyword matching ──────────────────────────────────────────
 
-_TOKEN_RE = _re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
+import jieba  # noqa: E402 — jieba already in project deps
+
+# English / alphanumeric tokens (including mixed like "A4", "737", "C++")
+_EN_TOKEN_RE = _re.compile(r"[a-z0-9][a-z0-9+#]*", _re.IGNORECASE)
+
+# Skill-matching dedicated stopwords (single-char Chinese noise)
+_STOPWORDS = frozenset({
+    "的", "了", "在", "是", "和", "与", "或", "为", "中", "有",
+    "对", "及", "等", "到", "由", "从", "被", "把", "让", "向",
+    "不", "也", "都", "就", "而", "又", "所", "以", "这", "那",
+    "上", "下", "个", "之", "其", "如", "于", "但", "可", "来",
+    "我", "你", "他", "她", "它", "们", "一", "要", "会", "能",
+    "给", "做", "去", "过", "吗", "呢", "吧", "啊", "么", "着",
+    "请", "帮", "用", "看", "想", "需要", "什么",
+    "生成", "创建", "处理", "进行", "执行",  # common action verbs (too generic for matching)
+})
 
 
 def _tokenize(text: str) -> list[str]:
-    """小写化 → 提取英文单词和中文单字。"""
-    return _TOKEN_RE.findall(text.lower())
+    """jieba 分词 + 英文小写化。停用词过滤，保留英数混合 token。"""
+    lowered = text.lower()
+    tokens: list[str] = []
+    for word in jieba.cut(lowered):
+        word = word.strip()
+        if not word:
+            continue
+        if word in _STOPWORDS:
+            continue
+        # English / alphanumeric tokens (PPT, 737, A4, C++ etc.)
+        en_matches = _EN_TOKEN_RE.findall(word)
+        if en_matches:
+            tokens.extend(en_matches)
+        elif len(word) >= 2:
+            # Chinese words: keep 2+ char words only
+            tokens.append(word)
+    return tokens
 
 
 def _bm25_score(query_tokens: list[str], doc_tokens: list[str]) -> float:
@@ -769,27 +799,139 @@ def _parse_tags(raw) -> list[str]:
     return [str(t) for t in items]
 
 
+def _skill_doc(c: dict) -> str:
+    """Build a unified matching document for a skill candidate."""
+    tags_text = " ".join(_parse_tags(c.get("tags")))
+    return " ".join([
+        c["skill_name"] or "",
+        c["skill_name"] or "",          # 名称权重 x2
+        c.get("display_name") or "",
+        c.get("display_description") or c.get("clinical_intent") or "",
+        tags_text,
+    ])
+
+
+# ─── Frozen constants ────────────────────────────────────────────────
+_SKILL_EMBED_TIMEOUT = 1.5   # seconds
+_SKILL_RERANK_TOP_K = 10
+
+# Process-level embedding cache: {(skill_id, updated_at): vector}
+_skill_embed_cache: dict[tuple[str, str], list[float]] = {}
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Cosine similarity with normalization."""
+    import math
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(x * x for x in b))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
 def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
-    """按 input_text 与 skill 元数据的关键词重叠度排序。"""
+    """Lexical gate + optional semantic rerank.
+
+    Phase 1: jieba BM25 scores (lexical_score).
+    Phase 2: If enabled and embedding API available, semantic rerank top-k.
+    Final sort by ranking_score (combined) or lexical_score (fallback).
+    """
     query_tokens = _tokenize(query)
 
+    # Phase 1: Lexical scoring
     for c in candidates:
         if not query_tokens:
             c["_score"] = 0.0
+            c["_lexical_score"] = 0.0
             continue
+        c["_lexical_score"] = _bm25_score(query_tokens, _tokenize(_skill_doc(c)))
+        c["_score"] = c["_lexical_score"]  # backward compat: _score = lexical
 
-        tags_text = " ".join(_parse_tags(c.get("tags")))
-        doc = " ".join([
-            c["skill_name"] or "",
-            c["skill_name"] or "",          # 名称权重 x2
-            c.get("display_name") or "",
-            c.get("display_description") or c.get("clinical_intent") or "",
-            tags_text,
-        ])
-        c["_score"] = _bm25_score(query_tokens, _tokenize(doc))
+    # Lexical candidates sorted by lexical strength before semantic top-k selection.
+    lexical_hits = sorted(
+        (c for c in candidates if c["_lexical_score"] > 0),
+        key=lambda c: (c["_lexical_score"], c.get("updated_at", "")),
+        reverse=True,
+    )
 
-    candidates.sort(key=lambda x: (x["_score"], x.get("updated_at", "")), reverse=True)
+    # Phase 2: Semantic rerank (only for lexical hits, only if enabled)
+    settings = get_settings()
+    embedding_status = "skipped"
+
+    if (
+        lexical_hits
+        and settings.skill_match_semantic_rerank
+        and query_tokens
+    ):
+        top_k = lexical_hits[:_SKILL_RERANK_TOP_K]
+        try:
+            embedding_status = _semantic_rerank(top_k, query, query_tokens)
+        except Exception:
+            logger.warning("semantic rerank failed, falling back to lexical-only", exc_info=True)
+            embedding_status = "error"
+
+    # Log observability
+    match_mode = "recency_fallback"
+    if lexical_hits:
+        match_mode = "lexical_plus_semantic" if embedding_status == "remote_ok" else "lexical_only"
+    logger.info(
+        "skill_match: mode=%s lexical_candidates=%d semantic_rerank=%d embedding_status=%s",
+        match_mode,
+        len(lexical_hits),
+        min(len(lexical_hits), _SKILL_RERANK_TOP_K) if embedding_status == "remote_ok" else 0,
+        embedding_status,
+    )
+
+    candidates.sort(key=lambda x: (x.get("_ranking_score", x["_score"]), x.get("updated_at", "")), reverse=True)
     return candidates
+
+
+def _semantic_rerank(top_k: list[dict], query: str, query_tokens: list[str]) -> str:
+    """Compute semantic scores for top-k lexical candidates.
+
+    Returns embedding_status string.
+    Mutates candidates in-place: sets _semantic_score and _ranking_score.
+    """
+    from app.llm.embedding import embed_texts_with_status
+
+    # Collect texts to embed: query + uncached skill docs
+    texts_to_embed: list[str] = [query]  # query always at index 0
+    uncached_indices: list[int] = []  # indices into top_k
+
+    for i, c in enumerate(top_k):
+        key = (c["skill_id"], c.get("updated_at", ""))
+        if key not in _skill_embed_cache:
+            texts_to_embed.append(_skill_doc(c))
+            uncached_indices.append(i)
+
+    vectors, status = embed_texts_with_status(
+        texts_to_embed, timeout=_SKILL_EMBED_TIMEOUT
+    )
+    if status != "remote_ok":
+        return status
+
+    # Extract query vector (always index 0)
+    query_vec = vectors[0]
+
+    # Cache uncached skill vectors
+    for vec_offset, cand_idx in enumerate(uncached_indices):
+        c = top_k[cand_idx]
+        key = (c["skill_id"], c.get("updated_at", ""))
+        _skill_embed_cache[key] = vectors[vec_offset + 1]  # +1 for query at 0
+
+    # Compute max lexical score for normalization
+    max_lex = max((c["_lexical_score"] for c in top_k), default=0.0)
+
+    for c in top_k:
+        key = (c["skill_id"], c.get("updated_at", ""))
+        skill_vec = _skill_embed_cache[key]
+        cosine = _cosine_similarity(query_vec, skill_vec)
+        c["_semantic_score"] = max(cosine, 0.0)
+        lex_norm = c["_lexical_score"] / max_lex if max_lex > 0 else 0.0
+        c["_ranking_score"] = 0.4 * lex_norm + 0.6 * c["_semantic_score"]
+
+    return "remote_ok"
 
 
 # ─── Execution dispatch ──────────────────────────────────────────────

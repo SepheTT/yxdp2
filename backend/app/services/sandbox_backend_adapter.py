@@ -160,7 +160,7 @@ class DockerSandboxSession(SandboxSession):
         gvisor_runtime = os.getenv("SANDBOX_RUNTIME", "")
         if gvisor_runtime:
             cmd.extend(["--runtime", gvisor_runtime])
-        cmd.extend([self.image, "sleep", str(self.timeout + 30)])
+        cmd.extend([self.image, "tail", "-f", "/dev/null"])
 
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
