@@ -619,8 +619,8 @@ def create_skill(conn, payload: dict) -> str:
             "draft",
             execution_profile,
             payload.get("updated_by", "system"),
-            payload.get("updated_by", "system"),  # owner_user_id = creator
-            "user",  # new skills are private by default, not system
+            payload.get("owner_user_id") or payload.get("updated_by", "system"),
+            payload.get("visibility_scope", "user"),
             now,
             now,
         ),
