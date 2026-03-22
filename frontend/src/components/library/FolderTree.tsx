@@ -68,6 +68,7 @@ function TreeNode({
         {hasChildren ? (
           <button
             className="p-0.5 hover:bg-muted rounded"
+            aria-label={expanded ? "折叠" : "展开"}
             onClick={(e) => {
               e.stopPropagation();
               setExpanded(!expanded);
@@ -254,6 +255,7 @@ export default function FolderTree({
                       className="folder-delete-btn"
                       onClick={(e) => e.stopPropagation()}
                       title="删除文件夹"
+                      aria-label="删除文件夹"
                     >
                       ×
                     </button>

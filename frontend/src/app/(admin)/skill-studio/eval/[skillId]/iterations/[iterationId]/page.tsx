@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -169,17 +170,7 @@ export default function IterationDetailPage() {
               迭代 #{iteration.iteration_number}
             </h1>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Badge
-                className={
-                  iteration.status === "completed"
-                    ? "bg-green-100 text-green-700"
-                    : iteration.status === "failed"
-                      ? "bg-red-100 text-red-700"
-                      : iteration.status === "review"
-                        ? "bg-purple-100 text-purple-700"
-                        : "bg-blue-100 text-blue-700"
-                }
-              >
+              <Badge variant={statusBadgeVariant(iteration.status)}>
                 {iteration.status}
               </Badge>
               {iteration.summary && (
@@ -187,7 +178,7 @@ export default function IterationDetailPage() {
                   <span>
                     通过率: {(iteration.summary.with_pass_rate * 100).toFixed(0)}%
                   </span>
-                  <span className={iteration.summary.delta >= 0 ? "text-green-600" : "text-red-600"}>
+                  <span className={iteration.summary.delta >= 0 ? "text-success-fg" : "text-danger-fg"}>
                     Delta: {iteration.summary.delta >= 0 ? "+" : ""}
                     {(iteration.summary.delta * 100).toFixed(0)}%
                   </span>
@@ -243,13 +234,20 @@ export default function IterationDetailPage() {
         <Card>
           <CardContent className="py-4">
             <div className="flex items-center gap-3">
-              <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+              <Loader2 className="h-4 w-4 animate-spin text-info-fg" />
               <span className="text-sm">
                 进度: {progress.completed}/{progress.total}
               </span>
-              <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+              <div
+                className="flex-1 h-2 bg-muted rounded-full overflow-hidden"
+                role="progressbar"
+                aria-valuenow={progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="评测进度"
+              >
                 <div
-                  className="h-full bg-blue-500 rounded-full transition-all"
+                  className="h-full bg-primary rounded-full transition-all"
                   style={{
                     width: `${progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}%`,
                   }}
@@ -304,8 +302,8 @@ export default function IterationDetailPage() {
                       className={
                         (withRun.grading.pass_rate ?? 0) >=
                         (withoutRun.grading.pass_rate ?? 0)
-                          ? "text-green-600 text-sm"
-                          : "text-red-600 text-sm"
+                          ? "text-success-fg text-sm"
+                          : "text-danger-fg text-sm"
                       }
                     >
                       Delta:{" "}
@@ -382,7 +380,7 @@ function RunCard({ title, run }: { title: string; run?: EvalRun }) {
       </CardHeader>
       <CardContent>
         {run.error_text ? (
-          <p className="text-sm text-red-500">{run.error_text}</p>
+          <p className="text-sm text-danger-fg">{run.error_text}</p>
         ) : (
           <div className="text-sm whitespace-pre-wrap max-h-64 overflow-y-auto bg-muted/30 rounded p-3">
             {run.output_text || "无输出"}
@@ -436,9 +434,9 @@ function GradingComparison({
             <span className="text-center">
               {ws ? (
                 ws.passed ? (
-                  <CheckCircle2 className="h-4 w-4 text-green-500 inline" />
+                  <CheckCircle2 className="h-4 w-4 text-success-fg inline" />
                 ) : (
-                  <XCircle className="h-4 w-4 text-red-500 inline" />
+                  <XCircle className="h-4 w-4 text-destructive inline" />
                 )
               ) : (
                 "—"
@@ -447,9 +445,9 @@ function GradingComparison({
             <span className="text-center">
               {wos ? (
                 wos.passed ? (
-                  <CheckCircle2 className="h-4 w-4 text-green-500 inline" />
+                  <CheckCircle2 className="h-4 w-4 text-success-fg inline" />
                 ) : (
-                  <XCircle className="h-4 w-4 text-red-500 inline" />
+                  <XCircle className="h-4 w-4 text-destructive inline" />
                 )
               ) : (
                 "—"

@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { trustBadgeVariant, publishStatusBadgeVariant } from "@/lib/badge-styles";
 import {
   Select,
   SelectContent,
@@ -45,18 +46,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-
-const TRUST_BADGE_CLASSES: Record<string, string> = {
-  official: "bg-green-100 text-green-700",
-  community: "bg-blue-100 text-blue-700",
-  untrusted: "",
-};
-
-const STATUS_BADGE_CLASSES: Record<string, string> = {
-  published: "bg-green-100 text-green-700",
-  draft: "bg-orange-100 text-orange-700",
-  archived: "",
-};
 
 export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
@@ -263,18 +252,12 @@ export default function AdminMarketPage(): JSX.Element {
                         {record.display_name || record.skill_name || record.skill_id}
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant="secondary"
-                          className={STATUS_BADGE_CLASSES[record.status] ?? ""}
-                        >
+                        <Badge variant={publishStatusBadgeVariant(record.status)}>
                           {record.status}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant="secondary"
-                          className={TRUST_BADGE_CLASSES[record.trust_level] ?? ""}
-                        >
+                        <Badge variant={trustBadgeVariant(record.trust_level)}>
                           {record.trust_level}
                         </Badge>
                       </TableCell>
@@ -286,10 +269,7 @@ export default function AdminMarketPage(): JSX.Element {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant="secondary"
-                          className={record.source_type === "github" ? "bg-purple-100 text-purple-700" : ""}
-                        >
+                        <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
                           {record.source_type}
                         </Badge>
                       </TableCell>
@@ -348,7 +328,7 @@ export default function AdminMarketPage(): JSX.Element {
                           )}
                           {/* Candidate version indicator */}
                           {hasCandidateVersion && (
-                            <Badge variant="secondary" className="bg-orange-100 text-orange-700">
+                            <Badge variant="warning">
                               有候选版本
                             </Badge>
                           )}

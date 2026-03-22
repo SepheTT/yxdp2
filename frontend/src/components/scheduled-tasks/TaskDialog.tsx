@@ -326,7 +326,7 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
             </RadioGroup>
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-sm text-danger-fg">{error}</p>}
         </div>
 
         <DialogFooter>

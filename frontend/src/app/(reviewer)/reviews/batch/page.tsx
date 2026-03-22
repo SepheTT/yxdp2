@@ -120,8 +120,17 @@ export default function BatchReviewPage() {
             <div className="flex flex-col gap-6">
               {/* Drop zone */}
               <div
+                role="button"
+                tabIndex={0}
+                aria-label="点击或拖拽上传 PDF 文件"
                 className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
                 onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 onDragOver={(e) => {
                   e.preventDefault();
                   e.stopPropagation();

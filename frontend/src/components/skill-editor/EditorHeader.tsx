@@ -88,19 +88,19 @@ export default function EditorHeader({
     skill.execution_profile === "medical_strict" ? "destructive" : "secondary";
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white sticky top-0 z-10">
+    <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card sticky top-0 z-10">
       <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
 
       {/* Back button */}
       <Link href={backHref} className="shrink-0">
-        <Button variant="ghost" size="icon" className="h-8 w-8">
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="返回">
           <ArrowLeft className="h-4 w-4" />
         </Button>
       </Link>
 
       {/* Editable name */}
       <Input
-        className="h-8 text-sm font-semibold w-48 border-transparent hover:border-zinc-200 focus:border-zinc-300 transition-colors"
+        className="h-8 text-sm font-semibold w-48 border-transparent hover:border-border focus:border-border transition-colors"
         value={skillName}
         onChange={(e) => onNameChange(e.target.value)}
         placeholder="Skill 名称"
@@ -135,7 +135,7 @@ export default function EditorHeader({
                   {v.version_label}
                 </span>
                 {v.is_published && (
-                  <span className="ml-1.5 text-green-600 text-[10px]">
+                  <span className="ml-1.5 text-success-fg text-[10px]">
                     published
                   </span>
                 )}
@@ -151,7 +151,7 @@ export default function EditorHeader({
             size="sm"
             onClick={handleRollback}
             disabled={rollingBack}
-            className="h-8 text-orange-600 border-orange-200 hover:bg-orange-50"
+            className="h-8 text-warning-fg border-warning-border hover:bg-warning-bg"
           >
             {rollingBack ? (
               <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />

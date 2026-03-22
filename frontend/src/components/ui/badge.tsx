@@ -17,13 +17,15 @@ const badgeVariants = cva(
         outline:
           'border-border text-foreground/70 [a&]:hover:bg-[rgba(0,0,0,0.02)]',
         success:
-          'border-[rgba(66,195,102,0.25)] bg-[rgba(66,195,102,0.1)] text-[#2a7d3f] dark:text-emerald-300',
+          'border-success-border bg-success-bg text-success-fg',
         warning:
-          'border-[rgba(236,183,48,0.25)] bg-[rgba(236,183,48,0.1)] text-[#8a6914] dark:text-amber-300',
+          'border-warning-border bg-warning-bg text-warning-fg',
         danger:
-          'border-[rgba(235,52,36,0.25)] bg-[rgba(235,52,36,0.1)] text-[#b5241a] dark:text-red-300',
+          'border-danger-border bg-danger-bg text-danger-fg',
         info:
-          'border-[rgba(42,109,251,0.25)] bg-[rgba(42,109,251,0.1)] text-[#1d52b8] dark:text-sky-300',
+          'border-info-border bg-info-bg text-info-fg',
+        accent:
+          'border-purple-border bg-purple-bg text-purple-fg',
       },
     },
     defaultVariants: {

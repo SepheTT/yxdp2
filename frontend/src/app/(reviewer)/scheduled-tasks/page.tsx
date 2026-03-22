@@ -250,7 +250,7 @@ export default function ScheduledTasksPage() {
 
             {/* Error */}
             {error && (
-              <div className="text-center py-8 text-sm text-destructive">
+              <div className="text-center py-8 text-sm text-danger-fg">
                 {error}
                 <Button variant="link" size="sm" onClick={fetchData}>重试</Button>
               </div>

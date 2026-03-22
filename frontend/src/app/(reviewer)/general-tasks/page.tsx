@@ -250,7 +250,7 @@ export default function GeneralTasksPage(): JSX.Element {
                     <strong>
                       错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}:{" "}
                     </strong>
-                    <pre className="bg-destructive/10 p-3 rounded-md text-destructive whitespace-pre-wrap text-sm mt-1">
+                    <pre className="bg-destructive/10 p-3 rounded-md text-danger-fg whitespace-pre-wrap text-sm mt-1">
                       {taskDetail.error}
                     </pre>
                   </div>

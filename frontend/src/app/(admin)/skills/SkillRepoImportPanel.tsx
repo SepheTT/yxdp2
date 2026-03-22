@@ -214,7 +214,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
 
         <div className="mt-4">
           {featureDisabled ? (
-            <Alert className="border-blue-200 bg-blue-50 text-blue-800">
+            <Alert className="border-info-border bg-info-bg text-info-fg">
               <Info className="h-4 w-4" />
               <AlertDescription>
                 <p className="font-medium">技能市场功能未启用</p>
@@ -309,7 +309,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                 </Alert>
               )}
               {rateLimited && (
-                <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
                     <p className="font-medium">GitHub API 请求频率超限</p>
@@ -407,7 +407,7 @@ function SkillCard({
             {entry.is_bundle ? "\u{1F4E6}" : "\u{1F4C4}"} {entry.name}
           </span>
           {entry.is_bundle && (
-            <Badge variant="secondary" className="bg-blue-100 text-blue-700">
+            <Badge variant="info">
               Bundle
             </Badge>
           )}

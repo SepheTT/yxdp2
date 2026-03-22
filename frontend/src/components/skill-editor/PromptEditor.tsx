@@ -63,13 +63,13 @@ const variableHighlighter = ViewPlugin.fromClass(
 const lightEditorTheme = EditorView.theme({
   "&": {
     fontSize: "14px",
-    border: "1px solid #e4e4e7",
+    border: "1px solid var(--border)",
     borderRadius: "6px",
     minHeight: "320px",
   },
   "&.cm-focused": {
     outline: "none",
-    borderColor: "#a1a1aa",
+    borderColor: "var(--border-loud)",
   },
   ".cm-content": {
     padding: "12px",
@@ -79,8 +79,8 @@ const lightEditorTheme = EditorView.theme({
     lineHeight: "1.6",
   },
   ".cm-variable-tag": {
-    background: "#dbeafe",
-    color: "#1d4ed8",
+    background: "var(--info-bg)",
+    color: "var(--info)",
     borderRadius: "3px",
     padding: "1px 4px",
     fontWeight: "500",
@@ -94,13 +94,13 @@ const darkEditorTheme = EditorView.theme(
   {
     "&": {
       fontSize: "14px",
-      border: "1px solid #1e293b",
+      border: "1px solid var(--border)",
       borderRadius: "6px",
       minHeight: "320px",
     },
     "&.cm-focused": {
       outline: "none",
-      borderColor: "#475569",
+      borderColor: "var(--border-loud)",
     },
     ".cm-content": {
       padding: "12px",
@@ -110,8 +110,8 @@ const darkEditorTheme = EditorView.theme(
       lineHeight: "1.6",
     },
     ".cm-variable-tag": {
-      background: "#1e3a5f",
-      color: "#93c5fd",
+      background: "var(--info-bg)",
+      color: "var(--info)",
       borderRadius: "3px",
       padding: "1px 4px",
       fontWeight: "500",
@@ -233,7 +233,7 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
             <Badge
               key={v.key}
               variant="secondary"
-              className="cursor-pointer hover:bg-blue-100 hover:text-blue-700 transition-colors text-xs"
+              className="cursor-pointer hover:bg-info-bg hover:text-info-fg transition-colors text-xs"
               onClick={() => insertVariable(v.key)}
             >
               {`{{${v.key}}}`}

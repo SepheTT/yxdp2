@@ -87,7 +87,7 @@ function StatusBadge({ value }: { value: string }) {
 function EvidenceBar({ rate }: { rate: number | null | undefined }) {
   if (rate === null || rate === undefined) return <span className="text-muted-foreground">-</span>;
   const pct = Math.round(rate * 100);
-  const color = pct >= 80 ? "bg-green-500" : pct >= 50 ? "bg-amber-500" : "bg-red-500";
+  const color = pct >= 80 ? "bg-success" : pct >= 50 ? "bg-warning" : "bg-danger";
   return (
     <div className="flex items-center gap-2">
       <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
@@ -496,7 +496,7 @@ function GeneralTaskAuditTab() {
                       <Badge variant="outline" className="text-[10px]">{row.runtime_mode || "default"}</Badge>
                     </TableCell>
                     <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${(row.duration_ms / 1000).toFixed(1)}s` : "-"}</TableCell>
-                    <TableCell className="text-xs text-destructive max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
+                    <TableCell className="text-xs text-danger-fg max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
                     <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
                   </TableRow>
                 ))}

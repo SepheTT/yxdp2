@@ -262,7 +262,7 @@ export default function InlineSkillEditor({
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
-        <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -270,7 +270,7 @@ export default function InlineSkillEditor({
   if (error || !skill) {
     return (
       <div className="flex items-center justify-center h-full">
-        <p className="text-sm text-zinc-500">{error || "加载失败"}</p>
+        <p className="text-sm text-muted-foreground">{error || "加载失败"}</p>
       </div>
     );
   }
@@ -278,14 +278,14 @@ export default function InlineSkillEditor({
   // ─── Render ────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-full bg-card">
       {/* Toast */}
       {toastMessage && (
         <div
           className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm animate-in slide-in-from-top-2 ${
             toastMessage.type === "success"
-              ? "bg-green-50 text-green-700 border border-green-200"
-              : "bg-red-50 text-red-700 border border-red-200"
+              ? "bg-success-bg text-success-fg border border-success-border"
+              : "bg-danger-bg text-danger-fg border border-danger-border"
           }`}
         >
           {toastMessage.text}
@@ -294,12 +294,12 @@ export default function InlineSkillEditor({
 
       {/* Pending refresh bar */}
       {pendingRefresh && (
-        <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs text-amber-800">
+        <div className="px-3 py-2 bg-warning-bg border-b border-warning-border flex items-center justify-between text-xs text-warning-fg">
           <span>AI 已更新此技能，是否加载最新版本？（当前未保存的修改将丢失）</span>
           <div className="flex items-center gap-2 shrink-0 ml-2">
             <Button
               size="sm"
-              className="h-7 bg-amber-600 text-white hover:bg-amber-700"
+              className="h-7 bg-warning text-white hover:bg-warning/90"
               onClick={handleAcceptRefresh}
             >
               加载最新
@@ -307,7 +307,7 @@ export default function InlineSkillEditor({
             <Button
               variant="outline"
               size="sm"
-              className="h-7 border-amber-300 hover:bg-amber-100"
+              className="h-7 border-warning-border hover:bg-warning-bg"
               onClick={handleDismissRefresh}
             >
               保留当前
@@ -317,8 +317,8 @@ export default function InlineSkillEditor({
       )}
 
       {/* Compact header */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-200 bg-zinc-50">
-        <span className="text-sm font-medium text-zinc-800 truncate">
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-muted">
+        <span className="text-sm font-medium text-foreground truncate">
           {skill.skill_name}
         </span>
         <Badge variant="secondary" className="text-xs shrink-0">
@@ -329,7 +329,7 @@ export default function InlineSkillEditor({
             href={`/skill-studio/prompt/${skillId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-zinc-400 hover:text-zinc-600 flex items-center gap-1"
+            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
           >
             <ExternalLink className="h-3 w-3" />
             完整编辑器
@@ -386,7 +386,7 @@ export default function InlineSkillEditor({
             <TabsContent value="prompt" className="mt-3">
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-500">
+                  <label className="text-xs font-medium text-muted-foreground">
                     用途说明
                   </label>
                   <Textarea
@@ -442,7 +442,7 @@ export default function InlineSkillEditor({
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-zinc-500">
+                      <label className="text-xs font-medium text-muted-foreground">
                         Runtime Mode
                       </label>
                       <Select
@@ -466,7 +466,7 @@ export default function InlineSkillEditor({
 
                     {draft.runtime_mode === "deep_agent" && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-zinc-500">
+                        <label className="text-xs font-medium text-muted-foreground">
                           Agent Policy (JSON)
                         </label>
                         <Textarea
@@ -494,12 +494,12 @@ export default function InlineSkillEditor({
 
                     {/* Deep Agent guidance */}
                     {draft.runtime_mode === "deep_agent" && (
-                      <Card className="border-amber-200 bg-amber-50">
+                      <Card className="border-warning-border bg-warning-bg">
                         <CardContent className="py-3 space-y-2">
-                          <p className="text-sm font-medium text-amber-800">
+                          <p className="text-sm font-medium text-warning-fg">
                             Deep Agent 模式需要额外配置
                           </p>
-                          <ul className="text-xs text-amber-700 space-y-1 list-disc pl-4">
+                          <ul className="text-xs text-warning-fg space-y-1 list-disc pl-4">
                             <li>确保至少绑定一个参考依据或操作对象文件</li>
                             <li>配置 Agent Policy（沙箱参数、超时时间等）</li>
                             <li>建议先在"测试"标签页验证运行效果</li>
@@ -510,23 +510,23 @@ export default function InlineSkillEditor({
 
                     {/* Runtime status */}
                     {draft.runtime_mode === "deep_agent" && (
-                      <div className="rounded-md border border-zinc-200 p-3 space-y-2">
-                        <div className="text-xs font-medium text-zinc-500">
+                      <div className="rounded-md border border-border p-3 space-y-2">
+                        <div className="text-xs font-medium text-muted-foreground">
                           运行时状态
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={`text-xs px-2 py-0.5 rounded-full ${
                             versionMeta.runtime_status === "ready"
-                              ? "bg-green-100 text-green-700"
+                              ? "bg-success-bg text-success-fg"
                               : versionMeta.runtime_status === "failed"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-yellow-100 text-yellow-700"
+                              ? "bg-danger-bg text-danger-fg"
+                              : "bg-warning-bg text-warning-fg"
                           }`}>
                             {versionMeta.runtime_status ?? "pending"}
                           </span>
                         </div>
                         {versionMeta.runtime_error_text && (
-                          <pre className="text-xs bg-red-50 text-red-700 p-2 rounded whitespace-pre-wrap">
+                          <pre className="text-xs bg-danger-bg text-danger-fg p-2 rounded whitespace-pre-wrap">
                             {versionMeta.runtime_error_text}
                           </pre>
                         )}

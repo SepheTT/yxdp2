@@ -82,7 +82,7 @@ export function CodeArtifact({
         <CodeBlockTitle>
           <CodeBlockFilename>{title || language}</CodeBlockFilename>
           {isTruncated && (
-            <span className="ml-2 text-xs text-amber-600 font-normal">
+            <span className="ml-2 text-xs text-warning-fg font-normal">
               (已截断，点击展开查看完整内容)
             </span>
           )}
@@ -92,7 +92,7 @@ export function CodeArtifact({
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-zinc-400 hover:text-zinc-700"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
               onClick={handleOpen}
               title="在面板中打开"
             >
@@ -140,23 +140,23 @@ function PlainCodeBlock({
 
   return (
     <div
-      className="relative w-full overflow-hidden rounded-xl border border-zinc-200 bg-white"
+      className="relative w-full overflow-hidden rounded-xl border border-border bg-card"
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px" }}
     >
-      <div className="flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+      <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
         <span className="font-mono">{title || language}</span>
         <div className="-my-1 -mr-1 flex items-center gap-1">
           {showOpenInPanel && onOpenInPanel && (
             <button
               onClick={onOpen}
-              className="inline-flex items-center justify-center h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+              className="inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               title="在面板中打开"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
           )}
           <Button
-            className="shrink-0 h-7 w-7 p-0 text-zinc-400 hover:text-zinc-700"
+            className="shrink-0 h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
             onClick={handleCopy}
             size="icon"
             variant="ghost"
@@ -166,7 +166,7 @@ function PlainCodeBlock({
           </Button>
         </div>
       </div>
-      <pre className="m-0 p-4 text-sm font-mono text-zinc-800 overflow-auto max-h-[300px] border-0 bg-transparent">
+      <pre className="m-0 p-4 text-sm font-mono text-foreground overflow-auto max-h-[300px] border-0 bg-transparent">
         {displayCode}
         {isTruncated && "\n\n... (内容过长，已截断)"}
       </pre>

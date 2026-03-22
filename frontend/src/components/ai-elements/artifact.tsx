@@ -20,7 +20,7 @@ export type ArtifactProps = HTMLAttributes<HTMLDivElement>;
 export const Artifact = ({ className, ...props }: ArtifactProps) => (
   <div
     className={cn(
-      "flex h-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm",
+      "flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm",
       className
     )}
     {...props}
@@ -31,7 +31,7 @@ export type ArtifactHeaderProps = HTMLAttributes<HTMLDivElement>;
 export const ArtifactHeader = ({ className, ...props }: ArtifactHeaderProps) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-4 py-3",
+      "flex items-center justify-between border-b border-border bg-muted px-4 py-3",
       className
     )}
     {...props}
@@ -47,7 +47,7 @@ export const ArtifactClose = ({
   ...props
 }: ArtifactCloseProps) => (
   <Button
-    className={cn("h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700", className)}
+    className={cn("h-8 w-8 p-0 text-muted-foreground hover:text-foreground", className)}
     size={size}
     type="button"
     variant={variant}
@@ -60,12 +60,12 @@ export const ArtifactClose = ({
 
 export type ArtifactTitleProps = HTMLAttributes<HTMLParagraphElement>;
 export const ArtifactTitle = ({ className, ...props }: ArtifactTitleProps) => (
-  <p className={cn("font-medium text-zinc-900 text-sm", className)} {...props} />
+  <p className={cn("font-medium text-foreground text-sm", className)} {...props} />
 );
 
 export type ArtifactDescriptionProps = HTMLAttributes<HTMLParagraphElement>;
 export const ArtifactDescription = ({ className, ...props }: ArtifactDescriptionProps) => (
-  <p className={cn("text-zinc-500 text-sm", className)} {...props} />
+  <p className={cn("text-muted-foreground text-sm", className)} {...props} />
 );
 
 export type ArtifactActionsProps = HTMLAttributes<HTMLDivElement>;
@@ -91,7 +91,7 @@ export const ArtifactAction = ({
 }: ArtifactActionProps) => {
   const button = (
     <Button
-      className={cn("h-8 w-8 p-0 text-zinc-400 hover:text-zinc-700", className)}
+      className={cn("h-8 w-8 p-0 text-muted-foreground hover:text-foreground", className)}
       size={size}
       type="button"
       variant={variant}

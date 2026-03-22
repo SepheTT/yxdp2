@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { roleBadgeVariant } from "@/lib/badge-styles";
 import {
   Card,
   CardContent,
@@ -25,12 +26,6 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-
-const ROLE_BADGE: Record<string, string> = {
-  admin: "bg-red-100 text-red-700",
-  member: "bg-blue-100 text-blue-700",
-  viewer: "bg-zinc-100 text-zinc-700",
-};
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
@@ -168,10 +163,7 @@ export default function SettingsPage(): JSX.Element {
                     <div className="space-y-1">
                       <Label>角色</Label>
                       <div>
-                        <Badge
-                          variant="secondary"
-                          className={ROLE_BADGE[profile?.role || "member"] ?? ""}
-                        >
+                        <Badge variant={roleBadgeVariant(profile?.role || "member")}>
                           {ROLE_LABEL[profile?.role || "member"] ?? profile?.role}
                         </Badge>
                       </div>

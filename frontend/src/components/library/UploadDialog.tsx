@@ -245,11 +245,8 @@ export default function UploadDialog({
           <div>
             <strong className="text-sm">上传目标：</strong>
             <Badge
-              variant="secondary"
-              className={cn(
-                "ml-1",
-                targetScope === "system" ? "border-blue-200 bg-blue-50 text-blue-700" : "border-green-200 bg-green-50 text-green-700"
-              )}
+              variant={targetScope === "system" ? "info" : "success"}
+              className="ml-1"
             >
               {targetScope === "system" ? "系统文件" : "个人文件"}
             </Badge>
@@ -350,11 +347,11 @@ export default function UploadDialog({
           {result && (
             <div className="max-h-[300px] overflow-auto">
               <div className="flex flex-wrap gap-1 mb-2">
-                <Badge variant="secondary" className="border-green-200 bg-green-50 text-green-700">
+                <Badge variant="success">
                   成功 {result.summary.uploaded}
                 </Badge>
                 {result.summary.skipped_duplicate > 0 && (
-                  <Badge variant="secondary" className="border-orange-200 bg-orange-50 text-orange-700">
+                  <Badge variant="warning">
                     重复跳过 {result.summary.skipped_duplicate}
                   </Badge>
                 )}
@@ -364,7 +361,7 @@ export default function UploadDialog({
                   </Badge>
                 )}
                 {result.summary.failed > 0 && (
-                  <Badge variant="secondary" className="border-red-200 bg-red-50 text-red-700">
+                  <Badge variant="danger">
                     失败 {result.summary.failed}
                   </Badge>
                 )}
@@ -374,7 +371,7 @@ export default function UploadDialog({
                 <div className="mb-2">
                   <strong className="text-sm">成功文件：</strong>
                   {allFilesRef.current.map((f, i) => (
-                    <div key={i} className="text-xs text-green-600">
+                    <div key={i} className="text-xs text-success-fg">
                       {f._relative_path || f.original_name}
                     </div>
                   ))}
@@ -396,7 +393,7 @@ export default function UploadDialog({
                 <div>
                   <strong className="text-sm">失败文件：</strong>
                   {result.failed.map((f, i) => (
-                    <div key={i} className="text-xs text-red-600">
+                    <div key={i} className="text-xs text-danger-fg">
                       {f.relative_path || f.original_name} — {f.reason}
                     </div>
                   ))}

@@ -202,7 +202,7 @@ const LINE_NUMBER_CLASSES = cn(
   "before:w-8",
   "before:mr-4",
   "before:text-right",
-  "before:text-zinc-400",
+  "before:text-muted-foreground",
   "before:font-mono",
   "before:select-none"
 );
@@ -262,7 +262,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-xl border border-zinc-200 bg-white text-zinc-900",
+      "group relative w-full overflow-hidden rounded-xl border border-border bg-card text-foreground",
       className
     )}
     data-language={language}
@@ -278,7 +278,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-zinc-500 text-xs",
+      "flex items-center justify-between border-b border-border bg-muted px-3 py-2 text-muted-foreground text-xs",
       className
     )}
     {...props}
@@ -406,7 +406,7 @@ export const CodeBlockCopyButton = ({
   const Icon = isCopied ? CheckIcon : CopyIcon;
   return (
     <Button
-      className={cn("shrink-0 h-7 w-7 p-0 text-zinc-400 hover:text-zinc-700", className)}
+      className={cn("shrink-0 h-7 w-7 p-0 text-muted-foreground hover:text-foreground", className)}
       onClick={copyToClipboard}
       size="icon"
       variant="ghost"

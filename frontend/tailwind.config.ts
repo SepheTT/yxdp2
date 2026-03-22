@@ -56,18 +56,35 @@ const config: Config = {
           border: "var(--sidebar-border)",
           ring: "var(--sidebar-ring)",
         },
-        // Legacy aliases used by existing pages
         success: {
-          DEFAULT: "#16a34a",
-          light: "rgba(22, 163, 74, 0.08)",
+          DEFAULT: "var(--success)",
+          fg: "var(--success-fg)",
+          bg: "var(--success-bg)",
+          border: "var(--success-border)",
         },
         warning: {
-          DEFAULT: "#ca8a04",
-          light: "rgba(202, 138, 4, 0.08)",
+          DEFAULT: "var(--warning)",
+          fg: "var(--warning-fg)",
+          bg: "var(--warning-bg)",
+          border: "var(--warning-border)",
         },
         danger: {
-          DEFAULT: "#dc2626",
-          light: "rgba(220, 38, 38, 0.08)",
+          DEFAULT: "var(--danger)",
+          fg: "var(--danger-fg)",
+          bg: "var(--danger-bg)",
+          border: "var(--danger-border)",
+        },
+        info: {
+          DEFAULT: "var(--info)",
+          fg: "var(--info-fg)",
+          bg: "var(--info-bg)",
+          border: "var(--info-border)",
+        },
+        purple: {
+          DEFAULT: "var(--accent-purple)",
+          fg: "var(--accent-purple-fg)",
+          bg: "var(--accent-purple-bg)",
+          border: "var(--accent-purple-border)",
         },
         surface: {
           DEFAULT: "var(--surface)",
@@ -76,6 +93,10 @@ const config: Config = {
         content: {
           bg: "var(--content-bg)",
         },
+      },
+      borderColor: {
+        faint: "var(--border-faint)",
+        loud: "var(--border-loud)",
       },
       borderRadius: {
         lg: "var(--radius)",

@@ -492,7 +492,7 @@ function AICreatePageInner() {
       {/* Chat column — always 45% in two-column layout */}
       <div className="flex flex-col w-[45%] min-w-[360px] h-full">
         {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-white">
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-card">
           <Link href="/skill-studio">
             <Button variant="ghost" size="icon" className="h-8 w-8">
               <ArrowLeft className="h-4 w-4" />
@@ -551,13 +551,13 @@ function AICreatePageInner() {
 
         {/* Pending note banner */}
         {pendingNote && (
-          <div className="px-4 py-1.5 bg-amber-50 border-t border-amber-200 text-xs text-amber-700">
+          <div className="px-4 py-1.5 bg-warning-bg border-t border-warning-border text-xs text-warning-fg">
             附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
           </div>
         )}
 
         {/* Input */}
-        <div className="border-t border-zinc-200 bg-white p-4 space-y-2">
+        <div className="border-t border-zinc-200 bg-card p-4 space-y-2">
           {/* Attached files chips with role labels */}
           {attachedFiles.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -884,7 +884,7 @@ function ToolResultCard({
             <p className="text-xs text-zinc-500">右侧编辑器已同步最新版本</p>
           )}
           {warnings.length > 0 && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-700 space-y-1">
+            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-xs text-warning-fg space-y-1">
               {warnings.map((warning: string, index: number) => (
                 <div key={index}>⚠ {warning}</div>
               ))}
@@ -910,7 +910,7 @@ function ToolResultCard({
             </p>
           )}
           {warnings.length > 0 && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-700 space-y-1">
+            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-xs text-warning-fg space-y-1">
               {warnings.map((warning: string, index: number) => (
                 <div key={index}>⚠ {warning}</div>
               ))}

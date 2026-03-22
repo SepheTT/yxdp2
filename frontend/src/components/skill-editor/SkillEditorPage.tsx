@@ -204,7 +204,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <Loader2 className="h-8 w-8 animate-spin text-zinc-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -213,10 +213,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center space-y-2">
-          <p className="text-lg text-zinc-600">
+          <p className="text-lg text-foreground">
             {error || "Skill 不存在"}
           </p>
-          <a href="/skills" className="text-sm text-blue-600 hover:underline">
+          <a href="/skills" className="text-sm text-info-fg hover:underline">
             返回 Skill 列表
           </a>
         </div>
@@ -227,14 +227,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   // ─── Render ──────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-screen bg-zinc-50">
+    <div className="flex flex-col h-screen bg-muted">
       {/* Toast */}
       {toastMessage && (
         <div
           className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm animate-in slide-in-from-top-2 ${
             toastMessage.type === "success"
-              ? "bg-green-50 text-green-700 border border-green-200"
-              : "bg-red-50 text-red-700 border border-red-200"
+              ? "bg-success-bg text-success-fg border border-success-border"
+              : "bg-danger-bg text-danger-fg border border-danger-border"
           }`}
         >
           {toastMessage.text}
@@ -260,7 +260,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       {/* Main Content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel — Editor Tabs (55%) */}
-        <div className="w-[55%] border-r border-zinc-200 overflow-y-auto">
+        <div className="w-[55%] border-r border-border overflow-y-auto">
           <div className="p-4">
             <Tabs defaultValue="prompt" className="w-full">
               <TabsList className="w-full justify-start">
@@ -281,7 +281,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <div className="space-y-3">
                   {/* Clinical intent */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-zinc-500">
+                    <label className="text-xs font-medium text-muted-foreground">
                       临床意图
                     </label>
                     <Textarea
@@ -338,7 +338,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-zinc-500">
+                        <label className="text-xs font-medium text-muted-foreground">
                           Runtime Mode
                         </label>
                         <Select
@@ -362,7 +362,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                       {draft.runtime_mode === "deep_agent" && (
                         <div className="space-y-1.5">
-                          <label className="text-xs font-medium text-zinc-500">
+                          <label className="text-xs font-medium text-muted-foreground">
                             Agent Policy (JSON)
                           </label>
                         <Textarea
@@ -390,28 +390,28 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                       {/* Runtime status display for current version */}
                       {selectedVersion && (
-                        <div className="rounded-md border border-zinc-200 p-3 space-y-2">
-                          <div className="text-xs font-medium text-zinc-500">
+                        <div className="rounded-md border border-border p-3 space-y-2">
+                          <div className="text-xs font-medium text-muted-foreground">
                             当前版本运行时状态
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="text-sm">
-                              模式: <code className="bg-zinc-100 px-1 rounded">{selectedVersion.runtime_mode ?? "default"}</code>
+                              模式: <code className="bg-muted px-1 rounded">{selectedVersion.runtime_mode ?? "default"}</code>
                             </span>
                             {selectedVersion.runtime_mode === "deep_agent" && (
                               <span className={`text-xs px-2 py-0.5 rounded-full ${
                                 selectedVersion.runtime_status === "ready"
-                                  ? "bg-green-100 text-green-700"
+                                  ? "bg-success-bg text-success-fg"
                                   : selectedVersion.runtime_status === "failed"
-                                  ? "bg-red-100 text-red-700"
-                                  : "bg-yellow-100 text-yellow-700"
+                                  ? "bg-danger-bg text-danger-fg"
+                                  : "bg-warning-bg text-warning-fg"
                               }`}>
                                 {selectedVersion.runtime_status ?? "pending"}
                               </span>
                             )}
                           </div>
                           {selectedVersion.runtime_error_text && (
-                            <pre className="text-xs bg-red-50 text-red-700 p-2 rounded whitespace-pre-wrap">
+                            <pre className="text-xs bg-danger-bg text-danger-fg p-2 rounded whitespace-pre-wrap">
                               {selectedVersion.runtime_error_text}
                             </pre>
                           )}
@@ -510,7 +510,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         </div>
 
         {/* Right Panel — Preview + Test (45%) */}
-        <div className="w-[45%] overflow-y-auto bg-white">
+        <div className="w-[45%] overflow-y-auto bg-card">
           <div className="p-4 space-y-4">
             {/* Form Preview */}
             <Card>
