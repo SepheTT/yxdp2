@@ -37,11 +37,20 @@ def main():
         sys.exit(2)
     print(f"OK: effective backend = {backend}")
 
-    # Check LLM config — mock mode is NOT acceptable (mock returns plain text,
-    # not code blocks, so run_deep_agent would never execute code → false pass)
+    # Check LLM config — mock mode and disabled LLM are NOT acceptable.
+    # Mock/disabled returns plain text (not code blocks), so run_deep_agent
+    # would never execute code → false pass on all assertions.
     if os.getenv("LLM_MOCK_MODE", "").lower() in ("1", "true"):
         print("SKIP: LLM_MOCK_MODE=true produces plain text, not code blocks.")
         print("Gate 3 requires a real LLM. Disable mock mode and set LLM_API_KEY.")
+        sys.exit(2)
+    if os.getenv("LLM_ENABLED", "").lower() in ("0", "false"):
+        print("SKIP: LLM_ENABLED=false — LLM is explicitly disabled.")
+        print("Gate 3 requires a real LLM. Set LLM_ENABLED=true and LLM_API_KEY.")
+        sys.exit(2)
+    if hasattr(settings, "llm_enabled") and not settings.llm_enabled:
+        print("SKIP: settings.llm_enabled=false — LLM is disabled in config.")
+        print("Gate 3 requires a real LLM.")
         sys.exit(2)
     if not settings.llm_api_key:
         print("SKIP: LLM_API_KEY not set.")

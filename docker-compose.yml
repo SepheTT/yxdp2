@@ -203,6 +203,7 @@ services:
       NSJAIL_ROOTFS: /opt/skill-runtime
     volumes:
       - ./infra/nsjail:/etc/nsjail:ro
+      - ./scripts:/app/scripts:ro
     entrypoint: ["bash", "/etc/nsjail/poc-verify.sh"]
 
   scheduler:
