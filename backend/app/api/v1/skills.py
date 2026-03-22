@@ -396,19 +396,35 @@ async def import_skill_from_url(
     user_id = current_user.user_id
 
     # Detect GitHub directory URL → route to full GitHub import pipeline
-    # Pattern: https://github.com/{owner}/{repo}/tree/{branch}/{skill_path}
+    # Pattern 1: https://github.com/{owner}/{repo}/tree/{branch}/{skill_path}
     gh_dir = re.match(
         r"https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/tree/(?P<branch>[^/]+)/(?P<path>.+)",
         url.strip(),
     )
-    if gh_dir:
+    # Pattern 2: https://github.com/{owner}/{repo} (repo root = skill root)
+    gh_root = None
+    if not gh_dir:
+        gh_root = re.match(
+            r"https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$",
+            url.strip(),
+        )
+    gh_match = gh_dir or gh_root
+    if gh_match:
         from app.services.github_import_service import import_skill_from_github
         try:
+            if gh_dir:
+                source_id = f"{gh_dir.group('owner')}/{gh_dir.group('repo')}"
+                skill_path = gh_dir.group("path")
+                pin_ref = gh_dir.group("branch")
+            else:
+                source_id = f"{gh_root.group('owner')}/{gh_root.group('repo')}"
+                skill_path = "."  # repo root — SKILL.md at top level
+                pin_ref = None    # use default branch
             result = import_skill_from_github(
                 conn,
-                source_id=f"{gh_dir.group('owner')}/{gh_dir.group('repo')}",
-                skill_path=gh_dir.group("path"),
-                pin_ref=gh_dir.group("branch"),
+                source_id=source_id,
+                skill_path=skill_path,
+                pin_ref=pin_ref,
                 auto_publish=True,
                 user_id=user_id,
             )

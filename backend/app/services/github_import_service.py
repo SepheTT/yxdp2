@@ -316,8 +316,13 @@ def _resolve_listing_skill_path(listing: dict[str, Any], prefix: str) -> str:
 
 
 def _validate_skill_path(skill_path: str) -> str:
-    """Validate and normalize skill_path. Reject traversal / absolute / empty."""
+    """Validate and normalize skill_path. Reject traversal / absolute / empty.
+
+    Special case: "." means repo root (SKILL.md at top level).
+    """
     raw = skill_path.strip()
+    if raw == ".":
+        return "."  # repo root — handled by path builders below
     if raw.startswith("/"):
         raise ValueError("skill_path must be relative")
     path = raw.strip("/")
@@ -326,6 +331,20 @@ def _validate_skill_path(skill_path: str) -> str:
     if ".." in path:
         raise ValueError("skill_path must not contain '..'")
     return path
+
+
+def _build_skill_md_path(prefix: str, skill_path: str) -> str:
+    """Build the full GitHub path to SKILL.md, handling repo-root case."""
+    if skill_path == ".":
+        return f"{prefix}/SKILL.md" if prefix else "SKILL.md"
+    return f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
+
+
+def _build_qualified_path(prefix: str, skill_path: str) -> str:
+    """Build the qualified source_path for listing storage."""
+    if skill_path == ".":
+        return prefix if prefix else "."
+    return f"{prefix}/{skill_path}" if prefix else skill_path
 
 
 # ─── GitHub API helpers ─────────────────────────────────────────────
@@ -371,7 +390,9 @@ def _get_skill_dir_tree(
     Excludes files that belong to nested child skill directories
     (subdirectories containing their own SKILL.md).
     """
-    full_prefix = f"{prefix}/{skill_path}" if prefix else skill_path
+    full_prefix = _build_qualified_path(prefix, skill_path)
+    # For repo root ("." with no prefix), full_prefix is "." — treat as empty
+    is_root = full_prefix == "."
     url = f"{_GITHUB_API}/repos/{owner}/{repo}/git/trees/{ref}?recursive=1"
     data = _github_get(url)
     tree = data.get("tree", [])
@@ -380,9 +401,12 @@ def _get_skill_dir_tree(
     child_roots: list[str] = []
     for item in tree:
         path = item.get("path", "")
-        if not path.startswith(full_prefix + "/"):
+        if is_root:
+            rel_path = path
+        elif not path.startswith(full_prefix + "/"):
             continue
-        rel_path = path[len(full_prefix) + 1:]
+        else:
+            rel_path = path[len(full_prefix) + 1:]
         # A nested SKILL.md at depth > 0 marks a child skill boundary
         if rel_path.endswith("/SKILL.md") or (rel_path == "SKILL.md"):
             if "/" in rel_path:  # only nested, not the root SKILL.md itself
@@ -393,9 +417,12 @@ def _get_skill_dir_tree(
     entries = []
     for item in tree:
         path = item.get("path", "")
-        if not path.startswith(full_prefix + "/"):
+        if is_root:
+            rel_path = path
+        elif not path.startswith(full_prefix + "/"):
             continue
-        rel_path = path[len(full_prefix) + 1:]
+        else:
+            rel_path = path[len(full_prefix) + 1:]
         # Skip files inside child skill directories
         if any(rel_path.startswith(cr) for cr in child_roots):
             continue
@@ -659,7 +686,7 @@ def preview_skill(source_id: str, skill_path: str) -> dict[str, Any]:
     resolved_ref = _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
 
     prefix = cfg.path.strip("/")
-    full_path = f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
+    full_path = _build_skill_md_path(prefix, skill_path)
     content = _download_skill_md(cfg.owner, cfg.repo, resolved_ref, full_path)
     meta, body = _parse_frontmatter(content)
 
@@ -723,7 +750,7 @@ def import_skill_from_github(
     # A1: Check for existing listing (duplicate detection)
     source_repo = f"{cfg.owner}/{cfg.repo}"
     prefix = cfg.path.strip("/")
-    qualified_path = f"{prefix}/{skill_path}" if prefix else skill_path
+    qualified_path = _build_qualified_path(prefix, skill_path)
     existing = fetch_one(
         conn,
         """SELECT listing_id, source_path, extra_meta_json FROM skill_market_listings
@@ -798,7 +825,7 @@ def import_skill_from_github(
 
     # A3: Resolve ref + download SKILL.md + get tree
     resolved_ref = pin_ref or _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
-    full_path = f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
+    full_path = _build_skill_md_path(prefix, skill_path)
     content = _download_skill_md(cfg.owner, cfg.repo, resolved_ref, full_path)
     meta, body = _parse_frontmatter(content)
     _validate_frontmatter(meta)
@@ -1126,7 +1153,7 @@ def refresh_from_source(
     resolved_ref = pin_ref or _resolve_branch_sha(owner, repo, branch)
 
     # Download SKILL.md
-    full_path = f"{prefix}/{skill_path}/SKILL.md" if prefix else f"{skill_path}/SKILL.md"
+    full_path = _build_skill_md_path(prefix, skill_path)
     content = _download_skill_md(owner, repo, resolved_ref, full_path)
     meta, body = _parse_frontmatter(content)
     _validate_frontmatter(meta)
