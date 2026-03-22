@@ -11,44 +11,72 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
 
     Merging rules:
-    - Consecutive same-role messages merge into one UiChatMessageResponse with multiple parts.
-    - tool_call + following tool_result merge into a single tool-invocation part with state="result".
-    - content field = concatenation of all text parts (v4 Message required field).
+    - tool_call + tool_result are matched by tool_call_id (not by adjacency)
+    - Matched pairs become a single tool-invocation part with state="result"
+    - Unmatched tool_calls become pending tool-invocation with state="call"
+    - Unmatched tool_results are rendered as text (graceful degradation)
+    - Consecutive same-role text messages merge into one UiChatMessageResponse
     """
-    ui_messages: list[dict[str, Any]] = []
-    pending_tool_call: Optional[dict] = None
-
+    # Build lookup: tool_call_id → tool_result row (for non-adjacent matching)
+    result_by_tcid: dict[str, dict] = {}
+    matched_result_ids: set[str] = set()
     for row in core_messages:
+        if row.get("message_type") == "tool_result" and row.get("tool_call_id"):
+            result_by_tcid[row["tool_call_id"]] = row
+
+    # Also build adjacency index for legacy data (no tool_call_id)
+    # Map index of tool_call → index of next tool_result (if adjacent)
+    adjacent_result: dict[int, int] = {}
+    for i, row in enumerate(core_messages):
+        if row.get("message_type") == "tool_call" and not row.get("tool_call_id"):
+            if i + 1 < len(core_messages) and core_messages[i + 1].get("message_type") == "tool_result":
+                adjacent_result[i] = i + 1
+
+    ui_messages: list[dict[str, Any]] = []
+
+    for idx, row in enumerate(core_messages):
         role = row["role"]
         msg_type = row.get("message_type", "text")
 
         if msg_type == "tool_call":
-            # Buffer tool_call, will merge with following tool_result
-            pending_tool_call = row
-            continue
-
-        if msg_type == "tool_result" and pending_tool_call:
-            # Merge with pending tool_call into a tool-invocation part
-            tool_call_id = pending_tool_call.get("tool_call_id") or pending_tool_call.get("message_id", str(uuid.uuid4()))
-            tool_name = pending_tool_call.get("tool_name", "unknown")
+            tool_call_id = row.get("tool_call_id") or row.get("message_id", str(uuid.uuid4()))
+            tool_name = row.get("tool_name", "unknown")
             try:
-                args = json.loads(pending_tool_call.get("tool_args_json") or "{}")
+                args = json.loads(row.get("tool_args_json") or "{}")
             except (json.JSONDecodeError, TypeError):
                 args = {}
-            result_text = row.get("content", "")
 
-            part = {
-                "type": "tool-invocation",
-                "toolInvocation": {
-                    "toolCallId": tool_call_id,
-                    "toolName": tool_name,
-                    "args": args,
-                    "state": "result",
-                    "result": result_text,
-                },
-            }
+            # Match tool_result: by tool_call_id (new data) or adjacency (legacy data)
+            result_row = None
+            if row.get("tool_call_id"):
+                result_row = result_by_tcid.get(row["tool_call_id"])
+            elif idx in adjacent_result:
+                result_row = core_messages[adjacent_result[idx]]
 
-            # Append to last assistant message or create new one
+            if result_row:
+                matched_result_ids.add(result_row.get("message_id", ""))
+                part = {
+                    "type": "tool-invocation",
+                    "toolInvocation": {
+                        "toolCallId": tool_call_id,
+                        "toolName": tool_name,
+                        "args": args,
+                        "state": "result",
+                        "result": result_row.get("content", ""),
+                    },
+                }
+            else:
+                # No result yet — pending
+                part = {
+                    "type": "tool-invocation",
+                    "toolInvocation": {
+                        "toolCallId": tool_call_id,
+                        "toolName": tool_name,
+                        "args": args,
+                        "state": "call",
+                    },
+                }
+
             if ui_messages and ui_messages[-1]["role"] == "assistant":
                 ui_messages[-1]["parts"].append(part)
             else:
@@ -57,15 +85,16 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                     "role": "assistant",
                     "content": "",
                     "parts": [part],
-                    "createdAt": pending_tool_call.get("created_at"),
+                    "createdAt": row.get("created_at"),
                 })
-            pending_tool_call = None
             continue
 
-        # Flush any orphan tool_call as pending tool-invocation
-        if pending_tool_call:
-            _flush_as_pending_tool(ui_messages, pending_tool_call)
-            pending_tool_call = None
+        if msg_type == "tool_result":
+            # Skip if already matched with a tool_call above
+            if row.get("message_id", "") in matched_result_ids:
+                continue
+            # Unmatched tool_result — render as text (graceful degradation)
+            msg_type = "text"
 
         # Regular text message — handle artifact placeholder
         content = row.get("content", "")
@@ -99,42 +128,7 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                 msg["hasArtifact"] = True
             ui_messages.append(msg)
 
-    # Flush trailing tool_call as pending tool-invocation (skill may still be executing)
-    if pending_tool_call:
-        _flush_as_pending_tool(ui_messages, pending_tool_call)
-
     return ui_messages
-
-
-def _flush_as_pending_tool(ui_messages: list[dict], row: dict) -> None:
-    """Flush a buffered tool_call without a matching tool_result as a pending tool-invocation."""
-    tool_call_id = row.get("tool_call_id") or row.get("message_id", str(uuid.uuid4()))
-    tool_name = row.get("tool_name", "unknown")
-    try:
-        args = json.loads(row.get("tool_args_json") or "{}")
-    except (json.JSONDecodeError, TypeError):
-        args = {}
-
-    part = {
-        "type": "tool-invocation",
-        "toolInvocation": {
-            "toolCallId": tool_call_id,
-            "toolName": tool_name,
-            "args": args,
-            "state": "call",  # pending — no result yet
-        },
-    }
-
-    if ui_messages and ui_messages[-1]["role"] == "assistant":
-        ui_messages[-1]["parts"].append(part)
-    else:
-        ui_messages.append({
-            "id": tool_call_id,
-            "role": "assistant",
-            "content": "",
-            "parts": [part],
-            "createdAt": row.get("created_at"),
-        })
 
 
 def _truncate_tool_content_for_replay(content: str, max_chars: int = 4000) -> str:
