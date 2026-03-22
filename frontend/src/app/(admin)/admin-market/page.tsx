@@ -158,12 +158,18 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  function showRefreshMessage(result: { source_ref?: string; post_commit_error?: string }): void {
+  function showRefreshMessage(result: { source_ref?: string; post_commit_error?: string; missing_dependencies?: string[] }): void {
     if (result.post_commit_error) {
       toast.warning(`已拉取候选版本，但尚未就绪：${result.post_commit_error}`);
-      return;
+    } else {
+      toast.success(`已拉取候选版本 ${result.source_ref?.slice(0, 7)}，发布后生效`);
     }
-    toast.success(`已拉取候选版本 ${result.source_ref?.slice(0, 7)}，发布后生效`);
+    if (result.missing_dependencies?.length) {
+      toast.warning(
+        `沙箱缺失依赖：${result.missing_dependencies.join(", ")}。请前往「沙箱环境」页面添加后重建镜像。`,
+        { duration: 8000 },
+      );
+    }
   }
 
   async function handleRefresh(listingId: string): Promise<void> {

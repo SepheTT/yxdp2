@@ -123,6 +123,13 @@ export default function SkillPreviewModal({
     } else {
       toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）`);
     }
+
+    if (result.missing_dependencies?.length) {
+      toast.warning(
+        `沙箱缺失依赖：${result.missing_dependencies.join(", ")}。请前往「沙箱环境」页面添加后重建镜像。`,
+        { duration: 8000 },
+      );
+    }
   }
 
   const fm = preview?.frontmatter ?? {};

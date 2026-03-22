@@ -26,17 +26,17 @@ _DIST_TO_IMPORT: dict[str, str] = {
     "opencv_python_headless": "cv2",
     "pymupdf": "fitz",
     "attrs": "attr",
-    "google_cloud_storage": "google.cloud.storage",
+    # google-cloud-* packages all import as top-level "google"
+    "google_cloud_storage": "google",
+    "google_cloud_bigquery": "google",
+    "google_cloud_pubsub": "google",
     "msgpack_python": "msgpack",
     "pycryptodome": "Crypto",
-    "git_python": "git",
+    "gitpython": "git",
     "python_magic": "magic",
     "python_jose": "jose",
     "python_multipart": "multipart",
-    "ujson": "ujson",
-    "markupsafe": "markupsafe",
     "pysocks": "socks",
-    "charset_normalizer": "charset_normalizer",
 }
 
 # ── Regex for validating package specs ──────────────────────────────

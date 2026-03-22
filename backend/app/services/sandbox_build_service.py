@@ -19,7 +19,6 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
-from app.services.sandbox_arq_utils import get_arq_redis_settings
 from app.services.sandbox_package_metadata import (
     DEFAULT_NPM_PACKAGES,
     DEFAULT_PYTHON_PACKAGES,
@@ -119,6 +118,7 @@ def _enqueue_build(build_id: str) -> None:
     from arq.connections import create_pool
 
     async def _do_enqueue():
+        from app.services.sandbox_arq_utils import get_arq_redis_settings
         redis = await create_pool(get_arq_redis_settings())
         try:
             await redis.enqueue_job(
@@ -178,11 +178,13 @@ def build_sync(build_id: str) -> dict:
         dockerfile_src = Path(__file__).resolve().parents[2] / "Dockerfile.sandbox"
         shutil.copy2(str(dockerfile_src), os.path.join(tmp_dir, "Dockerfile.sandbox"))
 
-        # Generate requirements files
+        # Generate requirements files (empty list → truly empty file)
         with open(os.path.join(tmp_dir, "sandbox-requirements.txt"), "w") as f:
-            f.write("\n".join(python_packages) + "\n")
+            if python_packages:
+                f.write("\n".join(python_packages) + "\n")
         with open(os.path.join(tmp_dir, "sandbox-npm-packages.txt"), "w") as f:
-            f.write("\n".join(npm_packages) + "\n")
+            if npm_packages:
+                f.write("\n".join(npm_packages) + "\n")
 
         # Docker build
         cmd = [
@@ -492,6 +494,7 @@ async def _is_arq_job_alive_async(job_id: str) -> bool:
     """
     from arq.connections import create_pool
     from arq.jobs import Job, JobStatus
+    from app.services.sandbox_arq_utils import get_arq_redis_settings
 
     redis = await create_pool(get_arq_redis_settings())
     try:
