@@ -288,13 +288,21 @@ def scan_bundle(
     # ── Missing dependencies (frontmatter required-packages) ──────
     if required_packages:
         _norm = lambda n: re.sub(r"[-_.]+", "_", n).lower()
+        # Strip version specs before comparing: "Pillow>=10" → "pillow"
+        _strip_py_ver = lambda s: re.split(r"[><=!~\s]", s, maxsplit=1)[0]
+        # Strip npm version: "docx@9.x" → "docx", "@scope/pkg@1.2" → "@scope/pkg"
+        def _strip_npm_ver(s: str) -> str:
+            if s.startswith("@"):
+                parts = s.split("@")  # ['', 'scope/pkg', '1.2'] or ['', 'scope/pkg']
+                return f"@{parts[1]}"
+            return s.split("@")[0]
         for pkg in required_packages.get("python", []):
             report.required_dependencies.append(f"python:{pkg}")
-            if _norm(pkg) not in active_python_packages:
+            if _norm(_strip_py_ver(pkg)) not in active_python_packages:
                 report.missing_dependencies.append(f"python:{pkg}")
         for pkg in required_packages.get("npm", []):
             report.required_dependencies.append(f"npm:{pkg}")
-            if pkg.lower() not in active_npm_packages:
+            if _strip_npm_ver(pkg).lower() not in active_npm_packages:
                 report.missing_dependencies.append(f"npm:{pkg}")
         if report.missing_dependencies:
             if report.status == "compatible":

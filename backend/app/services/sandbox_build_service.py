@@ -54,8 +54,8 @@ def trigger_rebuild(conn, *, updated_by: str) -> dict:
     Raises:
         ValueError: if build already in progress or backend unsupported.
     """
-    settings = get_settings()
-    if settings.sandbox_backend != "docker":
+    from app.services.sandbox_backend_adapter import resolve_effective_backend
+    if resolve_effective_backend() != "docker":
         raise ValueError("sandbox_backend_unsupported")
 
     # Advisory lock (session-level, released on commit/rollback)
@@ -83,7 +83,7 @@ def trigger_rebuild(conn, *, updated_by: str) -> dict:
          image_tag, requested_by, created_at)
         VALUES (%s, %s, 'build', 'queued', %s, %s, %s, %s, %s, %s)
     """, (
-        build_id, build_id, "build", "queued",
+        build_id, build_id,
         json.dumps(desired["python"]), json.dumps(desired["npm"]),
         desired["manifest_hash"],
         f"skill-runtime:build-{build_id}",
@@ -93,7 +93,17 @@ def trigger_rebuild(conn, *, updated_by: str) -> dict:
     # Commit so worker can see the job, then enqueue
     conn.commit()
 
-    _enqueue_build(build_id)
+    try:
+        _enqueue_build(build_id)
+    except Exception:
+        # P1-3 fix: if enqueue fails, mark queued job as failed so it doesn't block forever
+        logger.exception("Failed to enqueue sandbox build %s, marking as failed", build_id)
+        execute(conn, """
+            UPDATE sandbox_build_jobs SET status = 'failed', error_text = 'enqueue_failed',
+                   finished_at = %s WHERE build_id = %s AND status = 'queued'
+        """, (utc_now_iso(), build_id))
+        conn.commit()
+        raise
 
     return {
         "build_id": build_id,
@@ -170,7 +180,8 @@ def build_sync(build_id: str) -> dict:
     try:
         # Create temp build context
         tmp_dir = tempfile.mkdtemp(prefix=f"sandbox-build-{build_id}-")
-        dockerfile_src = Path(__file__).resolve().parents[1] / "Dockerfile.sandbox"
+        # __file__ = backend/app/services/sandbox_build_service.py → parents[2] = backend/
+        dockerfile_src = Path(__file__).resolve().parents[2] / "Dockerfile.sandbox"
         shutil.copy2(str(dockerfile_src), os.path.join(tmp_dir, "Dockerfile.sandbox"))
 
         # Generate requirements files
@@ -303,8 +314,8 @@ def rollback_to_build(conn, *, target_build_id: str, updated_by: str) -> dict:
 
     Synchronous operation. Uses advisory lock.
     """
-    settings = get_settings()
-    if settings.sandbox_backend != "docker":
+    from app.services.sandbox_backend_adapter import resolve_effective_backend
+    if resolve_effective_backend() != "docker":
         raise ValueError("sandbox_backend_unsupported")
 
     execute(conn, "SELECT pg_advisory_xact_lock(%s)", (_SANDBOX_BUILD_LOCK_ID,))
@@ -419,15 +430,17 @@ def get_build_log(build_id: str) -> str | None:
 
 
 def recover_orphaned_builds() -> int:
-    """Mark abandoned building jobs as failed.
+    """Mark abandoned building/queued jobs as failed.
 
     Called once on sandbox-build-worker startup.
+    Covers both 'building' (worker crashed) and 'queued' (enqueue succeeded
+    but worker never picked it up, or previous worker restarted).
     """
     count = 0
     with get_conn() as conn:
         orphans = fetch_all(conn, """
-            SELECT build_id, job_id FROM sandbox_build_jobs
-            WHERE status = 'building' AND action_type = 'build'
+            SELECT build_id, job_id, status FROM sandbox_build_jobs
+            WHERE status IN ('building', 'queued') AND action_type = 'build'
         """)
         if not orphans:
             return 0
@@ -436,13 +449,14 @@ def recover_orphaned_builds() -> int:
             # Check if ARQ job is still alive
             if _is_arq_job_alive(orphan["job_id"]):
                 continue
+            reason = "worker lost" if orphan["status"] == "building" else "enqueue lost"
             execute(conn, """
                 UPDATE sandbox_build_jobs
-                SET status = 'failed', error_text = 'worker lost', finished_at = %s
-                WHERE build_id = %s AND status = 'building'
-            """, (utc_now_iso(), orphan["build_id"]))
+                SET status = 'failed', error_text = %s, finished_at = %s
+                WHERE build_id = %s AND status IN ('building', 'queued')
+            """, (reason, utc_now_iso(), orphan["build_id"]))
             count += 1
-            logger.warning("Recovered orphaned build job: %s", orphan["build_id"])
+            logger.warning("Recovered orphaned build job: %s (%s)", orphan["build_id"], reason)
 
         if count:
             conn.commit()
@@ -480,33 +494,54 @@ def _is_arq_job_alive(job_id: str) -> bool:
 
 
 # ─── Cached runtime accessors ────────────────────────────────────
+#
+# Cross-process safe: cache stores (data, activated_at). On each access
+# after TTL, re-reads active_manifest and compares activated_at. If it
+# changed (e.g. build worker updated it), cache is refreshed immediately.
 
 _runtime_cache: dict[str, Any] = {}
+_runtime_cache_activated_at: str = ""
 _runtime_cache_ts: float = 0.0
-_CACHE_TTL = 300  # 5 minutes
+_CACHE_TTL = 30  # seconds — short TTL since cross-process staleness is the concern
 
 
 def _invalidate_runtime_cache() -> None:
-    global _runtime_cache_ts
+    """Invalidate in-process cache (called after build/rollback in same process)."""
+    global _runtime_cache_ts, _runtime_cache_activated_at
     _runtime_cache_ts = 0.0
+    _runtime_cache_activated_at = ""
     _runtime_cache.clear()
 
 
 def get_active_packages_for_prompt() -> dict:
-    """Get packages for LLM instructions. Cached with 5-min TTL.
+    """Get packages for LLM instructions. Cached with cross-process awareness.
 
     Returns {python: [...], npm: [...]}.
     Falls back to static defaults during bootstrap.
     """
-    global _runtime_cache, _runtime_cache_ts
+    global _runtime_cache, _runtime_cache_ts, _runtime_cache_activated_at
     now = time.monotonic()
     if _runtime_cache and (now - _runtime_cache_ts) < _CACHE_TTL:
         return _runtime_cache
 
     try:
         with get_conn() as conn:
-            from app.services.system_settings_service import get_sandbox_packages_for_runtime
+            from app.services.system_settings_service import (
+                get_sandbox_active_manifest,
+                get_sandbox_packages_for_runtime,
+            )
+            active = get_sandbox_active_manifest(conn)
+            new_activated_at = (active or {}).get("activated_at", "")
+
+            # If activated_at hasn't changed and we have cached data, keep it
+            if (_runtime_cache
+                    and new_activated_at
+                    and new_activated_at == _runtime_cache_activated_at):
+                _runtime_cache_ts = now
+                return _runtime_cache
+
             result = get_sandbox_packages_for_runtime(conn)
+            _runtime_cache_activated_at = new_activated_at
     except Exception:
         result = {"python": DEFAULT_PYTHON_PACKAGES, "npm": DEFAULT_NPM_PACKAGES}
 
@@ -522,8 +557,12 @@ def get_active_import_names() -> frozenset[str]:
 
 
 def get_active_packages_normalized() -> tuple[frozenset[str], frozenset[str]]:
-    """Get normalized package names for missing-dependency checks. Cached."""
+    """Get normalized package names for missing-dependency checks. Cached.
+
+    Both Python and npm names have version specs stripped before normalizing.
+    """
+    from app.services.sandbox_package_metadata import normalize_npm_name
     pkgs = get_active_packages_for_prompt()
     py = frozenset(normalize_python_name(extract_python_name(p)) for p in pkgs.get("python", []))
-    npm = frozenset(p.lower() for p in pkgs.get("npm", []))
+    npm = frozenset(normalize_npm_name(p) for p in pkgs.get("npm", []))
     return py, npm

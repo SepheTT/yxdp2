@@ -421,9 +421,10 @@ export default function SandboxSettingsPage() {
                 </Button>
                 <Button
                   onClick={handleRebuild}
-                  disabled={isBuildActive || building}
+                  disabled={isBuildActive || building || localDirty}
                   variant="outline"
                   size="sm"
+                  title={localDirty ? "请先保存修改" : undefined}
                 >
                   {building ? (
                     <Loader2 className="mr-1 h-3 w-3 animate-spin" />

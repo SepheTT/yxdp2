@@ -5,7 +5,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from app.api.deps import get_db, require_role
@@ -118,7 +118,7 @@ def update_sandbox_packages(
     """Update desired sandbox package list. Admin only."""
     enabled, _, _ = _sandbox_management_enabled()
     if not enabled:
-        raise HTTPException(status_code=409, detail=fail(
+        return JSONResponse(status_code=409, content=fail(
             "Sandbox package management not available", "sandbox_backend_unsupported",
         ))
 
@@ -134,7 +134,7 @@ def update_sandbox_packages(
         if err:
             errors.append(err)
     if errors:
-        raise HTTPException(status_code=422, detail=fail(
+        return JSONResponse(status_code=422, content=fail(
             "; ".join(errors), "invalid_package_name",
         ))
 
@@ -160,7 +160,7 @@ def trigger_sandbox_rebuild(
     """Trigger a sandbox image rebuild. Admin only."""
     enabled, _, _ = _sandbox_management_enabled()
     if not enabled:
-        raise HTTPException(status_code=409, detail=fail(
+        return JSONResponse(status_code=409, content=fail(
             "Sandbox package management not available", "sandbox_backend_unsupported",
         ))
 
@@ -171,11 +171,11 @@ def trigger_sandbox_rebuild(
         code = str(exc)
         if code.startswith("build_in_progress:"):
             build_id = code.split(":", 1)[1]
-            raise HTTPException(status_code=409, detail=fail(
+            return JSONResponse(status_code=409, content=fail(
                 f"Build already in progress: {build_id}", "build_in_progress",
                 data={"build_id": build_id},
-            )) from exc
-        raise HTTPException(status_code=400, detail=fail(str(exc), code)) from exc
+            ))
+        return JSONResponse(status_code=400, content=fail(str(exc), code))
 
     return ok(result)
 
@@ -189,7 +189,7 @@ def trigger_sandbox_rollback(
     """Rollback to a previous successful build. Admin only."""
     enabled, _, _ = _sandbox_management_enabled()
     if not enabled:
-        raise HTTPException(status_code=409, detail=fail(
+        return JSONResponse(status_code=409, content=fail(
             "Sandbox package management not available", "sandbox_backend_unsupported",
         ))
 
@@ -203,11 +203,11 @@ def trigger_sandbox_rollback(
     except ValueError as exc:
         code = str(exc)
         if code.startswith("build_in_progress:"):
-            raise HTTPException(status_code=409, detail=fail(
+            return JSONResponse(status_code=409, content=fail(
                 "Build in progress", "build_in_progress",
-            )) from exc
+            ))
         status = 409 if code in ("build_image_missing",) else 404
-        raise HTTPException(status_code=status, detail=fail(str(exc), code)) from exc
+        return JSONResponse(status_code=status, content=fail(str(exc), code))
 
     return ok(result)
 
@@ -221,7 +221,7 @@ def get_sandbox_build_log(
     from app.services.sandbox_build_service import get_build_log
     log_content = get_build_log(build_id)
     if log_content is None:
-        raise HTTPException(status_code=404, detail=fail(
+        return JSONResponse(status_code=404, content=fail(
             "Build log not found", "build_not_found",
         ))
     return PlainTextResponse(log_content)
