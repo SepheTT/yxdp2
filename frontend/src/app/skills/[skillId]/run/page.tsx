@@ -1,20 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { toast } from "sonner";
-import { type SkillRunConfig, getSkillRunConfig } from "@/lib/api";
+import {
+  type ChatSession,
+  type ApiChatMessage,
+  type SkillRunConfig,
+  getSkillRunConfig,
+  getChatSession,
+  resolvePinnedSession,
+  newPinnedSession,
+} from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
 import FormPreview from "@/components/skill-editor/FormPreview";
-import SkillRunPanel from "@/components/skill-run/SkillRunPanel";
+import PinnedSkillInputPanel from "@/components/skill-run/PinnedSkillInputPanel";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import ArtifactCard from "@/components/chat/ArtifactCard";
+import { parseMessageSegments } from "@/components/chat/parseArtifacts";
+import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
+import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, FileText } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { AlertTriangle, FileText, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -24,6 +43,12 @@ function parseInputFields(config: SkillRunConfig): FieldSchema[] {
   if (Array.isArray(schema)) return schema as FieldSchema[];
   if (Array.isArray(schema.fields)) return schema.fields as FieldSchema[];
   return [];
+}
+
+function userHeaders(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const token = localStorage.getItem("auth_token") || sessionStorage.getItem("auth_token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 const BLOCK_REASON_LABELS: Record<string, string> = {
@@ -40,54 +65,179 @@ export default function SkillRunPage(): JSX.Element {
   const params = useParams<{ skillId: string }>();
   const skillId = params.skillId;
 
+  // Config state
   const [config, setConfig] = useState<SkillRunConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
+
+  // Pinned session state
+  const [session, setSession] = useState<ChatSession | null>(null);
+  const [messages, setMessages] = useState<ApiChatMessage[]>([]);
+  const [running, setRunning] = useState(false);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+
+  // Artifact panel
+  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+
+  // Message scroll ref
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const fields = useMemo(() => (config ? parseInputFields(config) : []), [config]);
+
+  // ── Load config + resolve session ──────────────────────────────
 
   useEffect(() => {
     if (!skillId) return;
     setLoading(true);
     setNotFound(false);
     setAccessDenied(false);
-    setConfig(null);
-    getSkillRunConfig(skillId)
-      .then((c) => {
-        setConfig(c);
-        // Initialize form with default values
-        const fields = parseInputFields(c);
+
+    (async () => {
+      try {
+        const cfg = await getSkillRunConfig(skillId);
+        setConfig(cfg);
+
+        // Init form defaults
+        const flds = parseInputFields(cfg);
         const defaults: Record<string, string> = {};
-        for (const f of fields) {
-          defaults[f.key] = (f.defaultValue as string) || "";
-        }
+        for (const f of flds) defaults[f.key] = (f.defaultValue as string) || "";
         setFormValues(defaults);
-      })
-      .catch((err) => {
-        if (err?.status === 404) {
-          setNotFound(true);
-        } else if (err?.status === 403) {
-          setAccessDenied(true);
-        } else {
-          toast.error(err?.message || "加载运行配置失败");
+
+        // Don't resolve pinned session if blocked
+        if (!cfg.can_run && cfg.execution_profile !== "general_flexible") {
+          setLoading(false);
+          return;
         }
-      })
-      .finally(() => setLoading(false));
+
+        // Resolve pinned session
+        const sess = await resolvePinnedSession(skillId);
+        setSession(sess);
+
+        // Load existing messages
+        const full = await getChatSession(sess.session_id);
+        setMessages(full.messages || []);
+
+        // Restore form from pinned_inputs_json
+        if (sess.pinned_inputs_json) {
+          try {
+            const saved = JSON.parse(sess.pinned_inputs_json);
+            if (saved && typeof saved === "object") setFormValues(saved);
+          } catch { /* ignore */ }
+        }
+      } catch (err: any) {
+        if (err?.status === 404) setNotFound(true);
+        else if (err?.status === 403) setAccessDenied(true);
+        else toast.error(err?.message || "加载失败");
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [skillId]);
 
-  const fields = useMemo(() => (config ? parseInputFields(config) : []), [config]);
+  // Auto-scroll on new messages
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
-  // Check if required fields are filled
-  const hasRequiredMissing = useMemo(() => {
-    return fields.some((f) => f.required && !formValues[f.key]?.trim());
-  }, [fields, formValues]);
+  // ── Send message ──────────────────────────────────────────────
+
+  const handleSend = useCallback(async (message: string) => {
+    if (!session || running) return;
+    setRunning(true);
+
+    // Optimistic: add user message to UI
+    const userMsg: ApiChatMessage = {
+      id: `temp-${Date.now()}`,
+      role: "user",
+      content: message,
+      parts: [{ type: "text", text: message }],
+    };
+    setMessages(prev => [...prev, userMsg]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const body: any = {
+        content: message,
+        pinned_inputs: fields.length > 0 ? formValues : undefined,
+      };
+
+      const resp = await fetch(`${API_BASE}/chat/sessions/${session.session_id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...userHeaders() },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      if (!resp.ok) {
+        const errBody = await resp.json().catch(() => ({}));
+        throw new Error(errBody?.detail || `请求失败 (${resp.status})`);
+      }
+
+      // Consume SSE stream (we don't need to parse every delta — just wait for completion)
+      const reader = resp.body?.getReader();
+      if (reader) {
+        const decoder = new TextDecoder();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          // Just consume — we'll reload messages after
+          decoder.decode(value, { stream: true });
+        }
+      }
+
+      // Reload full messages from server
+      const full = await getChatSession(session.session_id);
+      setMessages(full.messages || []);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        toast.error(err?.message || "发送失败");
+        // Reload to get consistent state
+        try {
+          const full = await getChatSession(session.session_id);
+          setMessages(full.messages || []);
+        } catch { /* ignore */ }
+      }
+    } finally {
+      setRunning(false);
+      abortRef.current = null;
+    }
+  }, [session, running, fields, formValues]);
+
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort();
+    setRunning(false);
+  }, []);
+
+  const handleNewChat = useCallback(async () => {
+    if (!session) return;
+    try {
+      const newSess = await newPinnedSession(session.session_id);
+      setSession(newSess);
+      setMessages([]);
+      // Reset form to defaults
+      if (config) {
+        const flds = parseInputFields(config);
+        const defaults: Record<string, string> = {};
+        for (const f of flds) defaults[f.key] = (f.defaultValue as string) || "";
+        setFormValues(defaults);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "新建对话失败");
+    }
+  }, [session, config]);
+
+  // ── Render states ─────────────────────────────────────────────
 
   if (loading) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "我的技能", href: "/my-skills" }, { label: "运行" }]} />
+        <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: "运行" }]} />
         <Main>
-          <div className="grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
             <Skeleton className="h-64" />
             <Skeleton className="h-96" />
           </div>
@@ -96,52 +246,30 @@ export default function SkillRunPage(): JSX.Element {
     );
   }
 
-  if (accessDenied) {
+  if (accessDenied || notFound || !config) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "我的技能", href: "/my-skills" }, { label: "运行" }]} />
+        <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: "运行" }]} />
         <Main>
           <div className="text-center py-20 text-muted-foreground">
-            需要 member 权限才能运行技能
+            {accessDenied ? "需要 member 权限才能运行技能" : "技能不存在或无权限访问"}
           </div>
         </Main>
       </>
     );
   }
 
-  if (notFound || !config) {
+  if (config.execution_profile === "medical_strict") {
     return (
       <>
-        <Header breadcrumbs={[{ label: "我的技能", href: "/my-skills" }, { label: "运行" }]} />
-        <Main>
-          <div className="text-center py-20 text-muted-foreground">
-            技能不存在或无权限访问
-          </div>
-        </Main>
-      </>
-    );
-  }
-
-  // ── Medical strict → 说明态 ──
-  if (config.execution_profile === "medical_strict" || config.block_reason === "medical_strict") {
-    return (
-      <>
-        <Header breadcrumbs={[{ label: "我的技能", href: "/my-skills" }, { label: config.skill_name || "技能", href: "#" }, { label: "运行" }]} />
+        <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: config.skill_name || "技能" }, { label: "运行" }]} />
         <Main>
           <Card className="max-w-lg mx-auto">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileText className="h-5 w-5" />
-                {config.skill_name}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
+            <CardHeader><CardTitle>{config.skill_name}</CardTitle></CardHeader>
+            <CardContent>
               <p className="text-sm text-muted-foreground">
-                该技能属于循证医学点评，需要上传病历文档并进入点评流程执行，不在本页直接运行。
+                该技能属于循证医学点评，需要上传病历文档并进入点评流程执行。
               </p>
-              <Link href="/reviews/new">
-                <Button>进入点评流程</Button>
-              </Link>
             </CardContent>
           </Card>
         </Main>
@@ -149,18 +277,15 @@ export default function SkillRunPage(): JSX.Element {
     );
   }
 
-  // ── 不可运行态 ──
   if (!config.can_run) {
     const reason = config.block_reason || "unknown";
     const message = config.block_message || BLOCK_REASON_LABELS[reason] || "无法运行";
     return (
       <>
-        <Header breadcrumbs={[{ label: "我的技能", href: "/my-skills" }, { label: config.skill_name || "技能", href: "#" }, { label: "运行" }]} />
+        <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: config.skill_name || "技能" }, { label: "运行" }]} />
         <Main>
           <Card className="max-w-lg mx-auto">
-            <CardHeader>
-              <CardTitle>{config.skill_name}</CardTitle>
-            </CardHeader>
+            <CardHeader><CardTitle>{config.skill_name}</CardTitle></CardHeader>
             <CardContent>
               <div className="flex items-start gap-3 p-4 rounded-md border border-warning-border bg-warning-bg text-warning-fg">
                 <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" />
@@ -173,65 +298,229 @@ export default function SkillRunPage(): JSX.Element {
     );
   }
 
-  // ── 可运行态 ──
+  // ── Main render: left (info + input) | right (messages) ───────
+
   return (
     <>
       <Header
         breadcrumbs={[
-          { label: "我的技能", href: "/my-skills" },
+          { label: "技能", href: "/skills" },
           { label: config.skill_name || "技能" },
           { label: "运行" },
         ]}
       />
       <Main>
-        <div className="grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-6">
-          {/* Left column: skill info + form */}
-          <div className="space-y-4">
-            {/* Skill info card */}
+        <div className={`grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 h-full ${artifactOpen && isLargeScreen ? "xl:grid-cols-[360px_1fr_45%]" : ""}`}>
+          {/* ── Left column: skill info + form + input ── */}
+          <div className="space-y-4 flex flex-col">
+            {/* Skill info */}
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">{config.skill_name}</CardTitle>
+                <CardTitle className="text-base flex items-center gap-2">
+                  {config.skill_name}
+                  {config.runtime_mode === "deep_agent" && (
+                    <Badge variant="secondary" className="text-[10px]">Deep Agent</Badge>
+                  )}
+                </CardTitle>
                 <p className="text-xs text-muted-foreground">{config.skill_code}</p>
               </CardHeader>
-              <CardContent className="text-sm text-muted-foreground space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">版本:</span>
-                  <span>{config.selected_version_label || "-"}</span>
-                  {config.runtime_mode === "deep_agent" && (
-                    <Badge variant="info">Deep Agent</Badge>
-                  )}
-                </div>
-                {config.clinical_intent && (
-                  <p className="text-xs pt-1">{config.clinical_intent}</p>
-                )}
-              </CardContent>
+              {config.clinical_intent && (
+                <CardContent className="pt-0">
+                  <p className="text-xs text-muted-foreground">{config.clinical_intent}</p>
+                </CardContent>
+              )}
             </Card>
 
-            {/* Dynamic form */}
+            {/* Structured form (if skill has input_schema) */}
             {fields.length > 0 && (
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium">输入参数</CardTitle>
+                  <CardTitle className="text-sm font-medium">运行上下文</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <FormPreview
-                    fields={fields}
-                    values={formValues}
-                    onChange={setFormValues}
-                  />
+                  <FormPreview fields={fields} values={formValues} onChange={setFormValues} />
                 </CardContent>
               </Card>
             )}
+
+            {/* Input panel */}
+            <div className="mt-auto">
+              <PinnedSkillInputPanel
+                onSend={handleSend}
+                onStop={handleStop}
+                onNewChat={handleNewChat}
+                running={running}
+                disabled={!session}
+              />
+            </div>
           </div>
 
-          {/* Right column: run panel */}
-          <SkillRunPanel
-            skillId={skillId}
-            inputs={formValues}
-            disabled={hasRequiredMissing}
-          />
+          {/* ── Right column: message flow ── */}
+          <div className="flex flex-col border border-border rounded-lg bg-card overflow-hidden">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {messages.length === 0 ? (
+                <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+                  输入消息开始与技能对话
+                </div>
+              ) : (
+                messages.map((msg, idx) => (
+                  <MessageItem
+                    key={msg.id}
+                    message={msg}
+                    isLast={idx === messages.length - 1}
+                    onOpenArtifact={openArtifact}
+                  />
+                ))
+              )}
+              {running && (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  技能执行中...
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+          </div>
+
+          {/* ── Artifact panel ── */}
+          {artifactOpen && isLargeScreen && artifactData && (
+            <div className="border border-border rounded-lg overflow-hidden">
+              <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+            </div>
+          )}
         </div>
       </Main>
     </>
+  );
+}
+
+// ─── Message rendering ──────────────────────────────────────────────
+
+function MessageItem({
+  message,
+  isLast,
+  onOpenArtifact,
+}: {
+  message: ApiChatMessage;
+  isLast: boolean;
+  onOpenArtifact?: (data: any) => void;
+}) {
+  const isUser = message.role === "user";
+
+  return (
+    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+      <div className={`max-w-[85%] rounded-lg px-4 py-2.5 ${
+        isUser
+          ? "bg-primary text-primary-foreground"
+          : "bg-muted"
+      }`}>
+        {message.parts?.map((part, i) => {
+          if (part.type === "text" && part.text) {
+            if (isUser) {
+              return <span key={i} className="text-sm whitespace-pre-wrap">{part.text}</span>;
+            }
+            // Try artifact parsing for assistant text
+            const segments = parseMessageSegments(part.text);
+            if (segments.some(s => s.type === "artifact")) {
+              return (
+                <div key={i}>
+                  {segments.map((seg, si) =>
+                    seg.type === "text" ? (
+                      <MarkdownRenderer key={si} content={seg.content} />
+                    ) : (
+                      <ArtifactCard
+                        key={si}
+                        segment={seg}
+                        artifactId={`${message.id}-art-${si}`}
+                        isLatestAssistantMessage={isLast}
+                        onOpenPanel={onOpenArtifact}
+                        interactiveEnabled={true}
+                      />
+                    )
+                  )}
+                </div>
+              );
+            }
+            return <MarkdownRenderer key={i} content={part.text} />;
+          }
+          if (part.type === "tool-invocation" && part.toolInvocation) {
+            return <ToolResultCard key={i} inv={part.toolInvocation} onOpenArtifact={onOpenArtifact} />;
+          }
+          return null;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ToolResultCard({
+  inv,
+  onOpenArtifact,
+}: {
+  inv: { toolCallId: string; toolName: string; args: object; state: string; result?: string };
+  onOpenArtifact?: (data: any) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  let parsedResult: any = null;
+  if (inv.state === "result" && inv.result) {
+    try { parsedResult = JSON.parse(inv.result); } catch { /* ignore */ }
+  }
+
+  const isRunSkill = inv.toolName === "run_skill";
+  const hasOutput = parsedResult?.output;
+
+  return (
+    <div className="my-2">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
+          {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          {inv.state === "result" ? (
+            <span className="text-green-600">✓</span>
+          ) : (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          )}
+          <span>{isRunSkill ? parsedResult?.skill_name || "run_skill" : inv.toolName}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-2">
+          {hasOutput ? (
+            <div className="text-sm">
+              <MarkdownRenderer content={parsedResult.output} />
+              {parsedResult.artifacts?.length > 0 && (
+                <div className="mt-2 text-xs text-muted-foreground">
+                  产出文件: {parsedResult.artifacts.map((a: any, i: number) => (
+                    <span key={i}>
+                      {i > 0 ? ", " : ""}
+                      {parsedResult.run_id ? (
+                        <a href={`${API_BASE}/chat/artifacts/${parsedResult.run_id}/${encodeURIComponent(a.name)}`}
+                           target="_blank" rel="noopener noreferrer"
+                           className="text-blue-600 hover:underline">{a.name}</a>
+                      ) : a.name}
+                      {" "}({(a.size_bytes / 1024).toFixed(1)}KB)
+                    </span>
+                  ))}
+                </div>
+              )}
+              {onOpenArtifact && parsedResult.output_format === "html" && (
+                <Button variant="link" size="sm" className="text-xs p-0 h-auto mt-1"
+                  onClick={() => onOpenArtifact({
+                    id: `skill-${inv.toolCallId}`,
+                    type: "html",
+                    code: parsedResult.output,
+                    language: "html",
+                    title: parsedResult.skill_name || "技能输出",
+                  })}>
+                  在面板中打开
+                </Button>
+              )}
+            </div>
+          ) : (
+            <pre className="text-xs bg-muted/50 p-2 rounded overflow-auto max-h-[200px] whitespace-pre-wrap">
+              {inv.result || JSON.stringify(inv.args, null, 2)}
+            </pre>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   );
 }

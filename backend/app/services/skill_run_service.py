@@ -475,6 +475,68 @@ def _build_input_text(version: dict, inputs: dict[str, str]) -> str:
     return "\n".join(f"{k}: {v}" for k, v in inputs.items() if v.strip())
 
 
+def build_pinned_skill_input_text(
+    version: dict,
+    pinned_inputs: dict[str, str] | None,
+    conversation_history: list[dict],
+    current_message: str,
+    runtime_mode: str = "default",
+) -> str:
+    """Build input_text for a pinned skill turn.
+
+    Combines structured context (from form), conversation history, and current message.
+    History strategy differs by runtime_mode:
+    - default: up to 20 text messages / 12k chars
+    - deep_agent: last 1 round user+assistant / 4k chars
+    """
+    sections: list[str] = []
+
+    # 1. Structured context from form inputs
+    if pinned_inputs:
+        structured = _build_input_text(version, pinned_inputs)
+        if structured.strip():
+            sections.append(f"[STRUCTURED_CONTEXT]\n{structured}\n[/STRUCTURED_CONTEXT]")
+
+    # 2. Conversation history (text messages only)
+    if conversation_history:
+        # Filter to text messages only (user + assistant)
+        text_msgs = [
+            m for m in conversation_history
+            if m.get("message_type") == "text" and m.get("role") in ("user", "assistant")
+        ]
+
+        if runtime_mode == "deep_agent":
+            # deep_agent: only last 1 round, max 4k chars
+            text_msgs = text_msgs[-2:]
+            max_chars = 4000
+        else:
+            # default: up to 20 messages, max 12k chars
+            text_msgs = text_msgs[-20:]
+            max_chars = 12000
+
+        history_lines: list[str] = []
+        total_chars = 0
+        for msg in text_msgs:
+            content = (msg.get("content") or "").strip()
+            if not content:
+                continue
+            label = "用户" if msg["role"] == "user" else "技能"
+            line = f"{label}: {content}"
+            if total_chars + len(line) > max_chars:
+                break
+            history_lines.append(line)
+            total_chars += len(line)
+
+        if history_lines:
+            sections.append(f"[CONVERSATION]\n" + "\n".join(history_lines) + "\n[/CONVERSATION]")
+
+    # 3. Current user message
+    if current_message.strip():
+        sections.append(f"[CURRENT_USER_MESSAGE]\n{current_message.strip()}\n[/CURRENT_USER_MESSAGE]")
+
+    return "\n\n".join(sections)
+
+
 def _format_result(result: dict) -> str:
     """Format deep_agent / tool-loop result for streaming output."""
     output = str(result.get("output") or "").strip()

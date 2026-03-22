@@ -654,6 +654,188 @@ def api_clear_messages(session_id: str, after_seq: Optional[int] = None, user_id
     return None
 
 
+async def _handle_pinned_skill_turn(
+    *,
+    session_id: str,
+    session: dict,
+    user_message: str,
+    pinned_inputs: dict[str, str] | None,
+    user_id: str,
+    is_admin: bool,
+) -> AsyncGenerator[str, None]:
+    """Dedicated executor for pinned_skill sessions.
+
+    Bypasses LLM tool selection — directly executes the pinned skill.
+    Writes synthetic tool_call + tool_result + assistant text messages.
+    """
+    import time as _time
+    from app.services.skill_run_service import (
+        resolve_public_run_target,
+        validate_inputs,
+        build_pinned_skill_input_text,
+    )
+    from app.services.general_task_service import run_skill_sync
+
+    skill_id = session["pinned_skill_id"]
+    t0 = _time.time()
+
+    try:
+        # 1. Resolve skill target (reuses public run gating)
+        with get_conn() as conn:
+            target = resolve_public_run_target(conn, skill_id, user_id=user_id, is_admin=is_admin)
+
+        if target["skill"] is None or not target["can_run"]:
+            reason = target.get("block_reason", "unknown")
+            message = target.get("block_message", "技能无法运行")
+            yield format_text_delta(f"⚠️ {message} ({reason})")
+            yield format_finish(finish_reason="error")
+            return
+
+        skill = target["skill"]
+        version = target["version"]
+        runtime_mode = (version.get("runtime_mode") or "default") if version else "default"
+
+        # 2. Validate pinned_inputs if skill has input_schema
+        if pinned_inputs and version:
+            missing = validate_inputs(version, pinned_inputs)
+            if missing:
+                yield format_text_delta(f"⚠️ 缺少必填字段: {', '.join(missing)}")
+                yield format_finish(finish_reason="error")
+                return
+
+        # 3. Build input_text from conversation history + current message
+        with get_conn() as conn:
+            history = fetch_all(
+                conn,
+                """SELECT role, message_type, content FROM chat_messages
+                   WHERE session_id = %s AND message_type = 'text'
+                   ORDER BY seq""",
+                (session_id,),
+            )
+            # Exclude the current user message (already appended)
+            history = history[:-1] if history else []
+
+        input_text = build_pinned_skill_input_text(
+            version or {},
+            pinned_inputs,
+            history,
+            user_message,
+            runtime_mode=runtime_mode,
+        )
+
+        # 4. Update pinned_inputs_json if changed
+        if pinned_inputs:
+            current_snapshot = session.get("pinned_inputs_json") or ""
+            new_snapshot = json.dumps(pinned_inputs, ensure_ascii=False)
+            if new_snapshot != current_snapshot:
+                with get_conn() as conn:
+                    execute(
+                        conn,
+                        "UPDATE chat_sessions SET pinned_inputs_json = %s, updated_at = %s WHERE session_id = %s",
+                        (new_snapshot, utc_now_iso(), session_id),
+                    )
+                    conn.commit()
+
+        # 5. Write synthetic tool_call message
+        seq_row = fetch_one(get_conn(), "SELECT MAX(seq) AS max_seq FROM chat_messages WHERE session_id = %s", (session_id,))
+        next_seq = ((seq_row or {}).get("max_seq") or 0) + 1
+        tool_call_id = f"pinned-{session_id[:8]}-{next_seq}"
+
+        tool_args = {
+            "skill_name": skill["skill_name"],
+            "input_text": user_message[:200],
+            "has_structured_inputs": bool(pinned_inputs),
+        }
+
+        with get_conn() as conn:
+            append_message(
+                conn, session_id, "assistant", "",
+                message_type="tool_call",
+                tool_name="run_skill",
+                tool_args_json=json.dumps(tool_args, ensure_ascii=False),
+                tool_call_id=tool_call_id,
+            )
+
+        # Emit synthetic tool_call SSE
+        yield format_tool_call(tool_call_id, "run_skill", tool_args)
+
+        # 6. Execute the skill
+        with get_conn() as conn:
+            result = run_skill_sync(
+                conn,
+                skill_id=skill["skill_id"],
+                version=version,
+                input_text=input_text,
+                user_id=user_id,
+                is_admin=is_admin,
+                options_override={
+                    "_source": "pinned_skill_chat",
+                    "chat_session_id": session_id,
+                    "pinned_skill_id": skill_id,
+                },
+            )
+
+        output = result.get("output", "")
+        artifacts = result.get("artifacts") or []
+
+        # If artifacts contain HTML files, prefer file content over stdout
+        if artifacts:
+            html_arts = [a for a in artifacts if a.get("name", "").endswith(".html") and a.get("stored_path")]
+            if html_arts:
+                try:
+                    from pathlib import Path
+                    html_path = Path(html_arts[0]["stored_path"])
+                    if html_path.is_file():
+                        html_content = html_path.read_text(encoding="utf-8", errors="replace")
+                        if len(html_content) > len(output):
+                            output = html_content
+                except Exception:
+                    pass
+
+        MAX_OUTPUT = 50000
+        if len(output) > MAX_OUTPUT:
+            output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
+
+        # 7. Write tool_result message
+        tool_result_data = {
+            "skill_name": skill["skill_name"],
+            "output": output,
+            "runtime_mode": result.get("runtime_mode", runtime_mode),
+            "run_id": result.get("run_id"),
+        }
+        if artifacts:
+            tool_result_data["artifacts"] = artifacts
+
+        with get_conn() as conn:
+            append_message(
+                conn, session_id, "assistant", "",
+                message_type="tool_result",
+                tool_name="run_skill",
+                tool_result_json=json.dumps(tool_result_data, ensure_ascii=False),
+                tool_call_id=tool_call_id,
+            )
+
+        # Emit tool_result SSE
+        yield format_tool_result(tool_call_id, json.dumps(tool_result_data, ensure_ascii=False))
+
+        # 8. Write assistant text summary
+        duration_ms = int((_time.time() - t0) * 1000)
+        summary = output[:2000] if output else "技能执行完成。"
+        with get_conn() as conn:
+            append_message(
+                conn, session_id, "assistant", summary,
+                duration_ms=duration_ms,
+            )
+
+        yield format_text_delta(summary)
+        yield format_finish(finish_reason="stop")
+
+    except Exception as exc:
+        logger.exception("pinned skill turn error for session=%s", session_id)
+        yield format_text_delta(f"⚠️ 技能执行失败: {str(exc)[:200]}")
+        yield format_finish(finish_reason="error")
+
+
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
     settings = get_settings()
@@ -740,6 +922,20 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
         loop = asyncio.get_running_loop()
         loop.run_in_executor(None, auto_generate_title, session_id, req.content)
+
+    # ── Pinned skill session: dedicated executor ──────────────────
+    if session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):
+        return StreamingResponse(
+            _handle_pinned_skill_turn(
+                session_id=session_id,
+                session=session,
+                user_message=req.content,
+                pinned_inputs=req.pinned_inputs,
+                user_id=user_id,
+                is_admin=(_user_role == "admin"),
+            ),
+            headers=data_stream_headers(),
+        )
 
     # Build LLM messages — inject current-turn attachments into last user message
     with get_conn() as conn:
