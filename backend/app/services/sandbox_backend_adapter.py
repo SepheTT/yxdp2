@@ -339,7 +339,8 @@ class NsjailSandboxSession(SandboxSession):
             cmd.extend(["--cgroup_mem_max", str(mem_bytes)])
         cpu_ms = int(self.cpu_limit * 1000)
         cmd.extend(["--cgroup_cpu_ms_per_sec", str(cpu_ms)])
-        cmd.extend(["--", "sh", "-c", command])
+        # Must use absolute path — nsjail execve() does not search PATH
+        cmd.extend(["--", "/bin/sh", "-c", command])
 
         try:
             result = subprocess.run(
@@ -475,7 +476,7 @@ def _check_nsjail_runnable() -> bool:
                     # Include cgroup flags — same as execute_command() uses
                     "--cgroup_mem_max", "536870912",   # 512MB
                     "--cgroup_cpu_ms_per_sec", "1000",  # 1 core
-                    "--", "sh", "-c",
+                    "--", "/bin/sh", "-c",
                     "touch /work/probe && echo ok > /output/probe",
                 ],
                 capture_output=True, timeout=10,

@@ -15,7 +15,7 @@
 FROM skill-runtime:latest AS rootfs
 
 # ── Stage 2: backend + nsjail ──
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
 # ── Docker CLI (still needed for skill preflight/probe) ──
 ARG TARGETARCH
@@ -33,6 +33,11 @@ RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
       m.name='docker'; \
       t.extract(m,'/usr/local/bin')" "$ARCH" && \
     chmod +x /usr/local/bin/docker
+
+# ── Use China mirrors for apt (same as Dockerfile.sandbox) ──
+RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware" > /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list
 
 # ── nsjail: build deps + compile from source ──
 RUN apt-get update && apt-get install -y --no-install-recommends \

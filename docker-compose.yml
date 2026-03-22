@@ -138,7 +138,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile.nsjail-dev
     privileged: true
-    cgroupns: host
+    cgroup: host
     env_file:
       - ./backend/.env
     ports:
@@ -195,11 +195,13 @@ services:
       context: .
       dockerfile: backend/Dockerfile.nsjail-dev
     privileged: true
-    cgroupns: host
+    cgroup: host
     environment:
       NSJAIL_BIN: /usr/local/bin/nsjail
       NSJAIL_CFG: /etc/nsjail/skill-sandbox.cfg
       NSJAIL_ROOTFS: /opt/skill-runtime
+    volumes:
+      - ./infra/nsjail:/etc/nsjail:ro
     entrypoint: ["bash", "/etc/nsjail/poc-verify.sh"]
 
   scheduler:
