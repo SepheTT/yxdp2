@@ -62,9 +62,9 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
             pending_tool_call = None
             continue
 
-        # Flush any orphan tool_call as text
+        # Flush any orphan tool_call as pending tool-invocation
         if pending_tool_call:
-            _flush_as_text(ui_messages, pending_tool_call)
+            _flush_as_pending_tool(ui_messages, pending_tool_call)
             pending_tool_call = None
 
         # Regular text message — handle artifact placeholder
@@ -99,25 +99,40 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                 msg["hasArtifact"] = True
             ui_messages.append(msg)
 
-    # Flush trailing tool_call
+    # Flush trailing tool_call as pending tool-invocation (skill may still be executing)
     if pending_tool_call:
-        _flush_as_text(ui_messages, pending_tool_call)
+        _flush_as_pending_tool(ui_messages, pending_tool_call)
 
     return ui_messages
 
 
-def _flush_as_text(ui_messages: list[dict], row: dict) -> None:
-    """Flush a buffered tool_call row as a text part (fallback)."""
-    text_part = {"type": "text", "text": row.get("content", "")}
-    if ui_messages and ui_messages[-1]["role"] == row["role"]:
-        ui_messages[-1]["parts"].append(text_part)
-        ui_messages[-1]["content"] += row.get("content", "")
+def _flush_as_pending_tool(ui_messages: list[dict], row: dict) -> None:
+    """Flush a buffered tool_call without a matching tool_result as a pending tool-invocation."""
+    tool_call_id = row.get("tool_call_id") or row.get("message_id", str(uuid.uuid4()))
+    tool_name = row.get("tool_name", "unknown")
+    try:
+        args = json.loads(row.get("tool_args_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        args = {}
+
+    part = {
+        "type": "tool-invocation",
+        "toolInvocation": {
+            "toolCallId": tool_call_id,
+            "toolName": tool_name,
+            "args": args,
+            "state": "call",  # pending — no result yet
+        },
+    }
+
+    if ui_messages and ui_messages[-1]["role"] == "assistant":
+        ui_messages[-1]["parts"].append(part)
     else:
         ui_messages.append({
-            "id": row.get("message_id", str(uuid.uuid4())),
-            "role": row["role"],
-            "content": row.get("content", ""),
-            "parts": [text_part],
+            "id": tool_call_id,
+            "role": "assistant",
+            "content": "",
+            "parts": [part],
             "createdAt": row.get("created_at"),
         })
 
