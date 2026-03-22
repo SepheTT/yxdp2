@@ -40,6 +40,8 @@ class GitHubPreviewResponse(BaseModel):
     is_bundle: bool = False
     compatibility_preview: Optional[dict[str, Any]] = None
     bundle_summary: Optional[dict[str, Any]] = None
+    # Sandbox dependency check
+    missing_dependencies: Optional[list[str]] = None
 
 
 class GitHubImportRequest(BaseModel):
@@ -68,3 +70,6 @@ class GitHubImportResult(BaseModel):
     auto_publish_failed: bool = False
     auto_publish_failure_reason: Optional[str] = None
     post_commit_error: Optional[str] = None
+    # Sandbox dependency check results
+    required_dependencies: Optional[list[str]] = None
+    missing_dependencies: Optional[list[str]] = None

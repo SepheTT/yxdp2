@@ -38,6 +38,29 @@ from app.services.compatibility_scanner import (
 logger = logging.getLogger(__name__)
 
 
+def _build_scan_kwargs(meta: dict) -> dict:
+    """Build extra keyword arguments for scan_bundle from frontmatter.
+
+    Prepares required_packages, extra_allowed_imports, and
+    active_python/npm_packages from the sandbox active manifest.
+    """
+    from app.services.sandbox_package_metadata import parse_required_packages
+    from app.services.sandbox_build_service import (
+        get_active_import_names,
+        get_active_packages_normalized,
+    )
+    req_pkgs = parse_required_packages(meta)
+    active_py, active_npm = get_active_packages_normalized()
+    extra_imports = get_active_import_names()
+    kwargs: dict = {}
+    if req_pkgs.get("python") or req_pkgs.get("npm"):
+        kwargs["required_packages"] = req_pkgs
+    kwargs["extra_allowed_imports"] = extra_imports
+    kwargs["active_python_packages"] = active_py
+    kwargs["active_npm_packages"] = active_npm
+    return kwargs
+
+
 class RuntimeUpgradeRequired(ValueError):
     """Raised when a refresh requires a runtime mode upgrade."""
 
@@ -632,7 +655,7 @@ def preview_skill(source_id: str, skill_path: str) -> dict[str, Any]:
     bundle_info = _detect_bundle(tree_entries)
 
     # Tree-only compatibility scan (no script contents)
-    compat_report = scan_bundle(content, tree_entries, script_contents={})
+    compat_report = scan_bundle(content, tree_entries, script_contents={}, **_build_scan_kwargs(meta))
 
     bundle_summary = None
     if bundle_info["is_bundle"]:
@@ -655,6 +678,7 @@ def preview_skill(source_id: str, skill_path: str) -> dict[str, Any]:
             **asdict(compat_report),
         },
         bundle_summary=bundle_summary,
+        missing_dependencies=compat_report.missing_dependencies or None,
     ).model_dump()
 
 
@@ -790,7 +814,7 @@ def import_skill_from_github(
                 script_contents[rel] = raw.decode("utf-8", errors="replace")
 
     # A7: Compatibility scan
-    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents)
+    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents, **_build_scan_kwargs(meta))
     if compat_report.status == "incompatible":
         raise ValueError(
             f"skill is incompatible: {'; '.join(compat_report.notes)}"
@@ -1038,6 +1062,8 @@ def import_skill_from_github(
         auto_publish_failed=auto_publish_failed,
         auto_publish_failure_reason=auto_publish_failure_reason,
         post_commit_error=auto_publish_failure_reason if auto_publish_failure_reason else None,
+        required_dependencies=compat_report.required_dependencies or None,
+        missing_dependencies=compat_report.missing_dependencies or None,
     ).model_dump()
 
 
@@ -1115,7 +1141,7 @@ def refresh_from_source(
                 script_contents[rel] = raw.decode("utf-8", errors="replace")
 
     # Compatibility scan
-    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents)
+    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents, **_build_scan_kwargs(meta))
     if compat_report.status == "incompatible":
         raise ValueError(f"skill is incompatible: {'; '.join(compat_report.notes)}")
 
@@ -1306,6 +1332,8 @@ def refresh_from_source(
     }
     if post_commit_error:
         result["post_commit_error"] = post_commit_error
+    if compat_report.missing_dependencies:
+        result["missing_dependencies"] = compat_report.missing_dependencies
     return result
 
 
