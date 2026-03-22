@@ -1658,6 +1658,23 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
         ),
     )
 
+    # Auto-install for system user (so skill appears in chat skill list)
+    existing_install = fetch_one(
+        conn,
+        "SELECT install_id FROM skill_installs WHERE installed_skill_id = %s AND user_id = 'system'",
+        (skill_id,),
+    )
+    if not existing_install:
+        install_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """INSERT INTO skill_installs
+               (install_id, user_id, listing_id, installed_skill_id,
+                installed_version_id, pin_version, status, installed_at, updated_at)
+               VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
+            (install_id, listing_id, skill_id, version_id, False, now, now),
+        )
+
     return {
         "listing_id": listing_id,
         "version_id": version_id,
