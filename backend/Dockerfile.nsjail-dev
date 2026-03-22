@@ -1,0 +1,70 @@
+# Sandbox nsjail development image.
+# Verified on macOS + Colima. Fail-closed profile for backend-only testing.
+#
+# Prerequisites: skill-runtime:latest must be built first.
+# Build context: repo root (not backend/)
+#
+# Build:
+#   docker compose --profile nsjail-dev build backend-nsjail
+#
+# Run:
+#   docker compose stop backend
+#   docker compose --profile nsjail-dev up backend-nsjail
+
+# ── Stage 1: rootfs from skill-runtime ──
+FROM skill-runtime:latest AS rootfs
+
+# ── Stage 2: backend + nsjail ──
+FROM python:3.11-slim
+
+# ── Docker CLI (still needed for skill preflight/probe) ──
+ARG TARGETARCH
+RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
+      amd64) echo x86_64 ;; \
+      arm64) echo aarch64 ;; \
+      *) echo x86_64 ;; \
+    esac) && \
+    pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn httpx && \
+    python3 -c "import httpx,sys,tarfile,io; \
+      url=f'https://download.docker.com/linux/static/stable/{sys.argv[1]}/docker-27.5.1.tgz'; \
+      r=httpx.get(url,follow_redirects=True,timeout=60); \
+      t=tarfile.open(fileobj=io.BytesIO(r.content)); \
+      m=t.getmember('docker/docker'); \
+      m.name='docker'; \
+      t.extract(m,'/usr/local/bin')" "$ARCH" && \
+    chmod +x /usr/local/bin/docker
+
+# ── nsjail: build deps + compile from source ──
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git build-essential pkg-config libprotobuf-dev protobuf-compiler \
+    libnl-route-3-dev flex bison ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN cd /tmp \
+    && git clone --depth 1 https://github.com/google/nsjail.git \
+    && cd nsjail \
+    && make -j$(nproc) \
+    && cp nsjail /usr/local/bin/ \
+    && cd / \
+    && rm -rf /tmp/nsjail
+
+# Drop build-time packages; keep protobuf/nl runtime libs
+RUN apt-get purge -y git build-essential pkg-config flex bison \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Backend Python dependencies (same shape as backend/Dockerfile) ──
+WORKDIR /app
+COPY backend/pyproject.toml ./
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn .
+
+# ── Rootfs from skill-runtime ──
+COPY --from=rootfs / /opt/skill-runtime/
+
+# ── nsjail config ──
+COPY infra/nsjail/skill-sandbox.cfg /etc/nsjail/skill-sandbox.cfg
+
+# ── Backend code (overridden by volume mount in dev) ──
+COPY backend/ .
+
+CMD ["uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]

@@ -129,6 +129,79 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
 
+  # ── nsjail-dev profile: backend-only verification mode ──
+  # Usage: docker compose stop backend && docker compose --profile nsjail-dev up backend-nsjail
+  # See: tasks/nsjail-dev-on-macos-plan.md
+  backend-nsjail:
+    profiles: ["nsjail-dev"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.nsjail-dev
+    privileged: true
+    cgroupns: host
+    env_file:
+      - ./backend/.env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_ROOT: /data/storage
+      NANOBOT_CONFIG_DIR: /app/nanobot_config
+      FEATURE_MCP: "true"
+      FEATURE_SKILL_MARKET: "true"
+      FEATURE_CHAT: "true"
+      FEATURE_SKILL_STUDIO: "true"
+      FEATURE_SCHEDULER: "true"
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
+      # nsjail-dev overrides (fail-closed)
+      SANDBOX_BACKEND: nsjail
+      SANDBOX_NSJAIL_STRICT: "true"
+      SANDBOX_IMAGE: skill-runtime:latest
+      NSJAIL_BIN: /usr/local/bin/nsjail
+      NSJAIL_CFG: /etc/nsjail/skill-sandbox.cfg
+      NSJAIL_ROOTFS: /opt/skill-runtime
+    volumes:
+      - ./backend:/app
+      - ./storage:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/nanobot/config:/app/nanobot_config
+    restart: unless-stopped
+
+  nsjail-verify:
+    profiles: ["nsjail-dev"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.nsjail-dev
+    privileged: true
+    cgroupns: host
+    environment:
+      NSJAIL_BIN: /usr/local/bin/nsjail
+      NSJAIL_CFG: /etc/nsjail/skill-sandbox.cfg
+      NSJAIL_ROOTFS: /opt/skill-runtime
+    entrypoint: ["bash", "/etc/nsjail/poc-verify.sh"]
+
   scheduler:
     build:
       context: ./backend
