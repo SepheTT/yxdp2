@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, ChevronRight, Code2, Copy, Eye, Maximize2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Code2, Copy, Eye, Maximize2, AlertTriangle } from "lucide-react";
 import type { MessageSegment } from "./parseArtifacts";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
+import { hasExternalResources } from "./detectExternalResources";
+import { useArtifactMessaging } from "./useArtifactMessaging";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 
 type ArtifactCardProps = {
@@ -30,6 +32,13 @@ export default function ArtifactCard({
   const [renderError, setRenderError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  // External resource detection — block interactive rendering if non-inline deps found
+  const hasExternal = segment.artifactType === "html" && hasExternalResources(segment.content);
+  const canRenderInteractive = segment.artifactType === "html" && interactiveEnabled && !hasExternal;
+
+  // Artifact messaging (height sync + slide state)
+  const { height } = useArtifactMessaging(iframeRef, 520);
+
   // Auto-collapse when this is no longer the latest assistant message
   useEffect(() => {
     if (!isLatestAssistantMessage) {
@@ -48,10 +57,8 @@ export default function ArtifactCard({
   }, []);
 
   useEffect(() => {
-    // Don't reset iframeLoadedRef here — onLoad may have already fired
-    // before this effect runs (srcDoc iframes can load almost instantly)
-    if (!isExpanded || segment.artifactType !== "html" || !interactiveEnabled || renderError) return;
-    if (iframeLoadedRef.current) return; // already loaded, skip timeout
+    if (!isExpanded || !canRenderInteractive || renderError) return;
+    if (iframeLoadedRef.current) return;
 
     timeoutRef.current = setTimeout(() => {
       if (!iframeLoadedRef.current) setRenderError("渲染超时");
@@ -60,7 +67,7 @@ export default function ArtifactCard({
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
-  }, [isExpanded, segment.artifactType, renderError]);
+  }, [isExpanded, canRenderInteractive, renderError]);
 
   function handleCopy() {
     navigator.clipboard.writeText(segment.content).catch(() => {});
@@ -74,7 +81,7 @@ export default function ArtifactCard({
       code: segment.content,
       language: segment.artifactType,
       title: segment.title || "Artifact",
-      interactive: isHtml && interactiveEnabled,
+      interactive: isHtml && interactiveEnabled && !hasExternal,
     });
   }
 
@@ -139,13 +146,23 @@ export default function ArtifactCard({
                 {segment.content}
               </pre>
             </div>
-          ) : segment.artifactType === "html" && interactiveEnabled ? (
+          ) : hasExternal ? (
+            <div className="p-4 space-y-2">
+              <div className="flex items-center gap-2 text-sm text-yellow-700 dark:text-yellow-400">
+                <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                <span>此内容引用了外部资源，无法交互预览</span>
+              </div>
+              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+                {segment.content}
+              </pre>
+            </div>
+          ) : canRenderInteractive ? (
             <iframe
               ref={iframeRef}
               srcDoc={wrapHtmlArtifact(segment.content)}
               sandbox="allow-scripts"
               className="w-full border-0"
-              style={{ height: "400px" }}
+              style={{ height: `${height}px` }}
               title={segment.title || "Artifact Preview"}
               onLoad={handleIframeLoad}
             />

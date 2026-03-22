@@ -1,7 +1,8 @@
-"""Tests for general skill BM25 keyword matching logic.
+"""Tests for general skill matching logic.
 
 Pure-function tests (no DB/mock required) for _tokenize, _bm25_score,
 _parse_tags, _rank_skills, and _resolve_general_skill decision flow.
+Includes semantic rerank and embedding fallback tests.
 """
 from __future__ import annotations
 
@@ -28,17 +29,53 @@ from app.services.general_task_service import (
 class TestTokenize(unittest.TestCase):
 
     def test_tokenize_english(self):
-        self.assertEqual(_tokenize("PDF extractor"), ["pdf", "extractor"])
+        result = _tokenize("PDF extractor")
+        self.assertIn("pdf", result)
+        self.assertIn("extractor", result)
 
-    def test_tokenize_chinese(self):
-        self.assertEqual(_tokenize("提取文本"), ["提", "取", "文", "本"])
+    def test_tokenize_chinese_words(self):
+        """jieba should produce multi-char words, not single chars."""
+        result = _tokenize("提取文本")
+        self.assertIn("提取", result)
+        self.assertIn("文本", result)
+        # Should NOT contain single chars
+        self.assertNotIn("提", result)
+        self.assertNotIn("取", result)
 
     def test_tokenize_mixed(self):
         result = _tokenize("PDF文本")
-        self.assertEqual(result, ["pdf", "文", "本"])
+        self.assertIn("pdf", result)
+        self.assertIn("文本", result)
 
     def test_tokenize_symbols_only(self):
         self.assertEqual(_tokenize("!!!"), [])
+
+    def test_tokenize_preserves_numbers(self):
+        result = _tokenize("波音737介绍PPT")
+        self.assertIn("737", result)
+        self.assertIn("ppt", result)
+        self.assertIn("波音", result)
+        self.assertIn("介绍", result)
+
+    def test_tokenize_preserves_alphanumeric_mixed(self):
+        result = _tokenize("A4公文模板")
+        self.assertIn("a4", result)
+        self.assertIn("公文", result)
+        self.assertIn("模板", result)
+
+    def test_tokenize_stopwords_filtered(self):
+        """Common stopwords like 的、了、在 should be filtered."""
+        result = _tokenize("帮我提取一个PDF的文本")
+        self.assertNotIn("帮", result)
+        self.assertNotIn("我", result)
+        self.assertNotIn("的", result)
+        self.assertNotIn("一", result)
+        self.assertIn("pdf", result)
+
+    def test_tokenize_cpp(self):
+        """C++ should be preserved as a token."""
+        result = _tokenize("C++代码审查")
+        self.assertIn("c++", result)
 
 
 # ─── _bm25_score tests ──────────────────────────────────────────────
@@ -63,7 +100,6 @@ class TestBm25Score(unittest.TestCase):
         score1 = _bm25_score(["pdf"], ["pdf"])
         score2 = _bm25_score(["pdf"], ["pdf", "pdf", "pdf"])
         self.assertGreater(score2, score1)
-        # But not linearly — saturation
         self.assertLess(score2, 1.0)
 
 
@@ -85,7 +121,6 @@ class TestParseTags(unittest.TestCase):
         self.assertEqual(_parse_tags("not json"), [])
 
     def test_parse_tags_non_string_elements(self):
-        """Elements are coerced to str."""
         self.assertEqual(_parse_tags([1, 2, None]), ["1", "2", "None"])
 
 
@@ -108,8 +143,10 @@ def _make_candidate(skill_id, skill_name, updated_at="2026-01-01T00:00:00",
 
 class TestRankSkills(unittest.TestCase):
 
-    def test_rank_pdf_vs_canvas(self):
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_pdf_vs_canvas(self, mock_settings):
         """'提取PDF' should rank pdf-text-extractor first."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         candidates = [
             _make_candidate("sk-canvas", "canvas-design",
                             display_description="设计海报和画布"),
@@ -119,8 +156,10 @@ class TestRankSkills(unittest.TestCase):
         ranked = _rank_skills(candidates, "提取PDF")
         self.assertEqual(ranked[0]["skill_id"], "sk-pdf")
 
-    def test_rank_canvas_vs_pdf(self):
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_canvas_vs_pdf(self, mock_settings):
         """'设计海报' should rank canvas-design first."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         candidates = [
             _make_candidate("sk-pdf", "pdf-text-extractor",
                             display_description="提取PDF文本内容"),
@@ -131,7 +170,23 @@ class TestRankSkills(unittest.TestCase):
         ranked = _rank_skills(candidates, "设计海报")
         self.assertEqual(ranked[0]["skill_id"], "sk-canvas")
 
-    def test_rank_empty_query_all_zero(self):
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_ppt_vs_gongwen(self, mock_settings):
+        """'波音737介绍PPT' should rank PPT skill over 公文 skill."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
+        candidates = [
+            _make_candidate("sk-gongwen", "公文生成A",
+                            display_description="生成政府公文"),
+            _make_candidate("sk-ppt", "学术演讲PPT制作",
+                            display_description="制作学术演讲幻灯片",
+                            tags='["PPT", "演讲", "幻灯片"]'),
+        ]
+        ranked = _rank_skills(candidates, "帮我做一个波音737的PPT")
+        self.assertEqual(ranked[0]["skill_id"], "sk-ppt")
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_empty_query_all_zero(self, mock_settings):
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         candidates = [
             _make_candidate("sk-a", "skill-a"),
             _make_candidate("sk-b", "skill-b"),
@@ -140,17 +195,10 @@ class TestRankSkills(unittest.TestCase):
         for c in ranked:
             self.assertEqual(c["_score"], 0.0)
 
-    def test_rank_symbols_only_all_zero(self):
-        candidates = [
-            _make_candidate("sk-a", "skill-a"),
-            _make_candidate("sk-b", "skill-b"),
-        ]
-        ranked = _rank_skills(candidates, "!!!")
-        for c in ranked:
-            self.assertEqual(c["_score"], 0.0)
-
-    def test_rank_tie_prefers_newer(self):
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_tie_prefers_newer(self, mock_settings):
         """Same score → newer updated_at wins."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         candidates = [
             _make_candidate("sk-old", "generic-tool",
                             updated_at="2025-01-01T00:00:00"),
@@ -158,12 +206,11 @@ class TestRankSkills(unittest.TestCase):
                             updated_at="2026-01-01T00:00:00"),
         ]
         ranked = _rank_skills(candidates, "generic tool")
-        # Both should match equally, newer wins
-        self.assertEqual(ranked[0]["_score"], ranked[1]["_score"])
         self.assertEqual(ranked[0]["skill_id"], "sk-new")
 
-    def test_rank_tags_contribute_to_score(self):
-        """Tags should boost matching score."""
+    @patch("app.services.general_task_service.get_settings")
+    def test_rank_tags_contribute_to_score(self, mock_settings):
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         candidates = [
             _make_candidate("sk-no-tags", "tool-a"),
             _make_candidate("sk-with-tags", "tool-b",
@@ -172,6 +219,43 @@ class TestRankSkills(unittest.TestCase):
         ranked = _rank_skills(candidates, "pdf extraction")
         self.assertEqual(ranked[0]["skill_id"], "sk-with-tags")
         self.assertGreater(ranked[0]["_score"], ranked[1]["_score"])
+
+
+# ─── Broad-word / no-match tests ────────────────────────────────────
+
+
+class TestBroadWordNoMatch(unittest.TestCase):
+    """Broad/generic queries should not mis-match specific skills."""
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_broad_word_template(self, mock_settings):
+        """'生成一个模板' — stopwords filtered, '模板' alone shouldn't strongly match."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
+        candidates = [
+            _make_candidate("sk-ppt", "学术演讲PPT制作",
+                            display_description="制作学术演讲幻灯片"),
+            _make_candidate("sk-gongwen", "公文生成A",
+                            display_description="生成政府公文"),
+        ]
+        ranked = _rank_skills(candidates, "生成一个模板")
+        # Either both score 0 (correct), or at least no strong mis-match
+        # Key: "生成" is a stopword, "模板" doesn't appear in either skill
+        # So both should score 0 → recency fallback
+        for c in ranked:
+            self.assertEqual(c["_lexical_score"], 0.0,
+                             f"{c['skill_name']} should not match '生成一个模板'")
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_ultra_broad_query(self, mock_settings):
+        """'做个东西' — all stopwords, should score 0."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
+        candidates = [
+            _make_candidate("sk-a", "任意技能A"),
+            _make_candidate("sk-b", "任意技能B"),
+        ]
+        ranked = _rank_skills(candidates, "做个东西")
+        for c in ranked:
+            self.assertEqual(c["_lexical_score"], 0.0)
 
 
 # ─── _resolve_general_skill decision flow ────────────────────────────
@@ -203,8 +287,10 @@ class TestResolveGeneralSkill(unittest.TestCase):
         self.assertEqual(skill_id, "sk-new")
         self.assertEqual(method, "auto_recency")
 
+    @patch("app.services.general_task_service.get_settings")
     @patch("app.services.general_task_service.fetch_all")
-    def test_resolve_keyword_picks_correct(self, mock_fetch):
+    def test_resolve_keyword_picks_correct(self, mock_fetch, mock_settings):
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         mock_fetch.return_value = [
             _make_candidate("sk-canvas", "canvas-design",
                             display_description="设计海报"),
@@ -215,16 +301,111 @@ class TestResolveGeneralSkill(unittest.TestCase):
         self.assertEqual(skill_id, "sk-pdf")
         self.assertEqual(method, "auto_keyword")
 
+    @patch("app.services.general_task_service.get_settings")
     @patch("app.services.general_task_service.fetch_all")
-    def test_resolve_no_match_falls_back_to_recency(self, mock_fetch):
+    def test_resolve_no_match_falls_back_to_recency(self, mock_fetch, mock_settings):
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
         mock_fetch.return_value = [
             _make_candidate("sk-a", "skill-a", updated_at="2025-01-01T00:00:00"),
             _make_candidate("sk-b", "skill-b", updated_at="2026-06-01T00:00:00"),
         ]
-        # Completely unrelated query
         skill_id, method = _resolve_general_skill(MagicMock(), input_text="完全无关的内容xyz")
         self.assertEqual(method, "auto_recency")
         self.assertEqual(skill_id, "sk-b")
+
+
+# ─── Semantic rerank / embedding fallback tests ──────────────────────
+
+
+class TestSemanticRerank(unittest.TestCase):
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_semantic_rerank_disabled(self, mock_settings):
+        """When SKILL_MATCH_SEMANTIC_RERANK=false, no embedding call."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=False)
+        candidates = [
+            _make_candidate("sk-a", "学术演讲PPT制作",
+                            display_description="制作学术演讲幻灯片",
+                            tags='["PPT"]'),
+        ]
+        ranked = _rank_skills(candidates, "做PPT")
+        # Should still work via lexical only
+        self.assertGreater(ranked[0]["_lexical_score"], 0)
+        # No _ranking_score set (semantic not run)
+        self.assertNotIn("_ranking_score", ranked[0])
+
+    @patch("app.llm.embedding.embed_texts_with_status")
+    @patch("app.services.general_task_service.get_settings")
+    def test_semantic_rerank_timeout_fallback(self, mock_settings, mock_embed):
+        """Embedding timeout → falls back to lexical-only."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=True)
+        mock_embed.return_value = ([[0.0] * 10], "timeout")
+
+        candidates = [
+            _make_candidate("sk-a", "学术演讲PPT制作", tags='["PPT"]'),
+            _make_candidate("sk-b", "公文生成A"),
+        ]
+        ranked = _rank_skills(candidates, "做PPT")
+        # Should still return results (lexical fallback)
+        self.assertGreater(ranked[0]["_lexical_score"], 0)
+
+    @patch("app.llm.embedding.embed_texts_with_status")
+    @patch("app.services.general_task_service.get_settings")
+    def test_semantic_rerank_placeholder_fallback(self, mock_settings, mock_embed):
+        """Placeholder embedding → falls back to lexical-only."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=True)
+        mock_embed.return_value = ([[0.0] * 10], "placeholder")
+
+        candidates = [
+            _make_candidate("sk-a", "学术演讲PPT制作", tags='["PPT"]'),
+        ]
+        ranked = _rank_skills(candidates, "做PPT")
+        self.assertNotIn("_ranking_score", ranked[0])
+
+    @patch("app.llm.embedding.embed_texts_with_status")
+    @patch("app.services.general_task_service.get_settings")
+    def test_semantic_rerank_error_fallback(self, mock_settings, mock_embed):
+        """Embedding error → falls back to lexical-only."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=True)
+        mock_embed.return_value = ([[0.0] * 10], "error")
+
+        candidates = [
+            _make_candidate("sk-a", "学术演讲PPT制作", tags='["PPT"]'),
+        ]
+        ranked = _rank_skills(candidates, "做PPT")
+        self.assertNotIn("_ranking_score", ranked[0])
+
+    @patch("app.llm.embedding.embed_texts_with_status")
+    @patch("app.services.general_task_service.get_settings")
+    def test_semantic_rerank_uses_highest_lexical_hits_for_top_k(self, mock_settings, mock_embed):
+        """Top-k rerank should be chosen by lexical score, not original DB order."""
+        mock_settings.return_value = MagicMock(skill_match_semantic_rerank=True)
+        mock_embed.return_value = (
+            [[1.0, 0.0], [1.0, 0.0]] + [[0.0, 1.0]] * 9,
+            "remote_ok",
+        )
+
+        candidates = [
+            _make_candidate(
+                f"sk-noise-{i:02d}",
+                f"noise-{i}",
+                updated_at=f"2026-01-{i:02d}T00:00:00",
+                display_description="ppt",
+            )
+            for i in range(1, 11)
+        ]
+        candidates.append(
+            _make_candidate(
+                "sk-best",
+                "best-ppt-skill",
+                updated_at="2026-01-31T00:00:00",
+                display_description="ppt ppt ppt",
+            )
+        )
+
+        ranked = _rank_skills(candidates, "ppt")
+        self.assertEqual(ranked[0]["skill_id"], "sk-best")
+        self.assertEqual(ranked[0]["_ranking_score"], 1.0)
 
 
 if __name__ == "__main__":

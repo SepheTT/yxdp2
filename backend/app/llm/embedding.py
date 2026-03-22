@@ -75,6 +75,60 @@ def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | 
         return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
 
 
+def embed_texts_with_status(
+    texts: list[str], *, model: str | None = None, timeout: float | None = None
+) -> tuple[list[list[float]], str]:
+    """Return (vectors, status) with explicit status for callers that need
+    to distinguish real embeddings from fallback placeholders.
+
+    status: "remote_ok" | "timeout" | "error" | "placeholder"
+
+    Unlike embed_texts() which silently falls back to hash placeholders,
+    this function preserves the failure reason so callers (e.g. skill matching)
+    can decide whether to use the vectors for ranking.
+    """
+    settings = get_settings()
+    model_name = model or settings.embedding_model_name
+    api_key = settings.embedding_api_key or settings.llm_api_key
+
+    if not api_key:
+        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "placeholder"
+
+    url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
+    payload = {
+        "model": model_name,
+        "input": texts,
+        "encoding_format": "float",
+    }
+    if settings.embedding_dim and settings.embedding_dim != 1024:
+        payload["dimensions"] = settings.embedding_dim
+
+    effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
+    try:
+        resp = httpx.post(
+            url,
+            json=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            timeout=effective_timeout,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        data = body.get("data", [])
+        data.sort(key=lambda item: item.get("index", 0))
+        result = [item["embedding"] for item in data]
+        if len(result) == len(texts):
+            return result, "remote_ok"
+        # Unexpected result count — treat as error
+        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "error"
+    except httpx.TimeoutException:
+        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "timeout"
+    except Exception:
+        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "error"
+
+
 def embed_single(text: str, *, model: str | None = None) -> list[float]:
     """Convenience wrapper for embedding a single text."""
     results = embed_texts([text], model=model)

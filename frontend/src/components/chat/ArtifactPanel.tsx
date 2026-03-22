@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Artifact,
   ArtifactHeader,
@@ -21,6 +21,7 @@ import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
+import { useArtifactMessaging } from "./useArtifactMessaging";
 
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
@@ -44,6 +45,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editedCode, setEditedCode] = useState(data.code);
+  const panelIframeRef = useRef<HTMLIFrameElement>(null);
+  const { height: panelHeight } = useArtifactMessaging(panelIframeRef, 520);
 
   // Reset when data changes
   useEffect(() => {
@@ -196,11 +199,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           />
         ) : data.type === "html" ? (
           <iframe
+            ref={panelIframeRef}
             srcDoc={data.interactive
               ? wrapHtmlArtifact(displayCode)
               : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"></head><body>${displayCode}</body></html>`
             }
-            className="w-full h-full min-h-[400px] border-0 bg-card"
+            className="w-full border-0 bg-card"
+            style={{ minHeight: "400px", height: data.interactive ? `${panelHeight}px` : undefined }}
             sandbox={data.interactive ? "allow-scripts" : ""}
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />

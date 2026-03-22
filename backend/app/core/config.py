@@ -134,6 +134,8 @@ class Settings:
     vlm_ocr_model: str
     vlm_ocr_max_pages: int
     vlm_ocr_timeout_seconds: int
+    # Skill matching
+    skill_match_semantic_rerank: bool  # True = enable embedding-based semantic rerank for skill auto-matching
     # Auth
     auth_user_tokens: str  # format: "user1:token1,user2:token2" (deprecated, use user_api_tokens table)
     auth_debug_mode: bool  # True = trust X-User-Id header (local dev only)
@@ -372,6 +374,7 @@ def get_settings() -> Settings:
         vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-ocr").strip(),
         vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
+        skill_match_semantic_rerank=os.getenv("SKILL_MATCH_SEMANTIC_RERANK", "true").lower() in {"1", "true", "yes", "on"},
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
         jwt_secret=os.getenv("JWT_SECRET", "").strip() or _auto_jwt_secret(),

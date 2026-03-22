@@ -168,7 +168,9 @@ _ARTIFACT_INSTRUCTION = (
     "- artifact 只能出现在最终回复中（使用工具后的中间文本不要包含 artifact）\n"
     "- 属性顺序固定：type 在前，title 在后\n"
     "- title 限单行纯文本 ≤100 字符\n"
-    "- 超长内容（>50k 字符）改用标准代码块"
+    "- 超长内容（>50k 字符）改用标准代码块\n"
+    "- 如需生成幻灯片/PPT 样式的内容，在最外层元素上添加 data-artifact-mode=\"slides\" 属性，"
+    "每页用 <section class=\"slide\"> 包裹"
 )
 
 # ─── Attachment helpers ───────────────────────────────────────────
