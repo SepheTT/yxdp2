@@ -865,6 +865,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                     if gate_error:
                         result = json.dumps({"error": gate_error}, ensure_ascii=False)
                         logger.info("Chat tool %s blocked for role %s", tc["name"], tool_context.get("role"))
+                        # Persist rejected tool attempt so history is consistent
+                        with get_conn() as conn:
+                            append_message(conn, session_id, "assistant", "",
+                                message_type="tool_call", tool_call_id=tc["id"],
+                                tool_name=tc["name"], tool_args_json=json.dumps(tc["args"], ensure_ascii=False))
+                            append_tool_result_if_absent(conn, session_id, "assistant", result,
+                                tool_call_id=tc["id"], tool_name=tc["name"], tool_result_json=result)
                     elif (executor := TOOL_EXECUTORS.get(tc["name"])) is None:
                         available = ", ".join(TOOL_EXECUTORS.keys())
                         result = json.dumps(
@@ -872,6 +879,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                             ensure_ascii=False,
                         )
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
+                        # Persist unknown tool attempt
+                        with get_conn() as conn:
+                            append_message(conn, session_id, "assistant", "",
+                                message_type="tool_call", tool_call_id=tc["id"],
+                                tool_name=tc["name"], tool_args_json=json.dumps(tc["args"], ensure_ascii=False))
+                            append_tool_result_if_absent(conn, session_id, "assistant", result,
+                                tool_call_id=tc["id"], tool_name=tc["name"], tool_result_json=result)
                     else:
                         # Persist tool_call BEFORE execution so it survives disconnects
                         with get_conn() as conn:
