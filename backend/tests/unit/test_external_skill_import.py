@@ -25,6 +25,7 @@ from app.services.github_import_service import (
     _detect_bundle,
     _generate_skill_code,
 )
+from app.services.sandbox_package_metadata import active_packages_to_import_names
 from app.services.version_resolver import (
     resolve_effective_version,
     resolve_installed_version,
@@ -144,6 +145,17 @@ class TestCompatibilityScanner(unittest.TestCase):
             "---\ntitle: Test\n---\n",
             self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
             script_contents={"scripts/run.py": "import json\nimport os\nprint('hello')"},
+        )
+        self.assertEqual(r.status, "compatible")
+
+    def test_sandbox_installed_python_dotenv_allows_import_dotenv(self):
+        """Sandbox-installed distributions should expand to plausible import names."""
+        extra_allowed = active_packages_to_import_names(["python-dotenv"])
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
+            script_contents={"scripts/run.py": "import dotenv\nprint('hello')"},
+            extra_allowed_imports=extra_allowed,
         )
         self.assertEqual(r.status, "compatible")
 
