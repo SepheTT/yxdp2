@@ -12,7 +12,9 @@ def _embedding_url(base: str) -> str:
     normalized = base.rstrip("/")
     if normalized.endswith("/embeddings"):
         return normalized
-    if normalized.endswith("/v1"):
+    # Match any version prefix: /v1, /v4, etc.
+    import re
+    if re.search(r"/v\d+$", normalized):
         return f"{normalized}/embeddings"
     return f"{normalized}/v1/embeddings"
 
