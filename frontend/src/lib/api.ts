@@ -246,6 +246,30 @@ export type SkillItem = {
   updated_at: string;
   current_version?: string | null;
   published_version?: string | null;
+  // Run summary fields (only present when include_run_summary=true)
+  can_run?: boolean;
+  run_block_reason?: string | null;
+  effective_install_source?: "owner" | "user" | "system" | "default" | null;
+};
+
+export type SkillRunConfig = {
+  skill_id: string;
+  skill_name: string;
+  skill_code: string;
+  skill_category: string;
+  execution_profile: string;
+  clinical_intent?: string | null;
+  selected_version_id?: string | null;
+  selected_version_label?: string | null;
+  runtime_mode?: "default" | "deep_agent" | null;
+  runtime_status?: string | null;
+  input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
+  can_run: boolean;
+  block_reason?: string | null;
+  block_message?: string | null;
+  is_owner?: boolean;
+  is_installed?: boolean;
+  effective_install_source?: "owner" | "user" | "system" | "default" | null;
 };
 
 export type SkillVersion = {
@@ -753,12 +777,13 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
   return response.blob();
 }
 
-export async function listSkills(filters?: { category?: string; status?: string; keyword?: string }): Promise<SkillItem[]> {
+export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       category: filters?.category,
       status: filters?.status,
-      keyword: filters?.keyword
+      keyword: filters?.keyword,
+      include_run_summary: filters?.include_run_summary ? "true" : undefined,
     })
   );
 }
@@ -2777,4 +2802,24 @@ export async function getSandboxBuildLog(buildId: string): Promise<string> {
   });
   if (!res.ok) throw new ApiRequestError(res.status, "Failed to fetch build log");
   return res.text();
+}
+
+// ─── Skill Run (public run page) ─────────────────────────────────────
+
+export async function getSkillRunConfig(skillId: string): Promise<SkillRunConfig> {
+  return requestJson<SkillRunConfig>(`/skills/${skillId}/run-config`);
+}
+
+/** Start a skill run stream. Returns raw Response for SSE consumption. */
+export async function startSkillRunStream(
+  skillId: string,
+  inputs: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${API_BASE}/skills/${skillId}/run-stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify({ inputs }),
+    signal,
+  });
 }

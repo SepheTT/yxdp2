@@ -61,6 +61,7 @@ def get_skills(
     status: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
     analysis_only: bool = Query(default=False),
+    include_run_summary: bool = Query(default=False),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -68,6 +69,7 @@ def get_skills(
         conn, category=category, status=status, keyword=keyword,
         analysis_only=analysis_only,
         user_id=current_user.user_id, role=current_user.role,
+        include_run_summary=include_run_summary,
     ))
 
 
