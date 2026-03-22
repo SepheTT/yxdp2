@@ -31,6 +31,7 @@ nsjail_run() {
     local label="$1"; shift
     "$NSJAIL_BIN" --config "$NSJAIL_CFG" \
         --bindmount_ro "$ROOTFS:/" \
+        --bindmount "$TMPBASE/tmp:/tmp" \
         --bindmount_ro "$TMPBASE/input:/input" \
         --bindmount "$TMPBASE/work:/work" \
         --bindmount "$TMPBASE/output:/output" \
@@ -50,7 +51,7 @@ check() {
 }
 
 # ── Setup work dirs ──
-mkdir -p "$TMPBASE"/{input,work,output,skill}
+mkdir -p "$TMPBASE"/{input,work,output,skill,tmp}
 echo "test-input-data" > "$TMPBASE/input/sample.txt"
 echo "skill-code-here" > "$TMPBASE/skill/main.py"
 
@@ -89,7 +90,7 @@ else
 fi
 
 # ── #3: user namespace — sandbox uid=1000 ──
-ID_OUTPUT=$(nsjail_run "uid-check" -- id 2>/dev/null || echo "")
+ID_OUTPUT=$(nsjail_run "uid-check" -- /bin/sh -c "id" 2>/dev/null || echo "")
 echo "  sandbox id: $ID_OUTPUT"
 if echo "$ID_OUTPUT" | grep -q "uid=1000"; then
     check 3 "user namespace (uid=1000)" "PASS"
@@ -99,7 +100,7 @@ fi
 
 # ── #4: Python + packages ──
 PY_OUTPUT=$(nsjail_run "python-check" \
-    -- python3 -c "import duckdb,pandas,openpyxl; print('ok')" 2>/dev/null || echo "")
+    -- /bin/sh -c 'python3 -c "import duckdb,pandas,openpyxl; print(\"ok\")"' 2>/dev/null || echo "")
 echo "  python packages: $PY_OUTPUT"
 if echo "$PY_OUTPUT" | grep -q "ok"; then
     check 4 "Python + packages (duckdb,pandas,openpyxl)" "PASS"
@@ -109,7 +110,7 @@ fi
 
 # ── #5: Node ──
 NODE_OUTPUT=$(nsjail_run "node-check" \
-    -- node -e "console.log('ok')" 2>/dev/null || echo "")
+    -- /bin/sh -c 'node -e "console.log(\"ok\")"' 2>/dev/null || echo "")
 echo "  node: $NODE_OUTPUT"
 if echo "$NODE_OUTPUT" | grep -q "ok"; then
     check 5 "Node" "PASS"
@@ -120,11 +121,11 @@ fi
 # ── #6: /input read-only ──
 TOUCH_RC=0
 nsjail_run "input-ro" \
-    -- sh -c "touch /input/test 2>&1; echo EXIT:\$?" 2>/dev/null | tail -1 > "$TMPBASE/check6.out" || true
+    -- /bin/sh -c "touch /input/test 2>&1; echo EXIT:\$?" 2>/dev/null | tail -1 > "$TMPBASE/check6.out" || true
 echo "  /input touch result: $(cat "$TMPBASE/check6.out")"
 if grep -q "EXIT:1\|Permission denied\|Read-only" "$TMPBASE/check6.out" 2>/dev/null; then
     check 6 "/input read-only" "PASS"
-elif ! nsjail_run "input-ro2" -- test -f /input/test 2>/dev/null; then
+elif ! nsjail_run "input-ro2" -- /bin/sh -c "test -f /input/test" 2>/dev/null; then
     check 6 "/input read-only (file not created)" "PASS"
 else
     check 6 "/input read-only" "FAIL"
@@ -133,10 +134,10 @@ fi
 # ── #7: /work cross-step persistence ──
 # Step 1: write
 nsjail_run "work-write" \
-    -- sh -c "echo 'cross-step-data' > /work/persist.txt" 2>/dev/null || true
+    -- /bin/sh -c "echo 'cross-step-data' > /work/persist.txt" 2>/dev/null || true
 # Step 2: read (new nsjail invocation, same work dir)
 WORK_READ=$(nsjail_run "work-read" \
-    -- cat /work/persist.txt 2>/dev/null || echo "")
+    -- /bin/sh -c "cat /work/persist.txt" 2>/dev/null || echo "")
 echo "  /work cross-step: $WORK_READ"
 if echo "$WORK_READ" | grep -q "cross-step-data"; then
     check 7 "/work cross-step persistence" "PASS"
@@ -146,7 +147,7 @@ fi
 
 # ── #8: /output collection ──
 nsjail_run "output-write" \
-    -- sh -c "echo 'artifact-data' > /output/result.txt" 2>/dev/null || true
+    -- /bin/sh -c "echo 'artifact-data' > /output/result.txt" 2>/dev/null || true
 if [ -f "$TMPBASE/output/result.txt" ] && grep -q "artifact-data" "$TMPBASE/output/result.txt"; then
     echo "  /output collection: host can read sandbox output"
     check 8 "/output collection" "PASS"
@@ -158,11 +159,11 @@ fi
 # ── #9: /skill read-only ──
 SKILL_READ=$(nsjail_run "skill-read" \
     --bindmount_ro "$TMPBASE/skill:/skill" \
-    -- cat /skill/main.py 2>/dev/null || echo "")
+    -- /bin/sh -c "cat /skill/main.py" 2>/dev/null || echo "")
 SKILL_WRITE_RC=0
 nsjail_run "skill-write" \
     --bindmount_ro "$TMPBASE/skill:/skill" \
-    -- sh -c "touch /skill/x 2>&1; echo EXIT:\$?" 2>/dev/null | tail -1 > "$TMPBASE/check9.out" || true
+    -- /bin/sh -c "touch /skill/x 2>&1; echo EXIT:\$?" 2>/dev/null | tail -1 > "$TMPBASE/check9.out" || true
 echo "  /skill read: $SKILL_READ"
 echo "  /skill write: $(cat "$TMPBASE/check9.out")"
 if echo "$SKILL_READ" | grep -q "skill-code-here"; then
@@ -179,7 +180,7 @@ fi
 
 # ── #10: network isolation ──
 NET_OUTPUT=$(nsjail_run "net-check" \
-    -- sh -c "python3 -c \"import urllib.request; urllib.request.urlopen('http://1.1.1.1', timeout=3)\" 2>&1; echo EXIT:\$?" 2>/dev/null || echo "EXIT:1")
+    -- /bin/sh -c "python3 -c \"import urllib.request; urllib.request.urlopen('http://1.1.1.1', timeout=3)\" 2>&1; echo EXIT:\$?" 2>/dev/null || echo "EXIT:1")
 echo "  network: $(echo "$NET_OUTPUT" | tail -3)"
 if echo "$NET_OUTPUT" | grep -q "EXIT:1\|EXIT:2\|URLError\|ConnectionError\|OSError"; then
     check 10 "network isolation" "PASS"
@@ -195,7 +196,7 @@ TIMEOUT_RC=0
 TIMEOUT_STDERR=""
 TIMEOUT_RESULT=$(nsjail_run "timeout-test" \
     --time_limit 2 \
-    -- sleep 10 2>"$TMPBASE/timeout_stderr.txt") || TIMEOUT_RC=$?
+    -- /bin/sh -c "sleep 10" 2>"$TMPBASE/timeout_stderr.txt") || TIMEOUT_RC=$?
 TIMEOUT_STDERR=$(cat "$TMPBASE/timeout_stderr.txt" 2>/dev/null || echo "")
 echo "  timeout returncode: $TIMEOUT_RC"
 echo "  timeout stderr (last 3 lines):"
@@ -213,7 +214,7 @@ OOM_RC=0
 OOM_STDERR=""
 OOM_RESULT=$(nsjail_run "oom-test" \
     --cgroup_mem_max 67108864 \
-    -- python3 -c "x = 'A' * (128 * 1024 * 1024)" 2>"$TMPBASE/oom_stderr.txt") || OOM_RC=$?
+    -- /bin/sh -c 'python3 -c "x = \"A\" * (128 * 1024 * 1024)"' 2>"$TMPBASE/oom_stderr.txt") || OOM_RC=$?
 OOM_STDERR=$(cat "$TMPBASE/oom_stderr.txt" 2>/dev/null || echo "")
 echo "  OOM returncode: $OOM_RC"
 echo "  OOM stderr (last 3 lines):"
