@@ -462,9 +462,24 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
             )
 
     output = result.get("output", "")
+    artifacts = result.get("artifacts") or []
 
-    # Truncate output
-    MAX_OUTPUT = 16000
+    # If output is short/truncated but artifacts contain HTML files,
+    # use the artifact file content as output (it's the complete result)
+    MAX_OUTPUT = 50000
+    if artifacts:
+        html_artifacts = [a for a in artifacts if a.get("name", "").endswith(".html") and a.get("stored_path")]
+        if html_artifacts:
+            try:
+                from pathlib import Path
+                html_path = Path(html_artifacts[0]["stored_path"])
+                if html_path.is_file():
+                    html_content = html_path.read_text(encoding="utf-8", errors="replace")
+                    if len(html_content) > len(output):
+                        output = html_content
+            except Exception:
+                pass  # fall back to stdout output
+
     if len(output) > MAX_OUTPUT:
         output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
 
@@ -475,8 +490,8 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         "runtime_mode": result.get("runtime_mode", "default"),
         "run_id": result.get("run_id"),
     }
-    if result.get("artifacts"):
-        response["artifacts"] = result["artifacts"]
+    if artifacts:
+        response["artifacts"] = artifacts
     if result.get("warnings"):
         response["warnings"] = result["warnings"]
 

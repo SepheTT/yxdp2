@@ -356,10 +356,14 @@ def run_deep_agent(
                 f"- 最多 {max_steps} 步\n"
             )
 
-            # HTML self-contained output rules
+            # Output and HTML rules
             instructions += (
+                "\n## 输出规则\n"
+                "- 大文件（HTML、代码、数据等）必须写到 /output/ 目录，不要直接 print 到 stdout\n"
+                "- stdout 有字符限制，超长输出会被截断导致结果不完整\n"
+                "- 小段文本结果可以直接 print\n"
                 "\n## HTML 输出规则\n"
-                "如果生成 HTML 文件到 /output 或输出 HTML 内容：\n"
+                "如果生成 HTML 文件到 /output：\n"
                 "- 禁止引用外部 URL（CDN、远程图片、fetch 等），运行时环境不保证外部网络可用\n"
                 "- 所有 CSS 必须用 <style> 内联\n"
                 "- 所有 JS 必须用 <script> 内联\n"
