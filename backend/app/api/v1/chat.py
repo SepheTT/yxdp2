@@ -47,6 +47,7 @@ from app.services.chat_message_adapter import (
 )
 from app.services.chat_service import (
     append_message,
+    append_tool_result_if_absent,
     create_session,
     delete_session,
     get_session,
@@ -56,6 +57,41 @@ from app.services.chat_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _execute_tool_with_persistence(
+    executor_fn, args, context,
+    *, session_id, tool_call_id, tool_name,
+):
+    """Execute a chat tool and persist tool_result to DB regardless of SSE state.
+
+    This runs in the thread pool executor. Even if the SSE connection drops
+    during execution, the result will be saved to chat_messages so it can
+    be recovered on page refresh.
+    """
+    try:
+        result = executor_fn(args, context=context)
+    except Exception as exc:
+        result = json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+    try:
+        with get_conn() as conn:
+            inserted = append_tool_result_if_absent(
+                conn, session_id, "assistant", result,
+                tool_call_id=tool_call_id,
+                tool_name=tool_name,
+                tool_result_json=result,
+            )
+            if inserted:
+                logger.info("Persisted tool_result for %s (tool=%s)", tool_call_id, tool_name)
+            else:
+                logger.debug("tool_result already exists for %s, skipped", tool_call_id)
+    except Exception:
+        logger.exception("Failed to persist tool_result for %s", tool_call_id)
+
+    return result
+
+
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 _SYSTEM_PROMPT = (
@@ -837,55 +873,64 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         )
                         logger.warning("LLM requested unknown tool: %s", tc["name"])
                     else:
+                        # Persist tool_call BEFORE execution so it survives disconnects
+                        with get_conn() as conn:
+                            append_message(
+                                conn, session_id, "assistant", "",
+                                message_type="tool_call",
+                                tool_call_id=tc["id"],
+                                tool_name=tc["name"],
+                                tool_args_json=json.dumps(tc["args"], ensure_ascii=False),
+                            )
+
+                        # Execute tool with persistence wrapper — tool_result is written
+                        # to DB by the wrapper regardless of SSE connection state
                         tool_future = asyncio.ensure_future(
                             loop.run_in_executor(
                                 _TOOL_EXECUTOR_POOL,
-                                partial(executor, tc["args"], context=tool_context),
+                                partial(
+                                    _execute_tool_with_persistence,
+                                    executor, tc["args"], tool_context,
+                                    session_id=session_id,
+                                    tool_call_id=tc["id"],
+                                    tool_name=tc["name"],
+                                ),
                             )
                         )
                         # run_skill needs longer timeout (multi-round LLM + tool calls)
                         effective_timeout = 600 if tc["name"] == "run_skill" else tool_timeout
                         deadline = time.time() + effective_timeout
+                        timed_out = False
                         while not tool_future.done():
                             remaining = deadline - time.time()
                             if remaining <= 0:
                                 tool_future.cancel()
-                                result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
                                 tool_timeout_count += 1
-                                logger.warning("Tool %s timed out after %ss", tc["name"], tool_timeout)
+                                timed_out = True
+                                logger.warning("Tool %s timed out after %ss", tc["name"], effective_timeout)
                                 break
                             wait_time = min(15.0, remaining)
                             done, _ = await asyncio.wait({tool_future}, timeout=wait_time)
                             if not done:
                                 yield format_keepalive()
-                        else:
-                            try:
-                                result = tool_future.result()
-                            except Exception as exc:
-                                result = json.dumps(
-                                    {"error": f"工具执行失败: {type(exc).__name__}"},
-                                    ensure_ascii=False,
-                                )
-                                logger.exception("Tool %s execution failed", tc["name"])
+
+                        if timed_out:
+                            # Timeout: send SSE event only, don't persist, end this round
+                            timeout_result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
+                            yield format_tool_result(tc["id"], timeout_result)
+                            return  # End streaming — wrapper will persist real result later
+
+                        try:
+                            result = tool_future.result()
+                        except Exception as exc:
+                            result = json.dumps(
+                                {"error": f"工具执行失败: {type(exc).__name__}"},
+                                ensure_ascii=False,
+                            )
+                            logger.exception("Tool %s execution failed", tc["name"])
 
                     yield format_tool_result(tc["id"], result)
-
-                    # Persist tool_call + tool_result (full result for DB)
-                    with get_conn() as conn:
-                        append_message(
-                            conn, session_id, "assistant", "",
-                            message_type="tool_call",
-                            tool_call_id=tc["id"],
-                            tool_name=tc["name"],
-                            tool_args_json=json.dumps(tc["args"], ensure_ascii=False),
-                        )
-                        append_message(
-                            conn, session_id, "assistant", result,
-                            message_type="tool_result",
-                            tool_call_id=tc["id"],
-                            tool_name=tc["name"],
-                            tool_result_json=result,
-                        )
+                    # tool_result already persisted by executor wrapper — no DB write here
 
                     # Truncate for LLM context (v2 only)
                     result_for_llm = result

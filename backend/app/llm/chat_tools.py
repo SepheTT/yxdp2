@@ -471,6 +471,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         "output": output,
         "output_format": _detect_output_format(output),
         "runtime_mode": result.get("runtime_mode", "default"),
+        "run_id": result.get("run_id"),
     }
     if result.get("artifacts"):
         response["artifacts"] = result["artifacts"]

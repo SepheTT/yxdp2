@@ -254,3 +254,72 @@ def append_message(
         "content": content,
         "created_at": now,
     }
+
+
+def append_tool_result_if_absent(
+    conn,
+    session_id: str,
+    role: str,
+    content: str,
+    **meta: Any,
+) -> bool:
+    """Idempotent tool_result writer. Returns True if actually inserted.
+
+    Uses INSERT ... ON CONFLICT DO NOTHING against the partial unique index
+    on (tool_call_id) WHERE message_type='tool_result'. If a tool_result
+    already exists for this tool_call_id, the insert is silently skipped
+    and session counters are not updated.
+    """
+    tool_call_id = meta.get("tool_call_id")
+    if not tool_call_id:
+        raise ValueError("tool_call_id is required for append_tool_result_if_absent")
+
+    message_id = str(uuid.uuid4())
+    now = utc_now_iso()
+
+    # Lock session row for seq assignment
+    fetch_one(
+        conn,
+        "SELECT session_id FROM chat_sessions WHERE session_id = %s FOR UPDATE",
+        (session_id,),
+    )
+
+    seq_row = fetch_one(
+        conn,
+        "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM chat_messages WHERE session_id = %s",
+        (session_id,),
+    )
+    next_seq = (seq_row or {}).get("next_seq", 1)
+
+    # ON CONFLICT DO NOTHING — idempotent against partial unique index
+    cur = conn.execute(
+        """
+        INSERT INTO chat_messages(
+            message_id, session_id, seq, role, message_type, content,
+            tool_call_id, tool_name, tool_args_json, tool_result_json,
+            token_count, duration_ms, model_name, created_at
+        ) VALUES (%s, %s, %s, %s, 'tool_result', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT DO NOTHING
+        """,
+        (
+            message_id, session_id, next_seq, role, content,
+            tool_call_id, meta.get("tool_name"), meta.get("tool_args_json"), meta.get("tool_result_json"),
+            meta.get("token_count"), meta.get("duration_ms"), meta.get("model_name"), now,
+        ),
+    )
+    inserted = cur.rowcount > 0
+
+    if inserted:
+        execute(
+            conn,
+            """
+            UPDATE chat_sessions
+            SET message_count = message_count + 1,
+                last_message_at = %s, updated_at = %s
+            WHERE session_id = %s
+            """,
+            (now, now, session_id),
+        )
+
+    conn.commit()
+    return inserted
