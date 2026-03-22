@@ -94,15 +94,17 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "run_skill",
             "description": (
-                "执行一个通用技能(Skill)。可指定技能名称或自动匹配。"
-                "仅支持 general_flexible 类型的技能。"
+                "执行一个通用技能(Skill)。仅支持 general_flexible 类型的技能。"
+                "重要：调用前必须先用 list_review_skills 搜索确认技能名称，"
+                "然后在 skill_name 参数中传入准确的技能名称。"
+                "禁止跳过搜索直接调用，禁止不传 skill_name。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "skill_name": {
                         "type": "string",
-                        "description": "技能名称（模糊匹配），为空时根据 input_text 自动匹配",
+                        "description": "技能名称（必须先通过 list_review_skills 确认）",
                     },
                     "input_text": {
                         "type": "string",

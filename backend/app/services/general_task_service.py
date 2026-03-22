@@ -772,17 +772,23 @@ def _tokenize(text: str) -> list[str]:
     return tokens
 
 
-def _bm25_score(query_tokens: list[str], doc_tokens: list[str]) -> float:
-    """简化 BM25：sum(tf/(tf+1.2)) for matching tokens. No IDF (few docs)."""
+def _bm25_score(query_tokens: list[str], doc_tokens: list[str]) -> tuple[float, int]:
+    """简化 BM25：sum(tf/(tf+1.2)) for matching tokens. No IDF (few docs).
+
+    Returns (score, matched_token_count) — matched_token_count is the number
+    of distinct query tokens that appeared in the doc, used as tiebreaker.
+    """
     if not doc_tokens:
-        return 0.0
+        return 0.0, 0
     doc_freq = Counter(doc_tokens)
     score = 0.0
+    matched = 0
     for qt in set(query_tokens):
         tf = doc_freq.get(qt, 0)
         if tf > 0:
             score += tf / (tf + 1.2)
-    return score
+            matched += 1
+    return score, matched
 
 
 def _parse_tags(raw) -> list[str]:
@@ -844,14 +850,18 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
         if not query_tokens:
             c["_score"] = 0.0
             c["_lexical_score"] = 0.0
+            c["_matched_tokens"] = 0
             continue
-        c["_lexical_score"] = _bm25_score(query_tokens, _tokenize(_skill_doc(c)))
-        c["_score"] = c["_lexical_score"]  # backward compat: _score = lexical
+        score, matched = _bm25_score(query_tokens, _tokenize(_skill_doc(c)))
+        c["_lexical_score"] = score
+        c["_matched_tokens"] = matched
+        c["_score"] = score  # backward compat: _score = lexical
 
     # Lexical candidates sorted by lexical strength before semantic top-k selection.
+    # Tiebreaker: matched_tokens (more distinct matches = more relevant), then updated_at.
     lexical_hits = sorted(
         (c for c in candidates if c["_lexical_score"] > 0),
-        key=lambda c: (c["_lexical_score"], c.get("updated_at", "")),
+        key=lambda c: (c["_lexical_score"], c["_matched_tokens"], c.get("updated_at", "")),
         reverse=True,
     )
 
@@ -883,7 +893,11 @@ def _rank_skills(candidates: list[dict], query: str) -> list[dict]:
         embedding_status,
     )
 
-    candidates.sort(key=lambda x: (x.get("_ranking_score", x["_score"]), x.get("updated_at", "")), reverse=True)
+    candidates.sort(key=lambda x: (
+        x.get("_ranking_score", x["_score"]),
+        x.get("_matched_tokens", 0),
+        x.get("updated_at", ""),
+    ), reverse=True)
     return candidates
 
 

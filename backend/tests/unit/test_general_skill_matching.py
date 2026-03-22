@@ -85,20 +85,24 @@ class TestBm25Score(unittest.TestCase):
 
     def test_bm25_exact_match(self):
         tokens = ["pdf", "extractor"]
-        score = _bm25_score(tokens, ["pdf", "extractor", "tool"])
+        score, matched = _bm25_score(tokens, ["pdf", "extractor", "tool"])
         self.assertGreater(score, 0)
+        self.assertEqual(matched, 2)
 
     def test_bm25_no_match(self):
-        score = _bm25_score(["pdf"], ["canvas", "design"])
+        score, matched = _bm25_score(["pdf"], ["canvas", "design"])
         self.assertEqual(score, 0.0)
+        self.assertEqual(matched, 0)
 
     def test_bm25_empty_doc(self):
-        self.assertEqual(_bm25_score(["pdf"], []), 0.0)
+        score, matched = _bm25_score(["pdf"], [])
+        self.assertEqual(score, 0.0)
+        self.assertEqual(matched, 0)
 
     def test_bm25_repeated_term_saturates(self):
         """Higher tf → higher score, but saturates via tf/(tf+1.2)."""
-        score1 = _bm25_score(["pdf"], ["pdf"])
-        score2 = _bm25_score(["pdf"], ["pdf", "pdf", "pdf"])
+        score1, _ = _bm25_score(["pdf"], ["pdf"])
+        score2, _ = _bm25_score(["pdf"], ["pdf", "pdf", "pdf"])
         self.assertGreater(score2, score1)
         self.assertLess(score2, 1.0)
 
