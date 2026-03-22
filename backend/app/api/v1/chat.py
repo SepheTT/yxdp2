@@ -38,6 +38,7 @@ from app.llm.data_stream_format import (
 from app.schemas.chat import (
     ChatSessionResponse,
     CreateSessionRequest,
+    ResolvePinnedSessionRequest,
     SendMessageRequest,
     UpdateSessionRequest,
 )
@@ -577,6 +578,53 @@ def api_delete_session(session_id: str, user_id: str = Depends(get_user_id)):
         _require_session_owner(conn, session_id, user_id)
         delete_session(conn, session_id)
     return None
+
+
+# ─── Pinned skill sessions ──────────────────────────────────────────
+
+@router.post("/pinned-sessions/resolve", response_model=ChatSessionResponse)
+def api_resolve_pinned_session(
+    req: ResolvePinnedSessionRequest,
+    user_id: str = Depends(get_user_id),
+):
+    """Find or create the active pinned session for a skill.
+
+    - Validates skill exists and is accessible
+    - Returns existing active pinned session if found
+    - Creates new one if not
+    """
+    from app.services.chat_service import resolve_pinned_session, archive_session
+    from app.services.skill_run_service import resolve_public_run_target
+
+    with get_conn() as conn:
+        # Validate skill is accessible (uses same gate as run page)
+        target = resolve_public_run_target(conn, req.skill_id, user_id=user_id, is_admin=True)
+        if target["skill"] is None:
+            raise HTTPException(status_code=404, detail="skill not found")
+
+        session = resolve_pinned_session(conn, user_id, req.skill_id)
+    return session
+
+
+@router.post("/pinned-sessions/{session_id}/new", response_model=ChatSessionResponse)
+def api_new_pinned_session(
+    session_id: str,
+    user_id: str = Depends(get_user_id),
+):
+    """Archive current pinned session and create a new one for the same skill."""
+    from app.services.chat_service import archive_session, resolve_pinned_session
+
+    with get_conn() as conn:
+        old_session = _require_session_owner(conn, session_id, user_id)
+        if old_session.get("session_type") != "pinned_skill":
+            raise HTTPException(status_code=400, detail="not a pinned skill session")
+        skill_id = old_session.get("pinned_skill_id")
+        if not skill_id:
+            raise HTTPException(status_code=400, detail="session has no pinned_skill_id")
+
+        archive_session(conn, session_id)
+        new_session = resolve_pinned_session(conn, user_id, skill_id)
+    return new_session
 
 
 # ─── Messages ──────────────────────────────────────────────────────

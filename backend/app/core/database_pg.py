@@ -1043,10 +1043,19 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_json TEXT",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS metrics_json TEXT",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS session_type VARCHAR DEFAULT 'chat'",
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_skill_id VARCHAR",
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_inputs_json TEXT",
             "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS scheduled_task_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
         ]:
             conn.execute(text(col_sql))
+
+        # Pinned skill session: unique index (one active pinned session per user per skill)
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_sessions_user_active_pinned_skill
+            ON chat_sessions(user_id, pinned_skill_id)
+            WHERE session_type = 'pinned_skill' AND status = 'active'
+        """))
 
         # ── PR1-library: Unified library schema migrations ──────────────
         # files: new columns for unified library
