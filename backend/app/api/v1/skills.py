@@ -304,7 +304,7 @@ import httpx
 from app.core.config import get_settings as _get_settings
 
 _DEFAULT_ALLOWED_DOMAINS = {"github.com", "raw.githubusercontent.com", "gitee.com", "clawhub.ai"}
-_MAX_IMPORT_SIZE = 50 * 1024  # 50 KB
+_MAX_IMPORT_SIZE = 512 * 1024  # 512 KB
 
 import re as _re
 
