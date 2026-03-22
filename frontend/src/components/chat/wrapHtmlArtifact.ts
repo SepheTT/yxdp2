@@ -101,7 +101,22 @@ const SLIDE_RUNTIME_SCRIPT = `
 
   var isSlideMode = slides && slides.length >= 2;
 
+  // Detect if the page already has its own slide navigation JS
+  // (e.g. LLM generated showSlide/nextSlide functions, or uses .active class toggling)
+  var hasOwnNavigation = false;
   if (isSlideMode) {
+    var existingScripts = document.querySelectorAll('script');
+    for (var si = 0; si < existingScripts.length; si++) {
+      var scriptText = existingScripts[si].textContent || '';
+      if (/\bshowSlide\b|\bnextSlide\b|\bprevSlide\b|\bcurrentSlide\b/.test(scriptText)) {
+        hasOwnNavigation = true;
+        break;
+      }
+    }
+  }
+
+  if (isSlideMode && !hasOwnNavigation) {
+    // No built-in navigation — inject ours
     // Hide all except first
     for (var i = 0; i < slides.length; i++) {
       slides[i].style.display = i === 0 ? '' : 'none';
