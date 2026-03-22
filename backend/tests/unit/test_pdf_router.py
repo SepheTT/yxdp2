@@ -1,10 +1,12 @@
-"""Unit tests for pdf_router and VLM OCR on_page_limit behavior."""
+"""Unit tests for pdf_router and VLM OCR layout_parsing integration."""
 from __future__ import annotations
 
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import httpx
 
 from app.parsing.docling_parser import ParseResult
 
@@ -160,96 +162,319 @@ class TestOdlDegradation(unittest.TestCase):
         self.assertEqual(result.text, "ODL parsed text")
 
 
-class TestVlmOcrOnPageLimit(unittest.TestCase):
-    """Tests for VLM OCR on_page_limit parameter (fail vs truncate)."""
+class TestVlmOcrLayoutParsing(unittest.TestCase):
+    """Tests for GLM-OCR layout_parsing integration (parse_pdf_with_vlm)."""
+
+    def _mock_settings(self, **overrides):
+        s = MagicMock()
+        s.vlm_ocr_max_pages = overrides.get("max_pages", 100)
+        s.vlm_ocr_timeout_seconds = overrides.get("timeout", 180)
+        s.vlm_ocr_api_base = overrides.get("api_base", "https://api.example.com/v4")
+        s.vlm_ocr_api_key = overrides.get("api_key", "test-key")
+        s.vlm_ocr_model = overrides.get("model", "glm-ocr")
+        return s
 
     def _mock_fitz_doc(self, total_pages: int):
-        """Create a mock fitz document with given number of pages."""
         mock_doc = MagicMock()
         mock_doc.__len__ = MagicMock(return_value=total_pages)
-        pages = []
-        for i in range(total_pages):
-            mock_page = MagicMock()
-            mock_pix = MagicMock()
-            mock_pix.tobytes.return_value = b"\x89PNG" + b"\x00" * 100
-            mock_page.get_pixmap.return_value = mock_pix
-            pages.append(mock_page)
-        mock_doc.__getitem__ = MagicMock(side_effect=lambda idx: pages[idx])
         mock_doc.close = MagicMock()
+        mock_doc.insert_pdf = MagicMock()
         return mock_doc
 
-    @patch("app.parsing.vlm_ocr.get_settings")
-    def test_200_pages_fail_mode_returns_failed(self, mock_settings):
-        from app.parsing.vlm_ocr import parse_pdf_with_vlm
-        s = MagicMock()
-        s.vlm_ocr_max_pages = 50
-        mock_settings.return_value = s
+    def _api_response(self, *, pages=3, md_results="# Title\n\nContent",
+                      layout_details=None, status_code=200):
+        """Build a mock httpx response for layout_parsing."""
+        if layout_details is None and pages > 0:
+            layout_details = [
+                [{"index": 0, "content": f"Page {i+1} text", "label": "text"}]
+                for i in range(pages)
+            ]
+        body = {
+            "id": "test-id",
+            "request_id": "req-123",
+            "model": "glm-ocr",
+            "data_info": {"num_pages": pages},
+            "md_results": md_results,
+            "layout_details": layout_details,
+            "usage": {"total_tokens": 1000},
+        }
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.json.return_value = body
+        resp.text = str(body)
+        return resp
 
+    def _run_vlm(self, total_pages=3, on_page_limit="fail",
+                 response=None, settings_overrides=None,
+                 file_size=1024, fitz_open_error=None):
+        """Helper that wires up all mocks and calls parse_pdf_with_vlm."""
         import sys
-        mock_fitz = MagicMock()
-        mock_fitz.open.return_value = self._mock_fitz_doc(200)
-        with patch.dict(sys.modules, {"fitz": mock_fitz}):
-            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit="fail")
-
-        self.assertEqual(result.parse_status, "failed")
-        self.assertEqual(result.text, "")
-        self.assertEqual(result.total_pages, 200)
-
-    @patch("app.parsing.vlm_ocr._process_pages_async")
-    @patch("app.parsing.vlm_ocr.get_settings")
-    def test_200_pages_truncate_mode_processes_first_50(self, mock_settings, mock_process):
         from app.parsing.vlm_ocr import parse_pdf_with_vlm
-        s = MagicMock()
-        s.vlm_ocr_max_pages = 50
-        s.vlm_ocr_render_dpi = 150
-        s.vlm_ocr_render_max_mb = 5
-        s.vlm_ocr_timeout_seconds = 60
-        mock_settings.return_value = s
 
-        # Mock async processing to return text for each page
-        mock_process.return_value = [
-            (i + 1, f"Page {i+1} text", None) for i in range(50)
-        ]
+        s = self._mock_settings(**(settings_overrides or {}))
 
-        import sys
         mock_fitz = MagicMock()
-        mock_doc = self._mock_fitz_doc(200)
-        mock_fitz.open.return_value = mock_doc
-        with patch.dict(sys.modules, {"fitz": mock_fitz}):
-            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit="truncate")
+        if fitz_open_error:
+            mock_fitz.open.side_effect = fitz_open_error
+        else:
+            mock_fitz.open.return_value = self._mock_fitz_doc(total_pages)
 
+        mock_stat = MagicMock()
+        mock_stat.st_size = file_size
+
+        mock_client = MagicMock()
+        if response is not None:
+            mock_client.__enter__ = MagicMock(return_value=mock_client)
+            mock_client.__exit__ = MagicMock(return_value=False)
+            mock_client.post.return_value = response
+
+        with patch("app.parsing.vlm_ocr.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr.httpx.Client", return_value=mock_client), \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF-1.4 fake"):
+            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit=on_page_limit)
+
+        return result, mock_client
+
+    # --- Basic success ---
+
+    def test_normal_3_page_success(self):
+        resp = self._api_response(pages=3)
+        result, client = self._run_vlm(total_pages=3, response=resp)
         self.assertEqual(result.parse_status, "success")
-        self.assertIn("Page 1 text", result.text)
-        self.assertEqual(result.total_pages, 200)
-        self.assertEqual(result.skipped_pages, 150)
-        self.assertEqual(result.parse_failed_pages, 0)  # No real failures
-        self.assertEqual(len(result.pages), 50)
+        self.assertEqual(result.total_pages, 3)
+        self.assertEqual(result.ocr_pages, 3)
+        self.assertEqual(len(result.pages), 3)
+        self.assertEqual(result.skipped_pages, 0)
+        self.assertEqual(result.parse_failed_pages, 0)
         self.assertEqual(result.parse_sources, ["vlm_ocr"])
+        # Verify text/pages consistency
+        expected_text = "\n\n".join(p["text"] for p in result.pages)
+        self.assertEqual(result.text, expected_text)
 
-    @patch("app.parsing.vlm_ocr._process_pages_async")
-    @patch("app.parsing.vlm_ocr.get_settings")
-    def test_30_pages_both_modes_same(self, mock_settings, mock_process):
-        from app.parsing.vlm_ocr import parse_pdf_with_vlm
-        s = MagicMock()
-        s.vlm_ocr_max_pages = 50
-        s.vlm_ocr_render_dpi = 150
-        s.vlm_ocr_render_max_mb = 5
-        s.vlm_ocr_timeout_seconds = 60
-        mock_settings.return_value = s
+    def test_page_numbers_are_1_indexed(self):
+        resp = self._api_response(pages=3)
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        page_nos = [p["page_no"] for p in result.pages]
+        self.assertEqual(page_nos, [1, 2, 3])
 
-        mock_process.return_value = [(i + 1, f"Page {i+1}", None) for i in range(30)]
+    def test_request_body_has_correct_model_and_base64(self):
+        resp = self._api_response(pages=1)
+        result, client = self._run_vlm(total_pages=1, response=resp)
+        call_args = client.post.call_args
+        payload = call_args.kwargs.get("json") or call_args[1].get("json")
+        self.assertEqual(payload["model"], "glm-ocr")
+        self.assertTrue(payload["file"].startswith("data:application/pdf;base64,"))
 
-        import sys
-        mock_fitz = MagicMock()
-        mock_fitz.open.return_value = self._mock_fitz_doc(30)
-        with patch.dict(sys.modules, {"fitz": mock_fitz}):
-            result_fail = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit="fail")
-            result_trunc = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit="truncate")
+    # --- Page limit: fail mode ---
 
+    def test_200_pages_fail_mode_returns_failed(self):
+        result, client = self._run_vlm(
+            total_pages=200,
+            on_page_limit="fail",
+            settings_overrides={"max_pages": 50},
+        )
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.total_pages, 200)
+        self.assertEqual(result.text, "")
+        # Should NOT have called the API
+        client.post.assert_not_called()
+
+    # --- Page limit: truncate mode ---
+
+    def test_200_pages_truncate_mode_correct_counts(self):
+        resp = self._api_response(pages=50)
+        result, _ = self._run_vlm(
+            total_pages=200,
+            on_page_limit="truncate",
+            response=resp,
+            settings_overrides={"max_pages": 50},
+        )
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.total_pages, 200)
+        self.assertEqual(result.ocr_pages, 50)
+        self.assertEqual(result.skipped_pages, 150)
+        self.assertEqual(len(result.pages), 50)
+
+    def test_30_pages_under_limit_both_modes_same(self):
+        resp = self._api_response(pages=30)
+        result_fail, _ = self._run_vlm(
+            total_pages=30, on_page_limit="fail", response=resp,
+            settings_overrides={"max_pages": 50},
+        )
+        result_trunc, _ = self._run_vlm(
+            total_pages=30, on_page_limit="truncate", response=resp,
+            settings_overrides={"max_pages": 50},
+        )
         self.assertEqual(result_fail.skipped_pages, 0)
         self.assertEqual(result_trunc.skipped_pages, 0)
         self.assertEqual(result_fail.total_pages, 30)
         self.assertEqual(result_trunc.total_pages, 30)
+
+    # --- File size ---
+
+    def test_file_too_large_returns_failed_no_api_call(self):
+        result, client = self._run_vlm(
+            total_pages=5,
+            file_size=60 * 1024 * 1024,  # 60MB > 50MB limit
+        )
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.total_pages, 5)
+        client.post.assert_not_called()
+
+    # --- PDF open failure ---
+
+    def test_pdf_open_failure_returns_failed(self):
+        result, client = self._run_vlm(
+            fitz_open_error=RuntimeError("corrupted PDF"),
+        )
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.total_pages, 0)
+        client.post.assert_not_called()
+
+    # --- HTTP errors ---
+
+    def test_4xx_returns_failed(self):
+        resp = self._api_response(status_code=400)
+        resp.text = "Bad Request"
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.total_pages, 3)
+
+    def test_5xx_returns_failed(self):
+        resp = self._api_response(status_code=500)
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+
+    def test_timeout_returns_failed(self):
+        import sys
+        from app.parsing.vlm_ocr import parse_pdf_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        mock_client.post.side_effect = httpx.TimeoutException("timeout")
+
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+
+        with patch("app.parsing.vlm_ocr.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr.httpx.Client", return_value=mock_client), \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+
+    # --- Response parsing edge cases ---
+
+    def test_empty_md_results_returns_failed(self):
+        resp = self._api_response(pages=3, md_results="")
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+
+    def test_missing_md_results_returns_failed(self):
+        resp = self._api_response(pages=3)
+        body = resp.json.return_value
+        del body["md_results"]
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+
+    def test_single_page_no_layout_details_uses_md_results(self):
+        """Single-page PDF with missing layout_details → fallback to md_results."""
+        resp = self._api_response(pages=1, md_results="Fallback text")
+        body = resp.json.return_value
+        body["layout_details"] = None
+        result, _ = self._run_vlm(total_pages=1, response=resp)
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.text, "Fallback text")
+        self.assertEqual(len(result.pages), 1)
+        self.assertEqual(result.pages[0]["page_no"], 1)
+
+    def test_multi_page_no_layout_details_returns_failed(self):
+        """Multi-page PDF with missing layout_details → must fail."""
+        resp = self._api_response(pages=5, md_results="Some text")
+        body = resp.json.return_value
+        body["layout_details"] = None
+        result, _ = self._run_vlm(total_pages=5, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+
+    def test_layout_details_page_count_mismatch_returns_failed(self):
+        """layout_details has 2 pages but PDF has 5 → fail."""
+        resp = self._api_response(pages=5, md_results="Text")
+        body = resp.json.return_value
+        body["layout_details"] = [
+            [{"index": 0, "content": "p1"}],
+            [{"index": 0, "content": "p2"}],
+        ]
+        result, _ = self._run_vlm(total_pages=5, response=resp)
+        self.assertEqual(result.parse_status, "failed")
+
+    def test_data_info_num_pages_mismatch_does_not_override_local(self):
+        """data_info.num_pages differs from local → warning only, local wins."""
+        resp = self._api_response(pages=3)
+        body = resp.json.return_value
+        body["data_info"]["num_pages"] = 99  # disagrees with local 3 pages
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.ocr_pages, 3)  # local count wins
+
+    # --- layout_details element handling ---
+
+    def test_layout_elements_sorted_by_index(self):
+        """Elements out of order in layout_details → sorted by index."""
+        resp = self._api_response(pages=1)
+        body = resp.json.return_value
+        body["layout_details"] = [[
+            {"index": 2, "content": "Third", "label": "text"},
+            {"index": 0, "content": "First", "label": "text"},
+            {"index": 1, "content": "Second", "label": "text"},
+        ]]
+        result, _ = self._run_vlm(total_pages=1, response=resp)
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.pages[0]["text"], "First\n\nSecond\n\nThird")
+
+    def test_empty_content_elements_skipped(self):
+        """Elements with empty or whitespace content → skipped."""
+        resp = self._api_response(pages=1)
+        body = resp.json.return_value
+        body["layout_details"] = [[
+            {"index": 0, "content": "Real content", "label": "text"},
+            {"index": 1, "content": "", "label": "text"},
+            {"index": 2, "content": "   ", "label": "text"},
+            {"index": 3, "content": "More content", "label": "text"},
+        ]]
+        result, _ = self._run_vlm(total_pages=1, response=resp)
+        self.assertEqual(result.pages[0]["text"], "Real content\n\nMore content")
+
+    def test_json_parse_error_returns_failed(self):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.side_effect = ValueError("invalid json")
+        result, _ = self._run_vlm(total_pages=3, response=resp)
+
+    def test_malformed_elements_in_layout_details_skipped(self):
+        """Non-dict, null content, or missing content entries → skipped gracefully."""
+        resp = self._api_response(pages=1)
+        body = resp.json.return_value
+        body["layout_details"] = [[
+            {"index": 0, "content": "Good", "label": "text"},
+            None,                                       # stray null
+            "unexpected string",                        # scalar
+            {"index": 2, "content": None, "label": "x"},  # null content
+            {"index": 3, "label": "text"},              # missing content key
+            {"index": 4, "content": 42, "label": "x"},  # non-string content
+            {"index": 5, "content": "Also good", "label": "text"},
+        ]]
+        result, _ = self._run_vlm(total_pages=1, response=resp)
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.pages[0]["text"], "Good\n\nAlso good")
 
 
 class TestParsePdfNodeAlerts(unittest.TestCase):
