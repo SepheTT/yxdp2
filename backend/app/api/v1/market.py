@@ -139,6 +139,7 @@ def import_from_github(
             pin_ref=payload.pin_ref,
             runtime_mode=payload.runtime_mode,
             auto_publish=payload.auto_publish,
+            user_id=current_user.user_id,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

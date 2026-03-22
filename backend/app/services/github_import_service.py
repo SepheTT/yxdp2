@@ -669,6 +669,7 @@ def import_skill_from_github(
     pin_ref: Optional[str] = None,
     runtime_mode: Optional[str] = None,
     auto_publish: bool = True,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     """Full import pipeline with bundle support.
 
@@ -835,13 +836,15 @@ def import_skill_from_github(
             """INSERT INTO skills
                (skill_id, skill_name, skill_code, skill_category,
                 applicable_review_type, status, execution_profile,
-                updated_by, created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, %s)""",
+                updated_by, owner_user_id, visibility_scope,
+                created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, 'system', %s, %s)""",
             (
                 skill_id, skill_name, skill_code,
                 str(meta.get("category", "general")),
                 str(meta.get("review_type", "general")),
-                "admin",
+                user_id or "admin",
+                user_id or "admin",
                 now, now,
             ),
         )

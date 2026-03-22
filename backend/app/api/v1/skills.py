@@ -127,6 +127,7 @@ async def import_markdown_to_skill(
                 "applicable_review_type": applicable_review_type,
                 "version_label": version_label,
                 "updated_by": user_id,
+                "owner_user_id": user_id,
             },
         )
     except ValueError as exc:
@@ -378,29 +379,77 @@ async def import_skill_from_url(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    """Import a SKILL.md from a URL (admin only, SSRF-protected).
+    """Import a skill from a URL (admin only, SSRF-protected).
 
     Supported URL formats:
+      - GitHub directory: https://github.com/{owner}/{repo}/tree/{branch}/path/to/skill
+        → auto-routes to full GitHub import (downloads SKILL.md + assets + references + scripts)
       - GitHub raw: https://raw.githubusercontent.com/.../SKILL.md
       - GitHub blob: https://github.com/.../blob/.../SKILL.md
       - Gitee: https://gitee.com/.../raw/.../SKILL.md
       - ClawHub: https://clawhub.ai/{owner}/{skill}
     """
+    import re
+
+    user_id = current_user.user_id
+
+    # Detect GitHub directory URL → route to full GitHub import pipeline
+    # Pattern: https://github.com/{owner}/{repo}/tree/{branch}/{skill_path}
+    gh_dir = re.match(
+        r"https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/tree/(?P<branch>[^/]+)/(?P<path>.+)",
+        url.strip(),
+    )
+    if gh_dir:
+        from app.services.github_import_service import import_skill_from_github
+        try:
+            result = import_skill_from_github(
+                conn,
+                source_id=f"{gh_dir.group('owner')}/{gh_dir.group('repo')}",
+                skill_path=gh_dir.group("path"),
+                pin_ref=gh_dir.group("branch"),
+                auto_publish=True,
+                user_id=user_id,
+            )
+        except ValueError as exc:
+            _raise_for_value_error(exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("GitHub import from URL failed")
+            raise HTTPException(status_code=500, detail=f"GitHub 导入失败: {exc}") from exc
+        return ok(result)
+
+    # ClawHub URL → also route to GitHub import if possible
+    clawhub_m = _CLAWHUB_PATTERN.match(url.strip())
+    if clawhub_m:
+        from app.services.github_import_service import import_skill_from_github
+        owner = clawhub_m.group("owner")
+        skill = clawhub_m.group("skill")
+        try:
+            result = import_skill_from_github(
+                conn,
+                source_id="FreedomIntelligence/OpenClaw-Medical-Skills",
+                skill_path=f"skills/{owner}/{skill}",
+                auto_publish=True,
+                user_id=user_id,
+            )
+        except ValueError as exc:
+            _raise_for_value_error(exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("ClawHub import from URL failed")
+            raise HTTPException(status_code=500, detail=f"ClawHub 导入失败: {exc}") from exc
+        return ok(result)
+
+    # Fallback: single-file download (raw URLs, blob URLs, etc.)
     try:
         normalized = _normalize_import_url(url)
         validated_url = _check_url_safety(normalized)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Download with size limit; allow redirects only within trusted domains
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
             resp = await client.get(validated_url)
         if resp.status_code >= 400:
-            raise HTTPException(
-                status_code=400,
-                detail=f"URL returned status {resp.status_code}",
-            )
+            raise HTTPException(status_code=400, detail=f"URL returned status {resp.status_code}")
         if len(resp.content) > _MAX_IMPORT_SIZE:
             raise HTTPException(status_code=400, detail=f"file too large (max {_MAX_IMPORT_SIZE} bytes)")
         content = resp.content.decode("utf-8")
@@ -410,7 +459,6 @@ async def import_skill_from_url(
     if not content.strip():
         raise HTTPException(status_code=400, detail="downloaded file is empty")
 
-    # Derive file name from URL path
     path = urlparse(validated_url).path
     file_name = path.rsplit("/", 1)[-1] or "SKILL.md"
     if not file_name.lower().endswith(".md"):
@@ -421,7 +469,10 @@ async def import_skill_from_url(
             conn,
             file_name=file_name,
             markdown_text=content,
-            overrides={"updated_by": current_user.user_id},
+            overrides={
+                "updated_by": user_id,
+                "owner_user_id": user_id,
+            },
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
