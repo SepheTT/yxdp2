@@ -793,25 +793,6 @@ class TestSchemaValidation(unittest.TestCase):
         )
         self.assertFalse(hasattr(req, "runtime_mode"))
 
-    def test_general_task_request_has_safe_mode(self):
-        from app.schemas.general_tasks import GeneralTaskRequest
-
-        req = GeneralTaskRequest(input_text="test", safe_mode=True)
-        self.assertTrue(req.safe_mode)
-
-    def test_general_task_detail_response_has_runtime_fields(self):
-        from app.schemas.general_tasks import GeneralTaskDetailResponse
-
-        resp = GeneralTaskDetailResponse(
-            run_id="r1",
-            skill_id="sk-1",
-            status="success",
-            runtime_mode="deep_agent",
-            created_at="2026-01-01",
-        )
-        self.assertEqual(resp.runtime_mode, "deep_agent")
-        self.assertEqual(resp.artifacts, [])
-        self.assertEqual(resp.warnings, [])
 
 
 # ─── 12. Version runnable check ──────────────────────────────────────

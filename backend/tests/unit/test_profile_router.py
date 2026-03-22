@@ -46,7 +46,7 @@ class TestRunEngineWorkflow(unittest.TestCase):
         """general_flexible -> ValueError (should use /api/v1/general-tasks)."""
         with self.assertRaises(ValueError) as ctx:
             run_engine_workflow("general_flexible", None, {})
-        self.assertIn("general-tasks", str(ctx.exception))
+        self.assertIn("Chat run_skill", str(ctx.exception))
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ def _restore_env(saved: dict[str, str | None]) -> None:
 class TestProfileRouterIntegration(unittest.TestCase):
     """Integration tests that need PostgreSQL + seed data."""
 
-    _ENV_KEYS = ("LLM_MOCK_MODE", "STORAGE_ROOT", "FEATURE_SKILL_PROFILE_ROUTER", "FEATURE_GENERAL_ENGINE")
+    _ENV_KEYS = ("LLM_MOCK_MODE", "STORAGE_ROOT", "FEATURE_SKILL_PROFILE_ROUTER")
 
     def setUp(self) -> None:
         self.tmp_dir = tempfile.TemporaryDirectory()
@@ -219,10 +219,9 @@ class TestProfileRouterIntegration(unittest.TestCase):
         self.assertIn("一致", str(ctx.exception))
 
     # -- T-R12 --
-    def test_general_with_engine_on_still_rejects(self) -> None:
-        """T-R12: general_flexible + feature_general_engine=true -> still rejected (use /general-tasks)."""
+    def test_general_still_rejects_via_reviews(self) -> None:
+        """T-R12: general_flexible -> still rejected via reviews (use Chat run_skill)."""
         os.environ["FEATURE_SKILL_PROFILE_ROUTER"] = "true"
-        os.environ["FEATURE_GENERAL_ENGINE"] = "true"
         get_settings.cache_clear()
 
         from app.services.review_service import _apply_engine_routing
@@ -232,7 +231,7 @@ class TestProfileRouterIntegration(unittest.TestCase):
         with get_conn() as conn:
             with self.assertRaises(ValueError) as ctx:
                 _apply_engine_routing(conn, [], [rt])
-        self.assertIn("/general-tasks", str(ctx.exception))
+        self.assertIn("Chat run_skill", str(ctx.exception))
 
 
 if __name__ == "__main__":

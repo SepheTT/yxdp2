@@ -1147,7 +1147,7 @@ def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types
     engine_profile = _resolve_engine_profile(conn, selected_skill_ids, review_types)
     engine = route_by_profile(engine_profile)
     if engine == "general":
-        raise ValueError("通用技能应通过 POST /api/v1/general-tasks 执行，不支持 POST /reviews")
+        raise ValueError("通用技能应通过 Chat run_skill 执行，不支持 POST /reviews")
     return engine_profile
 
 

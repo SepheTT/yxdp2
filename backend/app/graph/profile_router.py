@@ -43,6 +43,6 @@ def run_engine_workflow(
         from app.graph.workflow import ReviewWorkflow
         return ReviewWorkflow(conn, progress_callback=progress_callback).run(state)
     raise ValueError(
-        "General skills should be executed via POST /api/v1/general-tasks, "
+        "General skills should be executed via Chat run_skill, "
         "not through the medical review pipeline."
     )

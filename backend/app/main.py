@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.auth import router as auth_router
 from app.api.v1.audits import router as audits_router
 from app.api.v1.users import router as users_router
-from app.api.v1.general_tasks import router as general_tasks_router
+
 from app.api.v1.scheduled_tasks import router as scheduled_tasks_router
 from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
@@ -161,7 +161,7 @@ app.include_router(library_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
-app.include_router(general_tasks_router, prefix=settings.api_prefix)
+
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)

@@ -72,7 +72,6 @@ class Settings:
     debug_override_token: str
     # PR1: Feature flags (all default OFF)
     feature_skill_profile_router: bool
-    feature_general_engine: bool
     feature_linearrag: bool
     feature_kb_flex_binding: bool
     feature_skill_market: bool
@@ -318,7 +317,6 @@ def get_settings() -> Settings:
         ),
         debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
         feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
-        feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
         # Default true (exception to OFF convention): legacy binding endpoint is flag-gated, OFF would regress existing flows
         feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},

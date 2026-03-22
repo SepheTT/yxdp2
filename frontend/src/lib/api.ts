@@ -3,8 +3,7 @@ export type ReviewType =
   | "stroke_medication_review"
   | "pneumonia_medication_review"
   | "ppi_medication_review"
-  | "antibiotic_medication_review"
-  | "general_task";
+  | "antibiotic_medication_review";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
 export type FinalOutcome = "normal" | "insufficient_info" | "blocked";
@@ -436,7 +435,6 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   pneumonia_medication_review: "肺炎",
   ppi_medication_review: "PPI",
   antibiotic_medication_review: "抗菌药",
-  general_task: "通用任务",
 };
 
 export function reviewTypeLabel(value: string): string {
@@ -1550,68 +1548,6 @@ export async function importRepoShortcutFromUrl(
 }
 
 // ─── General Tasks ──────────────────────────────────────────────────
-
-export type GeneralTaskCreate = {
-  run_id: string;
-  status: "queued";
-  engine_profile: "general_flexible";
-  runtime_mode: "default" | "deep_agent";
-};
-
-export type GeneralTaskArtifact = {
-  name: string;
-  path: string;
-  size_bytes: number;
-};
-
-export type GeneralTaskTrace = {
-  steps: Array<{
-    step: number;
-    tool: string;
-    command_summary: string;
-    exit_code: number;
-    duration_ms: number;
-    timestamp: string;
-  }>;
-  total_llm_calls: number;
-  total_duration_ms: number;
-};
-
-export type GeneralTaskDetail = {
-  run_id: string;
-  skill_id: string;
-  user_id: string;
-  status: "queued" | "running" | "success" | "failed";
-  engine_profile: "general_flexible";
-  runtime_mode: "default" | "deep_agent";
-  output?: string | null;
-  error?: string | null;
-  error_stage?: string | null;
-  artifacts: GeneralTaskArtifact[];
-  warnings: string[];
-  trace?: GeneralTaskTrace | null;
-  started_at?: string | null;
-  ended_at?: string | null;
-  duration_ms?: number | null;
-  created_at: string;
-};
-
-export async function createGeneralTask(payload: {
-  skill_id: string;
-  input_text: string;
-  input_files?: string[];
-  options?: Record<string, unknown>;
-  safe_mode?: boolean;
-}): Promise<GeneralTaskCreate> {
-  return requestJson<GeneralTaskCreate>("/general-tasks", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function getGeneralTask(runId: string): Promise<GeneralTaskDetail> {
-  return requestJson<GeneralTaskDetail>(`/general-tasks/${runId}`);
-}
 
 export async function listAudits(
   query?: AuditQuery
