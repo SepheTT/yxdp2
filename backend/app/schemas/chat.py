@@ -21,6 +21,11 @@ class SendMessageRequest(BaseModel):
     client_message_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
+    pinned_inputs: Optional[Dict[str, str]] = None
+
+
+class ResolvePinnedSessionRequest(BaseModel):
+    skill_id: str
 
 
 class ChatSessionResponse(BaseModel):
@@ -33,6 +38,9 @@ class ChatSessionResponse(BaseModel):
     last_message_at: Optional[str] = None
     created_at: str
     updated_at: str
+    session_type: Optional[str] = None
+    pinned_skill_id: Optional[str] = None
+    pinned_inputs_json: Optional[str] = None
 
 
 class ToolInvocationData(BaseModel):

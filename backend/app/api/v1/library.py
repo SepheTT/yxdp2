@@ -800,6 +800,8 @@ def list_skill_bundle_files(
     from pathlib import Path
     root = Path(bundle_root)
     files: list[dict] = []
+
+    # Standard subdirectories
     for subdir in ("references", "assets"):
         d = root / subdir
         if not d.is_dir():
@@ -812,6 +814,18 @@ def list_skill_bundle_files(
                     "size_bytes": f.stat().st_size,
                     "extension": f.suffix,
                 })
+
+    # Root-level files (non-SKILL.md, non-scripts, non-standard-subdirs)
+    _SKIP_ROOT = {"SKILL.md", "README.md", "LICENSE"}
+    _SKIP_DIRS = {"scripts", "references", "assets"}
+    for f in sorted(root.iterdir()):
+        if f.is_file() and f.name not in _SKIP_ROOT and not f.name.startswith("."):
+            files.append({
+                "filename": f.name,
+                "directory": "root",
+                "size_bytes": f.stat().st_size,
+                "extension": f.suffix,
+            })
 
     return ok({"files": files, "total": len(files), "published_version_id": vid})
 
@@ -826,13 +840,17 @@ def read_skill_bundle_file(
 ):
     """Read the content of a bundle reference or asset file."""
     _assert_skill_access(conn, skill_id, _current_user)
-    if directory not in ("references", "assets"):
-        raise HTTPException(status_code=400, detail="只允许访问 references 和 assets 目录")
+    if directory not in ("references", "assets", "root"):
+        raise HTTPException(status_code=400, detail="只允许访问 references、assets 和 root 目录")
 
     _, bundle_root, _ = _resolve_bundle_dir(conn, skill_id)
 
     from pathlib import Path
-    file_path = (Path(bundle_root) / directory / filename).resolve()
+    # "root" means file is at bundle root level, not in a subdirectory
+    if directory == "root":
+        file_path = (Path(bundle_root) / filename).resolve()
+    else:
+        file_path = (Path(bundle_root) / directory / filename).resolve()
     bundle_resolved = Path(bundle_root).resolve()
     if not str(file_path).startswith(str(bundle_resolved)):
         raise HTTPException(status_code=400, detail="路径不合法")

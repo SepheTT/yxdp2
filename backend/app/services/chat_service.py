@@ -97,19 +97,21 @@ def list_sessions(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
+    # Exclude pinned_skill sessions from normal chat list
+    type_filter = "AND (session_type IS NULL OR session_type IN ('chat', 'scheduled_notify'))"
     total_row = fetch_one(
         conn,
-        "SELECT COUNT(*) AS cnt FROM chat_sessions WHERE user_id = %s AND status = 'active'",
+        f"SELECT COUNT(*) AS cnt FROM chat_sessions WHERE user_id = %s AND status = 'active' {type_filter}",
         (user_id,),
     )
     total = (total_row or {}).get("cnt", 0)
     items = fetch_all(
         conn,
-        """
+        f"""
         SELECT session_id, title, user_id, model_name, session_type, status,
                message_count, last_message_at, created_at, updated_at
         FROM chat_sessions
-        WHERE user_id = %s AND status = 'active'
+        WHERE user_id = %s AND status = 'active' {type_filter}
         ORDER BY updated_at DESC
         LIMIT %s OFFSET %s
         """,
@@ -124,6 +126,7 @@ def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
         """
         SELECT session_id, title, user_id, model_name, status,
                message_count, last_message_at, metrics_json,
+               session_type, pinned_skill_id, pinned_inputs_json,
                created_at, updated_at
         FROM chat_sessions
         WHERE session_id = %s
@@ -323,3 +326,88 @@ def append_tool_result_if_absent(
 
     conn.commit()
     return inserted
+
+
+# ─── Pinned skill sessions ────────────────────────────────────────────
+
+
+def create_pinned_session(
+    conn,
+    user_id: str,
+    skill_id: str,
+    *,
+    model_name: Optional[str] = None,
+) -> dict[str, Any]:
+    """Create a new pinned_skill session for a specific skill."""
+    session_id = str(uuid.uuid4())
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        INSERT INTO chat_sessions(
+            session_id, title, user_id, model_name, status,
+            session_type, pinned_skill_id,
+            message_count, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, 'active', 'pinned_skill', %s, 0, %s, %s)
+        """,
+        (session_id, "技能对话", user_id, model_name, skill_id, now, now),
+    )
+    conn.commit()
+    return get_session(conn, session_id)  # type: ignore[return-value]
+
+
+def resolve_pinned_session(
+    conn,
+    user_id: str,
+    skill_id: str,
+    *,
+    model_name: Optional[str] = None,
+) -> dict[str, Any]:
+    """Find or create the active pinned session for a user + skill.
+
+    Uses the unique index uq_chat_sessions_user_active_pinned_skill to
+    guarantee at most one active pinned session per user per skill.
+    On unique constraint violation (concurrent create), retries once.
+    """
+    existing = fetch_one(
+        conn,
+        """
+        SELECT session_id FROM chat_sessions
+        WHERE user_id = %s AND pinned_skill_id = %s
+          AND session_type = 'pinned_skill' AND status = 'active'
+        ORDER BY updated_at DESC LIMIT 1
+        """,
+        (user_id, skill_id),
+    )
+    if existing:
+        return get_session(conn, existing["session_id"])  # type: ignore[return-value]
+
+    try:
+        return create_pinned_session(conn, user_id, skill_id, model_name=model_name)
+    except Exception:
+        # Unique index conflict — another request created it concurrently
+        conn.rollback()
+        existing = fetch_one(
+            conn,
+            """
+            SELECT session_id FROM chat_sessions
+            WHERE user_id = %s AND pinned_skill_id = %s
+              AND session_type = 'pinned_skill' AND status = 'active'
+            ORDER BY updated_at DESC LIMIT 1
+            """,
+            (user_id, skill_id),
+        )
+        if existing:
+            return get_session(conn, existing["session_id"])  # type: ignore[return-value]
+        raise
+
+
+def archive_session(conn, session_id: str) -> None:
+    """Archive a session (set status to 'archived')."""
+    execute(
+        conn,
+        "UPDATE chat_sessions SET status = 'archived', updated_at = %s WHERE session_id = %s",
+        (utc_now_iso(), session_id),
+    )
+    conn.commit()
