@@ -16,10 +16,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import {
   Loader2,
   Plus,
-  X,
+  Trash2,
   RefreshCw,
   RotateCcw,
   ChevronDown,
@@ -28,6 +40,7 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Package,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -66,26 +79,61 @@ function formatTime(value?: string | null): string {
   }
 }
 
-// ── Tag chip component ──────────────────────────────────────────
+// ── Package list component with delete confirmation ─────────────
 
-function PackageChip({
-  name,
+function PackageList({
+  packages,
   onRemove,
+  emptyText,
 }: {
-  name: string;
-  onRemove: () => void;
+  packages: string[];
+  onRemove: (name: string) => void;
+  emptyText: string;
 }) {
+  if (packages.length === 0) {
+    return (
+      <div className="py-6 text-center text-sm text-muted-foreground">{emptyText}</div>
+    );
+  }
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-sm font-mono">
-      {name}
-      <button
-        type="button"
-        onClick={onRemove}
-        className="ml-0.5 rounded-sm p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-      >
-        <X className="h-3 w-3" />
-      </button>
-    </span>
+    <div className="divide-y divide-border rounded-lg border border-border">
+      {packages.map((pkg) => (
+        <div
+          key={pkg}
+          className="flex items-center justify-between px-3 py-2"
+        >
+          <div className="flex items-center gap-2">
+            <Package className="h-4 w-4 text-muted-foreground" />
+            <code className="text-sm font-mono">{pkg}</code>
+          </div>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>确认移除</AlertDialogTitle>
+                <AlertDialogDescription>
+                  确定要移除 <code className="font-mono font-semibold">{pkg}</code> 吗？移除后需要重新保存并重建镜像才会生效。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction onClick={() => onRemove(pkg)}>
+                  移除
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -393,44 +441,49 @@ export default function SandboxSettingsPage() {
             )}
           </div>
 
-          {/* Package lists (editable) */}
+          {/* Package lists (editable) — tabbed view */}
           {state.management_enabled && (
             <>
-              {/* Python packages */}
-              <div className="space-y-3">
-                <div className="text-sm font-semibold">Python 包</div>
-                <div className="flex flex-wrap gap-2">
-                  {pyPackages.map((pkg) => (
-                    <PackageChip
-                      key={pkg}
-                      name={pkg}
-                      onRemove={() => removePyPkg(pkg)}
-                    />
-                  ))}
-                </div>
-                <AddPackageInput
-                  placeholder="输入包名，如 matplotlib"
-                  onAdd={addPyPkg}
-                />
-              </div>
+              <Tabs defaultValue="python" className="w-full">
+                <TabsList>
+                  <TabsTrigger value="python">
+                    Python 包
+                    <Badge variant="secondary" className="ml-1.5 px-1.5 py-0 text-[10px]">
+                      {pyPackages.length}
+                    </Badge>
+                  </TabsTrigger>
+                  <TabsTrigger value="npm">
+                    npm 全局包
+                    <Badge variant="secondary" className="ml-1.5 px-1.5 py-0 text-[10px]">
+                      {npmPackages.length}
+                    </Badge>
+                  </TabsTrigger>
+                </TabsList>
 
-              {/* npm packages */}
-              <div className="space-y-3">
-                <div className="text-sm font-semibold">npm 全局包</div>
-                <div className="flex flex-wrap gap-2">
-                  {npmPackages.map((pkg) => (
-                    <PackageChip
-                      key={pkg}
-                      name={pkg}
-                      onRemove={() => removeNpmPkg(pkg)}
-                    />
-                  ))}
-                </div>
-                <AddPackageInput
-                  placeholder="输入包名，如 chart.js"
-                  onAdd={addNpmPkg}
-                />
-              </div>
+                <TabsContent value="python" className="space-y-3 mt-3">
+                  <PackageList
+                    packages={pyPackages}
+                    onRemove={removePyPkg}
+                    emptyText="暂无 Python 包"
+                  />
+                  <AddPackageInput
+                    placeholder="输入包名，如 matplotlib"
+                    onAdd={addPyPkg}
+                  />
+                </TabsContent>
+
+                <TabsContent value="npm" className="space-y-3 mt-3">
+                  <PackageList
+                    packages={npmPackages}
+                    onRemove={removeNpmPkg}
+                    emptyText="暂无 npm 全局包"
+                  />
+                  <AddPackageInput
+                    placeholder="输入包名，如 chart.js"
+                    onAdd={addNpmPkg}
+                  />
+                </TabsContent>
+              </Tabs>
 
               {/* Action buttons */}
               <div className="flex items-center gap-3">
