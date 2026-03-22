@@ -238,10 +238,10 @@ def scan_bundle(
             else:
                 issues = _scan_script(script_path, content, extra_allowed=extra_allowed_imports)
             if issues:
-                # In deep_agent mode (has scripts → will run in sandbox),
-                # ALL dangerous_call issues are warnings, not blockers.
-                # The sandbox itself is the security boundary.
-                is_deep_agent = report.suggested_runtime_mode == "deep_agent"
+                # If the bundle has scripts, it will run in deep_agent sandbox.
+                # ALL dangerous_call issues become warnings, not blockers —
+                # the sandbox itself is the security boundary.
+                is_deep_agent = has_scripts or has_execution_requirement
                 blocking = [
                     i for i in issues
                     if not _is_deep_agent_safe_issue(i)
