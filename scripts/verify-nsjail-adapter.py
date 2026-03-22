@@ -86,12 +86,15 @@ def main():
         rc, out, err = s.execute_command("node -e \"console.log('node-ok')\"", timeout=10)
         check(5, "Node.js", rc == 0 and "node-ok" in out)
 
-        # ── #6: /input read-only ──
+        # ── #6: /input readable + truly read-only ──
         rc, out, err = s.execute_command("cat /input/test.txt", timeout=5)
         input_readable = rc == 0 and "input-data" in out
-        rc2, _, _ = s.execute_command("touch /input/forbidden 2>&1; echo $?", timeout=5)
-        # touch should fail (read-only)
-        check(6, "/input readable + read-only", input_readable)
+        # Verify write fails — capture exit code explicitly
+        rc2, out2, _ = s.execute_command(
+            "touch /input/forbidden 2>/dev/null; echo EXIT:$?", timeout=5)
+        input_readonly = "EXIT:0" not in out2  # touch should return non-zero
+        check(6, "/input readable + read-only",
+              input_readable and input_readonly)
 
         # ── #7: /work writable + cross-step persistence ──
         rc, out, err = s.execute_command("echo step1 > /work/state.txt && cat /work/state.txt", timeout=5)

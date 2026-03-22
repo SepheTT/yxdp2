@@ -308,11 +308,12 @@ class NsjailSandboxSession(SandboxSession):
         t0 = time.monotonic()
         self._work_dir = Path(tempfile.mkdtemp(prefix="sandbox-work-"))
         self._output_dir = Path(tempfile.mkdtemp(prefix="sandbox-output-"))
+        self._tmp_dir = Path(tempfile.mkdtemp(prefix="sandbox-tmp-"))
         self.start_ms = int((time.monotonic() - t0) * 1000)
         return self
 
     def __exit__(self, *args) -> None:
-        for d in (self._work_dir, self._output_dir):
+        for d in (self._work_dir, self._output_dir, self._tmp_dir):
             if d and d.exists():
                 shutil.rmtree(str(d), ignore_errors=True)
 
@@ -325,6 +326,9 @@ class NsjailSandboxSession(SandboxSession):
             "--time_limit", str(effective_timeout),
             # rootfs — injected at runtime, not hardcoded in cfg
             "--bindmount_ro", f"{self.rootfs}:/",
+            # Writable /tmp — rootfs is read-only, so /tmp needs its own mount.
+            # Using bind mount (not tmpfs) to avoid nsjail mount conflicts.
+            "--bindmount", f"{str(self._tmp_dir)}:/tmp",
             # data mounts
             "--bindmount_ro", f"{self.input_dir}:/input",
             "--bindmount", f"{str(self._work_dir)}:/work",
@@ -463,12 +467,14 @@ def _check_nsjail_runnable() -> bool:
         work = Path(tempfile.mkdtemp(prefix="nsjail-probe-work-"))
         output = Path(tempfile.mkdtemp(prefix="nsjail-probe-output-"))
         inp = Path(tempfile.mkdtemp(prefix="nsjail-probe-input-"))
+        tmp = Path(tempfile.mkdtemp(prefix="nsjail-probe-tmp-"))
         try:
             r = subprocess.run(
                 [
                     settings.nsjail_bin,
                     "--config", settings.nsjail_cfg,
                     "--bindmount_ro", f"{settings.nsjail_rootfs}:/",
+                    "--bindmount", f"{str(tmp)}:/tmp",
                     "--bindmount_ro", f"{str(inp)}:/input",
                     "--bindmount", f"{str(work)}:/work",
                     "--bindmount", f"{str(output)}:/output",
@@ -493,6 +499,7 @@ def _check_nsjail_runnable() -> bool:
             shutil.rmtree(str(work), ignore_errors=True)
             shutil.rmtree(str(output), ignore_errors=True)
             shutil.rmtree(str(inp), ignore_errors=True)
+            shutil.rmtree(str(tmp), ignore_errors=True)
     except Exception as exc:
         logger.warning("nsjail probe exception: %s", exc)
         return False
