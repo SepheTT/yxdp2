@@ -358,8 +358,13 @@ def run_deep_agent(
 
             # Output and HTML rules
             instructions += (
+                "\n## 重要：代码执行方式\n"
+                "- 你必须使用 ```python 或 ```bash 代码块来执行代码\n"
+                "- 禁止使用 function call、tool_call 或任何非代码块格式来执行操作\n"
+                "- 写文件请用 Python 代码：open('/output/xxx', 'w').write(content)\n"
+                "- 不要使用 write_file、create_file 等不存在的工具\n"
                 "\n## 输出规则\n"
-                "- 大文件（HTML、代码、数据等）必须写到 /output/ 目录，不要直接 print 到 stdout\n"
+                "- 大文件（HTML、PPT、代码、数据等）必须写到 /output/ 目录，不要直接 print 到 stdout\n"
                 "- stdout 有字符限制，超长输出会被截断导致结果不完整\n"
                 "- 小段文本结果可以直接 print\n"
                 "\n## HTML 输出规则\n"
