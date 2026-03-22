@@ -107,12 +107,38 @@ def validate_npm_spec(spec: str) -> str | None:
 
 
 def dist_to_import_name(dist_name: str) -> str:
-    """Convert a PyPI distribution name to its Python import name.
+    """Convert a PyPI distribution name to its primary Python import name.
 
     Uses the known mapping table, falls back to normalize_python_name.
     """
     normalized = normalize_python_name(dist_name)
     return _DIST_TO_IMPORT.get(normalized, normalized)
+
+
+def dist_to_import_candidates(dist_name: str) -> set[str]:
+    """Return all plausible import names for a distribution.
+
+    For scanner allowlist expansion, we need to cover common patterns
+    where dist name != import name:
+      python-dotenv → {python_dotenv, dotenv}
+      python-pptx   → {pptx}  (from mapping)
+      requests      → {requests}
+    """
+    normalized = normalize_python_name(dist_name)
+    candidates: set[str] = set()
+
+    # Explicit mapping (highest priority)
+    if normalized in _DIST_TO_IMPORT:
+        candidates.add(_DIST_TO_IMPORT[normalized])
+
+    # Normalized name itself
+    candidates.add(normalized)
+
+    # python_X → X (very common pattern: python-dotenv→dotenv, python-magic→magic)
+    if normalized.startswith("python_") and len(normalized) > 7:
+        candidates.add(normalized[7:])
+
+    return candidates
 
 
 def build_manifest_hash(python_packages: list[str], npm_packages: list[str]) -> str:
@@ -172,9 +198,10 @@ def active_packages_to_import_names(python_packages: list[str]) -> frozenset[str
     """Convert a list of PyPI distribution specs to their import names.
 
     Used to build the extra_allowed set for compatibility_scanner.
+    Generates multiple candidates per package to cover common dist≠import patterns.
     """
     names: set[str] = set()
     for spec in python_packages:
         dist = extract_python_name(spec)
-        names.add(dist_to_import_name(dist))
+        names.update(dist_to_import_candidates(dist))
     return frozenset(names)
