@@ -14,7 +14,7 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 _ARTIFACT_RE = re.compile(
-    r'<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?\s*>([\s\S]*?)</artifact>'
+    r'<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?[^>]*>([\s\S]*?)</artifact>'
 )
 
 _KNOWN_TYPES = {"html", "code"}
@@ -46,6 +46,13 @@ def extract_artifact(raw_text: str) -> tuple[str, Optional[dict[str, str]]]:
     """
     open_count = len(re.findall(r'<artifact\s', raw_text))
     close_count = raw_text.count('</artifact>')
+
+    if open_count == 1 and close_count == 0:
+        # LLM likely hit token limit before generating </artifact>.
+        # Auto-close: append the closing tag so extraction can proceed.
+        logger.info("artifact missing closing tag, auto-appending </artifact>")
+        raw_text = raw_text + "\n</artifact>"
+        close_count = 1
 
     if open_count != 1 or close_count != 1:
         if open_count > 0:

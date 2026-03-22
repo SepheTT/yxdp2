@@ -20,7 +20,7 @@ export type MessageSegment =
     };
 
 const ARTIFACT_RE =
-  /<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?\s*>([\s\S]*?)<\/artifact>/;
+  /<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?[^>]*>([\s\S]*?)<\/artifact>/;
 
 const OPEN_RE = /<artifact\s/g;
 const CLOSE_STR = "</artifact>";
