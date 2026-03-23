@@ -26,7 +26,7 @@ import type { SidebarData } from './types'
 
 export const MEMBER_ITEMS = [
   {
-    title: '开始任务',
+    title: '专项任务',
     url: '/reviews/new',
     icon: Plus,
   },
@@ -161,9 +161,9 @@ export function buildSidebarData(flags: {
   // Workspace items based on role
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
   const workspaceItems = [
+    ...(flags.chatEnabled ? [CHAT_ITEM] : []),
     ...workspaceBase,
     ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
-    ...(flags.chatEnabled ? [CHAT_ITEM] : []),
     ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
     SETTINGS_ITEM,
   ]
