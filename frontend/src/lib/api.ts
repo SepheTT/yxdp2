@@ -1785,6 +1785,17 @@ export type ApiChatMessage = {
   createdAt?: string;
 };
 
+export type ChatInlineArtifact = {
+  kind: "stored_html";
+  artifact_type: "html";
+  title: string;
+  run_id: string;
+  filename: string;
+  summary: string;
+  size_bytes: number;
+  source: "artifact_file" | "stdout_html" | string;
+};
+
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
   content: string;
@@ -1907,6 +1918,70 @@ export function toInitialMessages(
 
 /** Chat API base URL for useChat */
 export const CHAT_API_BASE = API_BASE;
+
+function encodePathPreservingSlashes(path: string): string {
+  return path
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+async function buildApiError(response: Response): Promise<ApiRequestError> {
+  let raw: unknown = null;
+  try {
+    raw = await response.json();
+  } catch {
+    raw = null;
+  }
+  const fallback = response.statusText || "request failed";
+  const info = getApiErrorInfo(raw);
+  const message = isApiEnvelope(raw)
+    ? raw.error?.message || info.detail || fallback
+    : info.detail || fallback;
+  return new ApiRequestError(
+    response.status,
+    message,
+    info.error_code ?? (isApiEnvelope(raw) ? raw.error?.code : undefined),
+    info.detail,
+  );
+}
+
+export async function fetchChatArtifactText(runId: string, filename: string): Promise<string> {
+  const encodedRunId = encodeURIComponent(runId);
+  const encodedPath = encodePathPreservingSlashes(filename);
+  const response = await fetch(`${API_BASE}/chat/artifacts/${encodedRunId}/${encodedPath}`, {
+    headers: userHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+  return response.text();
+}
+
+export async function downloadChatArtifact(
+  runId: string,
+  filename: string,
+  suggestedName?: string,
+): Promise<void> {
+  const encodedRunId = encodeURIComponent(runId);
+  const encodedPath = encodePathPreservingSlashes(filename);
+  const response = await fetch(
+    `${API_BASE}/chat/artifacts/${encodedRunId}/${encodedPath}?download=1`,
+    { headers: userHeaders() },
+  );
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+  const blob = await response.blob();
+  const downloadName = suggestedName || filename.split("/").pop() || "artifact";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = downloadName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 /** Skill Studio AI create endpoint */
 export const STUDIO_AI_CREATE_API = `${API_BASE}/skill-studio/ai-create/messages`;

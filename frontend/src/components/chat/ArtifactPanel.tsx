@@ -22,6 +22,7 @@ import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { useArtifactMessaging } from "./useArtifactMessaging";
+import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
 
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
@@ -34,6 +35,11 @@ export type ArtifactPanelData = {
   title?: string;
   truncated?: boolean;
   interactive?: boolean; // true → iframe allows scripts (artifact mode)
+  storedArtifact?: {
+    runId: string;
+    filename: string;
+    summary?: string;
+  };
 };
 
 type ArtifactPanelProps = {
@@ -45,6 +51,9 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editedCode, setEditedCode] = useState(data.code);
+  const [isStoredLoading, setIsStoredLoading] = useState(false);
+  const [storedLoadError, setStoredLoadError] = useState<string | null>(null);
+  const [storedRetryToken, setStoredRetryToken] = useState(0);
   const panelIframeRef = useRef<HTMLIFrameElement>(null);
   const { height: panelHeight } = useArtifactMessaging(panelIframeRef, 520);
 
@@ -52,24 +61,74 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   useEffect(() => {
     setEditedCode(data.code);
     setIsEditing(false);
+    setStoredLoadError(null);
+    setStoredRetryToken(0);
   }, [data.id, data.code]);
+
+  useEffect(() => {
+    if (!data.storedArtifact || data.type !== "html") {
+      setIsStoredLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsStoredLoading(true);
+    setStoredLoadError(null);
+
+    fetchChatArtifactText(data.storedArtifact.runId, data.storedArtifact.filename)
+      .then((html) => {
+        if (cancelled) return;
+        setEditedCode(html);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiRequestError) {
+          if (err.status === 401 || err.status === 403) {
+            setStoredLoadError("无权访问该 artifact");
+          } else if (err.status === 404) {
+            setStoredLoadError("artifact 文件不存在");
+          } else {
+            setStoredLoadError(err.message || "artifact 加载失败");
+          }
+        } else {
+          setStoredLoadError("artifact 加载失败");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsStoredLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data.id, data.storedArtifact, data.type, storedRetryToken]);
 
   const isTruncated = editedCode.length > PANEL_MAX_CHARS;
   const displayCode = isTruncated ? editedCode.slice(0, PANEL_MAX_CHARS) : editedCode;
+  const canCopy = editedCode.length > 0;
 
   const handleCopy = useCallback(async () => {
+    if (!editedCode) return;
     await navigator.clipboard.writeText(editedCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }, [editedCode]);
 
   // Raw format download
-  const handleDownloadRaw = useCallback(() => {
+  const handleDownloadRaw = useCallback(async () => {
     const extMap: Record<string, string> = { html: "html", markdown: "md" };
     const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title}.${ext}`
       : `artifact.${ext}`;
+    if (data.storedArtifact && !isEditing) {
+      await downloadChatArtifact(
+        data.storedArtifact.runId,
+        data.storedArtifact.filename,
+        filename,
+      );
+      return;
+    }
     const blob = new Blob([editedCode], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -77,7 +136,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-  }, [data, editedCode]);
+  }, [data, editedCode, isEditing]);
 
   // Word (.doc) export — HTML with Office XML namespaces
   const handleDownloadWord = useCallback(() => {
@@ -154,7 +213,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             onClick={() => setIsEditing(!isEditing)}
           />
           <ArtifactAction
-            tooltip={copied ? "已复制" : "复制"}
+            tooltip={copied ? "已复制" : (canCopy ? "复制" : "暂无可复制内容")}
             icon={copied ? CheckIcon : Copy}
             onClick={handleCopy}
           />
@@ -191,7 +250,44 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         </ArtifactActions>
       </ArtifactHeader>
       <ArtifactContent className="p-0">
-        {isEditing ? (
+        {isStoredLoading && !!displayCode && (
+          <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-muted-foreground">
+            正在重新加载 artifact 内容...
+          </div>
+        )}
+        {storedLoadError && !!displayCode && (
+          <div className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2">
+            <p className="text-xs text-amber-700">{storedLoadError}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setStoredRetryToken((v) => v + 1)}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {isStoredLoading && !displayCode ? (
+          <div className="p-4 text-sm text-muted-foreground">
+            正在加载 artifact 内容...
+          </div>
+        ) : storedLoadError && !displayCode ? (
+          <div className="p-4 space-y-3">
+            <p className="text-sm text-warning-fg">{storedLoadError}</p>
+            {data.storedArtifact?.summary && (
+              <p className="text-xs text-muted-foreground whitespace-pre-wrap">
+                {data.storedArtifact.summary}
+              </p>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setStoredRetryToken((v) => v + 1)}
+            >
+              重试
+            </Button>
+          </div>
+        ) : isEditing ? (
           <textarea
             value={editedCode}
             onChange={(e) => setEditedCode(e.target.value)}

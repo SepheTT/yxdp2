@@ -7,6 +7,7 @@ import {
   type ChatSession,
   type ApiChatMessage,
   type SkillRunConfig,
+  downloadChatArtifact,
   getSkillRunConfig,
   getChatSession,
   resolvePinnedSession,
@@ -492,9 +493,16 @@ function ToolResultCard({
                     <span key={i}>
                       {i > 0 ? ", " : ""}
                       {parsedResult.run_id ? (
-                        <a href={`${API_BASE}/chat/artifacts/${parsedResult.run_id}/${encodeURIComponent(a.name)}`}
-                           target="_blank" rel="noopener noreferrer"
-                           className="text-blue-600 hover:underline">{a.name}</a>
+                        <button
+                          type="button"
+                          className="text-blue-600 hover:underline"
+                          onClick={() => {
+                            const filePath = a.path || a.name;
+                            void downloadChatArtifact(parsedResult.run_id, filePath, a.name);
+                          }}
+                        >
+                          {a.name}
+                        </button>
                       ) : a.name}
                       {" "}({(a.size_bytes / 1024).toFixed(1)}KB)
                     </span>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,10 +11,10 @@ from functools import partial
 from pathlib import Path
 from typing import AsyncGenerator, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_user_id
+from app.api.deps import get_current_user, get_user_id
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
@@ -56,6 +57,7 @@ from app.services.chat_service import (
     list_sessions,
     update_session,
 )
+from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
 
@@ -674,6 +676,7 @@ async def _handle_pinned_skill_turn(
         validate_inputs,
         build_pinned_skill_input_text,
     )
+    from app.services.chat_inline_artifact_service import build_skill_tool_result
     from app.services.general_task_service import run_skill_sync
 
     skill_id = session["pinned_skill_id"]
@@ -775,37 +778,9 @@ async def _handle_pinned_skill_turn(
                 },
             )
 
-        output = result.get("output", "")
-        artifacts = result.get("artifacts") or []
-
-        # If artifacts contain HTML files, prefer file content over stdout
-        if artifacts:
-            html_arts = [a for a in artifacts if a.get("name", "").endswith(".html") and a.get("stored_path")]
-            if html_arts:
-                try:
-                    from pathlib import Path
-                    html_path = Path(html_arts[0]["stored_path"])
-                    if html_path.is_file():
-                        html_content = html_path.read_text(encoding="utf-8", errors="replace")
-                        if len(html_content) > len(output):
-                            output = html_content
-                except Exception:
-                    pass
-
-        MAX_OUTPUT = 50000
-        if len(output) > MAX_OUTPUT:
-            output = output[:MAX_OUTPUT] + "\n\n[输出已截断]"
+        tool_result_data = build_skill_tool_result(skill["skill_name"], result)
 
         # 7. Write tool_result message
-        tool_result_data = {
-            "skill_name": skill["skill_name"],
-            "output": output,
-            "runtime_mode": result.get("runtime_mode", runtime_mode),
-            "run_id": result.get("run_id"),
-        }
-        if artifacts:
-            tool_result_data["artifacts"] = artifacts
-
         with get_conn() as conn:
             append_message(
                 conn, session_id, "assistant", "",
@@ -820,7 +795,7 @@ async def _handle_pinned_skill_turn(
 
         # 8. Write assistant text summary
         duration_ms = int((_time.time() - t0) * 1000)
-        summary = output[:2000] if output else "技能执行完成。"
+        summary = str(tool_result_data.get("output") or "技能执行完成。")[:2000]
         with get_conn() as conn:
             append_message(
                 conn, session_id, "assistant", summary,
@@ -1301,34 +1276,57 @@ def api_list_models():
     return [{"id": m, "name": m, "default": m == default_model} for m in models]
 
 
-@router.get("/artifacts/{run_id}/{filename}")
+@router.get("/artifacts/{run_id}/{filename:path}")
 def download_artifact(
     run_id: str,
     filename: str,
+    download: int = Query(0, ge=0, le=1),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     """Download an artifact file produced by a skill run."""
-    from pathlib import Path
     import mimetypes
+
+    with get_conn() as conn:
+        run_row = fetch_one(
+            conn,
+            "SELECT user_id FROM general_runs WHERE run_id = %s",
+            (run_id,),
+        )
+    if not run_row:
+        raise HTTPException(status_code=404, detail="artifact run not found")
+    owner_user_id = str(run_row.get("user_id") or "")
+    if current_user.role != "admin" and owner_user_id != current_user.user_id:
+        raise HTTPException(status_code=404, detail="artifact not found")
 
     settings = get_settings()
     artifacts_dir = Path(settings.storage_root) / "artifacts" / run_id
 
-    # Security: sanitize filename
-    safe_name = Path(filename).name
-    if not safe_name or safe_name in (".", ".."):
+    requested_rel = Path(filename)
+    if (
+        not filename
+        or requested_rel.is_absolute()
+        or any(part in {"", ".", ".."} for part in requested_rel.parts)
+    ):
         raise HTTPException(status_code=400, detail="invalid filename")
 
-    file_path = (artifacts_dir / safe_name).resolve()
-    if not str(file_path).startswith(str(artifacts_dir.resolve())):
+    file_path = (artifacts_dir / requested_rel).resolve()
+    artifacts_root = artifacts_dir.resolve()
+    if file_path != artifacts_root and not str(file_path).startswith(str(artifacts_root) + os.sep):
         raise HTTPException(status_code=400, detail="path traversal blocked")
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="artifact not found")
 
-    content_type = mimetypes.guess_type(safe_name)[0] or "application/octet-stream"
+    content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
 
     from fastapi.responses import FileResponse
+    if download:
+        return FileResponse(
+            path=str(file_path),
+            filename=file_path.name,
+            media_type=content_type,
+            content_disposition_type="attachment",
+        )
     return FileResponse(
         path=str(file_path),
-        filename=safe_name,
         media_type=content_type,
     )

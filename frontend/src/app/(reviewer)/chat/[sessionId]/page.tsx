@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
-import { userHeaders } from "@/lib/api";
-import type { LibraryFile } from "@/lib/api";
+import { downloadChatArtifact, userHeaders } from "@/lib/api";
+import type { ChatInlineArtifact, LibraryFile } from "@/lib/api";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
 import {
@@ -45,6 +45,71 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
+
+type RunSkillArtifactFile = {
+  name: string;
+  path?: string;
+  size_bytes?: number;
+};
+
+type RunSkillResultPayload = {
+  skill_name?: string;
+  output?: string;
+  output_format?: string;
+  run_id?: string;
+  warnings?: string[];
+  artifacts?: RunSkillArtifactFile[];
+  inline_artifact?: ChatInlineArtifact | null;
+  results?: Array<Record<string, unknown>>;
+};
+
+function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifact {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<ChatInlineArtifact>;
+  return candidate.kind === "stored_html"
+    && candidate.artifact_type === "html"
+    && typeof candidate.run_id === "string"
+    && typeof candidate.filename === "string";
+}
+
+function openRunSkillArtifact(
+  parsed: RunSkillResultPayload | null,
+  toolCallId: string,
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void,
+): boolean {
+  if (!parsed || !onOpenArtifact) return false;
+  if (isStoredHtmlArtifact(parsed.inline_artifact)) {
+    onOpenArtifact({
+      id: `skill-${toolCallId}`,
+      type: "html",
+      code: "",
+      language: "html",
+      title: parsed.inline_artifact.title || parsed.skill_name || "技能输出",
+      storedArtifact: {
+        runId: parsed.inline_artifact.run_id,
+        filename: parsed.inline_artifact.filename,
+        summary: parsed.inline_artifact.summary,
+      },
+    });
+    return true;
+  }
+  if (parsed.output && ["html", "markdown"].includes(parsed.output_format || "")) {
+    onOpenArtifact({
+      id: `skill-${toolCallId}`,
+      type: parsed.output_format === "html" ? "html" : "markdown",
+      code: parsed.output,
+      language: parsed.output_format || "text",
+      title: parsed.skill_name || "技能输出",
+    });
+    return true;
+  }
+  return false;
+}
+
+function formatArtifactSize(sizeBytes?: number): string {
+  if (!sizeBytes) return "";
+  return `${(sizeBytes / 1024).toFixed(1)}KB`;
+}
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -163,40 +228,10 @@ function ChatView({
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const autoOpenedRef = useRef<Set<string>>(new Set());
-  // Hydration gate: skip auto-open for history messages on first render
+  // Hydration gate: hold live auto-open until history replay has been scanned once.
   const hydratedRef = useRef(false);
+  const historyReplayHandledRef = useRef(false);
   const initialMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
-  useEffect(() => {
-    // Mark hydrated after initial render cycle completes
-    hydratedRef.current = true;
-
-    // Auto-open artifact for the LAST run_skill result in history
-    if (!messages?.length) return;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (!msg.parts) continue;
-      for (let j = (msg.parts as Array<{ type: string }>).length - 1; j >= 0; j--) {
-        const part = (msg.parts as Array<Record<string, unknown>>)[j];
-        if (part.type !== "tool-invocation") continue;
-        const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
-        if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
-        try {
-          const parsed = JSON.parse(typeof inv.result === "string" ? inv.result : JSON.stringify(inv.result));
-          if (parsed?.output && ["html", "markdown"].includes(parsed.output_format)) {
-            autoOpenedRef.current.add(inv.toolCallId);
-            openArtifact({
-              id: `skill-${inv.toolCallId}`,
-              type: parsed.output_format === "html" ? "html" : "markdown",
-              code: parsed.output,
-              language: parsed.output_format,
-              title: parsed.skill_name || "技能输出",
-            });
-            return; // found the last one, stop
-          }
-        } catch { /* ignore */ }
-      }
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -253,6 +288,47 @@ function ChatView({
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  useEffect(() => {
+    if (historyReplayHandledRef.current) return;
+
+    const initialMessageIds = initialMessageIdsRef.current;
+    if (initialMessageIds.size === 0) {
+      historyReplayHandledRef.current = true;
+      hydratedRef.current = true;
+      return;
+    }
+    if (!messages.length) return;
+
+    const currentMessageIds = new Set(messages.map((message) => message.id));
+    if (Array.from(initialMessageIds).some((id) => !currentMessageIds.has(id))) {
+      return;
+    }
+
+    // Auto-open artifact for the LAST run_skill result in history
+    let opened = false;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (!initialMessageIds.has(msg.id) || !msg.parts) continue;
+      for (let j = (msg.parts as Array<{ type: string }>).length - 1; j >= 0; j--) {
+        const part = (msg.parts as Array<Record<string, unknown>>)[j];
+        if (part.type !== "tool-invocation") continue;
+        const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
+        if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
+        try {
+          const parsed = JSON.parse(typeof inv.result === "string" ? inv.result : JSON.stringify(inv.result)) as RunSkillResultPayload;
+          if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
+            autoOpenedRef.current.add(inv.toolCallId);
+            opened = true;
+            break;
+          }
+        } catch { /* ignore */ }
+      }
+      if (opened) break;
+    }
+    historyReplayHandledRef.current = true;
+    hydratedRef.current = true;
+  }, [messages, openArtifact]);
 
   // Check data parts for error events from backend
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -732,37 +808,39 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const parsedResult = useMemo(() => {
     if (!resultText) return null;
     try {
-      return JSON.parse(resultText);
+      return JSON.parse(resultText) as RunSkillResultPayload;
     } catch {
       return null;
     }
   }, [resultText]);
 
-  // Auto-open artifact panel for run_skill with formatted output
+  const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
+    ? parsedResult.inline_artifact
+    : null;
+  const formattedOutput = typeof parsedResult?.output === "string" ? parsedResult.output : null;
+  const formattedOutputType = parsedResult?.output_format === "html" || parsedResult?.output_format === "markdown"
+    ? parsedResult.output_format
+    : null;
+  const resultWarnings = parsedResult?.warnings ?? [];
+  const resultArtifacts = parsedResult?.artifacts ?? [];
+  const resultRunId = parsedResult?.run_id ?? null;
+
+  // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
   useEffect(() => {
     if (!hydratedRef?.current) return; // still in initial render — history replay
     if (inv.toolName !== "run_skill" || inv.state !== "result" || !onOpenArtifact) return;
     if (autoOpenedRef?.current?.has(inv.toolCallId)) return;
-    try {
-      const parsed = JSON.parse(resultText);
-      if (!parsed?.output || !["html", "markdown"].includes(parsed.output_format)) return;
+    if (openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)) {
       autoOpenedRef?.current?.add(inv.toolCallId);
-      onOpenArtifact({
-        id: `skill-${inv.toolCallId}`,
-        type: parsed.output_format === "html" ? "html" : "markdown",
-        code: parsed.output,
-        language: parsed.output_format,
-        title: parsed.skill_name || "技能输出",
-      });
-    } catch { /* ignore */ }
-  }, [inv.state, inv.toolName, inv.toolCallId, resultText, onOpenArtifact, autoOpenedRef, hydratedRef]);
+    }
+  }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
   const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
 
   // Determine if this is a run_skill result with formatted output
-  const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && parsedResult?.output
-    && ["html", "markdown"].includes(parsedResult.output_format);
+  const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && !!formattedOutput && !!formattedOutputType;
+  const isRunSkillStoredHtml = inv.toolName === "run_skill" && isComplete && !!storedHtmlArtifact;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -774,9 +852,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <span className="animate-spin">&#9696;</span>
           )}
           <span className="font-medium">{toolLabel}</span>
-          {isRunSkillFormatted ? (
+          {isRunSkillStoredHtml || isRunSkillFormatted ? (
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
-              {parsedResult.skill_name}
+              {parsedResult?.skill_name}
             </Badge>
           ) : inv.args && Object.keys(inv.args).length > 0 ? (
             <span className="text-zinc-400 truncate">
@@ -794,39 +872,89 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           <Separator />
           <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
             {isComplete ? (
-              isRunSkillFormatted ? (
+              isRunSkillStoredHtml ? (
                 <div className="space-y-2">
-                  {parsedResult.output_format === "markdown" ? (
-                    <MarkdownRenderer content={parsedResult.output} />
-                  ) : (
-                    <p className="text-zinc-500">HTML 文档，共 {parsedResult.output.length} 字符</p>
-                  )}
-                  {parsedResult.warnings?.length > 0 && (
+                  <p className="text-zinc-500 whitespace-pre-wrap">
+                    {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
+                  </p>
+                  {resultWarnings.length > 0 ? (
                     <div className="text-amber-600 text-[11px]">
-                      {parsedResult.warnings.map((w: string, i: number) => (
+                      {resultWarnings.map((w: string, i: number) => (
+                        <div key={i}>⚠ {w}</div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {resultArtifacts.length > 0 ? (
+                    <div className="text-zinc-500 text-[11px]">
+                      <span className="font-medium">产出文件: </span>
+                      {resultArtifacts.map((a, i) => (
+                        <span key={`${a.path || a.name}-${i}`}>
+                          {i > 0 ? ", " : ""}
+                          {resultRunId ? (
+                            <button
+                              type="button"
+                              className="text-blue-600 hover:text-blue-800 hover:underline"
+                              onClick={() => {
+                                const filePath = a.path || a.name;
+                                void downloadChatArtifact(resultRunId, filePath, a.name);
+                              }}
+                            >
+                              {a.name}
+                            </button>
+                          ) : (
+                            <span>{a.name}</span>
+                          )}
+                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {onOpenArtifact && storedHtmlArtifact && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
+                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
+                    >
+                      在面板中打开
+                    </Button>
+                  )}
+                </div>
+              ) : isRunSkillFormatted ? (
+                <div className="space-y-2">
+                  {formattedOutputType === "markdown" ? (
+                    <MarkdownRenderer content={formattedOutput ?? ""} />
+                  ) : (
+                    <p className="text-zinc-500">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
+                  )}
+                  {resultWarnings.length > 0 && (
+                    <div className="text-amber-600 text-[11px]">
+                      {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
                     </div>
                   )}
-                  {parsedResult.artifacts?.length > 0 && (
+                  {resultArtifacts.length > 0 && (
                     <div className="text-zinc-500 text-[11px]">
                       <span className="font-medium">产出文件: </span>
-                      {parsedResult.artifacts.map((a: { name: string; size_bytes: number }, i: number) => (
-                        <span key={i}>
+                      {resultArtifacts.map((a, i: number) => (
+                        <span key={`${a.path || a.name}-${i}`}>
                           {i > 0 ? ", " : ""}
-                          {parsedResult.run_id ? (
-                            <a
-                              href={`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1"}/chat/artifacts/${parsedResult.run_id}/${encodeURIComponent(a.name)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                          {resultRunId ? (
+                            <button
+                              type="button"
                               className="text-blue-600 hover:text-blue-800 hover:underline"
+                              onClick={() => {
+                                const filePath = a.path || a.name;
+                                void downloadChatArtifact(resultRunId, filePath, a.name);
+                              }}
                             >
                               {a.name}
-                            </a>
+                            </button>
                           ) : (
                             <span>{a.name}</span>
                           )}
-                          {" "}({(a.size_bytes / 1024).toFixed(1)}KB)
+                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
                         </span>
                       ))}
                     </div>
@@ -836,13 +964,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       variant="link"
                       size="sm"
                       className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
-                      onClick={() => onOpenArtifact({
-                        id: `skill-${inv.toolCallId}`,
-                        type: parsedResult.output_format === "html" ? "html" : "markdown",
-                        code: parsedResult.output,
-                        language: parsedResult.output_format,
-                        title: parsedResult.skill_name || "技能输出",
-                      })}
+                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
                     >
                       在面板中打开
                     </Button>

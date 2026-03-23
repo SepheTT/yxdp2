@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from fastapi import HTTPException
+
+from app.schemas.auth import CurrentUser
+
+
+class TestChatInlineArtifactService(unittest.TestCase):
+    def test_build_skill_tool_result_prefers_existing_html_artifact(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-1"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "report.html").write_text("<html>ok</html>", encoding="utf-8")
+
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Demo Skill",
+                    {
+                        "run_id": "run-1",
+                        "output": "短摘要",
+                        "runtime_mode": "deep_agent",
+                        "artifacts": [{"name": "report.html", "path": "report.html", "size_bytes": 15}],
+                    },
+                )
+
+        self.assertEqual(result["output_format"], "text")
+        self.assertEqual(result["original_output_format"], "html")
+        self.assertEqual(result["inline_artifact"]["source"], "artifact_file")
+        self.assertEqual(result["inline_artifact"]["filename"], "report.html")
+        self.assertIn("HTML", result["output"])
+
+    def test_build_skill_tool_result_filters_selected_artifact_from_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-1b"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "report.html").write_text("<html>ok</html>", encoding="utf-8")
+
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Demo Skill",
+                    {
+                        "run_id": "run-1b",
+                        "output": "短摘要",
+                        "runtime_mode": "deep_agent",
+                        "artifacts": [
+                            {"name": "report.html", "path": "report.html", "size_bytes": 15},
+                            {"name": "notes.txt", "path": "notes.txt", "size_bytes": 5},
+                        ],
+                    },
+                )
+
+        self.assertEqual(result["inline_artifact"]["filename"], "report.html")
+        self.assertEqual(result["artifacts"], [{"name": "notes.txt", "path": "notes.txt", "size_bytes": 5}])
+
+    def test_build_skill_tool_result_ignores_artifact_path_traversal(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_root = Path(tmpdir) / "artifacts"
+            artifact_dir = artifact_root / "run-1c"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_root / "outside.html").write_text("<html>secret</html>", encoding="utf-8")
+
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Demo Skill",
+                    {
+                        "run_id": "run-1c",
+                        "output": "短摘要",
+                        "runtime_mode": "deep_agent",
+                        "artifacts": [{"name": "outside.html", "path": "../outside.html", "size_bytes": 19}],
+                    },
+                )
+
+        self.assertNotIn("inline_artifact", result)
+        self.assertEqual(result["output"], "短摘要")
+
+    def test_build_skill_tool_result_persists_large_stdout_html(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            settings = MagicMock(storage_root=tmpdir)
+            html = "<html>" + ("x" * 5000) + "</html>"
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Slides Skill",
+                    {
+                        "run_id": "run-2",
+                        "output": html,
+                        "runtime_mode": "deep_agent",
+                    },
+                )
+
+            stored = Path(tmpdir) / "artifacts" / "run-2" / "_chat_output.html"
+            self.assertTrue(stored.is_file())
+            self.assertEqual(stored.read_text(encoding="utf-8"), html)
+            self.assertEqual(result["output_format"], "text")
+            self.assertEqual(result["inline_artifact"]["source"], "stdout_html")
+            self.assertEqual(result["inline_artifact"]["filename"], "_chat_output.html")
+
+    def test_build_skill_tool_result_keeps_small_html_inline(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Small Skill",
+                    {
+                        "run_id": "run-3",
+                        "output": "<html><body>hi</body></html>",
+                        "runtime_mode": "deep_agent",
+                    },
+                )
+
+        self.assertEqual(result["output_format"], "html")
+        self.assertNotIn("inline_artifact", result)
+        self.assertIn("<html>", result["output"])
+
+
+class TestChatArtifactDownloadEndpoint(unittest.TestCase):
+    def _make_user(self, user_id: str, role: str = "member") -> CurrentUser:
+        return CurrentUser(user_id=user_id, role=role, display_name=user_id, auth_method="test")
+
+    def test_download_artifact_requires_owner_or_admin(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-4"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "output.html").write_text("<html>secret</html>", encoding="utf-8")
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.api.v1.chat.get_settings", return_value=settings), \
+                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-1"}):
+                from app.api.v1.chat import download_artifact
+
+                with self.assertRaises(HTTPException) as ctx:
+                    download_artifact("run-4", "output.html", download=0, current_user=self._make_user("other-1"))
+
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_download_artifact_allows_owner_and_attachment_download(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-5"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "slides.html").write_text("<html>ok</html>", encoding="utf-8")
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.api.v1.chat.get_settings", return_value=settings), \
+                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-2"}):
+                from app.api.v1.chat import download_artifact
+
+                inline_resp = download_artifact("run-5", "slides.html", download=0, current_user=self._make_user("owner-2"))
+                download_resp = download_artifact("run-5", "slides.html", download=1, current_user=self._make_user("owner-2"))
+
+        self.assertIsNone(inline_resp.headers.get("content-disposition"))
+        self.assertIn("attachment", download_resp.headers.get("content-disposition", ""))
+
+    def test_download_artifact_allows_admin(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-6"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "nested").mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "nested" / "slides.html").write_text("<html>ok</html>", encoding="utf-8")
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.api.v1.chat.get_settings", return_value=settings), \
+                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-3"}):
+                from app.api.v1.chat import download_artifact
+
+                resp = download_artifact("run-6", "nested/slides.html", download=0, current_user=self._make_user("admin-1", role="admin"))
+
+        self.assertTrue(resp.path.endswith("nested/slides.html"))
+
+
+if __name__ == "__main__":
+    unittest.main()
