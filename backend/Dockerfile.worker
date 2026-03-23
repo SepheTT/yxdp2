@@ -1,8 +1,14 @@
 FROM python:3.11-slim
 
 # Install Java 11 for OpenDataLoader (JVM-based PDF parser)
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends openjdk-11-jre-headless && \
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    apt-get update && \
+    if ! apt-get install -y --no-install-recommends openjdk-11-jre-headless; then \
+      apt-get install -y --no-install-recommends default-jre-headless; \
+    fi && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

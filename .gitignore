@@ -43,6 +43,7 @@ storage/bundles/
 .env
 .env.*
 !.env.example
+!.env.production.template
 backend/.env
 backend/.env.*
 !backend/.env.example
@@ -58,6 +59,7 @@ infra/redis/
 .agent/
 .agents/
 .claude/
+.deploy/
 
 # Legacy local virtualenv snapshot
 backend/.venv_old_39/
