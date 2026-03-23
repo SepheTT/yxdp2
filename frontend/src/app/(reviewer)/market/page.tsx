@@ -19,8 +19,47 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Search, Store, WandSparkles } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Clock3, Download, Loader2, Search, Store, Tag, WandSparkles } from "lucide-react";
 import { toast } from "sonner";
+
+const DESC_TRUNCATE_LEN = 60;
+
+function formatTime(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function DescriptionText({ text }: { text?: string | null }) {
+  if (!text) return <p className="text-sm italic text-muted-foreground/60">暂无描述</p>;
+  if (text.length <= DESC_TRUNCATE_LEN) {
+    return <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <p className="text-sm leading-relaxed text-muted-foreground cursor-default">
+          {text.slice(0, DESC_TRUNCATE_LEN)}…
+        </p>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        className="max-w-sm whitespace-pre-wrap bg-popover text-popover-foreground border border-border shadow-lg text-sm leading-relaxed px-4 py-3"
+      >
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
   official: "success",
@@ -94,26 +133,51 @@ export default function MarketPage(): JSX.Element {
     const installed = installedIds.has(item.listing_id);
     const installId = installMap.get(item.listing_id);
     return (
-      <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm">
-        <CardHeader className="flex-row items-start justify-between border-b border-border/70 bg-muted/20">
-          <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
-          <Badge
-            variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"}
-          >
-            {item.trust_level}
-          </Badge>
+      <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+        <CardHeader className="pb-2">
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle className="text-base font-semibold leading-snug truncate">
+              {item.display_name || item.skill_name}
+            </CardTitle>
+            <Badge
+              variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"}
+              className="shrink-0"
+            >
+              {item.trust_level}
+            </Badge>
+          </div>
+          {item.skill_code && (
+            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
+          )}
         </CardHeader>
-        <CardContent>
-          <p className="text-sm">{item.display_description || "暂无描述"}</p>
-          <div className="flex flex-wrap gap-1 mt-2">
-            {(item.tags ?? []).map((t) => (
-              <Badge key={t} variant="secondary">{t}</Badge>
-            ))}
+        <CardContent className="space-y-3 pt-0">
+          <DescriptionText text={item.display_description} />
+
+          {(item.tags ?? []).length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {item.tags.map((t) => (
+                <Badge key={t} variant="secondary">
+                  <Tag className="mr-1 size-2.5" />
+                  {t}
+                </Badge>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Download className="size-3" />
+              {item.install_count ?? 0} 次安装
+            </span>
+            {item.published_at && (
+              <span className="inline-flex items-center gap-1">
+                <Clock3 className="size-3" />
+                {formatTime(item.published_at)}
+              </span>
+            )}
           </div>
-          <div className="mt-2 text-muted-foreground text-xs">
-            安装次数: {item.install_count ?? 0}
-          </div>
-          <div className="flex justify-end gap-2 mt-3">
+
+          <div className="flex justify-end border-t border-border/50 pt-3">
             {installed ? (
               <Button
                 variant="destructive"
@@ -138,26 +202,43 @@ export default function MarketPage(): JSX.Element {
 
   function renderInstallCard(item: SkillInstall) {
     return (
-      <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm">
-        <CardHeader className="flex-row items-start justify-between border-b border-border/70 bg-muted/20">
-          <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
-          <Badge
-            variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
-          >
-            {item.trust_level}
-          </Badge>
+      <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+        <CardHeader className="pb-2">
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle className="text-base font-semibold leading-snug truncate">
+              {item.display_name || item.skill_name}
+            </CardTitle>
+            <Badge
+              variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
+              className="shrink-0"
+            >
+              {item.trust_level}
+            </Badge>
+          </div>
+          {item.skill_code && (
+            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
+          )}
         </CardHeader>
-        <CardContent>
-          <p className="text-sm">{item.display_description || "暂无描述"}</p>
-          <div className="flex flex-wrap gap-1 mt-2">
-            {(item.tags ?? []).map((t) => (
-              <Badge key={t} variant="secondary">{t}</Badge>
-            ))}
+        <CardContent className="space-y-3 pt-0">
+          <DescriptionText text={item.display_description} />
+
+          {(item.tags ?? []).length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {item.tags!.map((t) => (
+                <Badge key={t} variant="secondary">
+                  <Tag className="mr-1 size-2.5" />
+                  {t}
+                </Badge>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Clock3 className="size-3 shrink-0" />
+            <span>安装于 {formatTime(item.installed_at)}</span>
           </div>
-          <div className="mt-2 text-muted-foreground text-xs">
-            安装时间: {item.installed_at}
-          </div>
-          <div className="flex justify-end gap-2 mt-3">
+
+          <div className="flex justify-end border-t border-border/50 pt-3">
             <Button
               variant="destructive"
               size="sm"

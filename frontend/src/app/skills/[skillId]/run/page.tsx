@@ -296,8 +296,8 @@ export default function SkillRunPage(): JSX.Element {
             <CardContent>
               <EmptyState
                 icon={<FileText className="h-10 w-10" />}
-                title="该技能需要进入医学点评流程"
-                description="它属于循证医学点评技能，需要上传病历文档并进入点评流程执行。"
+                title="该技能需要进入分析任务流程"
+                description="它属于结构化分析技能，需要上传文档并进入任务流程执行。"
               />
             </CardContent>
           </Card>

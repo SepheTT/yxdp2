@@ -20,19 +20,19 @@ const API_BASE = (
 
 const FEATURE_POINTS = [
   {
-    title: "循证输出",
-    description: "让每个 findings、建议动作和最终结论都能回到证据来源。",
+    title: "技能驱动",
+    description: "通过可编排、可复用的 AI 技能，快速覆盖不同业务场景。",
     icon: Shield,
   },
   {
-    title: "任务协同",
-    description: "在统一工作台里发起任务、查看进度、回看结构化审查结果。",
-    icon: FileText,
+    title: "知识增强",
+    description: "上传领域文档构建知识库，让 AI 输出有据可依、可追溯。",
+    icon: BookOpen,
   },
   {
-    title: "知识沉淀",
-    description: "把方法、知识文档和运行记录沉淀成可复用的药学资产。",
-    icon: BookOpen,
+    title: "任务协同",
+    description: "在统一工作台发起任务、追踪进度、沉淀结构化结果。",
+    icon: FileText,
   },
 ];
 
@@ -81,31 +81,30 @@ export default function LoginPage() {
         <div className="absolute left-10 top-10 size-48 rounded-full border border-white/10 bg-white/5 blur-3xl" />
         <div className="absolute bottom-[-72px] right-[-32px] size-72 rounded-full border border-primary/15 bg-primary/10 blur-3xl" />
 
-        <div className="relative z-10 flex w-full flex-col justify-between px-12 py-12 xl:px-20 xl:py-16">
+        <div className="relative z-10 flex w-full flex-col justify-center gap-10 px-12 py-12 xl:px-20 xl:py-16 -mt-16">
           <div className="flex items-center gap-3">
             <div className="flex size-11 items-center justify-center rounded-[8px] bg-primary text-primary-foreground shadow-sm">
               <Activity className="size-5" />
             </div>
             <div>
               <div className="text-lg font-semibold tracking-tight text-white">MedAI OS</div>
-              <div className="text-sm text-white/55">Pharmacy Review Workspace</div>
+              <div className="text-sm text-white/55">AI Skill Workspace</div>
             </div>
           </div>
 
           <div className="max-w-[540px] space-y-8">
             <div className="space-y-4">
               <div className="inline-flex items-center rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-white/70">
-                Evidence-constrained Runtime
+                Skill-driven AI Platform
               </div>
               <div className="space-y-4">
                 <h1 className="text-4xl font-semibold leading-[1.1] tracking-tight text-white xl:text-5xl">
-                  让每一次药学审查
+                  构建你的 AI 技能
                   <br />
-                  都有证据链可回看
+                  让智能触手可及
                 </h1>
                 <p className="max-w-[46ch] text-base leading-relaxed text-white/60">
-                  登录后继续管理技能、上传知识、运行病例分析，并把结构化 findings
-                  和报告沉淀到同一套工作流里。
+                  编排可复用的 AI 技能，接入知识库，运行结构化任务，把散落的经验沉淀为可执行的能力资产。
                 </p>
               </div>
             </div>
@@ -129,10 +128,6 @@ export default function LoginPage() {
               ))}
             </div>
           </div>
-
-          <div className="max-w-[420px] rounded-[10px] border border-white/10 bg-white/[0.03] px-4 py-4 text-sm leading-relaxed text-white/60">
-            “让每一个临床结论都有出处，让每一次审查都有记录。”
-          </div>
         </div>
       </section>
 
@@ -144,7 +139,7 @@ export default function LoginPage() {
             </div>
             <div>
               <div className="text-lg font-semibold tracking-tight">MedAI OS</div>
-              <div className="text-sm text-muted-foreground">Pharmacy Review Workspace</div>
+              <div className="text-sm text-muted-foreground">AI Skill Workspace</div>
             </div>
           </div>
 

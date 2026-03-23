@@ -153,7 +153,7 @@ export default function BatchReviewPage() {
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">批量分析工作台</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  一次上传多份 PDF，并行生成多个审核任务，适合批量处理同一批病例文档。
+                  一次上传多份 PDF，并行生成多个分析任务，适合批量处理同一批文档。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
@@ -199,7 +199,7 @@ export default function BatchReviewPage() {
               }}
             >
               <UploadCloud className="mx-auto mb-3 h-12 w-12 text-muted-foreground/60" />
-              <p className="text-sm font-medium text-foreground">点击或拖拽上传医疗文档</p>
+              <p className="text-sm font-medium text-foreground">点击或拖拽上传文档</p>
               <p className="mt-1 text-xs text-muted-foreground">支持 PDF 格式，单批最多 20 个文件</p>
             </div>
             <input

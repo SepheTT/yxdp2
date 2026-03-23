@@ -2276,8 +2276,16 @@ def _normalize_chat_url(base: str) -> str:
 
 
 def _strip_think(text: str) -> str:
-    """Remove <think>...</think> blocks from reasoning model output."""
-    return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+    """Remove <think>...</think> blocks and internal tool-call tokens from model output."""
+    text = re.sub(r"<think>[\s\S]*?</think>", "", text)
+    # Strip kimi-k2.5 style internal tool-call sections
+    text = re.sub(r"<\|tool_calls_section_begin\|>[\s\S]*?(?:<\|tool_calls_section_end\|>|$)", "", text)
+    text = re.sub(
+        r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
+        r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>",
+        "", text,
+    )
+    return text.strip()
 
 
 def _call_llm_raw_messages(

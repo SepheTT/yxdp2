@@ -437,7 +437,7 @@ export default function SettingsPage(): JSX.Element {
                   <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
                     <div className="text-[11px] text-muted-foreground">描述</div>
                     <div className="mt-1 text-sm leading-6 text-foreground">
-                      医疗智能体创建、管理、应用一体化平台
+                      AI 技能编排、知识增强、任务协同一体化平台
                     </div>
                   </div>
                   <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
