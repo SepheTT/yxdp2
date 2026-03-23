@@ -18,7 +18,7 @@ from app.api.deps import get_current_user, get_user_id
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
-from app.core.database import fetch_all, fetch_one, get_conn
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.chat_tools import CHAT_TOOLS as _ALL_CHAT_TOOLS, TOOL_EXECUTORS
 
@@ -682,6 +682,13 @@ async def _handle_pinned_skill_turn(
     skill_id = session["pinned_skill_id"]
     t0 = _time.time()
 
+    def _persist_error_text(message: str) -> None:
+        try:
+            with get_conn() as conn:
+                append_message(conn, session_id, "assistant", message)
+        except Exception:
+            logger.exception("failed to persist pinned skill error text for session=%s", session_id)
+
     try:
         # 1. Resolve skill target (reuses public run gating)
         with get_conn() as conn:
@@ -690,7 +697,9 @@ async def _handle_pinned_skill_turn(
         if target["skill"] is None or not target["can_run"]:
             reason = target.get("block_reason", "unknown")
             message = target.get("block_message", "技能无法运行")
-            yield format_text_delta(f"⚠️ {message} ({reason})")
+            error_text = f"⚠️ {message} ({reason})"
+            _persist_error_text(error_text)
+            yield format_text_delta(error_text)
             yield format_finish(finish_reason="error")
             return
 
@@ -702,7 +711,9 @@ async def _handle_pinned_skill_turn(
         if pinned_inputs and version:
             missing = validate_inputs(version, pinned_inputs)
             if missing:
-                yield format_text_delta(f"⚠️ 缺少必填字段: {', '.join(missing)}")
+                error_text = f"⚠️ 缺少必填字段: {', '.join(missing)}"
+                _persist_error_text(error_text)
+                yield format_text_delta(error_text)
                 yield format_finish(finish_reason="error")
                 return
 
@@ -780,19 +791,20 @@ async def _handle_pinned_skill_turn(
             )
 
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
+        tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
         # 7. Write tool_result message
         with get_conn() as conn:
             append_message(
-                conn, session_id, "assistant", "",
+                conn, session_id, "assistant", tool_result_json,
                 message_type="tool_result",
                 tool_name="run_skill",
-                tool_result_json=json.dumps(tool_result_data, ensure_ascii=False),
+                tool_result_json=tool_result_json,
                 tool_call_id=tool_call_id,
             )
 
         # Emit tool_result SSE
-        yield format_tool_result(tool_call_id, json.dumps(tool_result_data, ensure_ascii=False))
+        yield format_tool_result(tool_call_id, tool_result_json)
 
         # 8. Write assistant text summary
         duration_ms = int((_time.time() - t0) * 1000)
@@ -808,7 +820,9 @@ async def _handle_pinned_skill_turn(
 
     except Exception as exc:
         logger.exception("pinned skill turn error for session=%s", session_id)
-        yield format_text_delta(f"⚠️ 技能执行失败: {str(exc)[:200]}")
+        error_text = f"⚠️ 技能执行失败: {str(exc)[:200]}"
+        _persist_error_text(error_text)
+        yield format_text_delta(error_text)
         yield format_finish(finish_reason="error")
 
 

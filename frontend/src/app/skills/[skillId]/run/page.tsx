@@ -47,6 +47,13 @@ function parseInputFields(config: SkillRunConfig): FieldSchema[] {
   return [];
 }
 
+function getMissingRequiredFields(
+  fields: FieldSchema[],
+  values: Record<string, string>,
+): FieldSchema[] {
+  return fields.filter((field) => field.required && !(values[field.key] || "").trim());
+}
+
 const BLOCK_REASON_LABELS: Record<string, string> = {
   install_required: "请先安装该技能后再运行",
   no_published_version: "该技能没有已发布的版本",
@@ -81,6 +88,14 @@ export default function SkillRunPage(): JSX.Element {
   const abortRef = useRef<AbortController | null>(null);
 
   const fields = useMemo(() => (config ? parseInputFields(config) : []), [config]);
+  const missingRequiredFields = useMemo(
+    () => getMissingRequiredFields(fields, formValues),
+    [fields, formValues],
+  );
+  const sendBlockedReason = useMemo(() => {
+    if (missingRequiredFields.length === 0) return null;
+    return `请先填写左侧必填项：${missingRequiredFields.map((field) => field.label || field.key).join("、")}`;
+  }, [missingRequiredFields]);
 
   // ── Load config + resolve session ──────────────────────────────
 
@@ -141,6 +156,10 @@ export default function SkillRunPage(): JSX.Element {
 
   const handleSend = useCallback(async (message: string) => {
     if (!session || running) return;
+    if (missingRequiredFields.length > 0) {
+      toast.error(sendBlockedReason || "请先填写必填项");
+      return;
+    }
     setRunning(true);
 
     // Optimistic: add user message to UI
@@ -201,7 +220,7 @@ export default function SkillRunPage(): JSX.Element {
       setRunning(false);
       abortRef.current = null;
     }
-  }, [session, running, fields, formValues]);
+  }, [session, running, fields, formValues, missingRequiredFields, sendBlockedReason]);
 
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
@@ -347,6 +366,7 @@ export default function SkillRunPage(): JSX.Element {
                 onNewChat={handleNewChat}
                 running={running}
                 disabled={!session}
+                sendBlockedReason={sendBlockedReason}
               />
             </div>
           </div>

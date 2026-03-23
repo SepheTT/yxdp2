@@ -11,6 +11,7 @@ type PinnedSkillInputPanelProps = {
   onNewChat: () => void;
   running: boolean;
   disabled?: boolean;
+  sendBlockedReason?: string | null;
 };
 
 export default function PinnedSkillInputPanel({
@@ -19,18 +20,20 @@ export default function PinnedSkillInputPanel({
   onNewChat,
   running,
   disabled = false,
+  sendBlockedReason = null,
 }: PinnedSkillInputPanelProps) {
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const sendBlocked = !!sendBlockedReason;
 
   const handleSend = useCallback(() => {
     const trimmed = value.trim();
-    if (!trimmed || running || disabled) return;
+    if (!trimmed || running || disabled || sendBlocked) return;
     onSend(trimmed);
     setValue("");
     // Focus back to textarea
     setTimeout(() => textareaRef.current?.focus(), 50);
-  }, [value, running, disabled, onSend]);
+  }, [value, running, disabled, sendBlocked, onSend]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -63,7 +66,7 @@ export default function PinnedSkillInputPanel({
           <Button
             size="sm"
             onClick={handleSend}
-            disabled={!value.trim() || disabled}
+            disabled={!value.trim() || disabled || sendBlocked}
             className="gap-1"
           >
             {disabled ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
@@ -81,6 +84,9 @@ export default function PinnedSkillInputPanel({
           新建对话
         </Button>
       </div>
+      {sendBlockedReason ? (
+        <p className="text-xs text-amber-700">{sendBlockedReason}</p>
+      ) : null}
     </div>
   );
 }
