@@ -53,6 +53,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
 
 function MetricCard({
   label,
@@ -93,6 +94,8 @@ export default function AdminMarketPage(): JSX.Element {
   const [formDescription, setFormDescription] = useState("");
   const [formTrustLevel, setFormTrustLevel] = useState("untrusted");
   const [formTags, setFormTags] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   function resetForm() {
     setFormSkillId("");
@@ -249,6 +252,10 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
+  const paginatedListings = listings.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
   const publishedCount = listings.filter((listing) => listing.status === "published").length;
   const githubCount = listings.filter((listing) => listing.source_type === "github").length;
 
@@ -326,7 +333,7 @@ export default function AdminMarketPage(): JSX.Element {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {listings.map((record) => {
+                  {paginatedListings.map((record) => {
                     const isGitHub = record.source_type === "github";
                     const hasCandidateVersion = Boolean(
                       isGitHub &&
@@ -424,6 +431,19 @@ export default function AdminMarketPage(): JSX.Element {
                   })}
                 </TableBody>
               </Table>
+
+                <div className="border-t border-border/80 px-3">
+                  <DataTablePagination
+                    page={currentPage}
+                    pageSize={pageSize}
+                    total={listings.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setCurrentPage(1);
+                    }}
+                  />
+                </div>
             </div>
           )}
         </PageSectionCard>

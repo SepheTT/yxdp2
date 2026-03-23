@@ -108,6 +108,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     async (e: React.MouseEvent, sessionId: string) => {
       e.preventDefault();
       e.stopPropagation();
+      if (!window.confirm("确定要删除这个会话吗？")) return;
       await deleteChatSession(sessionId);
       await loadSessions();
       if (pathname.includes(sessionId)) {
@@ -168,7 +169,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         </div>
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="flex-1 min-h-0">
         <div className="space-y-3 px-3 py-3">
           {loading && sessions.length === 0 && (
             <div className="space-y-2">
