@@ -1,13 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertTriangle,
+  Bot,
+  RefreshCcw,
+  ShieldCheck,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  NanobotConfig,
+  NanobotStatus,
+  getNanobotConfig,
+  getNanobotStatus,
+  reloadNanobotConfig,
+  updateNanobotAgent,
+  updateNanobotEnv,
+} from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -16,19 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { toast } from "sonner";
-import { AlertTriangle } from "lucide-react";
-import {
-  NanobotConfig,
-  NanobotStatus,
-  getNanobotConfig,
-  getNanobotStatus,
-  updateNanobotEnv,
-  updateNanobotAgent,
-  reloadNanobotConfig,
-} from "@/lib/api";
-import { Header } from "@/components/layout/header";
-import { Main } from "@/components/layout/main";
+import { Textarea } from "@/components/ui/textarea";
 
 export default function NanobotConfigPage(): JSX.Element {
   const [status, setStatus] = useState<NanobotStatus | null>(null);
@@ -46,16 +52,16 @@ export default function NanobotConfigPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [s, c] = await Promise.all([
+      const [nanobotStatus, nanobotConfig] = await Promise.all([
         getNanobotStatus(),
         getNanobotConfig(),
       ]);
-      setStatus(s);
-      setConfig(c);
-      setAgentMd(c.agent_md);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "unknown error";
-      setError(`IM 助手功能不可用：${msg}。如需排查请查看后端日志。`);
+      setStatus(nanobotStatus);
+      setConfig(nanobotConfig);
+      setAgentMd(nanobotConfig.agent_md);
+    } catch (unknownError: unknown) {
+      const message = unknownError instanceof Error ? unknownError.message : "unknown error";
+      setError(`IM 助手功能不可用：${message}。如需排查请查看后端日志。`);
     } finally {
       setLoading(false);
     }
@@ -66,9 +72,9 @@ export default function NanobotConfigPage(): JSX.Element {
       await reloadNanobotConfig();
       toast.success("配置已应用，容器重启中...");
       setTimeout(() => void loadAll(), 3000);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "unknown error";
-      toast.error(`重启失败：${msg}`);
+    } catch (unknownError: unknown) {
+      const message = unknownError instanceof Error ? unknownError.message : "unknown error";
+      toast.error(`重启失败：${message}`);
     }
   }
 
@@ -84,9 +90,9 @@ export default function NanobotConfigPage(): JSX.Element {
         return next;
       });
       void loadAll();
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "unknown error";
-      toast.error(`更新失败：${msg}`);
+    } catch (unknownError: unknown) {
+      const message = unknownError instanceof Error ? unknownError.message : "unknown error";
+      toast.error(`更新失败：${message}`);
     }
   }
 
@@ -94,218 +100,227 @@ export default function NanobotConfigPage(): JSX.Element {
     try {
       await updateNanobotAgent(agentMd);
       toast.success("Agent 配置已保存");
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "unknown error";
-      toast.error(`保存失败：${msg}`);
+    } catch (unknownError: unknown) {
+      const message = unknownError instanceof Error ? unknownError.message : "unknown error";
+      toast.error(`保存失败：${message}`);
     }
   }
+
+  const envData = config ? Object.entries(config.env_vars).map(([key, value]) => ({ key, value })) : [];
 
   if (error) {
     return (
       <>
-        <Header
-          breadcrumbs={[
-            { label: "管理", href: "/skills" },
-            { label: "IM 助手配置" },
-          ]}
-        />
+        <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "IM 助手配置" }]} />
         <Main>
-          <Alert className="border-warning-border bg-warning-bg text-warning-fg">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+          <PageSectionCard
+            title="IM 助手配置"
+            description="后端不可用时，会在这里直接提示真实错误。"
+          >
+            <div className="px-6 py-6">
+              <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            </div>
+          </PageSectionCard>
         </Main>
       </>
     );
   }
 
-  const envData = config
-    ? Object.entries(config.env_vars).map(([key, value]) => ({ key, value }))
-    : [];
-
   return (
     <>
-      <Header
-        breadcrumbs={[
-          { label: "管理", href: "/skills" },
-          { label: "IM 助手配置" },
-        ]}
-      />
-      <Main>
-        <div className="flex flex-col gap-6">
-          {/* Card 1: Container Status */}
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>容器状态</CardTitle>
-              <Button onClick={() => void handleReload()}>应用并重启</Button>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
+      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "IM 助手配置" }]} />
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Nanobot Config</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">IM 助手配置</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  统一查看助手容器状态、环境变量与 Agent 配置文本，保持现有保存与重启行为。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">容器 {status?.container_name || "未读取"}</Badge>
+                <Badge variant={status?.running ? "success" : "secondary"} className="bg-background/80">
+                  {status?.running ? "运行中" : "已停止"}
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">环境变量 {envData.length} 项</Badge>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">容器状态</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{status?.running ? "正常运行" : "等待启动"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">可直接应用并重启配置。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">环境变量</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{envData.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">支持逐项内联编辑与保存。</div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">配置方式</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">文本直改</div>
+                <div className="mt-1 text-xs text-muted-foreground">Agent Markdown 与 MCP YAML 分区管理。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <Card className="gap-0 overflow-hidden">
+          <CardHeader className="flex-row items-center justify-between border-b border-border/70 bg-muted/20">
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4" />
+              容器状态
+            </CardTitle>
+            <Button onClick={() => void handleReload()}>
+              <RefreshCcw className="mr-2 h-4 w-4" />
+              应用并重启
+            </Button>
+          </CardHeader>
+          <CardContent className="pt-6">
+            {loading ? (
+              <Skeleton className="h-8 w-full" />
+            ) : status ? (
+              <div className="flex flex-wrap gap-6 items-center">
+                <span>
+                  容器：
+                  <span className="font-semibold">{status.container_name}</span>
+                </span>
+                {status.running ? <Badge variant="success">运行中</Badge> : <Badge variant="destructive">已停止</Badge>}
+                {status.started_at ? <span className="text-muted-foreground">启动时间：{status.started_at}</span> : null}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0 overflow-hidden">
+          <CardHeader className="border-b border-border/70 bg-muted/20">
+            <CardTitle>环境变量</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-6">
+            {loading ? (
+              <div className="space-y-2">
                 <Skeleton className="h-8 w-full" />
-              ) : (
-                status && (
-                  <div className="flex gap-6 items-center">
-                    <span>
-                      容器：
-                      <span className="font-semibold">
-                        {status.container_name}
-                      </span>
-                    </span>
-                    {status.running ? (
-                      <Badge variant="success">
-                        运行中
-                      </Badge>
-                    ) : (
-                      <Badge variant="destructive">已停止</Badge>
-                    )}
-                    {status.started_at && (
-                      <span className="text-muted-foreground">
-                        启动时间：{status.started_at}
-                      </span>
-                    )}
-                  </div>
-                )
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Card 2: Environment Variables */}
-          <Card>
-            <CardHeader>
-              <CardTitle>环境变量</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                </div>
-              ) : (
-                <Table className="text-sm">
-                  <TableHeader>
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ) : (
+              <Table className="text-sm">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[260px]">变量名</TableHead>
+                    <TableHead>值</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {envData.length === 0 ? (
                     <TableRow>
-                      <TableHead className="w-[260px]">变量名</TableHead>
-                      <TableHead>值</TableHead>
+                      <TableCell colSpan={2} className="text-center text-muted-foreground">
+                        暂无环境变量
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {envData.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={2}
-                          className="text-center text-muted-foreground"
-                        >
-                          暂无环境变量
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      envData.map((row) => {
-                        const editing = editingEnv[row.key];
-                        return (
-                          <TableRow key={row.key}>
-                            <TableCell>{row.key}</TableCell>
-                            <TableCell>
-                              {row.value === "***" ? (
-                                <span className="text-muted-foreground">
-                                  ***
-                                </span>
-                              ) : editing !== undefined ? (
-                                <div className="flex gap-2 items-center">
-                                  <Input
-                                    className="w-[300px] h-8"
-                                    value={editing}
-                                    onChange={(e) =>
-                                      setEditingEnv((prev) => ({
-                                        ...prev,
-                                        [row.key]: e.target.value,
-                                      }))
-                                    }
-                                  />
-                                  <Button
-                                    size="sm"
-                                    onClick={() =>
-                                      void handleSaveEnv(row.key)
-                                    }
-                                  >
-                                    保存
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      setEditingEnv((prev) => {
-                                        const next = { ...prev };
-                                        delete next[row.key];
-                                        return next;
-                                      })
-                                    }
-                                  >
-                                    取消
-                                  </Button>
-                                </div>
-                              ) : (
-                                <div className="flex gap-2 items-center">
-                                  <span>{row.value}</span>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      setEditingEnv((prev) => ({
-                                        ...prev,
-                                        [row.key]: row.value,
-                                      }))
-                                    }
-                                  >
-                                    编辑
-                                  </Button>
-                                </div>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+                  ) : (
+                    envData.map((row) => {
+                      const editing = editingEnv[row.key];
+                      return (
+                        <TableRow key={row.key}>
+                          <TableCell>{row.key}</TableCell>
+                          <TableCell>
+                            {row.value === "***" ? (
+                              <span className="text-muted-foreground">***</span>
+                            ) : editing !== undefined ? (
+                              <div className="flex gap-2 items-center">
+                                <Input
+                                  className="w-[300px] h-8"
+                                  value={editing}
+                                  onChange={(e) =>
+                                    setEditingEnv((prev) => ({
+                                      ...prev,
+                                      [row.key]: e.target.value,
+                                    }))
+                                  }
+                                />
+                                <Button size="sm" onClick={() => void handleSaveEnv(row.key)}>保存</Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setEditingEnv((prev) => {
+                                      const next = { ...prev };
+                                      delete next[row.key];
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  取消
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="flex gap-2 items-center">
+                                <span>{row.value}</span>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setEditingEnv((prev) => ({
+                                      ...prev,
+                                      [row.key]: row.value,
+                                    }))
+                                  }
+                                >
+                                  编辑
+                                </Button>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
 
-          {/* Card 3: Agent Config */}
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Agent 配置 (agents/main.md)</CardTitle>
-              <Button onClick={() => void handleSaveAgent()}>保存</Button>
+        <Card className="gap-0 overflow-hidden">
+          <CardHeader className="flex-row items-center justify-between border-b border-border/70 bg-muted/20">
+            <CardTitle className="flex items-center gap-2">
+              <Bot className="h-4 w-4" />
+              Agent 配置 (agents/main.md)
+            </CardTitle>
+            <Button onClick={() => void handleSaveAgent()}>保存</Button>
+          </CardHeader>
+          <CardContent className="pt-6">
+            {loading ? (
+              <Skeleton className="h-[384px] w-full" />
+            ) : (
+              <Textarea
+                rows={16}
+                value={agentMd}
+                onChange={(e) => setAgentMd(e.target.value)}
+                className="font-mono"
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        {config?.mcp_servers_yaml ? (
+          <Card className="gap-0 overflow-hidden">
+            <CardHeader className="border-b border-border/70 bg-muted/20">
+              <CardTitle>MCP 服务配置 (只读)</CardTitle>
             </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-[384px] w-full" />
-              ) : (
-                <Textarea
-                  rows={16}
-                  value={agentMd}
-                  onChange={(e) => setAgentMd(e.target.value)}
-                  className="font-mono"
-                />
-              )}
+            <CardContent className="pt-6">
+              <pre className="m-0 whitespace-pre-wrap">{config.mcp_servers_yaml}</pre>
             </CardContent>
           </Card>
-
-          {/* Card 4: MCP Servers (read-only) */}
-          {config?.mcp_servers_yaml && (
-            <Card>
-              <CardHeader>
-                <CardTitle>MCP 服务配置 (只读)</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <pre className="m-0 whitespace-pre-wrap">
-                  {config.mcp_servers_yaml}
-                </pre>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        ) : null}
       </Main>
     </>
   );

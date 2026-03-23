@@ -148,6 +148,8 @@ export type ReviewDetail = {
   run_id: string;
   case_name?: string | null;
   patient_id_masked?: string | null;
+  owner_user_id?: string | null;
+  visibility_scope?: string | null;
   review_types?: ReviewType[];
   status: RunStatus;
   final_outcome: FinalOutcome;
@@ -241,6 +243,8 @@ export type SkillItem = {
   applicable_review_type: ReviewType;
   status: "draft" | "published" | "archived" | string;
   execution_profile?: string;
+  owner_user_id?: string | null;
+  visibility_scope?: string | null;
   updated_by?: string | null;
   created_at: string;
   updated_at: string;

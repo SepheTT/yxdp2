@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Orbit, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import {
   GeneralTaskDetail,
@@ -12,8 +12,9 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -30,6 +31,33 @@ const STATUS_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "d
   success: "success",
   failed: "danger",
 };
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
+}
 
 export default function GeneralTasksPage(): JSX.Element {
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -123,151 +151,183 @@ export default function GeneralTasksPage(): JSX.Element {
   return (
     <>
       <Header breadcrumbs={[{ label: "通用任务" }]} />
-      <Main>
-        <Card className="mb-4">
-          <CardContent className="pt-6">
-            <div className="flex flex-col gap-4">
-              <div>
-                <div className="mb-1 font-medium text-sm">选择技能</div>
-                <Select
-                  value={selectedSkillId}
-                  onValueChange={setSelectedSkillId}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="选择一个已安装的通用技能" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {installs.length === 0 ? (
-                      <SelectItem value="__empty" disabled>
-                        暂无可用的通用技能，请先在技能市场安装
-                      </SelectItem>
-                    ) : (
-                      installs.map((i) => (
-                        <SelectItem
-                          key={i.installed_skill_id}
-                          value={i.installed_skill_id}
-                        >
-                          {i.display_name || i.skill_name || i.installed_skill_id}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">General Task</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">通用任务面板</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  适合发起轻量技能任务，并在同一页面查看执行进度、产出文件和运行轨迹。
+                </p>
               </div>
-
-              <div>
-                <div className="mb-1 font-medium text-sm">输入文本</div>
-                <Textarea
-                  rows={6}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder="请输入要处理的文本内容..."
-                />
-              </div>
-
-              <Button
-                onClick={handleSubmit}
-                disabled={submitting || !selectedSkillId || !inputText.trim()}
-              >
-                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                提交任务
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {taskDetail && (
-          <Card>
-            <CardHeader>
-              <CardTitle>执行结果</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-col gap-3">
-                <div>
-                  <strong>Run ID: </strong>
-                  <code className="text-sm">{taskDetail.run_id}</code>
-                </div>
-                <div className="flex items-center gap-2">
-                  <strong>状态: </strong>
-                  <Badge
-                    variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}
-                  >
-                    {taskDetail.status}
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">可用通用技能 {installs.length} 个</Badge>
+                {taskDetail ? (
+                  <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"} className="bg-background/80">
+                    当前任务 {taskDetail.status}
                   </Badge>
-                  {taskDetail.runtime_mode === "deep_agent" && (
-                    <Badge variant="info">
-                      Deep Agent
-                    </Badge>
-                  )}
-                  {(taskDetail.status === "queued" ||
-                    taskDetail.status === "running") && (
-                    <span className="text-muted-foreground text-xs ml-2">
-                      自动刷新中...
-                    </span>
-                  )}
-                </div>
-                {taskDetail.duration_ms != null && (
-                  <div>
-                    <strong>耗时: </strong>
-                    {(taskDetail.duration_ms / 1000).toFixed(1)}s
-                  </div>
-                )}
-                {taskDetail.warnings.length > 0 && (
-                  <div>
-                    <strong>警告: </strong>
-                    <ul className="my-1 pl-5">
-                      {taskDetail.warnings.map((w, i) => (
-                        <li key={i} className="text-amber-700 dark:text-amber-300">{w}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {taskDetail.output && (
-                  <div>
-                    <strong>输出: </strong>
-                    <pre className="bg-muted p-3 rounded-md whitespace-pre-wrap max-h-[400px] overflow-auto text-sm mt-1">
-                      {taskDetail.output}
-                    </pre>
-                  </div>
-                )}
-                {taskDetail.artifacts.length > 0 && (
-                  <div>
-                    <strong>产出文件: </strong>
-                    <ul className="my-1 pl-5">
-                      {taskDetail.artifacts.map((a, i) => (
-                        <li key={i}>
-                          {a.name}{" "}
-                          <span className="text-muted-foreground text-xs">
-                            ({(a.size_bytes / 1024).toFixed(1)} KB)
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {taskDetail.error && (
-                  <div>
-                    <strong>
-                      错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}:{" "}
-                    </strong>
-                    <pre className="bg-destructive/10 p-3 rounded-md text-danger-fg whitespace-pre-wrap text-sm mt-1">
-                      {taskDetail.error}
-                    </pre>
-                  </div>
-                )}
-                {taskDetail.trace && (
-                  <div>
-                    <strong>执行轨迹: </strong>
-                    <span className="text-muted-foreground text-xs">
-                      {taskDetail.trace.total_llm_calls} 次 LLM 调用,{" "}
-                      {taskDetail.trace.steps.length} 步代码执行,{" "}
-                      {(taskDetail.trace.total_duration_ms / 1000).toFixed(1)}s
-                    </span>
-                  </div>
-                )}
+                ) : null}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <MetricCard label="可运行技能" value={String(installs.length)} hint="仅显示已安装且 execution_profile 为 general_flexible 的技能。" />
+              <MetricCard label="当前输入字数" value={String(inputText.trim().length)} hint="写得越清楚，任务输出越稳定。" />
+              <MetricCard label="运行状态" value={taskDetail ? taskDetail.status : "待提交"} hint={taskDetail ? `Run ID ${taskDetail.run_id.slice(0, 8)}...` : "提交后会自动轮询最新状态。"} tone={taskDetail?.status === "success" ? "success" : "default"} />
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="创建任务"
+          description="先选一个通用技能，再输入要处理的文本内容。"
+        >
+          <div className="space-y-5 px-6 py-5">
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-foreground">选择技能</div>
+              <Select value={selectedSkillId} onValueChange={setSelectedSkillId}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="选择一个已安装的通用技能" />
+                </SelectTrigger>
+                <SelectContent>
+                  {installs.length === 0 ? (
+                    <SelectItem value="__empty" disabled>
+                      暂无可用的通用技能，请先在技能市场安装
+                    </SelectItem>
+                  ) : (
+                    installs.map((install) => (
+                      <SelectItem key={install.installed_skill_id} value={install.installed_skill_id}>
+                        {install.display_name || install.skill_name || install.installed_skill_id}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-foreground">输入文本</div>
+              <Textarea
+                rows={8}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder="请输入要处理的文本内容..."
+              />
+            </div>
+
+            <Button
+              onClick={handleSubmit}
+              disabled={submitting || !selectedSkillId || !inputText.trim()}
+            >
+              {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+              提交任务
+            </Button>
+          </div>
+        </PageSectionCard>
+
+        {taskDetail ? (
+          <PageSectionCard
+            title="执行结果"
+            description="任务提交后会按原逻辑自动轮询，结果、产出文件和 trace 都在这里汇总展示。"
+          >
+            <div className="space-y-4 px-6 py-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}>{taskDetail.status}</Badge>
+                {taskDetail.runtime_mode === "deep_agent" ? <Badge variant="info">Deep Agent</Badge> : null}
+                {(taskDetail.status === "queued" || taskDetail.status === "running") ? (
+                  <span className="text-xs text-muted-foreground">自动刷新中...</span>
+                ) : null}
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                  <div className="text-xs font-medium text-muted-foreground">Run ID</div>
+                  <code className="mt-2 block text-sm text-foreground">{taskDetail.run_id}</code>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                  <div className="text-xs font-medium text-muted-foreground">耗时</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {taskDetail.duration_ms != null ? `${(taskDetail.duration_ms / 1000).toFixed(1)}s` : "进行中"}
+                  </div>
+                </div>
+              </div>
+
+              {taskDetail.warnings.length > 0 ? (
+                <div>
+                  <div className="text-sm font-medium text-foreground">警告</div>
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border/60 bg-warning-bg/50 px-4 py-4 text-sm text-warning-fg">
+                    {taskDetail.warnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {taskDetail.output ? (
+                <div>
+                  <div className="text-sm font-medium text-foreground">输出</div>
+                  <pre className="mt-2 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl bg-muted px-4 py-4 text-sm leading-6">
+                    {taskDetail.output}
+                  </pre>
+                </div>
+              ) : null}
+
+              {taskDetail.artifacts.length > 0 ? (
+                <div>
+                  <div className="text-sm font-medium text-foreground">产出文件</div>
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm text-foreground">
+                    {taskDetail.artifacts.map((artifact, index) => (
+                      <li key={index}>
+                        {artifact.name}{" "}
+                        <span className="text-xs text-muted-foreground">
+                          ({(artifact.size_bytes / 1024).toFixed(1)} KB)
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {taskDetail.error ? (
+                <div>
+                  <div className="text-sm font-medium text-foreground">
+                    错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}
+                  </div>
+                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-destructive/10 px-4 py-4 text-sm text-danger-fg">
+                    {taskDetail.error}
+                  </pre>
+                </div>
+              ) : null}
+
+              {taskDetail.trace ? (
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                  <div className="flex items-center gap-2 font-medium text-foreground">
+                    <Orbit className="h-4 w-4 text-muted-foreground" />
+                    执行轨迹
+                  </div>
+                  <p className="mt-2 text-muted-foreground">
+                    {taskDetail.trace.total_llm_calls} 次 LLM 调用，{taskDetail.trace.steps.length} 步代码执行，
+                    总耗时 {(taskDetail.trace.total_duration_ms / 1000).toFixed(1)}s
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </PageSectionCard>
+        ) : (
+          <PageSectionCard
+            title="执行结果"
+            description="提交任务后，运行状态、输出文本和 trace 会显示在这里。"
+          >
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<Orbit className="h-10 w-10" />}
+                title="还没有运行结果"
+                description="先选择一个通用技能并提交文本任务，这里会自动开始轮询并展示结果。"
+              />
+            </div>
+          </PageSectionCard>
         )}
       </Main>
     </>

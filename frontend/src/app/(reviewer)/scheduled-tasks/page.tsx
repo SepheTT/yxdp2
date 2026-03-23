@@ -1,10 +1,29 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  Loader2,
+  MoreHorizontal,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RefreshCcw,
+  Search,
+  ShieldAlert,
+  TimerReset,
+  XCircle,
+} from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ListToolbar } from "@/components/shared/ListToolbar";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import {
   getFeatureFlags,
   listScheduledTasks,
@@ -15,7 +34,16 @@ import {
   type ScheduledTask,
   type ScheduledTaskListResponse,
 } from "@/lib/api";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -24,8 +52,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -36,12 +62,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -51,9 +71,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CheckCircle2, Loader2, MoreHorizontal, Plus, AlertTriangle, XCircle } from "lucide-react";
-import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
+import { toast } from "sonner";
 
 type TaskDisplayStatus = "active" | "paused" | "executing" | "error";
 
@@ -64,17 +83,30 @@ function deriveDisplayStatus(task: ScheduledTask): TaskDisplayStatus {
   return "active";
 }
 
-const STATUS_BADGE: Record<TaskDisplayStatus, { variant: "success" | "secondary" | "info" | "danger"; label: string }> = {
-  active: { variant: "success", label: "运行中" },
-  paused: { variant: "secondary", label: "已暂停" },
-  executing: { variant: "info", label: "执行中" },
-  error: { variant: "danger", label: "配置异常" },
+const STATUS_META: Record<
+  TaskDisplayStatus,
+  {
+    variant: "success" | "secondary" | "info" | "danger";
+    label: string;
+    description: string;
+  }
+> = {
+  active: { variant: "success", label: "运行中", description: "会按计划持续调度" },
+  paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
+  executing: { variant: "info", label: "执行中", description: "当前已有实例在运行" },
+  error: { variant: "danger", label: "配置异常", description: "技能版本或运行条件异常" },
 };
 
 const RUN_BADGE: Record<string, "success" | "danger" | "info"> = {
   success: "success",
   failed: "danger",
   running: "info",
+};
+
+const RUN_LABEL: Record<string, string> = {
+  success: "成功",
+  failed: "失败",
+  running: "执行中",
 };
 
 function cronToHuman(task: ScheduledTask): string {
@@ -100,6 +132,57 @@ function relativeTime(iso: string | null): string {
   if (hours < 24) return `${hours} 小时${suffix}`;
   const days = Math.floor(hours / 24);
   return `${days} 天${suffix}`;
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+}
+
+function ToolbarField({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`space-y-1.5 ${className ?? ""}`}>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success" | "danger";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : tone === "danger"
+            ? "border-danger-border/60 bg-danger-bg/60"
+            : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
 }
 
 export default function ScheduledTasksPage() {
@@ -158,7 +241,57 @@ export default function ScheduledTasksPage() {
     if (featureOk) fetchData();
   }, [featureOk, fetchData]);
 
-  if (featureOk === null) return null;
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const distinctSkills = data?.distinct_skills ?? [];
+  const activeFilterCount = Number(statusFilter !== "all")
+    + Number(skillFilter !== "all")
+    + Number(keyword.trim().length > 0);
+  const pageStats = useMemo(() => {
+    return items.reduce(
+      (acc, task) => {
+        const status = deriveDisplayStatus(task);
+        acc[status] += 1;
+        return acc;
+      },
+      { active: 0, paused: 0, executing: 0, error: 0 } as Record<TaskDisplayStatus, number>,
+    );
+  }, [items]);
+
+  if (featureOk === null) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
+          <Button size="sm" disabled>
+            <Plus className="mr-1 h-4 w-4" />
+            新建任务
+          </Button>
+        </Header>
+        <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+            <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+              <div className="space-y-3">
+                <div className="h-5 w-24 rounded bg-muted" />
+                <div className="h-10 w-56 rounded bg-muted" />
+                <div className="h-5 w-full max-w-xl rounded bg-muted" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div key={index} className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+                ))}
+              </div>
+            </div>
+          </section>
+          <PageSectionCard
+            title="任务列表"
+            description="统一查看调度任务、最近执行结果和配置异常。"
+          >
+            <SectionSkeleton rows={6} variant="table" />
+          </PageSectionCard>
+        </Main>
+      </>
+    );
+  }
   if (featureOk === false) {
     router.replace("/");
     return null;
@@ -168,21 +301,29 @@ export default function ScheduledTasksPage() {
     try {
       if (task.is_active) {
         await pauseScheduledTask(task.task_id);
+        toast.success("任务已暂停");
       } else {
         await resumeScheduledTask(task.task_id);
+        toast.success("任务已恢复");
       }
-      fetchData();
-    } catch { /* ignore */ }
+      await fetchData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "切换任务状态失败");
+    }
   };
 
   const handleTrigger = async (task: ScheduledTask) => {
     try {
       const res = await triggerScheduledTask(task.task_id);
       if (res.status === "skipped") {
-        alert(res.reason || "已跳过");
+        toast.info(res.reason || "任务本次执行已跳过");
+      } else {
+        toast.success("已触发一次手动执行");
       }
-      fetchData();
-    } catch { /* ignore */ }
+      await fetchData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "手动触发失败");
+    }
   };
 
   const handleDelete = async () => {
@@ -190,13 +331,12 @@ export default function ScheduledTasksPage() {
     try {
       await deleteScheduledTask(deleteTarget.task_id);
       setDeleteTarget(null);
-      fetchData();
-    } catch { /* ignore */ }
+      toast.success("任务已删除");
+      await fetchData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除任务失败");
+    }
   };
-
-  const items = data?.items ?? [];
-  const total = data?.total ?? 0;
-  const distinctSkills = data?.distinct_skills ?? [];
 
   return (
     <>
@@ -205,132 +345,279 @@ export default function ScheduledTasksPage() {
           <Plus className="h-4 w-4 mr-1" /> 新建任务
         </Button>
       </Header>
-      <Main>
-        <Card>
-          <CardContent className="pt-6">
-            {/* Filters */}
-            <div className="flex flex-wrap gap-3 mb-4">
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Scheduler Workspace</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  定时任务中心
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  统一查看自动运行的技能、最近执行节奏和配置异常，便于集中管理调度任务。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">
+                  当前筛选结果 {total} 条
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  本页运行中 {pageStats.active + pageStats.executing} 条
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  已启用技能筛选 {distinctSkills.length} 项
+                </Badge>
+                {activeFilterCount > 0 ? (
+                  <Badge variant="warning" className="bg-background/80">
+                    已启用 {activeFilterCount} 个筛选条件
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SummaryCard
+                label="当前页运行中"
+                value={String(pageStats.active)}
+                hint="按计划执行且当前没有重叠实例。"
+                tone="success"
+              />
+              <SummaryCard
+                label="当前页执行中"
+                value={String(pageStats.executing)}
+                hint="已有任务实例正在跑，可从详情查看输出。"
+              />
+              <SummaryCard
+                label="当前页已暂停"
+                value={String(pageStats.paused)}
+                hint="暂停后不会再触发，手动恢复即可继续。"
+              />
+              <SummaryCard
+                label="当前页异常"
+                value={String(pageStats.error)}
+                hint="通常是技能版本、运行时或配置依赖不可用。"
+                tone="danger"
+              />
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="任务列表"
+          description="查看分页任务列表、运行状态、最近执行结果和配置异常。"
+          action={(
+            <Button variant="outline" size="sm" onClick={() => void fetchData()} disabled={loading}>
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
+              刷新
+            </Button>
+          )}
+        >
+          <ListToolbar
+            actions={(
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setStatusFilter("all");
+                    setSkillFilter("all");
+                    setKeyword("");
+                    setPage(0);
+                  }}
+                >
+                  <TimerReset className="mr-2 h-4 w-4" />
+                  重置筛选
+                </Button>
+                <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  新建任务
+                </Button>
+              </>
+            )}
+          >
+            <ToolbarField label="任务名或关键词" className="min-w-[220px] flex-1">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="搜索任务名..."
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  className="h-10 pl-9"
+                  onKeyDown={(e) => e.key === "Enter" && void fetchData()}
+                />
+              </div>
+            </ToolbarField>
+
+            <ToolbarField label="状态">
               <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(0); }}>
-                <SelectTrigger className="w-[120px] h-9">
+                <SelectTrigger className="h-10 w-[150px]">
                   <SelectValue placeholder="状态" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部</SelectItem>
+                  <SelectItem value="all">全部状态</SelectItem>
                   <SelectItem value="active">运行中</SelectItem>
                   <SelectItem value="executing">执行中</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
                   <SelectItem value="error">配置异常</SelectItem>
                 </SelectContent>
               </Select>
+            </ToolbarField>
 
+            <ToolbarField label="技能">
               <Select value={skillFilter} onValueChange={(v) => { setSkillFilter(v); setPage(0); }}>
-                <SelectTrigger className="w-[140px] h-9">
+                <SelectTrigger className="h-10 w-[180px]">
                   <SelectValue placeholder="技能" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">全部技能</SelectItem>
-                  {distinctSkills.map((s) => (
-                    <SelectItem key={s.skill_id} value={s.skill_id}>{s.skill_name}</SelectItem>
+                  {distinctSkills.map((skill) => (
+                    <SelectItem key={skill.skill_id} value={skill.skill_id}>
+                      {skill.skill_name}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+            </ToolbarField>
+          </ListToolbar>
 
-              <Input
-                placeholder="搜索任务名..."
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                className="w-[200px] h-9"
-                onKeyDown={(e) => e.key === "Enter" && fetchData()}
-              />
-
-              <Button variant="outline" size="sm" onClick={() => { setStatusFilter("all"); setSkillFilter("all"); setKeyword(""); setPage(0); }}>
-                重置
-              </Button>
+          {error ? (
+            <div className="px-6 pt-4">
+              <Alert variant="destructive">
+                <ShieldAlert className="h-4 w-4" />
+                <AlertTitle>任务列表加载失败</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center gap-3">
+                  <span>{error}</span>
+                  <Button variant="outline" size="sm" onClick={() => void fetchData()}>
+                    重新加载
+                  </Button>
+                </AlertDescription>
+              </Alert>
             </div>
+          ) : null}
 
-            {/* Error */}
-            {error && (
-              <div className="text-center py-8 text-sm text-danger-fg">
-                {error}
-                <Button variant="link" size="sm" onClick={fetchData}>重试</Button>
-              </div>
-            )}
-
-            {/* Table */}
-            {!error && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[48px]">启停</TableHead>
-                    <TableHead>任务名称</TableHead>
-                    <TableHead className="w-[120px]">技能</TableHead>
-                    <TableHead className="w-[140px]">调度规则</TableHead>
-                    <TableHead className="w-[100px]">下次执行</TableHead>
-                    <TableHead className="w-[120px]">上次执行</TableHead>
-                    <TableHead className="w-[80px]">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
+          {loading && !data ? (
+            <SectionSkeleton rows={6} variant="table" />
+          ) : items.length === 0 ? (
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<CalendarClock className="h-10 w-10" />}
+                title="还没有定时任务"
+                description="创建后可以在这里统一查看启停状态、调度频率和最近执行结果。"
+                action={(
+                  <Button onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    创建第一个任务
+                  </Button>
+                )}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8">
-                        <Loader2 className="h-6 w-6 animate-spin mx-auto" />
-                      </TableCell>
+                      <TableHead className="w-[220px]">任务</TableHead>
+                      <TableHead className="w-[130px]">状态</TableHead>
+                      <TableHead className="w-[180px]">技能</TableHead>
+                      <TableHead className="w-[220px]">调度规则</TableHead>
+                      <TableHead className="w-[190px]">下次执行</TableHead>
+                      <TableHead className="w-[220px]">最近一次</TableHead>
+                      <TableHead className="w-[90px] text-center">启停</TableHead>
+                      <TableHead className="w-[80px] text-right">操作</TableHead>
                     </TableRow>
-                  ) : items.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                        还没有定时任务
-                        <Button variant="link" size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-                          创建一个试试
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    items.map((task) => {
-                      const ds = deriveDisplayStatus(task);
-                      const badge = STATUS_BADGE[ds];
+                  </TableHeader>
+                  <TableBody>
+                    {items.map((task) => {
+                      const displayStatus = deriveDisplayStatus(task);
+                      const statusMeta = STATUS_META[displayStatus];
                       return (
-                        <TableRow key={task.task_id}>
+                        <TableRow key={task.task_id} className="align-top">
                           <TableCell>
-                            <Switch
-                              checked={task.is_active}
-                              onCheckedChange={() => handleToggleActive(task)}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <button
-                              className="text-left hover:underline font-medium"
-                              onClick={() => router.push(`/scheduled-tasks/${task.task_id}`)}
-                            >
-                              {ds === "error" && <AlertTriangle className="h-3.5 w-3.5 inline mr-1 text-destructive" />}
-                              {task.task_name}
-                            </button>
-                          </TableCell>
-                          <TableCell>
-                            <span className={task.skill_name ? "" : "text-destructive"}>
-                              {task.skill_name || "(已下线)"}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {cronToHuman(task)}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {ds === "paused" || ds === "error" ? "—" : relativeTime(task.next_run_at)}
+                            <div className="space-y-2">
+                              <button
+                                className="flex items-center gap-1.5 text-left text-sm font-medium text-foreground transition-colors hover:text-primary"
+                                onClick={() => router.push(`/scheduled-tasks/${task.task_id}`)}
+                              >
+                                {displayStatus === "error" ? (
+                                  <AlertTriangle className="h-3.5 w-3.5 text-danger-fg" />
+                                ) : null}
+                                <span>{task.task_name}</span>
+                              </button>
+                              <div className="text-xs text-muted-foreground">
+                                累计执行 {task.total_runs} 次，失败 {task.total_failures} 次
+                              </div>
+                            </div>
                           </TableCell>
                           <TableCell>
-                            {task.last_run_status ? (
-                              <Badge variant={RUN_BADGE[task.last_run_status] || "secondary"}>
-                                {task.last_run_status === "success" ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
-                              </Badge>
-                            ) : "—"}
-                            {task.last_run_at && (
-                              <span className="text-xs text-muted-foreground ml-1">
-                                {relativeTime(task.last_run_at)}
-                              </span>
-                            )}
+                            <div className="space-y-2">
+                              <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                              <p className="text-xs leading-relaxed text-muted-foreground">
+                                {statusMeta.description}
+                              </p>
+                            </div>
                           </TableCell>
                           <TableCell>
+                            <div className="space-y-2 text-sm">
+                              <div className={task.skill_name ? "font-medium text-foreground" : "font-medium text-danger-fg"}>
+                                {task.skill_name || "技能已下线"}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                时区 {task.timezone || "UTC"}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="space-y-2 text-sm">
+                              <div className="font-medium text-foreground">{cronToHuman(task)}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {task.trigger_type === "cron"
+                                  ? task.cron_expression || "—"
+                                  : `固定间隔 ${task.interval_seconds || 0} 秒`}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="space-y-2 text-sm">
+                              <div className="font-medium text-foreground">
+                                {displayStatus === "paused" || displayStatus === "error"
+                                  ? "暂停或等待修复"
+                                  : relativeTime(task.next_run_at)}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {displayStatus === "paused" || displayStatus === "error"
+                                  ? "恢复或修复后重新计算时间"
+                                  : formatDateTime(task.next_run_at)}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="space-y-2 text-sm">
+                              {task.last_run_status ? (
+                                <Badge variant={RUN_BADGE[task.last_run_status] || "secondary"}>
+                                  {task.last_run_status === "success"
+                                    ? <CheckCircle2 className="h-3 w-3" />
+                                    : <XCircle className="h-3 w-3" />}
+                                  {RUN_LABEL[task.last_run_status] || task.last_run_status}
+                                </Badge>
+                              ) : (
+                                <span className="text-sm text-muted-foreground">暂无执行记录</span>
+                              )}
+                              <div className="text-xs text-muted-foreground">
+                                {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "等待首次执行"}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <div className="flex justify-center pt-1">
+                              <Switch
+                                checked={task.is_active}
+                                onCheckedChange={() => void handleToggleActive(task)}
+                              />
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -339,8 +626,8 @@ export default function ScheduledTasksPage() {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                  disabled={ds === "executing" || ds === "paused" || ds === "error"}
-                                  onClick={() => handleTrigger(task)}
+                                  disabled={displayStatus === "executing" || displayStatus === "paused" || displayStatus === "error"}
+                                  onClick={() => void handleTrigger(task)}
                                 >
                                   手动触发
                                 </DropdownMenuItem>
@@ -358,29 +645,30 @@ export default function ScheduledTasksPage() {
                           </TableCell>
                         </TableRow>
                       );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            )}
-
-            {/* Pagination */}
-            {total > 0 && (
-              <div className="mt-4">
-                <DataTablePagination
-                  page={page + 1}
-                  pageSize={pageSize}
-                  total={total}
-                  onPageChange={(p) => setPage(p - 1)}
-                  onPageSizeChange={(size) => { setPageSize(size); setPage(0); }}
-                />
+                    })}
+                  </TableBody>
+                </Table>
               </div>
-            )}
-          </CardContent>
-        </Card>
+
+              {total > 0 ? (
+                <div className="border-t border-border/70 px-6 py-4">
+                  <DataTablePagination
+                    page={page + 1}
+                    pageSize={pageSize}
+                    total={total}
+                    onPageChange={(nextPage) => setPage(nextPage - 1)}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(0);
+                    }}
+                  />
+                </div>
+              ) : null}
+            </>
+          )}
+        </PageSectionCard>
       </Main>
 
-      {/* Create/Edit Dialog */}
       <TaskDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -388,7 +676,6 @@ export default function ScheduledTasksPage() {
         onSuccess={() => { setDialogOpen(false); fetchData(); }}
       />
 
-      {/* Delete Confirmation */}
       <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

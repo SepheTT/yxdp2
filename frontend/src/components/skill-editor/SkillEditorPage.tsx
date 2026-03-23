@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,7 +38,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
-import { Loader2 } from "lucide-react";
+import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -58,18 +62,16 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
   );
-  const [toastMessage, setToastMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
 
   const { draft, dispatch } = useSkillEditorState();
 
-  // Toast helper
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
-      setToastMessage({ type, text });
-      setTimeout(() => setToastMessage(null), 3000);
+      if (type === "success") {
+        toast.success(text);
+        return;
+      }
+      toast.error(text);
     },
     []
   );
@@ -203,376 +205,443 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
+      <>
+        <Header
+          breadcrumbs={[
+            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "Prompt 编辑" },
+          ]}
+        />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </Main>
+      </>
     );
   }
 
   if (error || !skill) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center space-y-2">
-          <p className="text-lg text-foreground">
-            {error || "Skill 不存在"}
-          </p>
-          <a href="/skills" className="text-sm text-info-fg hover:underline">
-            返回 Skill 列表
-          </a>
-        </div>
-      </div>
+      <>
+        <Header
+          breadcrumbs={[
+            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "Prompt 编辑" },
+          ]}
+        />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <div className="space-y-2 text-center">
+            <p className="text-lg text-foreground">{error || "Skill 不存在"}</p>
+            <a href="/skills" className="text-sm text-info-fg hover:underline">
+              返回 Skill 列表
+            </a>
+          </div>
+        </Main>
+      </>
     );
   }
 
   // ─── Render ──────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-screen bg-muted">
-      {/* Toast */}
-      {toastMessage && (
-        <div
-          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm animate-in slide-in-from-top-2 ${
-            toastMessage.type === "success"
-              ? "bg-success-bg text-success-fg border border-success-border"
-              : "bg-danger-bg text-danger-fg border border-danger-border"
-          }`}
-        >
-          {toastMessage.text}
-        </div>
-      )}
-
-      {/* Header */}
-      <EditorHeader
-        skill={skill}
-        versions={versions}
-        selectedVersionId={selectedVersionId}
-        onVersionChange={handleVersionChange}
-        onSave={handleSave}
-        onPublish={handlePublish}
-        onReload={() => void loadData()}
-        saving={saving}
-        publishing={publishing}
-        skillName={skillName}
-        onNameChange={setSkillName}
-        backHref={backHref}
+    <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "Prompt 编辑" },
+        ]}
       />
+      <Main fixed className="gap-6">
+        <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="bg-background/70">
+                  Prompt Studio
+                </Badge>
+                <Badge
+                  variant={skill.execution_profile === "medical_strict" ? "destructive" : "secondary"}
+                  className="bg-background/80"
+                >
+                  {skill.execution_profile === "medical_strict" ? "医学" : "通用"}
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  版本 {versions.length} 个
+                </Badge>
+                {selectedVersion ? (
+                  <Badge variant="secondary" className="bg-background/80">
+                    当前 {selectedVersion.version_label}
+                  </Badge>
+                ) : null}
+              </div>
 
-      {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel — Editor Tabs (55%) */}
-        <div className="w-[55%] border-r border-border overflow-y-auto">
-          <div className="p-4">
-            <Tabs defaultValue="prompt" className="w-full">
-              <TabsList className="w-full justify-start">
-                <TabsTrigger value="prompt">Prompt</TabsTrigger>
-                <TabsTrigger value="fields">输入字段</TabsTrigger>
-                <TabsTrigger value="model">模型配置</TabsTrigger>
-                <TabsTrigger value="resources">资源</TabsTrigger>
-                {isGeneralFlexible && (
-                  <TabsTrigger value="runtime">运行时</TabsTrigger>
-                )}
-                {isMedicalStrict && (
-                  <TabsTrigger value="rules">规则</TabsTrigger>
-                )}
-              </TabsList>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  {skill.skill_name}
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  聚合 Prompt、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
+                </p>
+              </div>
+            </div>
 
-              {/* Prompt Tab */}
-              <TabsContent value="prompt" className="mt-4">
-                <div className="space-y-3">
-                  {/* Clinical intent */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">
-                      临床意图
-                    </label>
-                    <Textarea
-                      className="resize-none text-sm"
-                      rows={2}
-                      placeholder="描述此 Skill 的临床用途..."
-                      value={draft.clinical_intent ?? ""}
-                      onChange={(e) =>
-                        dispatch({
-                          type: "SET_CLINICAL_INTENT",
-                          payload: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <Separator />
-                  {/* Prompt editor */}
-                  <PromptEditor
-                    value={draft.prompt_template}
-                    onChange={(val) =>
-                      dispatch({ type: "SET_PROMPT", payload: val })
-                    }
-                    variables={variables}
-                  />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  输入字段
                 </div>
-              </TabsContent>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+                  {draft.input_schema.length}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  表单预览会同步读取当前 schema。
+                </div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  测试模式
+                </div>
+                <div className="mt-2 flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground">
+                  <FlaskConical className="h-4 w-4 text-info-fg" />
+                  {draft.runtime_mode ?? "default"}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  右侧面板可以直接试跑当前草稿。
+                </div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  发布状态
+                </div>
+                <div className="mt-2 flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground">
+                  <Sparkles className="h-4 w-4 text-success-fg" />
+                  {skill.status}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  通过顶部版本切换可查看历史版本。
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-              {/* Fields Tab */}
-              <TabsContent value="fields" className="mt-4">
-                <SchemaEditor
-                  fields={draft.input_schema}
-                  onChange={(fields) =>
-                    dispatch({ type: "SET_SCHEMA", payload: fields })
-                  }
-                />
-              </TabsContent>
+        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+          <EditorHeader
+            skill={skill}
+            versions={versions}
+            selectedVersionId={selectedVersionId}
+            onVersionChange={handleVersionChange}
+            onSave={handleSave}
+            onPublish={handlePublish}
+            onReload={() => void loadData()}
+            saving={saving}
+            publishing={publishing}
+            skillName={skillName}
+            onNameChange={setSkillName}
+            backHref={backHref}
+          />
 
-              {/* Model Config Tab */}
-              <TabsContent value="model" className="mt-4">
-                <ModelConfigPanel
-                  config={draft.model_config}
-                  onChange={(config) =>
-                    dispatch({ type: "SET_MODEL_CONFIG", payload: config })
-                  }
-                />
-              </TabsContent>
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="w-[55%] overflow-y-auto border-r border-border">
+              <div className="p-4">
+                <Tabs defaultValue="prompt" className="w-full">
+                  <TabsList className="w-full justify-start">
+                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="fields">输入字段</TabsTrigger>
+                    <TabsTrigger value="model">模型配置</TabsTrigger>
+                    <TabsTrigger value="resources">资源</TabsTrigger>
+                    {isGeneralFlexible && (
+                      <TabsTrigger value="runtime">运行时</TabsTrigger>
+                    )}
+                    {isMedicalStrict && (
+                      <TabsTrigger value="rules">规则</TabsTrigger>
+                    )}
+                  </TabsList>
 
-              {/* Runtime Tab (general_flexible only) */}
-              {isGeneralFlexible && (
-                <TabsContent value="runtime" className="mt-4">
-                  <Card>
-                    <CardHeader className="py-3">
-                      <CardTitle className="text-sm">运行模式</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
+                  <TabsContent value="prompt" className="mt-4">
+                    <div className="space-y-3">
                       <div className="space-y-1.5">
                         <label className="text-xs font-medium text-muted-foreground">
-                          Runtime Mode
+                          临床意图
                         </label>
-                        <Select
-                          value={draft.runtime_mode ?? "default"}
-                          onValueChange={(val) =>
+                        <Textarea
+                          className="resize-none text-sm"
+                          rows={2}
+                          placeholder="描述此 Skill 的临床用途..."
+                          value={draft.clinical_intent ?? ""}
+                          onChange={(e) =>
                             dispatch({
-                              type: "SET_RUNTIME_MODE",
-                              payload: val as "default" | "deep_agent",
+                              type: "SET_CLINICAL_INTENT",
+                              payload: e.target.value,
                             })
                           }
-                        >
-                          <SelectTrigger className="text-sm">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="default">Default（纯 LLM）</SelectItem>
-                            <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        />
                       </div>
+                      <Separator />
+                      <PromptEditor
+                        value={draft.prompt_template}
+                        onChange={(val) =>
+                          dispatch({ type: "SET_PROMPT", payload: val })
+                        }
+                        variables={variables}
+                      />
+                    </div>
+                  </TabsContent>
 
-                      {draft.runtime_mode === "deep_agent" && (
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-medium text-muted-foreground">
-                            Agent Policy (JSON)
-                          </label>
-                        <Textarea
-                            className="text-sm font-mono resize-none"
-                            rows={6}
-                            placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
-                            value={draft.agent_policy_text ?? ""}
-                            onChange={(e) =>
-                              dispatch({
-                                type: "SET_AGENT_POLICY_TEXT",
-                                payload: e.target.value,
-                              })
-                            }
-                            onBlur={(e) => {
+                  <TabsContent value="fields" className="mt-4">
+                    <SchemaEditor
+                      fields={draft.input_schema}
+                      onChange={(fields) =>
+                        dispatch({ type: "SET_SCHEMA", payload: fields })
+                      }
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="model" className="mt-4">
+                    <ModelConfigPanel
+                      config={draft.model_config}
+                      onChange={(config) =>
+                        dispatch({ type: "SET_MODEL_CONFIG", payload: config })
+                      }
+                    />
+                  </TabsContent>
+
+                  {isGeneralFlexible && (
+                    <TabsContent value="runtime" className="mt-4">
+                      <Card>
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">运行模式</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Runtime Mode
+                            </label>
+                            <Select
+                              value={draft.runtime_mode ?? "default"}
+                              onValueChange={(val) =>
+                                dispatch({
+                                  type: "SET_RUNTIME_MODE",
+                                  payload: val as "default" | "deep_agent",
+                                })
+                              }
+                            >
+                              <SelectTrigger className="text-sm">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                                <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          {draft.runtime_mode === "deep_agent" && (
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-medium text-muted-foreground">
+                                Agent Policy (JSON)
+                              </label>
+                              <Textarea
+                                className="resize-none font-mono text-sm"
+                                rows={6}
+                                placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                                value={draft.agent_policy_text ?? ""}
+                                onChange={(e) =>
+                                  dispatch({
+                                    type: "SET_AGENT_POLICY_TEXT",
+                                    payload: e.target.value,
+                                  })
+                                }
+                                onBlur={(e) => {
+                                  try {
+                                    const parsed = JSON.parse(e.target.value);
+                                    dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                                  } catch {
+                                    // invalid JSON — user can fix and re-blur
+                                  }
+                                }}
+                              />
+                            </div>
+                          )}
+
+                          {selectedVersion && (
+                            <div className="space-y-2 rounded-md border border-border p-3">
+                              <div className="text-xs font-medium text-muted-foreground">
+                                当前版本运行时状态
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm">
+                                  模式:{" "}
+                                  <code className="rounded bg-muted px-1">
+                                    {selectedVersion.runtime_mode ?? "default"}
+                                  </code>
+                                </span>
+                                {selectedVersion.runtime_mode === "deep_agent" && (
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-xs ${
+                                      selectedVersion.runtime_status === "ready"
+                                        ? "bg-success-bg text-success-fg"
+                                        : selectedVersion.runtime_status === "failed"
+                                          ? "bg-danger-bg text-danger-fg"
+                                          : "bg-warning-bg text-warning-fg"
+                                    }`}
+                                  >
+                                    {selectedVersion.runtime_status ?? "pending"}
+                                  </span>
+                                )}
+                              </div>
+                              {selectedVersion.runtime_error_text && (
+                                <pre className="whitespace-pre-wrap rounded bg-danger-bg p-2 text-xs text-danger-fg">
+                                  {selectedVersion.runtime_error_text}
+                                </pre>
+                              )}
+                              {selectedVersion.runtime_mode === "deep_agent" &&
+                              selectedVersion.runtime_status !== "ready" ? (
+                                <Button
+                                  size="sm"
+                                  className="h-7 text-xs"
+                                  disabled={revalidating}
+                                  onClick={handleRevalidate}
+                                >
+                                  {revalidating ? "验证中..." : "重新验证运行时"}
+                                </Button>
+                              ) : null}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </TabsContent>
+                  )}
+
+                  {isMedicalStrict && (
+                    <TabsContent value="rules" className="mt-4">
+                      <Card>
+                        <CardHeader>
+                          <CardTitle className="text-sm">规则模板</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <Textarea
+                            className="resize-none font-mono text-sm"
+                            rows={12}
+                            placeholder="规则模板 JSON (数组)..."
+                            value={JSON.stringify(draft.rule_templates ?? [], null, 2)}
+                            onChange={(e) => {
                               try {
                                 const parsed = JSON.parse(e.target.value);
-                                dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                                dispatch({
+                                  type: "SET_RULES",
+                                  payload: parsed,
+                                });
                               } catch {
-                                // invalid JSON — user can fix and re-blur
+                                // Let user finish typing
                               }
                             }}
                           />
-                        </div>
-                      )}
-
-                      {/* Runtime status display for current version */}
-                      {selectedVersion && (
-                        <div className="rounded-md border border-border p-3 space-y-2">
-                          <div className="text-xs font-medium text-muted-foreground">
-                            当前版本运行时状态
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">
-                              模式: <code className="bg-muted px-1 rounded">{selectedVersion.runtime_mode ?? "default"}</code>
-                            </span>
-                            {selectedVersion.runtime_mode === "deep_agent" && (
-                              <span className={`text-xs px-2 py-0.5 rounded-full ${
-                                selectedVersion.runtime_status === "ready"
-                                  ? "bg-success-bg text-success-fg"
-                                  : selectedVersion.runtime_status === "failed"
-                                  ? "bg-danger-bg text-danger-fg"
-                                  : "bg-warning-bg text-warning-fg"
-                              }`}>
-                                {selectedVersion.runtime_status ?? "pending"}
-                              </span>
+                        </CardContent>
+                      </Card>
+                      <Card className="mt-3">
+                        <CardHeader>
+                          <CardTitle className="text-sm">风险映射规则</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <Textarea
+                            className="resize-none font-mono text-sm"
+                            rows={8}
+                            placeholder="风险映射规则 JSON (数组)..."
+                            value={JSON.stringify(
+                              draft.risk_mapping_rules ?? [],
+                              null,
+                              2,
                             )}
-                          </div>
-                          {selectedVersion.runtime_error_text && (
-                            <pre className="text-xs bg-danger-bg text-danger-fg p-2 rounded whitespace-pre-wrap">
-                              {selectedVersion.runtime_error_text}
-                            </pre>
-                          )}
-                          {selectedVersion.runtime_mode === "deep_agent" &&
-                            selectedVersion.runtime_status !== "ready" && (
-                              <Button
-                                size="sm"
-                                className="text-xs h-7"
-                                disabled={revalidating}
-                                onClick={handleRevalidate}
-                              >
-                                {revalidating ? "验证中..." : "重新验证运行时"}
-                              </Button>
-                            )}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              )}
+                            onChange={(e) => {
+                              try {
+                                const parsed = JSON.parse(e.target.value);
+                                dispatch({
+                                  type: "SET_RISK_MAPPING",
+                                  payload: parsed,
+                                });
+                              } catch {
+                                // Let user finish typing
+                              }
+                            }}
+                          />
+                        </CardContent>
+                      </Card>
+                    </TabsContent>
+                  )}
 
-              {/* Rules Tab (medical only) */}
-              {isMedicalStrict && (
-                <TabsContent value="rules" className="mt-4">
+                  <TabsContent value="resources" className="mt-4">
+                    <SkillResourcePanel
+                      skillId={skillId}
+                      executionProfile={skill?.execution_profile}
+                      showToast={showToast}
+                    />
+                  </TabsContent>
+                </Tabs>
+              </div>
+            </div>
+
+            <div className="w-[45%] overflow-y-auto bg-card">
+              <div className="space-y-4 p-4">
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">表单预览</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <FormPreview
+                      fields={draft.input_schema}
+                      values={previewValues}
+                      onChange={setPreviewValues}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">测试运行</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <TestRunner
+                      promptTemplate={draft.prompt_template}
+                      inputs={previewValues}
+                      modelConfig={draft.model_config}
+                      skillId={skillId}
+                      skillVersionId={selectedVersionId}
+                      runtimeMode={draft.runtime_mode ?? "default"}
+                      agentPolicyText={draft.agent_policy_text}
+                      runtimeStatus={selectedVersion?.runtime_status}
+                      runtimeErrorText={selectedVersion?.runtime_error_text}
+                    />
+                  </CardContent>
+                </Card>
+
+                {isMedicalStrict && (
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-sm">规则模板</CardTitle>
+                    <CardHeader className="py-3">
+                      <CardTitle className="text-sm">禁忌说明</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <Textarea
-                        className="text-sm font-mono resize-none"
-                        rows={12}
-                        placeholder="规则模板 JSON (数组)..."
-                        value={JSON.stringify(
-                          draft.rule_templates ?? [],
-                          null,
-                          2
-                        )}
-                        onChange={(e) => {
-                          try {
-                            const parsed = JSON.parse(e.target.value);
-                            dispatch({
-                              type: "SET_RULES",
-                              payload: parsed,
-                            });
-                          } catch {
-                            // Let user finish typing
-                          }
-                        }}
+                        className="resize-none text-sm"
+                        rows={4}
+                        placeholder="填写禁忌症相关说明..."
+                        value={draft.contraindication_notes ?? ""}
+                        onChange={(e) =>
+                          dispatch({
+                            type: "SET_CONTRAINDICATION",
+                            payload: e.target.value,
+                          })
+                        }
                       />
                     </CardContent>
                   </Card>
-                  <Card className="mt-3">
-                    <CardHeader>
-                      <CardTitle className="text-sm">
-                        风险映射规则
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <Textarea
-                        className="text-sm font-mono resize-none"
-                        rows={8}
-                        placeholder="风险映射规则 JSON (数组)..."
-                        value={JSON.stringify(
-                          draft.risk_mapping_rules ?? [],
-                          null,
-                          2
-                        )}
-                        onChange={(e) => {
-                          try {
-                            const parsed = JSON.parse(e.target.value);
-                            dispatch({
-                              type: "SET_RISK_MAPPING",
-                              payload: parsed,
-                            });
-                          } catch {
-                            // Let user finish typing
-                          }
-                        }}
-                      />
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              )}
-
-              {/* Resources Tab — unified resource tree */}
-              <TabsContent value="resources" className="mt-4">
-                <SkillResourcePanel
-                  skillId={skillId}
-                  executionProfile={skill?.execution_profile}
-                  showToast={showToast}
-                />
-              </TabsContent>
-            </Tabs>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-
-        {/* Right Panel — Preview + Test (45%) */}
-        <div className="w-[45%] overflow-y-auto bg-card">
-          <div className="p-4 space-y-4">
-            {/* Form Preview */}
-            <Card>
-              <CardHeader className="py-3">
-                <CardTitle className="text-sm">表单预览</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FormPreview
-                  fields={draft.input_schema}
-                  values={previewValues}
-                  onChange={setPreviewValues}
-                />
-              </CardContent>
-            </Card>
-
-            <Separator />
-
-            {/* Test Runner */}
-            <Card>
-              <CardHeader className="py-3">
-                <CardTitle className="text-sm">测试运行</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <TestRunner
-                  promptTemplate={draft.prompt_template}
-                  inputs={previewValues}
-                  modelConfig={draft.model_config}
-                  skillId={skillId}
-                  skillVersionId={selectedVersionId}
-                  runtimeMode={draft.runtime_mode ?? "default"}
-                  agentPolicyText={draft.agent_policy_text}
-                  runtimeStatus={selectedVersion?.runtime_status}
-                  runtimeErrorText={selectedVersion?.runtime_error_text}
-                />
-              </CardContent>
-            </Card>
-
-            {/* Contraindication notes (if medical) */}
-            {isMedicalStrict && (
-              <Card>
-                <CardHeader className="py-3">
-                  <CardTitle className="text-sm">禁忌说明</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Textarea
-                    className="resize-none text-sm"
-                    rows={4}
-                    placeholder="填写禁忌症相关说明..."
-                    value={draft.contraindication_notes ?? ""}
-                    onChange={(e) =>
-                      dispatch({
-                        type: "SET_CONTRAINDICATION",
-                        payload: e.target.value,
-                      })
-                    }
-                  />
-                </CardContent>
-              </Card>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+        </section>
+      </Main>
+    </>
   );
 }

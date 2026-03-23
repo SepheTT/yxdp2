@@ -12,6 +12,8 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -22,7 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Lock, Pencil, Play } from "lucide-react";
+import { Share2, Pencil, Play, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
@@ -49,8 +51,8 @@ function SkillCard({
   allowRun?: boolean;
 }) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-2">
+    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
+      <CardHeader className="flex-row items-start justify-between gap-2 border-b border-border/70 bg-muted/20">
         <div className="flex-1 min-w-0">
           <CardTitle className="text-base truncate">{skill.skill_name}</CardTitle>
           <p className="text-xs text-muted-foreground mt-1 truncate">
@@ -126,8 +128,8 @@ function SkillCard({
 
 function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-2">
+    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
+      <CardHeader className="flex-row items-start justify-between gap-2 border-b border-border/70 bg-muted/20">
         <div className="flex-1 min-w-0">
           <CardTitle className="text-base truncate">
             {install.display_name || install.skill_name}
@@ -176,12 +178,6 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-function EmptyState({ message }: { message: string }) {
-  return (
-    <div className="text-center py-12 text-muted-foreground">{message}</div>
   );
 }
 
@@ -235,108 +231,171 @@ export default function MySkillsPage(): JSX.Element {
     }
   }
 
-  // Categorize skills by owner_user_id (authoritative owner field)
-  const getOwner = (s: Record<string, unknown>) => (s.owner_user_id as string) || s.updated_by;
-  const myCreated = allSkills.filter((s) => getOwner(s as Record<string, unknown>) === userId);
+  const getOwner = (skill: SkillItem) => skill.owner_user_id || skill.updated_by;
+  const myCreated = allSkills.filter((skill) => getOwner(skill) === userId);
   const installedSkillIds = new Set(installs.map((i) => i.installed_skill_id));
-  // Group non-owned by visibility_scope
   const systemSkills = allSkills.filter(
-    (s) => getOwner(s as Record<string, unknown>) !== userId && !installedSkillIds.has(s.skill_id)
-      && (s as Record<string, unknown>).visibility_scope === "system"
+    (skill) =>
+      getOwner(skill) !== userId &&
+      !installedSkillIds.has(skill.skill_id) &&
+      skill.visibility_scope === "system"
   );
   const sharedSkills = allSkills.filter(
-    (s) => getOwner(s as Record<string, unknown>) !== userId && !installedSkillIds.has(s.skill_id)
-      && (s as Record<string, unknown>).visibility_scope === "shared"
+    (skill) =>
+      getOwner(skill) !== userId &&
+      !installedSkillIds.has(skill.skill_id) &&
+      skill.visibility_scope === "shared"
   );
 
   return (
     <>
       <Header breadcrumbs={[{ label: "我的技能" }]} />
-      <Main>
-        <Tabs defaultValue="created">
-          <TabsList>
-            <TabsTrigger value="created">
-              我创建的
-              {!loading && myCreated.length > 0 && (
-                <Badge variant="secondary" className="ml-1.5 h-5 px-1.5">
-                  {myCreated.length}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="installed">
-              已安装
-              {!loading && installs.length > 0 && (
-                <Badge variant="secondary" className="ml-1.5 h-5 px-1.5">
-                  {installs.length}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="system">系统技能</TabsTrigger>
-            <TabsTrigger value="shared">共享技能</TabsTrigger>
-          </TabsList>
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(236,72,153,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">My Skills</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">我的技能</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  统一查看自己创建的技能、市场安装项，以及系统和共享技能池。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">我创建的 {myCreated.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">已安装 {installs.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">系统技能 {systemSkills.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">共享技能 {sharedSkills.length} 个</Badge>
+              </div>
+            </div>
 
-          <TabsContent value="created">
-            {loading ? (
-              <LoadingGrid />
-            ) : myCreated.length === 0 ? (
-              <EmptyState message="你还没有创建任何技能" />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {myCreated.map((skill) => (
-                  <SkillCard
-                    key={skill.skill_id}
-                    skill={skill}
-                    showActions
-                    onShare={handleShare}
-                    allowRun={canUsePublicRun}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">我的创建</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{myCreated.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">支持编辑、分享和运行。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">来自市场的技能安装记录。</div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">可运行</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{canUsePublicRun ? "已开放" : "受限"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">根据当前角色显示运行入口。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="技能视图"
+          description="按来源和所有权整理技能，保持原有的编辑、分享和运行操作。"
+        >
+          <div className="px-6 py-5">
+            <Tabs defaultValue="created" className="space-y-5">
+              <TabsList>
+                <TabsTrigger value="created">
+                  我创建的
+                  {!loading && myCreated.length > 0 ? (
+                    <Badge variant="secondary" className="ml-1.5 h-5 px-1.5">
+                      {myCreated.length}
+                    </Badge>
+                  ) : null}
+                </TabsTrigger>
+                <TabsTrigger value="installed">
+                  已安装
+                  {!loading && installs.length > 0 ? (
+                    <Badge variant="secondary" className="ml-1.5 h-5 px-1.5">
+                      {installs.length}
+                    </Badge>
+                  ) : null}
+                </TabsTrigger>
+                <TabsTrigger value="system">系统技能</TabsTrigger>
+                <TabsTrigger value="shared">共享技能</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="created">
+                {loading ? (
+                  <LoadingGrid />
+                ) : myCreated.length === 0 ? (
+                  <EmptyState
+                    icon={<Sparkles className="h-10 w-10" />}
+                    title="你还没有创建任何技能"
+                    description="创建并发布第一个技能后，这里会展示你的私有与可分享资产。"
                   />
-                ))}
-              </div>
-            )}
-          </TabsContent>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {myCreated.map((skill) => (
+                      <SkillCard
+                        key={skill.skill_id}
+                        skill={skill}
+                        showActions
+                        onShare={handleShare}
+                        allowRun={canUsePublicRun}
+                      />
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
 
-          <TabsContent value="installed">
-            {loading ? (
-              <LoadingGrid />
-            ) : installs.length === 0 ? (
-              <EmptyState message="你还没有安装任何市场技能" />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {installs.map((install) => (
-                  <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
-                ))}
-              </div>
-            )}
-          </TabsContent>
+              <TabsContent value="installed">
+                {loading ? (
+                  <LoadingGrid />
+                ) : installs.length === 0 ? (
+                  <EmptyState
+                    icon={<Sparkles className="h-10 w-10" />}
+                    title="你还没有安装任何市场技能"
+                    description="去技能市场挑选一个技能安装后，这里会自动同步安装记录。"
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {installs.map((install) => (
+                      <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
 
-          <TabsContent value="system">
-            {loading ? (
-              <LoadingGrid />
-            ) : systemSkills.length === 0 ? (
-              <EmptyState message="暂无系统技能" />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {systemSkills.map((skill) => (
-                  <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
-                ))}
-              </div>
-            )}
-          </TabsContent>
+              <TabsContent value="system">
+                {loading ? (
+                  <LoadingGrid />
+                ) : systemSkills.length === 0 ? (
+                  <EmptyState
+                    icon={<Sparkles className="h-10 w-10" />}
+                    title="暂无系统技能"
+                    description="系统技能会在这里统一展示，方便直接运行或参考。"
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {systemSkills.map((skill) => (
+                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
 
-          <TabsContent value="shared">
-            {loading ? (
-              <LoadingGrid />
-            ) : sharedSkills.length === 0 ? (
-              <EmptyState message="暂无共享技能" />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {sharedSkills.map((skill) => (
-                  <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
-                ))}
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
+              <TabsContent value="shared">
+                {loading ? (
+                  <LoadingGrid />
+                ) : sharedSkills.length === 0 ? (
+                  <EmptyState
+                    icon={<Sparkles className="h-10 w-10" />}
+                    title="暂无共享技能"
+                    description="其他成员分享出来的技能会集中显示在这里。"
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {sharedSkills.map((skill) => (
+                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
+        </PageSectionCard>
       </Main>
     </>
   );

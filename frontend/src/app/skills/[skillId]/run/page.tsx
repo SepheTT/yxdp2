@@ -23,6 +23,7 @@ import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -237,8 +238,17 @@ export default function SkillRunPage(): JSX.Element {
     return (
       <>
         <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: "运行" }]} />
-        <Main>
-          <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
+        <Main className="space-y-6">
+          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+            <div className="h-6 w-24 rounded bg-muted" />
+            <div className="mt-4 h-12 w-full max-w-xl rounded bg-muted" />
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+              <div className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+              <div className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+            </div>
+          </section>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
             <Skeleton className="h-64" />
             <Skeleton className="h-96" />
           </div>
@@ -252,9 +262,11 @@ export default function SkillRunPage(): JSX.Element {
       <>
         <Header breadcrumbs={[{ label: "技能", href: "/skills" }, { label: "运行" }]} />
         <Main>
-          <div className="text-center py-20 text-muted-foreground">
-            {accessDenied ? "需要 member 权限才能运行技能" : "技能不存在或无权限访问"}
-          </div>
+          <EmptyState
+            icon={<AlertTriangle className="h-10 w-10" />}
+            title="当前无法运行该技能"
+            description={accessDenied ? "需要 member 权限才能运行技能" : "技能不存在或无权限访问"}
+          />
         </Main>
       </>
     );
@@ -268,9 +280,11 @@ export default function SkillRunPage(): JSX.Element {
           <Card className="max-w-lg mx-auto">
             <CardHeader><CardTitle>{config.skill_name}</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-sm text-muted-foreground">
-                该技能属于循证医学点评，需要上传病历文档并进入点评流程执行。
-              </p>
+              <EmptyState
+                icon={<FileText className="h-10 w-10" />}
+                title="该技能需要进入医学点评流程"
+                description="它属于循证医学点评技能，需要上传病历文档并进入点评流程执行。"
+              />
             </CardContent>
           </Card>
         </Main>
@@ -288,10 +302,11 @@ export default function SkillRunPage(): JSX.Element {
           <Card className="max-w-lg mx-auto">
             <CardHeader><CardTitle>{config.skill_name}</CardTitle></CardHeader>
             <CardContent>
-              <div className="flex items-start gap-3 p-4 rounded-md border border-warning-border bg-warning-bg text-warning-fg">
-                <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" />
-                <div className="text-sm">{message}</div>
-              </div>
+              <EmptyState
+                icon={<AlertTriangle className="h-10 w-10" />}
+                title="当前运行被阻断"
+                description={message}
+              />
             </CardContent>
           </Card>
         </Main>
@@ -310,13 +325,56 @@ export default function SkillRunPage(): JSX.Element {
           { label: "运行" },
         ]}
       />
-      <Main>
-        <div className={`grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 h-full ${artifactOpen && isLargeScreen ? "xl:grid-cols-[360px_1fr_45%]" : ""}`}>
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline" className="bg-background/70">Skill Run</Badge>
+                {config.runtime_mode === "deep_agent" ? (
+                  <Badge variant="secondary" className="bg-background/80">Deep Agent</Badge>
+                ) : null}
+                {session ? <Badge variant="success" className="bg-background/80">会话已就绪</Badge> : null}
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">{config.skill_name}</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  在固定会话面板中运行技能，查看输出、artifact 结果和下载入口。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">代码 {config.skill_code}</Badge>
+                <Badge variant="secondary" className="bg-background/80">结构化字段 {fields.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">当前消息 {messages.length} 条</Badge>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">运行模式</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{config.runtime_mode || "default"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">由 skill 运行时配置决定。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">上下文字段</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{fields.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">填写后会作为 pinned inputs 发送。</div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">运行状态</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{running ? "执行中" : "待命"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">支持停止当前运行、重开会话和查看 artifact 面板。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className={`grid h-full grid-cols-1 gap-6 lg:grid-cols-[360px_1fr] ${artifactOpen && isLargeScreen ? "xl:grid-cols-[360px_1fr_45%]" : ""}`}>
           {/* ── Left column: skill info + form + input ── */}
           <div className="space-y-4 flex flex-col">
             {/* Skill info */}
-            <Card>
-              <CardHeader className="pb-3">
+            <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
+              <CardHeader className="border-b border-border/70 bg-muted/20">
                 <CardTitle className="text-base flex items-center gap-2">
                   {config.skill_name}
                   {config.runtime_mode === "deep_agent" && (
@@ -334,8 +392,8 @@ export default function SkillRunPage(): JSX.Element {
 
             {/* Structured form (if skill has input_schema) */}
             {fields.length > 0 && (
-              <Card>
-                <CardHeader className="pb-3">
+              <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
+                <CardHeader className="border-b border-border/70 bg-muted/20">
                   <CardTitle className="text-sm font-medium">运行上下文</CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -357,12 +415,14 @@ export default function SkillRunPage(): JSX.Element {
           </div>
 
           {/* ── Right column: message flow ── */}
-          <div className="flex flex-col border border-border rounded-lg bg-card overflow-hidden">
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {messages.length === 0 ? (
-                <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-                  输入消息开始与技能对话
-                </div>
+                <EmptyState
+                  icon={<FileText className="h-10 w-10" />}
+                  title="还没有消息"
+                  description="填写左侧上下文后输入消息，就可以开始和这个技能的固定会话交互。"
+                />
               ) : (
                 messages.map((msg, idx) => (
                   <MessageItem
@@ -385,7 +445,7 @@ export default function SkillRunPage(): JSX.Element {
 
           {/* ── Artifact panel ── */}
           {artifactOpen && isLargeScreen && artifactData && (
-            <div className="border border-border rounded-lg overflow-hidden">
+            <div className="overflow-hidden rounded-2xl border border-border/70 shadow-sm">
               <ArtifactPanel data={artifactData} onClose={closeArtifact} />
             </div>
           )}

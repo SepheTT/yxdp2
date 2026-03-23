@@ -2,6 +2,13 @@
 
 import { useEffect, useState } from "react";
 import {
+  Globe,
+  Loader2,
+  RefreshCcw,
+  Store,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
   ApiRequestError,
   CreateListingPayload,
   MarketListing,
@@ -15,13 +22,21 @@ import {
   unpublishListing,
   updateMarketListing,
 } from "@/lib/api";
+import { publishStatusBadgeVariant, trustBadgeVariant } from "@/lib/badge-styles";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
-import { trustBadgeVariant, publishStatusBadgeVariant } from "@/lib/badge-styles";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -37,15 +52,34 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { Textarea } from "@/components/ui/textarea";
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
+}
 
 export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
@@ -54,7 +88,6 @@ export default function AdminMarketPage(): JSX.Element {
   const [modalOpen, setModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  // Create form state
   const [formSkillId, setFormSkillId] = useState("");
   const [formDisplayName, setFormDisplayName] = useState("");
   const [formDescription, setFormDescription] = useState("");
@@ -109,7 +142,7 @@ export default function AdminMarketPage(): JSX.Element {
         display_description: formDescription || undefined,
         trust_level: formTrustLevel as "official" | "community" | "untrusted",
         tags: formTags
-          ? formTags.split(",").map((t) => t.trim()).filter(Boolean)
+          ? formTags.split(",").map((tag) => tag.trim()).filter(Boolean)
           : [],
       };
       await createMarketListing(payload);
@@ -126,7 +159,7 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function handleStatusChange(
     listingId: string,
-    newStatus: "published" | "archived"
+    newStatus: "published" | "archived",
   ): Promise<void> {
     try {
       await updateMarketListing(listingId, { status: newStatus });
@@ -137,7 +170,6 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  // GitHub listing governance
   async function handleGitHubPublish(listingId: string, versionId?: string): Promise<void> {
     try {
       await publishListing(listingId, versionId ? { version_id: versionId } : undefined);
@@ -158,7 +190,11 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  function showRefreshMessage(result: { source_ref?: string; post_commit_error?: string; missing_dependencies?: string[] }): void {
+  function showRefreshMessage(result: {
+    source_ref?: string;
+    post_commit_error?: string;
+    missing_dependencies?: string[];
+  }): void {
     if (result.post_commit_error) {
       toast.warning(`已拉取候选版本，但尚未就绪：${result.post_commit_error}`);
     } else {
@@ -180,17 +216,15 @@ export default function AdminMarketPage(): JSX.Element {
     } catch (error) {
       if (error instanceof ApiRequestError && error.error_code === "runtime_upgrade_required") {
         const confirmed = window.confirm(
-          "需要升级运行模式\n\n该技能新版本需要升级到 deep_agent 运行模式，是否确认升级？"
+          "需要升级运行模式\n\n该技能新版本需要升级到 deep_agent 运行模式，是否确认升级？",
         );
         if (confirmed) {
           try {
-            const result = await refreshListing(listingId, {
-              runtime_mode: "deep_agent",
-            });
+            const result = await refreshListing(listingId, { runtime_mode: "deep_agent" });
             showRefreshMessage(result);
             await loadListings();
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : "刷新失败");
+          } catch (innerError) {
+            toast.error(innerError instanceof Error ? innerError.message : "刷新失败");
           }
         }
       } else {
@@ -206,7 +240,7 @@ export default function AdminMarketPage(): JSX.Element {
         toast.success("Runtime 校验通过");
       } else {
         toast.warning(
-          `Runtime 状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`
+          `Runtime 状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`,
         );
       }
       await loadListings();
@@ -215,145 +249,184 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
+  const publishedCount = listings.filter((listing) => listing.status === "published").length;
+  const githubCount = listings.filter((listing) => listing.source_type === "github").length;
+
   return (
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
-      <Main>
-        <div className="flex gap-2 items-center mb-4">
-          <h2 className="text-xl font-semibold m-0">Listing 管理</h2>
-          <Button onClick={() => setModalOpen(true)}>创建 Listing</Button>
-        </div>
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(22,163,74,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Admin Marketplace</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">Listing 管理</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  管理市场展示项、GitHub 候选版本和发布状态。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">Listing 总数 {listings.length}</Badge>
+                <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount}</Badge>
+                <Badge variant="secondary" className="bg-background/80">GitHub 来源 {githubCount}</Badge>
+              </div>
+            </div>
 
-        {loading ? (
-          <div className="space-y-3">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <MetricCard label="全部 Listing" value={String(listings.length)} hint="包含 draft、published 和 archived。" />
+              <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
+              <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与 runtime 校验。" />
+            </div>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>名称</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>信任级别</TableHead>
-                  <TableHead>标签</TableHead>
-                  <TableHead className="w-20">来源</TableHead>
-                  <TableHead>安装数</TableHead>
-                  <TableHead className="w-[280px]">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {listings.map((record) => {
-                  const isGitHub = record.source_type === "github";
-                  const hasCandidateVersion = Boolean(
-                    isGitHub &&
-                    record.latest_imported_version_id &&
-                    record.latest_imported_version_id !== record.version_id
-                  );
-                  return (
-                    <TableRow key={record.listing_id}>
-                      <TableCell>
-                        {record.display_name || record.skill_name || record.skill_id}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={publishStatusBadgeVariant(record.status)}>
-                          {record.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={trustBadgeVariant(record.trust_level)}>
-                          {record.trust_level}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {(record.tags ?? []).map((t) => (
-                            <Badge key={t} variant="secondary">{t}</Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
-                          {record.source_type}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{record.install_count}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {/* Publish / Unpublish */}
-                          {record.status === "draft" && (
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                isGitHub
-                                  ? handleGitHubPublish(record.listing_id)
-                                  : handleStatusChange(record.listing_id, "published")
-                              }
-                            >
-                              发布
-                            </Button>
-                          )}
-                          {record.status === "published" && hasCandidateVersion && (
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                handleGitHubPublish(
-                                  record.listing_id,
-                                  record.latest_imported_version_id ?? undefined
-                                )
-                              }
-                            >
-                              发布候选
-                            </Button>
-                          )}
-                          {record.status === "published" && (
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() =>
-                                isGitHub
-                                  ? handleGitHubUnpublish(record.listing_id)
-                                  : handleStatusChange(record.listing_id, "archived")
-                              }
-                            >
-                              {isGitHub ? "下线" : "归档"}
-                            </Button>
-                          )}
-                          {/* GitHub-specific actions */}
-                          {isGitHub && (
-                            <>
-                              <Button size="sm" variant="outline" onClick={() => handleRefresh(record.listing_id)}>
-                                刷新
-                              </Button>
-                              <Button size="sm" variant="outline" onClick={() => handleRevalidate(record.listing_id)}>
-                                校验
-                              </Button>
-                            </>
-                          )}
-                          {/* Candidate version indicator */}
-                          {hasCandidateVersion && (
-                            <Badge variant="warning">
-                              有候选版本
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-                {listings.length === 0 && (
+        </section>
+
+        <PageSectionCard
+          title="Listing 列表"
+          description="集中查看各个 Listing 的状态、来源与可执行操作。"
+          action={(
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => void loadListings()}>
+                <RefreshCcw className="mr-2 h-4 w-4" />
+                刷新
+              </Button>
+              <Button size="sm" onClick={() => setModalOpen(true)}>
+                创建 Listing
+              </Button>
+            </div>
+          )}
+        >
+          {loading ? (
+            <div className="space-y-3 px-6 py-5">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : listings.length === 0 ? (
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<Store className="h-10 w-10" />}
+                title="还没有市场 Listing"
+                description="创建第一条 Listing 后，就可以在市场中发布、校验和管理技能展示项。"
+                action={<Button onClick={() => setModalOpen(true)}>创建 Listing</Button>}
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto px-6 py-5">
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                      暂无数据
-                    </TableCell>
+                    <TableHead>名称</TableHead>
+                    <TableHead>状态</TableHead>
+                    <TableHead>信任级别</TableHead>
+                    <TableHead>标签</TableHead>
+                    <TableHead className="w-20">来源</TableHead>
+                    <TableHead>安装数</TableHead>
+                    <TableHead className="w-[300px]">操作</TableHead>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+                </TableHeader>
+                <TableBody>
+                  {listings.map((record) => {
+                    const isGitHub = record.source_type === "github";
+                    const hasCandidateVersion = Boolean(
+                      isGitHub &&
+                      record.latest_imported_version_id &&
+                      record.latest_imported_version_id !== record.version_id,
+                    );
+                    return (
+                      <TableRow key={record.listing_id}>
+                        <TableCell>
+                          <div className="space-y-1">
+                            <div className="font-medium text-foreground">
+                              {record.display_name || record.skill_name || record.skill_id}
+                            </div>
+                            <div className="text-xs text-muted-foreground">{record.skill_id}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={publishStatusBadgeVariant(record.status)}>
+                            {record.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={trustBadgeVariant(record.trust_level)}>
+                            {record.trust_level}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {(record.tags ?? []).map((tag) => (
+                              <Badge key={tag} variant="secondary">{tag}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
+                            {record.source_type}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{record.install_count}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {record.status === "draft" ? (
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  isGitHub
+                                    ? void handleGitHubPublish(record.listing_id)
+                                    : void handleStatusChange(record.listing_id, "published")
+                                }
+                              >
+                                发布
+                              </Button>
+                            ) : null}
+                            {record.status === "published" && hasCandidateVersion ? (
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  void handleGitHubPublish(
+                                    record.listing_id,
+                                    record.latest_imported_version_id ?? undefined,
+                                  )
+                                }
+                              >
+                                发布候选
+                              </Button>
+                            ) : null}
+                            {record.status === "published" ? (
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() =>
+                                  isGitHub
+                                    ? void handleGitHubUnpublish(record.listing_id)
+                                    : void handleStatusChange(record.listing_id, "archived")
+                                }
+                              >
+                                {isGitHub ? "下线" : "归档"}
+                              </Button>
+                            ) : null}
+                            {isGitHub ? (
+                              <>
+                                <Button size="sm" variant="outline" onClick={() => void handleRefresh(record.listing_id)}>
+                                  刷新
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => void handleRevalidate(record.listing_id)}>
+                                  校验
+                                </Button>
+                              </>
+                            ) : null}
+                            {hasCandidateVersion ? <Badge variant="warning">有候选版本</Badge> : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </PageSectionCard>
 
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent>
@@ -362,22 +435,22 @@ export default function AdminMarketPage(): JSX.Element {
             </DialogHeader>
             <form onSubmit={handleCreate} className="flex flex-col gap-4">
               <div>
-                <label className="text-sm font-medium mb-1.5 block">选择 Skill</label>
+                <label className="mb-1.5 block text-sm font-medium">选择 Skill</label>
                 <Select value={formSkillId} onValueChange={setFormSkillId}>
                   <SelectTrigger>
                     <SelectValue placeholder="选择一个 Skill" />
                   </SelectTrigger>
                   <SelectContent>
-                    {skills.map((s) => (
-                      <SelectItem key={s.skill_id} value={s.skill_id}>
-                        {s.skill_name} ({s.skill_code})
+                    {skills.map((skill) => (
+                      <SelectItem key={skill.skill_id} value={skill.skill_id}>
+                        {skill.skill_name} ({skill.skill_code})
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div>
-                <label className="text-sm font-medium mb-1.5 block">展示名称</label>
+                <label className="mb-1.5 block text-sm font-medium">展示名称</label>
                 <Input
                   placeholder="留空则使用 Skill 名称"
                   value={formDisplayName}
@@ -385,15 +458,11 @@ export default function AdminMarketPage(): JSX.Element {
                 />
               </div>
               <div>
-                <label className="text-sm font-medium mb-1.5 block">描述</label>
-                <Textarea
-                  rows={3}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                />
+                <label className="mb-1.5 block text-sm font-medium">描述</label>
+                <Textarea rows={3} value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
               <div>
-                <label className="text-sm font-medium mb-1.5 block">信任级别</label>
+                <label className="mb-1.5 block text-sm font-medium">信任级别</label>
                 <Select value={formTrustLevel} onValueChange={setFormTrustLevel}>
                   <SelectTrigger>
                     <SelectValue />
@@ -406,7 +475,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </Select>
               </div>
               <div>
-                <label className="text-sm font-medium mb-1.5 block">标签（逗号分隔）</label>
+                <label className="mb-1.5 block text-sm font-medium">标签（逗号分隔）</label>
                 <Input
                   placeholder="如：脑卒中,用药审查"
                   value={formTags}
@@ -414,7 +483,7 @@ export default function AdminMarketPage(): JSX.Element {
                 />
               </div>
               <Button type="submit" disabled={creating}>
-                {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}
                 创建
               </Button>
             </form>

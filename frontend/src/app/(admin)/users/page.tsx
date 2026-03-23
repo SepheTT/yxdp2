@@ -13,6 +13,8 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,7 +45,7 @@ import {
 } from "@/components/ui/table";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2, Plus, Pencil, KeyRound } from "lucide-react";
+import { KeyRound, Loader2, Pencil, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -61,6 +63,33 @@ function formatDateTime(value?: string | null): string {
   } catch {
     return value;
   }
+}
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
 }
 
 export default function UsersPage(): JSX.Element {
@@ -193,15 +222,51 @@ export default function UsersPage(): JSX.Element {
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.ceil(total / pageSize);
+  const activeCount = items.filter((item) => item.is_active).length;
+  const adminCount = items.filter((item) => item.role === "admin").length;
 
   return (
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
-      <Main>
-        <div className="flex flex-col gap-4">
-          {/* Toolbar */}
-          <div className="flex flex-wrap gap-2 items-center justify-between">
-            <div className="flex gap-2 items-center">
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Users</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">用户管理</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  统一查看账号角色、启停状态和创建时间，继续沿用当前创建用户、编辑和重置密码弹窗流程。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">当前页用户 {items.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">管理员 {adminCount} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">已启用 {activeCount} 个</Badge>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <MetricCard label="总用户数" value={String(total)} hint="按当前查询条件返回的总量。" />
+              <MetricCard label="当前页启用" value={String(activeCount)} hint="当前页内处于正常状态的账号。" tone="success" />
+              <MetricCard label="管理员" value={String(adminCount)} hint="当前页内拥有管理员角色的账号。" />
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="用户列表"
+          description="支持分页浏览、角色筛选和弹窗编辑用户信息。"
+          action={(
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              创建用户
+            </Button>
+          )}
+        >
+          <div className="flex flex-wrap gap-3 border-b border-border/70 px-6 py-4">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="搜索用户名 / 显示名..."
                 value={searchQuery}
@@ -212,51 +277,55 @@ export default function UsersPage(): JSX.Element {
                     void load();
                   }
                 }}
-                className="w-60"
+                className="pl-9"
               />
-              <Select
-                value={roleFilter || "__all__"}
-                onValueChange={(v) => {
-                  setRoleFilter(v === "__all__" ? "" : v);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-32">
-                  <SelectValue placeholder="角色" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">全部角色</SelectItem>
-                  <SelectItem value="admin">管理员</SelectItem>
-                  <SelectItem value="member">成员</SelectItem>
-                  <SelectItem value="viewer">访客</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setPage(1);
-                  void load();
-                }}
-              >
-                查询
-              </Button>
             </div>
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              创建用户
+            <Select
+              value={roleFilter || "__all__"}
+              onValueChange={(value) => {
+                setRoleFilter(value === "__all__" ? "" : value);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="角色" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部角色</SelectItem>
+                <SelectItem value="admin">管理员</SelectItem>
+                <SelectItem value="member">成员</SelectItem>
+                <SelectItem value="viewer">访客</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPage(1);
+                void load();
+              }}
+            >
+              查询
             </Button>
           </div>
 
-          {/* Table */}
           {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+            <div className="space-y-3 px-6 py-5">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <Skeleton key={index} className="h-10 w-full" />
               ))}
+            </div>
+          ) : items.length === 0 ? (
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<Users className="h-10 w-10" />}
+                title="暂无用户数据"
+                description="可以先创建一个账号，或者调整搜索词和角色筛选条件后重试。"
+                action={<Button onClick={() => setCreateOpen(true)}>创建用户</Button>}
+              />
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto rounded-lg border">
+              <div className="overflow-x-auto px-6 py-5">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -288,47 +357,27 @@ export default function UsersPage(): JSX.Element {
                         <TableCell>{formatDateTime(user.created_at)}</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEdit(user)}
-                              title="编辑"
-                            >
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="编辑">
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openResetPassword(user)}
-                              title="重置密码"
-                            >
+                            <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
                               <KeyRound className="h-4 w-4" />
                             </Button>
                           </div>
                         </TableCell>
                       </TableRow>
                     ))}
-                    {items.length === 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={7}
-                          className="text-center py-8 text-muted-foreground"
-                        >
-                          暂无用户数据
-                        </TableCell>
-                      </TableRow>
-                    )}
                   </TableBody>
                 </Table>
               </div>
 
-              {totalPages > 1 && (
-                <div className="flex items-center justify-end gap-2">
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-end gap-2 border-t border-border/70 px-6 py-4">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={page <= 1}
-                    onClick={() => setPage((p) => p - 1)}
+                    onClick={() => setPage((current) => current - 1)}
                   >
                     上一页
                   </Button>
@@ -339,15 +388,15 @@ export default function UsersPage(): JSX.Element {
                     variant="outline"
                     size="sm"
                     disabled={page >= totalPages}
-                    onClick={() => setPage((p) => p + 1)}
+                    onClick={() => setPage((current) => current + 1)}
                   >
                     下一页
                   </Button>
                 </div>
-              )}
+              ) : null}
             </>
           )}
-        </div>
+        </PageSectionCard>
 
         {/* Create User Dialog */}
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>

@@ -43,6 +43,7 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ function fmt(raw: string | null | undefined): string {
   if (!raw) return "-";
   try {
     const d = new Date(raw);
-    if (isNaN(d.getTime())) return raw;
+    if (Number.isNaN(d.getTime())) return raw;
     const p = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   } catch {
@@ -516,12 +517,48 @@ export default function AuditsPage(): JSX.Element {
   return (
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
-      <Main>
-        <Card>
-          <CardHeader>
-            <CardTitle>运行审计</CardTitle>
-          </CardHeader>
-          <CardContent>
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Audit Center</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">运行审计</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  集中查看医学审查、通用任务和 MCP 调用的运行记录。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">医学审查 / 通用任务 / MCP 三类日志统一查看</Badge>
+                <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能和工具名筛选</Badge>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">医学审查</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Evidence Audit</div>
+                <div className="mt-1 text-xs text-muted-foreground">支持证据链接率、发现数和展开元数据。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">通用任务</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Task Trace</div>
+                <div className="mt-1 text-xs text-muted-foreground">查看运行模式、耗时和错误摘要。</div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">MCP 调用</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Tool Access</div>
+                <div className="mt-1 text-xs text-muted-foreground">观察工具调用状态、来源技能和平台信息。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="审计视图"
+          description="按运行类型切换不同审计表格，并查看各类任务的详细记录。"
+        >
+          <div className="px-6 py-5">
             <Tabs defaultValue="review">
               <TabsList>
                 <TabsTrigger value="review">医学审查</TabsTrigger>
@@ -538,8 +575,8 @@ export default function AuditsPage(): JSX.Element {
                 <McpAuditTab />
               </TabsContent>
             </Tabs>
-          </CardContent>
-        </Card>
+          </div>
+        </PageSectionCard>
       </Main>
     </>
   );

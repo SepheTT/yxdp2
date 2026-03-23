@@ -20,6 +20,7 @@ import { ArrowLeft, Save, Loader2 } from "lucide-react";
 import Link from "next/link";
 
 import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
 import { createSkill, createSkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
@@ -93,210 +94,274 @@ export default function PromptNewPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: '新建技能' }]} />
-      <div className="flex flex-col flex-1 overflow-hidden bg-zinc-50">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-card sticky top-0 z-10">
-        <Link href="/skill-studio" className="shrink-0">
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-        </Link>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "新建技能" },
+        ]}
+      />
+      <Main fixed className="gap-6">
+        <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="bg-background/70">
+                  Prompt Studio
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  通用技能
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  新建草稿
+                </Badge>
+              </div>
 
-        <Input
-          className="h-8 text-sm font-semibold w-48 border-transparent hover:border-zinc-200 focus:border-zinc-300 transition-colors"
-          value={skillName}
-          onChange={(e) => setSkillName(e.target.value)}
-          placeholder="输入技能名称..."
-        />
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  新建 Prompt 技能
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  从零定义 Prompt 模板、输入字段与运行时配置。创建完成后会自动进入完整编辑器继续迭代。
+                </p>
+              </div>
+            </div>
 
-        <Badge variant="secondary" className="shrink-0 text-xs">
-          通用
-        </Badge>
-
-        <Badge variant="outline" className="shrink-0 text-xs">
-          新建
-        </Badge>
-
-        <div className="ml-auto flex items-center gap-2">
-          {error && (
-            <span className="text-xs text-red-500">{error}</span>
-          )}
-          <Button
-            size="sm"
-            onClick={handleCreate}
-            disabled={saving}
-            className="h-8"
-          >
-            {saving ? (
-              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5 mr-1.5" />
-            )}
-            保存并创建
-          </Button>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel — Editor Tabs (55%) */}
-        <div className="w-[55%] border-r border-zinc-200 overflow-y-auto">
-          <div className="p-4">
-            <Tabs defaultValue="prompt" className="w-full">
-              <TabsList className="w-full justify-start">
-                <TabsTrigger value="prompt">Prompt</TabsTrigger>
-                <TabsTrigger value="fields">输入字段</TabsTrigger>
-                <TabsTrigger value="model">模型配置</TabsTrigger>
-                <TabsTrigger value="runtime">运行时</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="prompt" className="mt-4">
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-zinc-500">
-                      用途说明
-                    </label>
-                    <Textarea
-                      className="resize-none text-sm"
-                      rows={2}
-                      placeholder="描述此技能的用途..."
-                      value={draft.clinical_intent ?? ""}
-                      onChange={(e) =>
-                        dispatch({
-                          type: "SET_CLINICAL_INTENT",
-                          payload: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <Separator />
-                  <PromptEditor
-                    value={draft.prompt_template}
-                    onChange={(val) =>
-                      dispatch({ type: "SET_PROMPT", payload: val })
-                    }
-                    variables={variables}
-                  />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  技能名称
                 </div>
-              </TabsContent>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                  {skillName.trim() || "未命名"}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  顶部工具栏可直接改名。
+                </div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  输入字段
+                </div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+                  {draft.input_schema.length}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  表单预览会同步读取当前 schema。
+                </div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  运行模式
+                </div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                  {draft.runtime_mode ?? "default"}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  支持纯 LLM 与 deep_agent。
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-              <TabsContent value="fields" className="mt-4">
-                <SchemaEditor
-                  fields={draft.input_schema}
-                  onChange={(fields) =>
-                    dispatch({ type: "SET_SCHEMA", payload: fields })
-                  }
-                />
-              </TabsContent>
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+          <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
+            <Link href="/skill-studio" className="shrink-0">
+              <Button variant="ghost" size="icon" className="h-8 w-8">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </Link>
 
-              <TabsContent value="model" className="mt-4">
-                <ModelConfigPanel
-                  config={draft.model_config}
-                  onChange={(config) =>
-                    dispatch({ type: "SET_MODEL_CONFIG", payload: config })
-                  }
-                />
-              </TabsContent>
+            <Input
+              className="h-8 w-56 border-transparent text-sm font-semibold transition-colors hover:border-border focus:border-border"
+              value={skillName}
+              onChange={(e) => setSkillName(e.target.value)}
+              placeholder="输入技能名称..."
+            />
 
-              <TabsContent value="runtime" className="mt-4">
-                <Card>
-                  <CardHeader className="py-3">
-                    <CardTitle className="text-sm">运行模式</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-zinc-500">
-                        Runtime Mode
-                      </label>
-                      <Select
-                        value={draft.runtime_mode ?? "default"}
-                        onValueChange={(val) =>
-                          dispatch({
-                            type: "SET_RUNTIME_MODE",
-                            payload: val as "default" | "deep_agent",
-                          })
-                        }
-                      >
-                        <SelectTrigger className="text-sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="default">Default（纯 LLM）</SelectItem>
-                          <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    {draft.runtime_mode === "deep_agent" && (
+            <Badge variant="secondary" className="shrink-0 text-xs">
+              通用
+            </Badge>
+
+            <Badge variant="outline" className="shrink-0 text-xs">
+              新建
+            </Badge>
+
+            <div className="ml-auto flex items-center gap-2">
+              {error ? <span className="text-xs text-red-500">{error}</span> : null}
+              <Button
+                size="sm"
+                onClick={handleCreate}
+                disabled={saving}
+                className="h-8"
+              >
+                {saving ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                保存并创建
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="w-[55%] overflow-y-auto border-r border-border">
+              <div className="p-4">
+                <Tabs defaultValue="prompt" className="w-full">
+                  <TabsList className="w-full justify-start">
+                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="fields">输入字段</TabsTrigger>
+                    <TabsTrigger value="model">模型配置</TabsTrigger>
+                    <TabsTrigger value="runtime">运行时</TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="prompt" className="mt-4">
+                    <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-zinc-500">
-                          Agent Policy (JSON)
+                        <label className="text-xs font-medium text-muted-foreground">
+                          用途说明
                         </label>
                         <Textarea
-                          className="text-sm font-mono resize-none"
-                          rows={6}
-                          placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
-                          value={draft.agent_policy_text ?? ""}
+                          className="resize-none text-sm"
+                          rows={2}
+                          placeholder="描述此技能的用途..."
+                          value={draft.clinical_intent ?? ""}
                           onChange={(e) =>
                             dispatch({
-                              type: "SET_AGENT_POLICY_TEXT",
+                              type: "SET_CLINICAL_INTENT",
                               payload: e.target.value,
                             })
                           }
-                          onBlur={(e) => {
-                            try {
-                              const parsed = JSON.parse(e.target.value);
-                              dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
-                            } catch {
-                              // invalid JSON — user can fix and re-blur
-                            }
-                          }}
                         />
                       </div>
-                    )}
+                      <Separator />
+                      <PromptEditor
+                        value={draft.prompt_template}
+                        onChange={(val) =>
+                          dispatch({ type: "SET_PROMPT", payload: val })
+                        }
+                        variables={variables}
+                      />
+                    </div>
+                  </TabsContent>
+
+                  <TabsContent value="fields" className="mt-4">
+                    <SchemaEditor
+                      fields={draft.input_schema}
+                      onChange={(fields) =>
+                        dispatch({ type: "SET_SCHEMA", payload: fields })
+                      }
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="model" className="mt-4">
+                    <ModelConfigPanel
+                      config={draft.model_config}
+                      onChange={(config) =>
+                        dispatch({ type: "SET_MODEL_CONFIG", payload: config })
+                      }
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="runtime" className="mt-4">
+                    <Card>
+                      <CardHeader className="py-3">
+                        <CardTitle className="text-sm">运行模式</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-medium text-muted-foreground">
+                            Runtime Mode
+                          </label>
+                          <Select
+                            value={draft.runtime_mode ?? "default"}
+                            onValueChange={(val) =>
+                              dispatch({
+                                type: "SET_RUNTIME_MODE",
+                                payload: val as "default" | "deep_agent",
+                              })
+                            }
+                          >
+                            <SelectTrigger className="text-sm">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                              <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        {draft.runtime_mode === "deep_agent" && (
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Agent Policy (JSON)
+                            </label>
+                            <Textarea
+                              className="resize-none font-mono text-sm"
+                              rows={6}
+                              placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                              value={draft.agent_policy_text ?? ""}
+                              onChange={(e) =>
+                                dispatch({
+                                  type: "SET_AGENT_POLICY_TEXT",
+                                  payload: e.target.value,
+                                })
+                              }
+                              onBlur={(e) => {
+                                try {
+                                  const parsed = JSON.parse(e.target.value);
+                                  dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                                } catch {
+                                  // invalid JSON — user can fix and re-blur
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                </Tabs>
+              </div>
+            </div>
+
+            <div className="w-[45%] overflow-y-auto bg-card">
+              <div className="space-y-4 p-4">
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">表单预览</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <FormPreview
+                      fields={draft.input_schema}
+                      values={previewValues}
+                      onChange={setPreviewValues}
+                    />
                   </CardContent>
                 </Card>
-              </TabsContent>
-            </Tabs>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">测试运行</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <TestRunner
+                      promptTemplate={draft.prompt_template}
+                      inputs={previewValues}
+                      modelConfig={draft.model_config}
+                      runtimeMode={draft.runtime_mode ?? "default"}
+                      agentPolicyText={draft.agent_policy_text}
+                    />
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
           </div>
-        </div>
-
-        {/* Right Panel — Preview + Test (45%) */}
-        <div className="w-[45%] overflow-y-auto bg-card">
-          <div className="p-4 space-y-4">
-            <Card>
-              <CardHeader className="py-3">
-                <CardTitle className="text-sm">表单预览</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FormPreview
-                  fields={draft.input_schema}
-                  values={previewValues}
-                  onChange={setPreviewValues}
-                />
-              </CardContent>
-            </Card>
-
-            <Separator />
-
-            <Card>
-              <CardHeader className="py-3">
-                <CardTitle className="text-sm">测试运行</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <TestRunner
-                  promptTemplate={draft.prompt_template}
-                  inputs={previewValues}
-                  modelConfig={draft.model_config}
-                  runtimeMode={draft.runtime_mode ?? "default"}
-                  agentPolicyText={draft.agent_policy_text}
-                />
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </div>
-    </div>
+        </section>
+      </Main>
     </>
   );
 }

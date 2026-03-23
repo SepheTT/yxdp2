@@ -32,6 +32,8 @@ import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
 import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/components/skill-editor/EnhancedFilePicker";
 import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -154,9 +156,17 @@ export default function AICreatePage() {
   return (
     <>
       <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: 'AI 创建' }]} />
-      <Suspense fallback={<div className="flex items-center justify-center h-full text-zinc-400 text-sm">加载中...</div>}>
-        <AICreatePageInner />
-      </Suspense>
+      <Main fixed className="gap-6">
+        <Suspense
+          fallback={
+            <div className="flex min-h-[40vh] items-center justify-center text-sm text-zinc-400">
+              加载中...
+            </div>
+          }
+        >
+          <AICreatePageInner />
+        </Suspense>
+      </Main>
     </>
   );
 }
@@ -460,7 +470,7 @@ function AICreatePageInner() {
       // network error — allow re-sending the note
       noteSentRef.current = false;
     }
-  }, [pendingNote, append, setInput]);
+  }, [append, fileRoleContext, messages.length, pendingNote, setInput]);
 
   // Note-only send is allowed only if note hasn't been sent yet.
   // After note is sent, user needs to type something to send again.
@@ -488,190 +498,262 @@ function AICreatePageInner() {
   const hasEditor = !!skillId;
 
   return (
-    <div className="flex flex-1 overflow-hidden bg-zinc-50">
-      {/* Chat column — always 45% in two-column layout */}
-      <div className="flex flex-col w-[45%] min-w-[360px] h-full">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 bg-card">
-          <Link href="/skill-studio">
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-          </Link>
-          <h1 className="text-sm font-semibold text-zinc-900">
-            AI 对话创建技能
-          </h1>
-          <Badge variant="secondary" className="text-xs">
-            无状态对话
-          </Badge>
-        </div>
-
-        {/* Messages */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
-          {messages.length === 0 && (
-            <div className="text-center text-zinc-400 text-sm mt-20">
-              <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
-              <p className="mt-1 text-xs">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
+    <>
+      <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="bg-background/70">
+                AI Create
+              </Badge>
+              <Badge variant="secondary" className="bg-background/80">
+                {hasEditor ? "已生成技能" : "会话起稿"}
+              </Badge>
+              <Badge variant="secondary" className="bg-background/80">
+                附件 {attachedFiles.length} 个
+              </Badge>
+              {pendingNote ? (
+                <Badge variant="outline" className="bg-warning-bg text-warning-fg">
+                  待确认附件角色
+                </Badge>
+              ) : null}
             </div>
-          )}
 
-          {messages.map((message) => (
-            <MessageBubble
-              key={message.id}
-              message={message}
-              onOpenArtifact={openArtifact}
-              hasEditor={hasEditor}
-            />
-          ))}
+            <div className="space-y-2">
+              <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                AI 对话创建技能
+              </h1>
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                通过自然语言对话、附件角色标注和工具调用生成技能草稿，再在右侧内联编辑器里继续微调。
+              </p>
+            </div>
+          </div>
 
-          {(status === "submitted" || status === "streaming") && messages.length > 0 && !messages[messages.length - 1]?.content && (
-            <div className="flex justify-start">
-              <div className="bg-[#f5f5f0] text-zinc-400 px-4 py-3 rounded-xl text-sm flex items-center gap-2">
-                <span className="animate-pulse">●</span>
-                {status === "submitted" ? "思考中..." : "生成中..."}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+              <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                会话状态
+              </div>
+              <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                {status === "streaming"
+                  ? "生成中"
+                  : status === "submitted"
+                    ? "思考中"
+                    : status === "error"
+                      ? "异常"
+                      : "待输入"}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                左侧负责对话生成，右侧负责查看和继续编辑技能草稿。
               </div>
             </div>
-          )}
+            <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+              <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                已附加文件
+              </div>
+              <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+                {attachedFiles.length}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                文件角色会在首次发送或变更后重新同步给 AI。
+              </div>
+            </div>
+            <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+              <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                右侧编辑器
+              </div>
+              <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                {hasEditor ? "已就绪" : "等待创建"}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                生成技能后会自动切到内联编辑器。
+              </div>
+            </div>
+          </div>
         </div>
+      </section>
 
-        {/* Error bar */}
-        {(streamError || error) && (
-          <div className="px-4 py-2 bg-red-50 text-red-600 text-xs border-t border-red-100 flex items-center justify-between">
-            <span>{streamError || error?.message}</span>
-            <Button
-              variant="link"
-              size="sm"
-              className="text-xs text-red-700 hover:text-red-900 h-auto p-0 ml-2 shrink-0"
-              onClick={() => { setStreamError(null); reload(); }}
-            >
-              重试
-            </Button>
-          </div>
-        )}
+      <section className="min-h-0 flex-1 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+        <div className="flex h-full min-h-0 overflow-hidden">
+          <div className="flex h-full min-w-[360px] w-[45%] flex-col">
+            <div className="flex items-center gap-3 border-b border-zinc-200 bg-card px-4 py-3">
+              <Link href="/skill-studio">
+                <Button variant="ghost" size="icon" className="h-8 w-8">
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+              </Link>
+              <h1 className="text-sm font-semibold text-zinc-900">
+                AI 对话创建技能
+              </h1>
+              <Badge variant="secondary" className="text-xs">
+                无状态对话
+              </Badge>
+            </div>
 
-        {/* Pending note banner */}
-        {pendingNote && (
-          <div className="px-4 py-1.5 bg-warning-bg border-t border-warning-border text-xs text-warning-fg">
-            附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
-          </div>
-        )}
+            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
+              {messages.length === 0 && (
+                <div className="mt-20 text-center text-sm text-zinc-400">
+                  <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
+                  <p className="mt-1 text-xs">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
+                </div>
+              )}
 
-        {/* Input */}
-        <div className="border-t border-zinc-200 bg-card p-4 space-y-2">
-          {/* Attached files chips with role labels */}
-          {attachedFiles.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {attachedFiles.map((sel) => (
-                <Badge
-                  key={sel.file.file_id}
-                  variant="secondary"
-                  className="text-xs flex items-center gap-1 pr-1"
-                >
-                  <span className="max-w-[140px] truncate">{sel.file.original_name}</span>
-                  <span className="text-[10px] text-blue-600">{ROLE_LABELS[sel.role]}</span>
-                  {!skillId && !isLocked && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="ml-0.5 h-4 w-4 p-0 rounded-full hover:bg-zinc-300/50"
-                      onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.file.file_id !== sel.file.file_id))}
-                    >
-                      <X className="h-3 w-3" />
-                    </Button>
-                  )}
-                </Badge>
+              {messages.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  onOpenArtifact={openArtifact}
+                  hasEditor={hasEditor}
+                />
               ))}
-            </div>
-          )}
 
-          <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
-            {/* Attach files button — hidden after skill creation, disabled during streaming */}
-            {!skillId && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setFilePickerOpen(true)}
-                disabled={isLocked || attachedFiles.length >= maxFiles}
-                className="h-[44px] w-[44px] shrink-0 text-zinc-400 hover:text-zinc-600"
-                title="附加数据文件"
-              >
-                <Paperclip className="h-4 w-4" />
-              </Button>
-            )}
-            <Textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={attachedFiles.length > 0
-                ? "已附加文件，描述你想创建的技能..."
-                : "描述你想创建的技能..."}
-              className="min-h-[44px] max-h-[120px] resize-none text-sm"
-              rows={1}
+              {(status === "submitted" || status === "streaming") &&
+              messages.length > 0 &&
+              !messages[messages.length - 1]?.content ? (
+                <div className="flex justify-start">
+                  <div className="flex items-center gap-2 rounded-xl bg-[#f5f5f0] px-4 py-3 text-sm text-zinc-400">
+                    <span className="animate-pulse">●</span>
+                    {status === "submitted" ? "思考中..." : "生成中..."}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {(streamError || error) ? (
+              <div className="flex items-center justify-between border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-600">
+                <span>{streamError || error?.message}</span>
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="ml-2 h-auto shrink-0 p-0 text-xs text-red-700 hover:text-red-900"
+                  onClick={() => {
+                    setStreamError(null);
+                    reload();
+                  }}
+                >
+                  重试
+                </Button>
+              </div>
+            ) : null}
+
+            {pendingNote ? (
+              <div className="border-t border-warning-border bg-warning-bg px-4 py-1.5 text-xs text-warning-fg">
+                附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
+              </div>
+            ) : null}
+
+            <div className="space-y-2 border-t border-zinc-200 bg-card p-4">
+              {attachedFiles.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {attachedFiles.map((sel) => (
+                    <Badge
+                      key={sel.file.file_id}
+                      variant="secondary"
+                      className="flex items-center gap-1 pr-1 text-xs"
+                    >
+                      <span className="max-w-[140px] truncate">{sel.file.original_name}</span>
+                      <span className="text-[10px] text-blue-600">{ROLE_LABELS[sel.role]}</span>
+                      {!skillId && !isLocked ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="ml-0.5 h-4 w-4 rounded-full p-0 hover:bg-zinc-300/50"
+                          onClick={() =>
+                            setAttachedFiles((prev) =>
+                              prev.filter((x) => x.file.file_id !== sel.file.file_id),
+                            )
+                          }
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      ) : null}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+
+              <form onSubmit={wrappedHandleSubmit} className="flex gap-2">
+                {!skillId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setFilePickerOpen(true)}
+                    disabled={isLocked || attachedFiles.length >= maxFiles}
+                    className="h-[44px] w-[44px] shrink-0 text-zinc-400 hover:text-zinc-600"
+                    title="附加数据文件"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </Button>
+                ) : null}
+                <Textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    attachedFiles.length > 0
+                      ? "已附加文件，描述你想创建的技能..."
+                      : "描述你想创建的技能..."
+                  }
+                  className="min-h-[44px] max-h-[120px] resize-none text-sm"
+                  rows={1}
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={!canSubmit}
+                  className="h-[44px] w-[44px] shrink-0"
+                >
+                  <Send className="h-4 w-4" />
+                </Button>
+              </form>
+            </div>
+
+            <EnhancedFilePicker
+              open={filePickerOpen}
+              onClose={() => setFilePickerOpen(false)}
+              onConfirm={(selections) => {
+                setAttachedFiles((prev) => {
+                  const existingIds = new Set(prev.map((s) => s.file.file_id));
+                  const newSelections = selections.filter(
+                    (s) => !existingIds.has(s.file.file_id),
+                  );
+                  return [...prev, ...newSelections];
+                });
+                setFilePickerOpen(false);
+              }}
+              excludeFileIds={new Set(attachedFiles.map((s) => s.file.file_id))}
+              maxFiles={maxFiles}
             />
-            <Button
-              type="submit"
-              size="icon"
-              disabled={!canSubmit}
-              className="h-[44px] w-[44px] shrink-0"
-            >
-              <Send className="h-4 w-4" />
-            </Button>
-          </form>
-        </div>
-
-        {/* Enhanced file picker dialog */}
-        <EnhancedFilePicker
-          open={filePickerOpen}
-          onClose={() => setFilePickerOpen(false)}
-          onConfirm={(selections) => {
-            setAttachedFiles((prev) => {
-              const existingIds = new Set(prev.map(s => s.file.file_id));
-              const newSelections = selections.filter(s => !existingIds.has(s.file.file_id));
-              return [...prev, ...newSelections];
-            });
-            setFilePickerOpen(false);
-          }}
-          excludeFileIds={new Set(attachedFiles.map(s => s.file.file_id))}
-          maxFiles={maxFiles}
-        />
-      </div>
-
-      {/* Right panel — always visible */}
-      <div className="flex-1 border-l border-zinc-200 overflow-hidden">
-        {hasEditor ? (
-          <InlineSkillEditor
-            skillId={skillId}
-            refreshTrigger={editorRefreshTrigger}
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full text-center px-8">
-            <div className="text-zinc-300 mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-            </div>
-            <p className="text-sm text-zinc-400">
-              通过左侧对话创建技能后，编辑器将在此显示
-            </p>
-            <p className="text-xs text-zinc-300 mt-1">
-              你可以在这里直接编辑 Prompt、调整字段和运行测试
-            </p>
           </div>
-        )}
-      </div>
 
-      {/* Artifact dialog — always use dialog mode since right panel is occupied */}
-      {artifactOpen && artifactData && (
+          <div className="flex-1 overflow-hidden border-l border-zinc-200">
+            {hasEditor ? (
+              <InlineSkillEditor
+                skillId={skillId}
+                refreshTrigger={editorRefreshTrigger}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center px-8">
+                <EmptyState
+                  title="等待技能草稿生成"
+                  description="继续在左侧描述需求、上传附件并确认文件角色。生成成功后，这里会自动切到内联编辑器。"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {artifactOpen && artifactData ? (
         <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
-          <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+          <DialogContent className="h-[90vh] max-w-[95vw] p-0">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </DialogContent>
         </Dialog>
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }
 

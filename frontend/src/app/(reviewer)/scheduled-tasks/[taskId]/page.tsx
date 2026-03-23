@@ -1,10 +1,24 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronDown,
+  Loader2,
+  PauseCircle,
+  PlayCircle,
+  RefreshCcw,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import {
   getFeatureFlags,
   getScheduledTask,
@@ -15,18 +29,8 @@ import {
   deleteScheduledTask,
   type ScheduledTaskDetail,
 } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { statusBadgeVariant } from "@/lib/badge-styles";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,14 +41,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Loader2, AlertTriangle, ChevronDown } from "lucide-react";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
-import { statusBadgeVariant } from "@/lib/badge-styles";
+import { toast } from "sonner";
 
 const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
   skill_missing: { badge: "技能已下线", alert: "关联技能已下线，任务无法继续执行。请编辑任务更换技能或删除任务。" },
@@ -80,6 +85,54 @@ function relativeTime(iso: string | null): string {
   const hours = Math.floor(absMins / 60);
   if (hours < 24) return `${hours} 小时${suffix}`;
   return `${Math.floor(hours / 24)} 天${suffix}`;
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+}
+
+function formatSchedule(task: ScheduledTaskDetail): string {
+  if (task.trigger_type === "cron") {
+    return task.cron_expression || "—";
+  }
+  const intervalSeconds = task.interval_seconds || 0;
+  if (intervalSeconds >= 3600 && intervalSeconds % 3600 === 0) {
+    return `每 ${intervalSeconds / 3600} 小时执行一次`;
+  }
+  if (intervalSeconds >= 60 && intervalSeconds % 60 === 0) {
+    return `每 ${intervalSeconds / 60} 分钟执行一次`;
+  }
+  return `每 ${intervalSeconds} 秒执行一次`;
+}
+
+function StatCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success" | "danger";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : tone === "danger"
+            ? "border-danger-border/60 bg-danger-bg/60"
+            : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
 }
 
 export default function ScheduledTaskDetailPage() {
@@ -118,21 +171,44 @@ export default function ScheduledTaskDetailPage() {
 
   const handleToggle = async () => {
     if (!task) return;
-    task.is_active ? await pauseScheduledTask(task.task_id) : await resumeScheduledTask(task.task_id);
-    fetchTask();
+    try {
+      if (task.is_active) {
+        await pauseScheduledTask(task.task_id);
+        toast.success("任务已暂停");
+      } else {
+        await resumeScheduledTask(task.task_id);
+        toast.success("任务已恢复");
+      }
+      await fetchTask();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "切换任务状态失败");
+    }
   };
 
   const handleTrigger = async () => {
     if (!task) return;
-    const res = await triggerScheduledTask(task.task_id);
-    if (res.status === "skipped") alert(res.reason || "已跳过");
-    fetchTask();
+    try {
+      const res = await triggerScheduledTask(task.task_id);
+      if (res.status === "skipped") {
+        toast.info(res.reason || "任务本次执行已跳过");
+      } else {
+        toast.success("已触发一次手动执行");
+      }
+      await fetchTask();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "手动触发失败");
+    }
   };
 
   const handleDelete = async () => {
     if (!task) return;
-    await deleteScheduledTask(task.task_id);
-    router.push("/scheduled-tasks");
+    try {
+      await deleteScheduledTask(task.task_id);
+      toast.success("任务已删除");
+      router.push("/scheduled-tasks");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除任务失败");
+    }
   };
 
   const onExpandRun = async (runId: string) => {
@@ -155,15 +231,77 @@ export default function ScheduledTaskDetailPage() {
     }
   };
 
-  if (loading) return (
-    <Main><div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin" /></div></Main>
-  );
+  const configErr = task?.config_error_reason ? CONFIG_ERROR_COPY[task.config_error_reason] : null;
 
-  if (error || !task) return (
-    <Main><div className="text-center py-20 text-muted-foreground">{error || "任务不存在"}</div></Main>
-  );
+  if (loading) {
+    return (
+      <>
+        <Header breadcrumbs={[
+          { label: "工作台" },
+          { label: "定时任务", href: "/scheduled-tasks" },
+          { label: "任务详情" },
+        ]} />
+        <Main className="space-y-6">
+          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+            <div className="h-6 w-28 rounded bg-muted" />
+            <div className="mt-4 h-12 w-full max-w-xl rounded bg-muted" />
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div key={index} className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+              ))}
+            </div>
+          </section>
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_360px]">
+            <PageSectionCard title="最近执行" description="最近 20 次运行记录与输出详情。">
+              <SectionSkeleton rows={4} variant="list" />
+            </PageSectionCard>
+            <div className="space-y-6">
+              <PageSectionCard title="任务配置" description="调度、运行时和通知配置。">
+                <SectionSkeleton rows={5} variant="list" />
+              </PageSectionCard>
+            </div>
+          </div>
+        </Main>
+      </>
+    );
+  }
 
-  const configErr = task.config_error_reason ? CONFIG_ERROR_COPY[task.config_error_reason] : null;
+  if (error || !task) {
+    return (
+      <>
+        <Header breadcrumbs={[
+          { label: "工作台" },
+          { label: "定时任务", href: "/scheduled-tasks" },
+          { label: "任务详情" },
+        ]} />
+        <Main>
+          <PageSectionCard
+            title="任务详情"
+            description="如果任务已被删除或当前无权限查看，会在这里提示。"
+          >
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<CalendarClock className="h-10 w-10" />}
+                title="任务详情暂时不可用"
+                description={error || "任务不存在，或者已经被删除。"}
+                action={(
+                  <Button variant="outline" onClick={() => void fetchTask()}>
+                    <RefreshCcw className="mr-2 h-4 w-4" />
+                    重新加载
+                  </Button>
+                )}
+              />
+            </div>
+          </PageSectionCard>
+        </Main>
+      </>
+    );
+  }
+
+  const successRate = task.total_runs > 0
+    ? `${Math.max(0, Math.round(((task.total_runs - task.total_failures) / task.total_runs) * 100))}%`
+    : "—";
+  const currentRunLabel = task.current_run_id ? "执行中" : task.is_active ? "待命中" : "已暂停";
 
   return (
     <>
@@ -172,111 +310,277 @@ export default function ScheduledTaskDetailPage() {
         { label: "定时任务", href: "/scheduled-tasks" },
         { label: task.task_name },
       ]} />
-      <Main>
-        {/* Config Error Alert */}
-        {configErr && (
-          <Alert variant="destructive" className="mb-4">
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="outline" className="bg-background/70">Scheduler Detail</Badge>
+                  <Badge variant={statusBadgeVariant(task.current_run_id ? "running" : task.is_active ? "active" : "paused")}>
+                    {currentRunLabel}
+                  </Badge>
+                  {configErr ? (
+                    <Badge variant="danger">{configErr.badge}</Badge>
+                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">{task.task_name}</h1>
+                  <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+                    这里收拢了任务的调度配置、运行健康和最近 20 次执行输出，方便快速排查任务运行情况。
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <Badge variant="secondary" className="bg-background/80">
+                    技能 {task.skill_name || "已下线"}
+                  </Badge>
+                  <Badge variant="secondary" className="bg-background/80">
+                    调度 {formatSchedule(task)}
+                  </Badge>
+                  <Badge variant="secondary" className="bg-background/80">
+                    最近创建于 {formatDateTime(task.created_at)}
+                  </Badge>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+                  编辑任务
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleTrigger()}
+                  disabled={!!task.current_run_id || !task.is_active || !!task.config_error_reason}
+                >
+                  <PlayCircle className="mr-2 h-4 w-4" />
+                  手动执行
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void handleToggle()}>
+                  {task.is_active ? (
+                    <PauseCircle className="mr-2 h-4 w-4" />
+                  ) : (
+                    <RefreshCcw className="mr-2 h-4 w-4" />
+                  )}
+                  {task.is_active ? "暂停任务" : "恢复任务"}
+                </Button>
+                <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  删除
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard
+                label="下次执行"
+                value={task.next_run_at ? relativeTime(task.next_run_at) : "待定"}
+                hint={task.next_run_at ? formatDateTime(task.next_run_at) : "暂停或等待修复后重新计算"}
+              />
+              <StatCard
+                label="成功率"
+                value={successRate}
+                hint={`总计 ${task.total_runs} 次执行，失败 ${task.total_failures} 次`}
+                tone={task.total_failures > 0 ? "default" : "success"}
+              />
+              <StatCard
+                label="当前状态"
+                value={currentRunLabel}
+                hint={task.current_run_id ? "已有实例在执行，详情见下方最近执行列表" : "当前没有运行中的实例"}
+              />
+              <StatCard
+                label="联网与通知"
+                value={task.network_enabled ? "联网开启" : "离线模式"}
+                hint={task.notify_on === "always" ? "每次执行都通知" : task.notify_on === "failure" ? "仅失败时通知" : "当前不通知"}
+                tone={configErr ? "danger" : "default"}
+              />
+            </div>
+          </div>
+        </section>
+
+        {configErr ? (
+          <Alert variant="destructive">
             <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>{configErr.badge}</AlertTitle>
             <AlertDescription>{configErr.alert}</AlertDescription>
           </Alert>
-        )}
+        ) : null}
 
-        {/* Task Info Card */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="text-lg">{task.task_name}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-y-3 gap-x-6 text-sm">
-              <div><span className="text-muted-foreground">技能:</span> {task.skill_name || "(已下线)"} {task.current_skill_version_name && `(${task.current_skill_version_name})`}</div>
-              <div><span className="text-muted-foreground">调度:</span> {task.trigger_type === "cron" ? task.cron_expression : `每 ${(task.interval_seconds || 0) / 60} 分钟`}</div>
-              <div><span className="text-muted-foreground">下次执行:</span> {task.next_run_at ? new Date(task.next_run_at).toLocaleString("zh-CN") : "—"}</div>
-              <div><span className="text-muted-foreground">重试:</span> {task.max_retries} 次</div>
-              <div><span className="text-muted-foreground">超时:</span> {task.timeout_seconds}s</div>
-              <div><span className="text-muted-foreground">联网:</span> {task.network_enabled ? "✅" : "❌"}</div>
-              <div><span className="text-muted-foreground">通知:</span> {task.notify_on === "always" ? "每次" : task.notify_on === "failure" ? "仅失败" : "不通知"}</div>
-              <div><span className="text-muted-foreground">统计:</span> 共 {task.total_runs} 次，失败 {task.total_failures} 次</div>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_360px]">
+          <PageSectionCard
+            title="最近执行"
+            description="点击单条记录可展开查看完整输出或错误阶段，保持原有按需加载逻辑。"
+          >
+            <div className="space-y-4 px-6 py-5">
+              {task.recent_runs.length === 0 ? (
+                <EmptyState
+                  icon={<CalendarClock className="h-10 w-10" />}
+                  title="暂无执行记录"
+                  description="任务还没有产生运行历史，首次执行后这里会显示最近 20 条结果。"
+                />
+              ) : (
+                task.recent_runs.map((run) => {
+                  const detail = runDetails[run.run_id];
+                  return (
+                    <Collapsible key={run.run_id} className="rounded-2xl border border-border/70 bg-muted/20">
+                      <div className="flex flex-col gap-4 px-4 py-4 md:flex-row md:items-start md:justify-between">
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={statusBadgeVariant(run.status)}>
+                              {run.status === "success" ? "成功" : run.status === "failed" ? "失败" : run.status}
+                            </Badge>
+                            <span className="text-xs text-muted-foreground">
+                              {run.started_at ? `${relativeTime(run.started_at)} · ${formatDateTime(run.started_at)}` : "尚未开始"}
+                            </span>
+                          </div>
+                          <p className="text-sm font-medium text-foreground">
+                            {run.output_preview || run.error || "暂无输出预览"}
+                          </p>
+                          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                            <Badge variant="secondary" className="bg-background/80">
+                              耗时 {formatDuration(run.duration_ms)}
+                            </Badge>
+                            <Badge variant="secondary" className="bg-background/80">
+                              重试 {run.retry_attempt || 0} 次
+                            </Badge>
+                            {detail?.errorStage ? (
+                              <Badge variant="warning" className="bg-background/80">
+                                失败阶段 {detail.errorStage}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </div>
+                        <CollapsibleTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            onClick={() => void onExpandRun(run.run_id)}
+                          >
+                            展开详情
+                            <ChevronDown className="ml-2 h-4 w-4" />
+                          </Button>
+                        </CollapsibleTrigger>
+                      </div>
+                      <CollapsibleContent>
+                        <div className="border-t border-border/70 px-4 py-4">
+                          {detail?.loading ? (
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              正在加载该次运行输出...
+                            </div>
+                          ) : detail?.output ? (
+                            <pre className="max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
+                              {detail.output}
+                            </pre>
+                          ) : detail?.error ? (
+                            <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
+                              <p>{detail.error}</p>
+                              {detail.errorStage ? (
+                                <p className="mt-2 text-xs text-muted-foreground">失败阶段: {detail.errorStage}</p>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <div className="text-sm text-muted-foreground">点击展开后会按需加载该次运行的完整输出。</div>
+                          )}
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  );
+                })
+              )}
             </div>
+          </PageSectionCard>
 
-            <div className="flex gap-2 mt-4">
-              <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>编辑</Button>
-              <Button variant="outline" size="sm" onClick={handleTrigger} disabled={!!task.current_run_id || !task.is_active || !!task.config_error_reason}>手动执行</Button>
-              <Button variant="outline" size="sm" onClick={handleToggle}>{task.is_active ? "暂停" : "恢复"}</Button>
-              <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>删除</Button>
-            </div>
-          </CardContent>
-        </Card>
+          <div className="space-y-6">
+            <PageSectionCard
+              title="任务配置"
+              description="查看调度、超时、重叠控制和通知等配置字段。"
+            >
+              <div className="space-y-4 px-6 py-5 text-sm">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">技能与版本</div>
+                  <div className="font-medium text-foreground">
+                    {task.skill_name || "技能已下线"}
+                    {task.current_skill_version_name ? ` (${task.current_skill_version_name})` : ""}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">调度规则</div>
+                  <div className="font-medium text-foreground">{formatSchedule(task)}</div>
+                  <div className="text-xs text-muted-foreground">时区 {task.timezone || "UTC"}</div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">失败重试</div>
+                    <div className="font-medium text-foreground">{task.max_retries} 次</div>
+                    <div className="text-xs text-muted-foreground">重试间隔 {task.retry_delay_seconds} 秒</div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">执行超时</div>
+                    <div className="font-medium text-foreground">{task.timeout_seconds} 秒</div>
+                    <div className="text-xs text-muted-foreground">
+                      {task.network_enabled ? "允许联网执行" : "保持离线执行"}
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">通知策略</div>
+                  <div className="font-medium text-foreground">
+                    {task.notify_on === "always" ? "每次执行都通知" : task.notify_on === "failure" ? "仅失败时通知" : "不发送通知"}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-muted-foreground">输入内容</div>
+                  <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3 text-sm leading-6 text-foreground">
+                    {task.input_text?.trim() || "当前没有附加输入内容。"}
+                  </div>
+                </div>
+              </div>
+            </PageSectionCard>
 
-        {/* Execution History */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">执行历史（最近 20 条）</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[80px]">状态</TableHead>
-                  <TableHead className="w-[120px]">开始时间</TableHead>
-                  <TableHead className="w-[80px]">耗时</TableHead>
-                  <TableHead className="w-[60px]">重试</TableHead>
-                  <TableHead>输出预览</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {task.recent_runs.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">暂无执行记录</TableCell>
-                  </TableRow>
-                ) : (
-                  task.recent_runs.map((run) => {
-                    const detail = runDetails[run.run_id];
-                    return (
-                      <Collapsible key={run.run_id} asChild>
-                        <>
-                          <TableRow>
-                            <TableCell>
-                              <Badge variant={statusBadgeVariant(run.status)}>{run.status === "success" ? "✅" : run.status === "failed" ? "❌" : "⏳"}</Badge>
-                            </TableCell>
-                            <TableCell className="text-sm">{relativeTime(run.started_at)}</TableCell>
-                            <TableCell className="text-sm">{formatDuration(run.duration_ms)}</TableCell>
-                            <TableCell className="text-sm">{run.retry_attempt || 0}</TableCell>
-                            <TableCell>
-                              <CollapsibleTrigger asChild>
-                                <button className="text-sm text-left hover:underline flex items-center gap-1" onClick={() => onExpandRun(run.run_id)}>
-                                  {run.output_preview || run.error || "—"}
-                                  <ChevronDown className="h-3 w-3" />
-                                </button>
-                              </CollapsibleTrigger>
-                            </TableCell>
-                          </TableRow>
-                          <CollapsibleContent asChild>
-                            <TableRow>
-                              <TableCell colSpan={5} className="bg-muted/50 p-4">
-                                {detail?.loading ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : detail?.output ? (
-                                  <pre className="whitespace-pre-wrap text-xs max-h-[300px] overflow-y-auto">{detail.output}</pre>
-                                ) : detail?.error ? (
-                                  <div className="text-sm text-danger-fg">
-                                    <p>{detail.error}</p>
-                                    {detail.errorStage && <p className="text-xs text-muted-foreground mt-1">阶段: {detail.errorStage}</p>}
-                                  </div>
-                                ) : (
-                                  <span className="text-muted-foreground text-sm">点击展开加载...</span>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          </CollapsibleContent>
-                        </>
-                      </Collapsible>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+            <PageSectionCard
+              title="运行健康"
+              description="帮助快速判断这个任务是稳定执行、暂时暂停，还是需要配置修复。"
+            >
+              <div className="space-y-4 px-6 py-5 text-sm">
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                  <div className="text-xs font-medium text-muted-foreground">最近一次执行</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "尚未执行"}
+                  </div>
+                  {task.last_run_status ? (
+                    <Badge variant={statusBadgeVariant(task.last_run_status)} className="mt-2">
+                      {task.last_run_status === "success" ? "成功" : "失败"}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                  <div className="text-xs font-medium text-muted-foreground">运行可见性</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {task.is_active ? "任务已启用" : "任务当前暂停"}
+                  </div>
+                  <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {task.current_run_id
+                      ? "有实例正在运行，新的手动触发会被暂时禁用。"
+                      : task.is_active
+                        ? "调度器会按既定规则自动触发。"
+                        : "恢复任务后才会重新参与调度。"}
+                  </div>
+                </div>
+                {configErr ? (
+                  <div className="rounded-2xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4">
+                    <div className="flex items-center gap-2 font-medium text-danger-fg">
+                      <ShieldAlert className="h-4 w-4" />
+                      {configErr.badge}
+                    </div>
+                    <p className="mt-2 text-xs leading-6 text-muted-foreground">{configErr.alert}</p>
+                  </div>
+                ) : null}
+              </div>
+            </PageSectionCard>
+          </div>
+        </div>
       </Main>
 
       <TaskDialog open={dialogOpen} onOpenChange={setDialogOpen} task={task} onSuccess={() => { setDialogOpen(false); fetchTask(); }} />
