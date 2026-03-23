@@ -414,7 +414,7 @@ export default function ReviewListPage(): JSX.Element {
                   description={
                     activeFilterCount > 0
                       ? "换一个筛选条件，或清空条件后重新查看全部任务。"
-                      : "上传病历文档并运行分析后，任务会出现在这里。"
+                      : "上传文档并运行分析后，任务会出现在这里。"
                   }
                   action={
                     activeFilterCount > 0 ? (

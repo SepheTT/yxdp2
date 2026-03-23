@@ -56,7 +56,7 @@ const STATUS_META: Record<string, { badge: "secondary" | "info" | "success" | "d
 const QUICK_LINKS: DashboardLink[] = [
   {
     title: "开始任务",
-    desc: "上传医疗文档，运行智能分析",
+    desc: "上传文档，运行 AI 技能分析",
     href: "/reviews/new",
     icon: <ClipboardList className="size-5 text-primary" />,
     minRole: "member",
@@ -77,7 +77,7 @@ const QUICK_LINKS: DashboardLink[] = [
   },
   {
     title: "知识库",
-    desc: "上传知识文档与参考文献",
+    desc: "上传领域文档，构建知识库",
     href: "/kb",
     icon: <BookOpen className="size-5 text-muted-foreground" />,
     minRole: "admin",
@@ -160,10 +160,10 @@ export default function HomePage() {
                   <div className="space-y-3">
                     <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
                       {user?.display_name ? `${user.display_name}，` : ""}
-                      继续推进今天的药学点评工作
+                      继续今天的工作
                     </h1>
                     <p className="max-w-[58ch] text-sm leading-relaxed text-muted-foreground sm:text-base">
-                      上传病历文档，运行循证分析，查看结构化 findings 与报告，并快速回到最近的关键入口。
+                      编排 AI 技能，接入知识库，运行结构化任务，快速回到最近的关键入口。
                     </p>
                   </div>
                 </div>
@@ -199,7 +199,7 @@ export default function HomePage() {
 
             <PageSectionCard
               title="最近任务"
-              description="基于现有任务列表接口读取最近 5 条，方便快速回到工作流。"
+              description="最近 5 条任务记录，方便快速回到工作流。"
               action={
                 <Button variant="ghost" size="sm" asChild>
                   <Link href="/reviews">查看全部</Link>

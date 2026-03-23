@@ -1125,7 +1125,7 @@ export type PhaseGroup = {
 };
 
 export const PHASE_GROUPS: PhaseGroup[] = [
-  { phase: 1, label: "解析医疗文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
+  { phase: 1, label: "解析文档", nodes: ["ingest_case", "parse_pdf", "chunk_and_index"] },
   { phase: 2, label: "提取关键信息", nodes: ["extract_patient_facts", "load_skill_version"] },
   { phase: 3, label: "AI 推理与证据检索", nodes: ["run_skill_reasoning", "retrieve_evidence", "bind_evidence", "assess_findings", "postprocess_findings"] },
   { phase: 4, label: "生成分析报告", nodes: ["generate_report", "finalize"] },

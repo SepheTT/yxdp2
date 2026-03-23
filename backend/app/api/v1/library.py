@@ -783,8 +783,16 @@ def _resolve_bundle_dir(conn, skill_id: str):
             (bundle_root, vid),
         )
 
-    scripts_dir = Path(bundle_root) / "scripts"
-    return vid, bundle_root, scripts_dir
+    # Remap host-absolute paths to container storage root if needed
+    bundle_path = Path(bundle_root)
+    if not bundle_path.exists():
+        # Try extracting relative part after "storage/" and resolving via settings
+        parts = bundle_root.replace("\\", "/").split("/storage/")
+        if len(parts) > 1:
+            bundle_path = settings.storage_root / parts[-1]
+
+    scripts_dir = bundle_path / "scripts"
+    return vid, str(bundle_path), scripts_dir
 
 
 @router.get("/skills/{skill_id}/bundle-files")

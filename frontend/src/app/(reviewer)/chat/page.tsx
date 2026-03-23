@@ -18,14 +18,14 @@ import { Badge } from "@/components/ui/badge";
 const SUGGESTIONS = [
   {
     title: "新建对话",
-    description: "从空白上下文开始提问，适合继续临床检索或快速追问。",
+    description: "从空白上下文开始提问，适合快速检索或追问。",
     icon: MessageSquare,
     actionLabel: "立即开始",
     kind: "new" as const,
   },
   {
     title: "开始专项任务",
-    description: "上传病历文档，转到任务创建页发起完整的药学点评流程。",
+    description: "上传文档，转到任务创建页发起完整的 AI 技能分析流程。",
     icon: ClipboardList,
     actionLabel: "去创建任务",
     href: "/reviews/new",
@@ -82,10 +82,10 @@ export default function ChatIndexPage() {
                 </div>
                 <div className="space-y-3">
                   <h1 className="max-w-[14ch] text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-                    把指南、知识库和专项技能放进同一个对话
+                    把知识库、AI 技能和文件放进同一个对话
                   </h1>
                   <p className="max-w-[56ch] text-sm leading-7 text-muted-foreground md:text-base">
-                    你可以新建对话、插入审查技能提示词、附加文件，也可以先去任务页发起完整的循证分析工作流。
+                    你可以新建对话、插入技能提示词、附加文件，也可以先去任务页发起结构化分析工作流。
                   </p>
                 </div>
               </div>

@@ -525,18 +525,18 @@ export default function AuditsPage(): JSX.Element {
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">运行审计</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  集中查看医学审查、通用任务和 MCP 调用的运行记录。
+                  集中查看技能分析、通用任务和 MCP 调用的运行记录。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">医学审查 / 通用任务 / MCP 三类日志统一查看</Badge>
+                <Badge variant="secondary" className="bg-background/80">技能分析 / 通用任务 / MCP 三类日志统一查看</Badge>
                 <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能和工具名筛选</Badge>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">医学审查</div>
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">技能分析</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Evidence Audit</div>
                 <div className="mt-1 text-xs text-muted-foreground">支持证据链接率、发现数和展开元数据。</div>
               </div>
@@ -561,7 +561,7 @@ export default function AuditsPage(): JSX.Element {
           <div className="px-6 py-5">
             <Tabs defaultValue="review">
               <TabsList>
-                <TabsTrigger value="review">医学审查</TabsTrigger>
+                <TabsTrigger value="review">技能分析</TabsTrigger>
                 <TabsTrigger value="general">通用任务</TabsTrigger>
                 <TabsTrigger value="mcp">MCP 调用</TabsTrigger>
               </TabsList>
