@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Pencil, Play, Sparkles } from "lucide-react";
+import { Share2, Pencil, Play, Sparkles, Clock3, Tag } from "lucide-react";
 import { toast } from "sonner";
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
@@ -39,6 +39,20 @@ const STATUS_BADGE_VARIANT: Record<string, "success" | "secondary" | "warning"> 
   archived: "warning",
 };
 
+function formatTime(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 function SkillCard({
   skill,
   showActions,
@@ -51,76 +65,71 @@ function SkillCard({
   allowRun?: boolean;
 }) {
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
-      <CardHeader className="flex-row items-start justify-between gap-2 border-b border-border/70 bg-muted/20">
-        <div className="flex-1 min-w-0">
-          <CardTitle className="text-base truncate">{skill.skill_name}</CardTitle>
-          <p className="text-xs text-muted-foreground mt-1 truncate">
-            {skill.skill_code}
-          </p>
-        </div>
-        <div className="flex gap-1 flex-shrink-0">
-          <Badge
-            variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}
-          >
-            {skill.skill_category}
-          </Badge>
+    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+      <CardHeader className="pb-2">
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle className="text-base font-semibold leading-snug truncate">{skill.skill_name}</CardTitle>
           <Badge
             variant={STATUS_BADGE_VARIANT[skill.status] ?? "secondary"}
+            className="shrink-0"
           >
             {skill.status}
           </Badge>
         </div>
+        <p className="text-xs text-muted-foreground truncate">{skill.skill_code}</p>
       </CardHeader>
-      <CardContent>
-        <div className="text-sm text-muted-foreground space-y-1">
+      <CardContent className="space-y-3 pt-0">
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}>
+            {skill.skill_category}
+          </Badge>
           {skill.execution_profile && (
-            <div>
-              <span className="font-medium">模式: </span>
+            <Badge variant="outline">
               {skill.execution_profile === "medical_strict" ? "医学严格" : "通用灵活"}
-            </div>
+            </Badge>
           )}
           {skill.current_version && (
-            <div>
-              <span className="font-medium">版本: </span>
-              {skill.current_version}
-            </div>
+            <Badge variant="outline">v{skill.current_version}</Badge>
           )}
-          <div>
-            <span className="font-medium">更新: </span>
-            {skill.updated_at ? new Date(skill.updated_at).toLocaleString("zh-CN", { hour12: false }) : "-"}
-          </div>
         </div>
-        <div className="flex justify-end gap-2 mt-3">
-          {allowRun && skill.can_run && (
-            <Link href={`/skills/${skill.skill_id}/run`}>
-              <Button size="sm">
-                <Play className="mr-1 h-3.5 w-3.5" />
-                运行
-              </Button>
-            </Link>
-          )}
-          {showActions && (
-            <>
-              <Link href={`/skills/${skill.skill_id}/edit`}>
-                <Button variant="outline" size="sm">
-                  <Pencil className="mr-1 h-3.5 w-3.5" />
-                  编辑
+
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Clock3 className="size-3 shrink-0" />
+          <span>{formatTime(skill.updated_at)}</span>
+        </div>
+
+        {(showActions || (allowRun && skill.can_run)) && (
+          <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
+            {allowRun && skill.can_run && (
+              <Link href={`/skills/${skill.skill_id}/run`}>
+                <Button size="sm">
+                  <Play className="mr-1 h-3.5 w-3.5" />
+                  运行
                 </Button>
               </Link>
-              {onShare && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onShare(skill.skill_id, true)}
-                >
-                  <Share2 className="mr-1 h-3.5 w-3.5" />
-                  分享
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+            )}
+            {showActions && (
+              <>
+                <Link href={`/skills/${skill.skill_id}/edit`}>
+                  <Button variant="outline" size="sm">
+                    <Pencil className="mr-1 h-3.5 w-3.5" />
+                    编辑
+                  </Button>
+                </Link>
+                {onShare && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onShare(skill.skill_id, true)}
+                  >
+                    <Share2 className="mr-1 h-3.5 w-3.5" />
+                    分享
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -128,54 +137,66 @@ function SkillCard({
 
 function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
-      <CardHeader className="flex-row items-start justify-between gap-2 border-b border-border/70 bg-muted/20">
-        <div className="flex-1 min-w-0">
-          <CardTitle className="text-base truncate">
+    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+      <CardHeader className="pb-2">
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle className="text-base font-semibold leading-snug truncate">
             {install.display_name || install.skill_name}
           </CardTitle>
-          <p className="text-xs text-muted-foreground mt-1 truncate">
-            {install.skill_code || install.skill_name}
-          </p>
-        </div>
-        {install.trust_level && (
-          <Badge
-            variant={
-              install.trust_level === "official"
-                ? "success"
-                : install.trust_level === "community"
-                  ? "info"
-                  : "secondary"
-            }
-          >
-            {install.trust_level}
-          </Badge>
-        )}
-      </CardHeader>
-      <CardContent>
-        <p className="text-sm text-muted-foreground">
-          {install.display_description || "暂无描述"}
-        </p>
-        <div className="flex flex-wrap gap-1 mt-2">
-          {(install.tags ?? []).map((t) => (
-            <Badge key={t} variant="secondary">
-              {t}
+          {install.trust_level && (
+            <Badge
+              variant={
+                install.trust_level === "official"
+                  ? "success"
+                  : install.trust_level === "community"
+                    ? "info"
+                    : "secondary"
+              }
+              className="shrink-0"
+            >
+              {install.trust_level}
             </Badge>
-          ))}
+          )}
         </div>
-        <div className="flex items-center justify-between mt-2">
-          <span className="text-xs text-muted-foreground">
-            安装时间: {install.installed_at}
-          </span>
-          {allowRun && install.execution_profile === "general_flexible" && (
+        <p className="text-xs text-muted-foreground truncate">
+          {install.skill_code || install.skill_name}
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3 pt-0">
+        {install.display_description ? (
+          <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
+            {install.display_description}
+          </p>
+        ) : (
+          <p className="text-sm italic text-muted-foreground/60">暂无描述</p>
+        )}
+
+        {(install.tags ?? []).length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {install.tags!.map((t) => (
+              <Badge key={t} variant="secondary">
+                <Tag className="mr-1 size-2.5" />
+                {t}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Clock3 className="size-3 shrink-0" />
+          <span>安装于 {formatTime(install.installed_at)}</span>
+        </div>
+
+        {allowRun && install.execution_profile === "general_flexible" && (
+          <div className="flex justify-end border-t border-border/50 pt-3">
             <Link href={`/skills/${install.installed_skill_id}/run`}>
               <Button size="sm">
                 <Play className="mr-1 h-3.5 w-3.5" />
                 运行
               </Button>
             </Link>
-          )}
-        </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -295,7 +316,7 @@ export default function MySkillsPage(): JSX.Element {
         >
           <div className="px-6 py-5">
             <Tabs defaultValue="created" className="space-y-5">
-              <TabsList>
+              <TabsList className="gap-4">
                 <TabsTrigger value="created">
                   我创建的
                   {!loading && myCreated.length > 0 ? (

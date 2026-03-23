@@ -80,6 +80,11 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       SANDBOX_HOST_STORAGE_ROOT: ${SANDBOX_HOST_STORAGE_ROOT:-}
+      VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
+      VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-}
+      VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      DOCKER_HOST: "unix:///var/run/docker.sock"
     volumes:
       - ./storage:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
