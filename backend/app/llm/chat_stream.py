@@ -17,6 +17,14 @@ from app.llm.client import _chat_completions_url
 logger = logging.getLogger(__name__)
 
 _THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
+# Kimi-k2.5 / similar models sometimes emit internal tool-call tokens in content
+_INTERNAL_TOOL_CALL_RE = re.compile(
+    r"<\|tool_calls_section_begin\|>[\s\S]*?(?:<\|tool_calls_section_end\|>|$)"
+)
+_INTERNAL_TOOL_TAGS_RE = re.compile(
+    r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
+    r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>"
+)
 
 _MOCK_TEXT = "这是一条模拟回复。系统当前处于 Mock 模式，实际 LLM 未被调用。如需真实响应，请关闭 LLM_MOCK_MODE。"
 
@@ -38,12 +46,21 @@ class _ToolCallAccumulator:
 
 
 def _get_safe_text(raw: str) -> str:
-    """Strip completed <think>...</think> blocks, then truncate at any
-    unclosed <think> tag.  Returns only text safe to show the user."""
+    """Strip completed <think>...</think> blocks, internal tool-call tokens,
+    then truncate at any unclosed <think> or tool_calls tag.
+    Returns only text safe to show the user."""
     cleaned = _THINK_RE.sub("", raw)
+    # Strip complete internal tool-call sections
+    cleaned = _INTERNAL_TOOL_CALL_RE.sub("", cleaned)
+    # Strip any remaining individual internal tool tags
+    cleaned = _INTERNAL_TOOL_TAGS_RE.sub("", cleaned)
     idx = cleaned.find("<think>")
     if idx != -1:
         cleaned = cleaned[:idx]
+    # Truncate at unclosed internal tool-call section
+    idx2 = cleaned.find("<|tool_calls_section_begin|>")
+    if idx2 != -1:
+        cleaned = cleaned[:idx2]
     return cleaned
 
 

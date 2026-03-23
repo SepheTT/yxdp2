@@ -81,13 +81,13 @@ const REVIEW_STEPS = [
   {
     id: 1,
     title: "上传文档",
-    description: "准备病例基础信息与原始资料",
+    description: "准备基础信息与原始资料",
     icon: Upload,
   },
   {
     id: 2,
     title: "补充背景",
-    description: "选择 Skill，并补充临床上下文",
+    description: "选择 Skill，并补充业务上下文",
     icon: ListChecks,
   },
   {
@@ -370,7 +370,7 @@ export default function NewReviewPage(): JSX.Element {
   const handleNextStep = useCallback(async () => {
     if (currentStep === 1) {
       if (!uploadFilesState.length) {
-        toast.error("请先上传至少一个医疗文档后再进入下一步");
+        toast.error("请先上传至少一个文档后再进入下一步");
         return;
       }
       setCurrentStep(2);
@@ -515,7 +515,7 @@ export default function NewReviewPage(): JSX.Element {
       return;
     }
     if (!uploadFilesState.length) {
-      toast.error("请先上传至少一个医疗文档（支持 PDF/Word/文本）");
+      toast.error("请先上传至少一个文档（支持 PDF/Word/文本）");
       return;
     }
 
@@ -604,10 +604,10 @@ export default function NewReviewPage(): JSX.Element {
               </div>
               <div className="space-y-2">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                  上传病例资料，按三步发起新的药学点评任务
+                  上传资料，按三步发起新的分析任务
                 </h1>
                 <p className="max-w-[68ch] text-sm leading-7 text-muted-foreground">
-                  先整理病例文档，再选择分析 Skill，最后确认运行参数并提交。恢复草稿后，本地文件仍需重新选择。
+                  先整理文档资料，再选择分析 Skill，最后确认运行参数并提交。恢复草稿后，本地文件仍需重新选择。
                 </p>
               </div>
             </div>
@@ -763,7 +763,7 @@ export default function NewReviewPage(): JSX.Element {
                         </div>
 
                         <div className="space-y-3">
-                          <FormLabel>医疗文档（支持 PDF/Word/文本）</FormLabel>
+                          <FormLabel>文档（支持 PDF/Word/文本）</FormLabel>
                           <label className="block cursor-pointer">
                             <input
                               type="file"
@@ -777,7 +777,7 @@ export default function NewReviewPage(): JSX.Element {
                                 <Upload className="size-5" />
                               </div>
                               <div className="space-y-1">
-                                <div className="text-sm font-medium text-foreground">点击选择病例文档</div>
+                                <div className="text-sm font-medium text-foreground">点击选择文档</div>
                                 <div className="text-sm leading-6 text-muted-foreground">
                                   支持一次上传多份文件；若案例名称和标识留空，会按文件信息自动生成。
                                 </div>
@@ -805,7 +805,7 @@ export default function NewReviewPage(): JSX.Element {
                         <Alert>
                           <FileStack className="h-4 w-4" />
                           <AlertDescription>
-                            在这里补充病例背景并选择分析 Skill，系统会继续自动保存这些字段，方便你随时返回调整。
+                            在这里补充背景信息并选择分析 Skill，系统会自动保存这些字段，方便你随时返回调整。
                           </AlertDescription>
                         </Alert>
 
@@ -843,7 +843,7 @@ export default function NewReviewPage(): JSX.Element {
                               <FormItem>
                                 <FormLabel>主诉</FormLabel>
                                 <FormControl>
-                                  <Textarea rows={4} placeholder="可选，补充本次病例的主要问题或审查重点" {...field} />
+                                  <Textarea rows={4} placeholder="可选，补充本次分析的主要问题或关注重点" {...field} />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
@@ -893,7 +893,7 @@ export default function NewReviewPage(): JSX.Element {
                               <FormItem>
                                 <FormLabel>补充备注</FormLabel>
                                 <FormControl>
-                                  <Textarea rows={5} placeholder="可选，补充人工判断、重点药物或特殊提醒" {...field} />
+                                  <Textarea rows={5} placeholder="可选，补充人工判断、关注要点或特殊提醒" {...field} />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
@@ -936,7 +936,7 @@ export default function NewReviewPage(): JSX.Element {
                           />
 
                           <div className="rounded-[10px] border border-border/70 bg-muted/20 px-4 py-3 text-sm leading-6 text-muted-foreground">
-                            严格模式会强化审查门禁；允许信息不足结论则会保留 `insufficient_info` 结果，而不是强行给出结论。
+                            严格模式会强化分析门禁；允许信息不足结论则会保留 `insufficient_info` 结果，而不是强行给出结论。
                           </div>
                         </div>
 

@@ -558,70 +558,6 @@ function ChatView({
             artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
           }`}
         >
-          <div className="border-b border-border/80 px-4 py-4 md:px-6">
-            <div className="mx-auto max-w-4xl">
-              <div className="rounded-[16px] border border-border/80 bg-card/90 px-5 py-4 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="info">AI 对话</Badge>
-                      {session.session_type === "scheduled_notify" ? (
-                        <Badge variant="warning">定时通知</Badge>
-                      ) : (
-                        <Badge variant="secondary">标准会话</Badge>
-                      )}
-                      {chatArtifactsEnabled ? (
-                        <Badge variant="secondary">Artifact 预览可用</Badge>
-                      ) : null}
-                    </div>
-                    <div className="space-y-1">
-                      <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
-                        {session.title}
-                      </h1>
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        在同一会话里组合资料引用、附件上传、模型切换和技能提示词，让问答与技能调用更顺畅。
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-2 lg:w-[320px]">
-                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5">
-                      <div className="text-[11px] text-muted-foreground">消息数</div>
-                      <div className="mt-1 text-base font-semibold text-foreground">{messages.length}</div>
-                    </div>
-                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5">
-                      <div className="text-[11px] text-muted-foreground">最近更新</div>
-                      <div className="mt-1 text-sm font-medium text-foreground">
-                        {formatSessionMetaTime(session.last_message_at || session.updated_at)}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5 sm:col-span-2">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1">
-                          <Sparkles className="size-3.5 text-primary" />
-                          当前模型
-                        </span>
-                        {currentModel ? (
-                          <Badge variant="outline" className="max-w-full truncate">
-                            {currentModel}
-                          </Badge>
-                        ) : (
-                          <span>跟随默认配置</span>
-                        )}
-                        {artifactOpen && artifactData ? (
-                          <span className="inline-flex items-center gap-1 text-primary">
-                            <PanelRightOpen className="size-3.5" />
-                            侧栏已打开
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-4xl">
               {messages.length === 0 ? (
@@ -762,12 +698,11 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
         </Avatar>
 
         <div className={cn("min-w-0", isUser ? "items-end text-right" : "items-start text-left")}>
-          <div className={cn("mb-2 flex items-center gap-2", isUser ? "justify-end" : "justify-start")}>
-            <span className="text-xs font-medium text-muted-foreground">
-              {isUser ? "你" : "MedAI 助手"}
-            </span>
-            {!isUser && isStreaming ? <Badge variant="info">生成中</Badge> : null}
-          </div>
+          {!isUser && isStreaming ? (
+            <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
+              <Badge variant="info">生成中</Badge>
+            </div>
+          ) : null}
 
       <div
             className={`overflow-hidden px-4 py-3 text-sm leading-7 shadow-sm ${
@@ -1137,7 +1072,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",
-  list_review_skills: "查询审查技能",
+  list_review_skills: "查询分析技能",
   run_skill: "执行技能",
 };
 

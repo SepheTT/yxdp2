@@ -290,7 +290,7 @@ def run_deep_agent(
             input_dir=str(input_dir),
             skill_dir=skill_dir,
             timeout=agent_policy.get("timeout_override") or timeout,
-            network_disabled=not agent_policy.get("network_enabled", False),
+            network_disabled=not agent_policy.get("network_enabled", True),
         ) as session:
             _session_backend = session.backend_name
             # Build agent instructions

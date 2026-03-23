@@ -6,7 +6,7 @@ import { ClientLayout } from "./client-layout";
 
 export const metadata: Metadata = {
   title: "MedAI OS",
-  description: "医疗智能体创建、管理、应用一体化平台"
+  description: "AI 技能编排、知识增强、任务协同一体化平台"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

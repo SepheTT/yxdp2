@@ -497,7 +497,7 @@ export default function AdminMarketPage(): JSX.Element {
               <div>
                 <label className="mb-1.5 block text-sm font-medium">标签（逗号分隔）</label>
                 <Input
-                  placeholder="如：脑卒中,用药审查"
+                  placeholder="如：文本分析,数据处理"
                   value={formTags}
                   onChange={(e) => setFormTags(e.target.value)}
                 />
