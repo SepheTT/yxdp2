@@ -740,7 +740,8 @@ async def _handle_pinned_skill_turn(
                     conn.commit()
 
         # 5. Write synthetic tool_call message
-        seq_row = fetch_one(get_conn(), "SELECT MAX(seq) AS max_seq FROM chat_messages WHERE session_id = %s", (session_id,))
+        with get_conn() as conn:
+            seq_row = fetch_one(conn, "SELECT MAX(seq) AS max_seq FROM chat_messages WHERE session_id = %s", (session_id,))
         next_seq = ((seq_row or {}).get("max_seq") or 0) + 1
         tool_call_id = f"pinned-{session_id[:8]}-{next_seq}"
 
