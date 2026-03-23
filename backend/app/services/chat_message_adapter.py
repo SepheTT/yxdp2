@@ -55,6 +55,7 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
 
             if result_row:
                 matched_result_ids.add(result_row.get("message_id", ""))
+                result_content = result_row.get("content") or result_row.get("tool_result_json") or ""
                 part = {
                     "type": "tool-invocation",
                     "toolInvocation": {
@@ -62,7 +63,7 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                         "toolName": tool_name,
                         "args": args,
                         "state": "result",
-                        "result": result_row.get("content", ""),
+                        "result": result_content,
                     },
                 }
             else:
@@ -214,7 +215,7 @@ def build_core_messages_for_llm(
                     "tool_calls": [tc_entry],
                 })
                 pending_assistant_text = None
-                result_content = result_row.get("content", "")
+                result_content = result_row.get("content") or result_row.get("tool_result_json") or ""
                 if orch_v2:
                     result_content = _truncate_tool_content_for_replay(result_content)
                 messages.append({
