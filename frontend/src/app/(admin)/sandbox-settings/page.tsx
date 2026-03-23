@@ -327,11 +327,9 @@ export default function SandboxSettingsPage() {
   if (loading) {
     return (
       <>
-        <Header fixed>
-          <h1 className="text-lg font-semibold">沙箱环境管理</h1>
-        </Header>
+        <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
         <Main>
-          <div className="space-y-4 p-6">
+          <div className="mx-auto max-w-5xl space-y-4">
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-48 w-full" />
           </div>
@@ -343,11 +341,9 @@ export default function SandboxSettingsPage() {
   if (!state) {
     return (
       <>
-        <Header fixed>
-          <h1 className="text-lg font-semibold">沙箱环境管理</h1>
-        </Header>
+        <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
         <Main>
-          <div className="mx-auto max-w-3xl p-6">
+          <div className="mx-auto max-w-5xl">
             <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
               <XCircle className="mb-1 mr-2 inline-block h-4 w-4" />
               {loadError || "无法加载沙箱配置"}
@@ -371,11 +367,60 @@ export default function SandboxSettingsPage() {
 
   return (
     <>
-      <Header fixed>
-        <h1 className="text-lg font-semibold">沙箱环境管理</h1>
-      </Header>
+      <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
       <Main>
-        <div className="mx-auto max-w-3xl space-y-6 p-6">
+        <div className="mx-auto max-w-5xl space-y-6">
+          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(245,158,11,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+            <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="outline" className="bg-background/70">Sandbox Runtime</Badge>
+                  <Badge variant={state.management_enabled ? "success" : "secondary"} className="bg-background/80">
+                    {state.management_enabled ? "Docker 后端可管理" : `后端 ${state.backend}`}
+                  </Badge>
+                  {state.packages_dirty ? (
+                    <Badge variant="warning" className="bg-background/80">
+                      需要重建
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">沙箱环境管理</h1>
+                  <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                    管理 Python / npm 包列表、触发镜像重建，并查看构建历史与日志。
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <Badge variant="secondary" className="bg-background/80">Python 包 {pyPackages.length} 个</Badge>
+                  <Badge variant="secondary" className="bg-background/80">npm 包 {npmPackages.length} 个</Badge>
+                  <Badge variant="secondary" className="bg-background/80">构建历史 {state.build_history.length} 条</Badge>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                  <div className="text-xs font-medium tracking-wide text-muted-foreground">当前镜像</div>
+                  <div className="mt-2 text-sm font-semibold tracking-tight text-foreground break-all">
+                    {state.active?.image_tag || "skill-runtime:latest"}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">正在被调度器使用的镜像标签。</div>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                  <div className="text-xs font-medium tracking-wide text-muted-foreground">构建状态</div>
+                  <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                    {isBuildActive ? statusLabel(state.current_job?.status || "building") : "空闲"}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">构建中会自动轮询刷新状态。</div>
+                </div>
+                <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                  <div className="text-xs font-medium tracking-wide text-muted-foreground">可回滚版本</div>
+                  <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{successfulBuilds.length}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">已成功完成的历史 build 数量。</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Management disabled warning */}
           {!state.management_enabled && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">

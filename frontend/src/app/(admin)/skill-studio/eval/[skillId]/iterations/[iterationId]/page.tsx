@@ -3,6 +3,10 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +31,41 @@ import {
   Sparkles,
   CheckCheck,
 } from "lucide-react";
+
+function IterationStatCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success" | "danger";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : tone === "danger"
+            ? "border-danger-border/60 bg-danger-bg/60"
+            : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+        {value}
+      </div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        {hint}
+      </div>
+    </div>
+  );
+}
 
 export default function IterationDetailPage() {
   const params = useParams();
@@ -139,174 +178,264 @@ export default function IterationDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-6 w-6 animate-spin" />
-      </div>
+      <>
+        <Header
+          breadcrumbs={[
+            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "迭代详情" },
+          ]}
+        />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin" />
+        </Main>
+      </>
     );
   }
 
   if (!iteration) {
-    return <p className="text-center py-8 text-muted-foreground">迭代不存在</p>;
+    return (
+      <>
+        <Header
+          breadcrumbs={[
+            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "迭代详情" },
+          ]}
+        />
+        <Main className="space-y-6">
+          <PageSectionCard
+            title="迭代详情"
+            description="没有找到对应的评测轮次，可能已被删除或链接已失效。"
+          >
+            <div className="px-6 py-5">
+              <EmptyState
+                title="迭代不存在"
+                description="返回评测工作台重新选择一轮历史记录，或重新发起一次评测。"
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                  >
+                    返回评测工作台
+                  </Button>
+                }
+              />
+            </div>
+          </PageSectionCard>
+        </Main>
+      </>
+    );
   }
 
   // Progress bar for running state
   const isActive = ["pending", "running", "grading"].includes(iteration.status);
   const progress = iteration.progress;
+  const summary = iteration.summary;
+  const delta = summary?.delta ?? 0;
 
   return (
-    <div className="flex flex-col h-full max-w-6xl mx-auto px-6 py-6 space-y-4 overflow-y-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div>
-            <h1 className="text-lg font-semibold">
-              迭代 #{iteration.iteration_number}
-            </h1>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Badge variant={statusBadgeVariant(iteration.status)}>
-                {iteration.status}
-              </Badge>
-              {iteration.summary && (
-                <>
-                  <span>
-                    通过率: {(iteration.summary.with_pass_rate * 100).toFixed(0)}%
-                  </span>
-                  <span className={iteration.summary.delta >= 0 ? "text-success-fg" : "text-danger-fg"}>
-                    Delta: {iteration.summary.delta >= 0 ? "+" : ""}
-                    {(iteration.summary.delta * 100).toFixed(0)}%
-                  </span>
-                  {iteration.summary.skipped_case_count > 0 && (
-                    <span className="text-xs">
-                      ({iteration.summary.skipped_case_count} 个用例未纳入对比)
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {iteration.status === "review" && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleSubmitFeedback}
-                disabled={submitting}
-              >
-                {submitting && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
-                提交反馈
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleImprove}
-                disabled={improving}
-              >
-                {improving ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                ) : (
-                  <Sparkles className="h-4 w-4 mr-1" />
-                )}
-                LLM 改进
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleComplete}
-              >
-                <CheckCheck className="h-4 w-4 mr-1" />
-                结束评审
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
+    <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+          { label: `迭代 #${iteration.iteration_number}` },
+        ]}
+      />
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr] xl:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
+                  onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+                <Badge variant="outline" className="bg-background/70">
+                  Iteration Review
+                </Badge>
+                <Badge variant={statusBadgeVariant(iteration.status)}>
+                  {iteration.status}
+                </Badge>
+              </div>
 
-      {/* Progress indicator */}
-      {isActive && progress && (
-        <Card>
-          <CardContent className="py-4">
-            <div className="flex items-center gap-3">
-              <Loader2 className="h-4 w-4 animate-spin text-info-fg" />
-              <span className="text-sm">
-                进度: {progress.completed}/{progress.total}
-              </span>
-              <div
-                className="flex-1 h-2 bg-muted rounded-full overflow-hidden"
-                role="progressbar"
-                aria-valuenow={progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="评测进度"
-              >
-                <div
-                  className="h-full bg-primary rounded-full transition-all"
-                  style={{
-                    width: `${progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}%`,
-                  }}
-                />
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  迭代 #{iteration.iteration_number}
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  对比 with_skill 与 baseline 的输出质量，补充 case 反馈，并在 review 状态下决定是否继续让 LLM 改进当前技能。
+                </p>
               </div>
             </div>
-          </CardContent>
-        </Card>
-      )}
 
-      {/* Case navigation */}
-      {caseIds.length > 0 && (
-        <>
-          <div className="flex items-center justify-between">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={caseIndex === 0}
-              onClick={() => setCaseIndex((i) => i - 1)}
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              上一个
-            </Button>
-            <span className="text-sm font-medium">
-              {caseName} ({caseIndex + 1}/{caseIds.length})
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={caseIndex >= caseIds.length - 1}
-              onClick={() => setCaseIndex((i) => i + 1)}
-            >
-              下一个
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
+            <div className="rounded-3xl border border-border/70 bg-background/85 p-4 shadow-sm">
+              <div className="space-y-3">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  评审动作
+                </div>
+                {iteration.status === "review" ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSubmitFeedback}
+                      disabled={submitting}
+                    >
+                      {submitting ? (
+                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                      ) : null}
+                      提交反馈
+                    </Button>
+                    <Button size="sm" onClick={handleImprove} disabled={improving}>
+                      {improving ? (
+                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="mr-1 h-4 w-4" />
+                      )}
+                      LLM 改进
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={handleComplete}>
+                      <CheckCheck className="mr-1 h-4 w-4" />
+                      结束评审
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    当前轮次不处于 review 状态，暂时无需人工操作。
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Side-by-side comparison */}
-          <div className="grid grid-cols-2 gap-4">
-            <RunCard title="With Skill" run={withRun} />
-            <RunCard title="Baseline" run={withoutRun} />
+          <div className="mt-5 grid gap-3 md:grid-cols-3">
+            <IterationStatCard
+              label="通过率"
+              value={summary ? `${(summary.with_pass_rate * 100).toFixed(0)}%` : "—"}
+              hint="以 with_skill 的自动评分结果为准。"
+              tone="success"
+            />
+            <IterationStatCard
+              label="相对基线"
+              value={summary ? `${delta >= 0 ? "+" : ""}${(delta * 100).toFixed(0)}%` : "—"}
+              hint={
+                summary?.skipped_case_count
+                  ? `${summary.skipped_case_count} 个用例未纳入最终对比。`
+                  : "展示 with_skill 对 baseline 的增减幅。"
+              }
+              tone={delta >= 0 ? "success" : "danger"}
+            />
+            <IterationStatCard
+              label="用例数"
+              value={String(caseIds.length)}
+              hint={
+                caseIds.length > 0
+                  ? `当前正在查看第 ${Math.min(caseIndex + 1, caseIds.length)} 个用例。`
+                  : "该轮还没有可用的 case 对比。"
+              }
+            />
           </div>
+        </section>
 
-          {/* Grading comparison */}
-          {(withRun?.grading || withoutRun?.grading) && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base flex items-center justify-between">
-                  <span>评分对比</span>
-                  {withRun?.grading && withoutRun?.grading && (
+        {isActive && progress ? (
+          <PageSectionCard
+            title="评测进度"
+            description="显示当前轮次的整体进度与已完成数量。"
+          >
+            <div className="px-6 py-5">
+              <div className="flex items-center gap-3">
+                <Loader2 className="h-4 w-4 animate-spin text-info-fg" />
+                <span className="text-sm text-foreground">
+                  进度: {progress.completed}/{progress.total}
+                </span>
+                <div
+                  className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-valuenow={
+                    progress.total > 0
+                      ? Math.round((progress.completed / progress.total) * 100)
+                      : 0
+                  }
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="评测进度"
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{
+                      width: `${progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          </PageSectionCard>
+        ) : null}
+
+        {caseIds.length > 0 ? (
+          <>
+            <PageSectionCard
+              title="用例对比"
+              description="在同一条用例下对照 with_skill 和 baseline 输出。"
+              action={
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={caseIndex === 0}
+                    onClick={() => setCaseIndex((i) => i - 1)}
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    上一个
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={caseIndex >= caseIds.length - 1}
+                    onClick={() => setCaseIndex((i) => i + 1)}
+                  >
+                    下一个
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              }
+            >
+              <div className="px-6 py-5">
+                <div className="mb-4 flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">{caseName || "未命名用例"}</Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {caseIndex + 1}/{caseIds.length}
+                  </span>
+                </div>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <RunCard title="With Skill" run={withRun} />
+                  <RunCard title="Baseline" run={withoutRun} />
+                </div>
+              </div>
+            </PageSectionCard>
+
+            {(withRun?.grading || withoutRun?.grading) ? (
+              <PageSectionCard
+                title="评分对比"
+                description="先查看本轮评分差值，再展开具体断言项和原因。"
+                action={
+                  withRun?.grading && withoutRun?.grading ? (
                     <span
                       className={
                         (withRun.grading.pass_rate ?? 0) >=
                         (withoutRun.grading.pass_rate ?? 0)
-                          ? "text-success-fg text-sm"
-                          : "text-danger-fg text-sm"
+                          ? "text-sm font-medium text-success-fg"
+                          : "text-sm font-medium text-danger-fg"
                       }
                     >
-                      Delta:{" "}
+                      Delta{" "}
                       {(
                         ((withRun.grading.pass_rate ?? 0) -
                           (withoutRun.grading.pass_rate ?? 0)) *
@@ -314,36 +443,48 @@ export default function IterationDetailPage() {
                       ).toFixed(0)}
                       %
                     </span>
-                  )}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <GradingComparison withRun={withRun} withoutRun={withoutRun} />
-              </CardContent>
-            </Card>
-          )}
+                  ) : null
+                }
+              >
+                <div className="px-6 py-5">
+                  <GradingComparison withRun={withRun} withoutRun={withoutRun} />
+                </div>
+              </PageSectionCard>
+            ) : null}
 
-          {/* Feedback for current case */}
-          {iteration.status === "review" && currentCaseId && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">反馈</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Textarea
-                  value={feedbackMap[currentCaseId] ?? ""}
-                  onChange={(e) =>
-                    setFeedbackMap((m) => ({ ...m, [currentCaseId]: e.target.value }))
-                  }
-                  placeholder="对这个用例的反馈... (留空表示满意)"
-                  rows={3}
-                />
-              </CardContent>
-            </Card>
-          )}
-        </>
-      )}
-    </div>
+            {iteration.status === "review" && currentCaseId ? (
+              <PageSectionCard
+                title="当前用例反馈"
+                description="支持逐 case 记录评审意见，提交后进入 LLM 改进环节。"
+              >
+                <div className="px-6 py-5">
+                  <Textarea
+                    value={feedbackMap[currentCaseId] ?? ""}
+                    onChange={(e) =>
+                      setFeedbackMap((m) => ({ ...m, [currentCaseId]: e.target.value }))
+                    }
+                    placeholder="对这个用例的反馈... (留空表示满意)"
+                    rows={4}
+                  />
+                </div>
+              </PageSectionCard>
+            ) : null}
+          </>
+        ) : (
+          <PageSectionCard
+            title="用例对比"
+            description="当前轮次还没有任何 case 对比数据。"
+          >
+            <div className="px-6 py-5">
+              <EmptyState
+                title="暂无可浏览的用例"
+                description="等待评测写入结果，或者回到评测工作台确认测试集是否为空。"
+              />
+            </div>
+          </PageSectionCard>
+        )}
+      </Main>
+    </>
   );
 }
 

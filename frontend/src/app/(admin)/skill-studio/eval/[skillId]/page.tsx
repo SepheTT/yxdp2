@@ -3,8 +3,11 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Input } from "@/components/ui/input";
@@ -25,7 +28,6 @@ import {
 import {
   EvalCase,
   EvalIteration,
-  EvalAssertion,
   SkillItem,
   SkillVersion,
   fetchEvalCases,
@@ -37,9 +39,53 @@ import {
   getSkillDetail,
   listSkillVersions,
 } from "@/lib/api";
-import { ArrowLeft, Plus, Pencil, Trash2, Play, BarChart3, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  FlaskConical,
+  Loader2,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from "lucide-react";
 
 type AssertionDraft = { text: string; weight: number };
+
+function EvalStatCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success" | "info";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : tone === "info"
+            ? "border-info/30 bg-info/5"
+            : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+        {value}
+      </div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        {hint}
+      </div>
+    </div>
+  );
+}
 
 export default function EvalConfigPage() {
   const params = useParams();
@@ -77,16 +123,19 @@ export default function EvalConfigPage() {
       setCases(cs);
       setIterations(its);
       setVersions(vs);
-      if (vs.length > 0 && !selectedVersionId) {
+      setSelectedVersionId((previous) => {
+        if (previous || vs.length === 0) {
+          return previous;
+        }
         const published = vs.find((v) => v.is_published);
-        setSelectedVersionId(published?.skill_version_id ?? vs[0].skill_version_id);
-      }
+        return published?.skill_version_id ?? vs[0].skill_version_id;
+      });
     } catch {
       toast.error("加载数据失败");
     } finally {
       setLoading(false);
     }
-  }, [skillId, selectedVersionId]);
+  }, [skillId]);
 
   useEffect(() => {
     void loadData();
@@ -201,196 +250,310 @@ export default function EvalConfigPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-6 w-6 animate-spin" />
-      </div>
+      <>
+        <Header
+          breadcrumbs={[
+            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "评测工作台" },
+          ]}
+        />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin" />
+        </Main>
+      </>
     );
   }
 
+  const publishedVersion = versions.find((v) => v.is_published);
+  const latestIteration = [...iterations].sort(
+    (a, b) => b.iteration_number - a.iteration_number,
+  )[0];
+  const latestCompleted = [...iterations]
+    .filter((it) => it.summary)
+    .sort((a, b) => b.iteration_number - a.iteration_number)[0];
+
   return (
-    <div className="flex flex-col h-full max-w-5xl mx-auto px-6 py-6 space-y-6 overflow-y-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push(`/skill-studio/prompt/${skillId}`)}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div>
-            <h1 className="text-xl font-semibold">
-              评测 — {skill?.skill_name ?? skillId}
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              配置测试用例，运行自动化评测，查看历史记录
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push(`/skill-studio/eval/${skillId}/benchmark`)}
-          >
-            <BarChart3 className="h-4 w-4 mr-1" />
-            Benchmark
-          </Button>
-          <Select value={selectedVersionId} onValueChange={setSelectedVersionId}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="选择版本" />
-            </SelectTrigger>
-            <SelectContent>
-              {versions.map((v) => (
-                <SelectItem key={v.skill_version_id} value={v.skill_version_id}>
-                  {v.version_label}
-                  {v.is_published ? " (published)" : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button onClick={handleRunEval} disabled={running || cases.length === 0}>
-            {running ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-            ) : (
-              <Play className="h-4 w-4 mr-1" />
-            )}
-            开始评测
-          </Button>
-        </div>
-      </div>
-
-      {/* Test Cases */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-base">测试用例 ({cases.length}/20)</CardTitle>
-          <Button variant="outline" size="sm" onClick={openCreateDialog}>
-            <Plus className="h-4 w-4 mr-1" />
-            添加用例
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {cases.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">
-              暂无测试用例，点击上方按钮添加
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {cases.map((c, idx) => (
-                <div
-                  key={c.case_id}
-                  className="border rounded-lg p-3 space-y-1"
+    <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "评测工作台" },
+        ]}
+      />
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
+                  onClick={() => router.push(`/skill-studio/prompt/${skillId}`)}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-sm">
-                      #{idx + 1} {c.case_name}
-                    </span>
-                    <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        aria-label="编辑"
-                        onClick={() => openEditDialog(c)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive"
-                        aria-label="删除"
-                        onClick={() => handleDeactivate(c.case_id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted-foreground line-clamp-2">
-                    输入: {c.input_text}
-                  </p>
-                  {c.assertions?.length > 0 && (
-                    <div className="flex gap-1 flex-wrap mt-1">
-                      {c.assertions.map((a, i) => (
-                        <Badge key={i} variant="outline" className="text-xs">
-                          {a.text}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Iteration History */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">迭代历史</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {iterations.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">
-              暂无评测记录
-            </p>
-          ) : (
-            <div className="space-y-2">
-              <div className="grid grid-cols-[60px_1fr_100px_100px_80px] gap-2 text-xs font-medium text-muted-foreground px-2">
-                <span>轮次</span>
-                <span>版本</span>
-                <span>通过率</span>
-                <span>状态</span>
-                <span>操作</span>
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+                <Badge variant="outline" className="bg-background/70">
+                  Eval Studio
+                </Badge>
+                {publishedVersion ? (
+                  <Badge variant="secondary" className="bg-background/80">
+                    已发布 {publishedVersion.version_label}
+                  </Badge>
+                ) : null}
+                {latestIteration ? (
+                  <Badge variant="secondary" className="bg-background/80">
+                    最近迭代 #{latestIteration.iteration_number}
+                  </Badge>
+                ) : null}
               </div>
-              {iterations.map((it) => {
-                const summary = it.summary;
-                const passRate = summary?.with_pass_rate;
-                const versionLabel =
-                  versions.find((v) => v.skill_version_id === it.version_id)
-                    ?.version_label ?? it.version_id.slice(0, 8);
-                return (
-                  <div
-                    key={it.iteration_id}
-                    className="grid grid-cols-[60px_1fr_100px_100px_80px] gap-2 items-center text-sm border rounded-lg px-2 py-2"
-                  >
-                    <span className="font-mono">#{it.iteration_number}</span>
-                    <span className="truncate">{versionLabel}</span>
-                    <span>
-                      {passRate != null ? `${(passRate * 100).toFixed(0)}%` : "—"}
-                    </span>
-                    <span><Badge variant={statusBadgeVariant(it.status)}>{it.status}</Badge></span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7"
-                      onClick={() =>
-                        router.push(
-                          `/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`
-                        )
-                      }
-                    >
-                      查看
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
-      {/* Case Editor Dialog */}
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  {skill?.skill_name ?? skillId} 评测工作台
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  管理测试用例、选择待评测版本、发起自动评分并跟踪迭代效果，方便快速比较不同版本的表现。
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-border/70 bg-background/85 p-4 shadow-sm">
+              <div className="space-y-3">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                  当前评测版本
+                </div>
+                <Select value={selectedVersionId} onValueChange={setSelectedVersionId}>
+                  <SelectTrigger className="w-full bg-background">
+                    <SelectValue placeholder="选择版本" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {versions.map((v) => (
+                      <SelectItem key={v.skill_version_id} value={v.skill_version_id}>
+                        {v.version_label}
+                        {v.is_published ? " (published)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      router.push(`/skill-studio/eval/${skillId}/benchmark`)
+                    }
+                  >
+                    <BarChart3 className="mr-1.5 h-4 w-4" />
+                    Benchmark
+                  </Button>
+                  <Button onClick={handleRunEval} disabled={running || cases.length === 0}>
+                    {running ? (
+                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="mr-1.5 h-4 w-4" />
+                    )}
+                    开始评测
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3 md:grid-cols-3">
+            <EvalStatCard
+              label="测试集覆盖"
+              value={`${cases.length}/20`}
+              hint="最多维护 20 个主测试用例，用于版本间对比。"
+              tone="info"
+            />
+            <EvalStatCard
+              label="历史迭代"
+              value={String(iterations.length)}
+              hint={
+                latestIteration
+                  ? `最近一次为 #${latestIteration.iteration_number}，状态 ${latestIteration.status}`
+                  : "还没有发起过评测。"
+              }
+            />
+            <EvalStatCard
+              label="最新通过率"
+              value={
+                latestCompleted?.summary
+                  ? `${(latestCompleted.summary.with_pass_rate * 100).toFixed(0)}%`
+                  : "—"
+              }
+              hint={
+                latestCompleted?.summary
+                  ? `相对 baseline ${latestCompleted.summary.delta >= 0 ? "+" : ""}${(latestCompleted.summary.delta * 100).toFixed(0)}%`
+                  : "完成一次评测后会显示 with_skill 表现。"
+              }
+              tone={
+                latestCompleted?.summary?.delta != null &&
+                latestCompleted.summary.delta >= 0
+                  ? "success"
+                  : "default"
+              }
+            />
+          </div>
+        </section>
+
+        <PageSectionCard
+          title={`测试用例 (${cases.length}/20)`}
+          description="用例保持轻量，但需要覆盖主要任务形态和边界输入。"
+          action={
+            <Button variant="outline" size="sm" onClick={openCreateDialog}>
+              <Plus className="mr-1 h-4 w-4" />
+              添加用例
+            </Button>
+          }
+        >
+          <div className="px-6 py-5">
+            {cases.length === 0 ? (
+              <EmptyState
+                icon={<FlaskConical className="h-10 w-10" />}
+                title="还没有测试用例"
+                description="先补几条代表性输入，再启动第一轮评测，后面的 benchmark 才有对比价值。"
+                action={
+                  <Button variant="outline" size="sm" onClick={openCreateDialog}>
+                    <Plus className="mr-1 h-4 w-4" />
+                    新建第一个用例
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {cases.map((c, idx) => (
+                  <div
+                    key={c.case_id}
+                    className="rounded-2xl border border-border/70 bg-background/90 p-4 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-sm font-semibold text-foreground">
+                          #{idx + 1} {c.case_name}
+                        </div>
+                        <p className="line-clamp-3 text-xs leading-5 text-muted-foreground">
+                          输入: {c.input_text}
+                        </p>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label="编辑"
+                          onClick={() => openEditDialog(c)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive"
+                          aria-label="删除"
+                          onClick={() => handleDeactivate(c.case_id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                    {c.assertions?.length > 0 ? (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {c.assertions.map((a, i) => (
+                          <Badge key={i} variant="outline" className="text-xs">
+                            {a.text}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </PageSectionCard>
+
+        <PageSectionCard
+          title="迭代历史"
+          description="查看各版本的评测记录，并进入单轮详情做 case-by-case 对比。"
+        >
+          <div className="px-6 py-5">
+            {iterations.length === 0 ? (
+              <EmptyState
+                icon={<BarChart3 className="h-10 w-10" />}
+                title="还没有评测记录"
+                description="选择一个技能版本并运行评测，系统会自动把你带到该轮详情页。"
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="hidden grid-cols-[72px_1fr_110px_110px_88px] gap-3 px-3 text-xs font-medium text-muted-foreground md:grid">
+                  <span>轮次</span>
+                  <span>版本</span>
+                  <span>通过率</span>
+                  <span>状态</span>
+                  <span>操作</span>
+                </div>
+                {iterations.map((it) => {
+                  const summary = it.summary;
+                  const passRate = summary?.with_pass_rate;
+                  const versionLabel =
+                    versions.find((v) => v.skill_version_id === it.version_id)
+                      ?.version_label ?? it.version_id.slice(0, 8);
+                  return (
+                    <div
+                      key={it.iteration_id}
+                      className="grid gap-3 rounded-2xl border border-border/70 bg-background/90 px-4 py-3 shadow-sm md:grid-cols-[72px_1fr_110px_110px_88px] md:items-center"
+                    >
+                      <div className="text-sm font-mono text-foreground">
+                        #{it.iteration_number}
+                      </div>
+                      <div className="space-y-1">
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {versionLabel}
+                        </div>
+                        <div className="text-xs text-muted-foreground md:hidden">
+                          {passRate != null
+                            ? `通过率 ${(passRate * 100).toFixed(0)}%`
+                            : "尚未生成通过率"}
+                        </div>
+                      </div>
+                      <div className="hidden text-sm text-foreground md:block">
+                        {passRate != null ? `${(passRate * 100).toFixed(0)}%` : "—"}
+                      </div>
+                      <div>
+                        <Badge variant={statusBadgeVariant(it.status)}>
+                          {it.status}
+                        </Badge>
+                      </div>
+                      <div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8"
+                          onClick={() =>
+                            router.push(
+                              `/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`,
+                            )
+                          }
+                        >
+                          查看
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </PageSectionCard>
+      </Main>
+
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-h-[80vh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
-              {editingCase ? "编辑测试用例" : "新建测试用例"}
-            </DialogTitle>
+            <DialogTitle>{editingCase ? "编辑测试用例" : "新建测试用例"}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 mt-2">
+          <div className="mt-2 space-y-4">
             <div>
               <label className="text-sm font-medium">用例名称</label>
               <Input
@@ -419,9 +582,9 @@ export default function EvalConfigPage() {
             </div>
             <div>
               <label className="text-sm font-medium">断言</label>
-              <div className="space-y-2 mt-1">
+              <div className="mt-1 space-y-2">
                 {assertions.map((a, i) => (
-                  <div key={i} className="flex gap-2 items-center">
+                  <div key={i} className="flex items-center gap-2">
                     <Input
                       value={a.text}
                       onChange={(e) => {
@@ -452,7 +615,7 @@ export default function EvalConfigPage() {
                     setAssertions([...assertions, { text: "", weight: 1.0 }])
                   }
                 >
-                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  <Plus className="mr-1 h-3.5 w-3.5" />
                   添加断言
                 </Button>
               </div>
@@ -461,14 +624,14 @@ export default function EvalConfigPage() {
               <Button variant="outline" onClick={() => setDialogOpen(false)}>
                 取消
               </Button>
-              <Button onClick={handleSaveCase} disabled={saving}>
-                {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              <Button onClick={() => void handleSaveCase()} disabled={saving}>
+                {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
                 保存
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

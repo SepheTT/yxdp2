@@ -3,6 +3,15 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { useChat, type Message } from "@ai-sdk/react";
+import {
+  Bot,
+  BookOpen,
+  Files,
+  MessageSquare,
+  PanelRightOpen,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -39,12 +48,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 
 type RunSkillArtifactFile = {
   name: string;
@@ -109,6 +120,23 @@ function openRunSkillArtifact(
 function formatArtifactSize(sizeBytes?: number): string {
   if (!sizeBytes) return "";
   return `${(sizeBytes / 1024).toFixed(1)}KB`;
+}
+
+function formatSessionMetaTime(value?: string | null): string {
+  if (!value) {
+    return "刚刚更新";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 export default function ChatSessionPage() {
@@ -353,10 +381,27 @@ function ChatView({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  const referencedFileIds = useMemo(
+    () => new Set(referencedFiles.map((f) => f.file_id)),
+    [referencedFiles]
+  );
+  const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
+  // Block send while any file is still being parsed by KB worker
+  const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
+  const lastAssistantIdx = useMemo(
+    () => messages.reduce((acc, message, index) => (message.role === "assistant" ? index : acc), -1),
+    [messages],
+  );
+
   // ─── Handlers ──────────────────────────────────────────────────
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
+      if (hasUploadingFiles || hasParsingFiles) {
+        e.preventDefault();
+        return;
+      }
       setStreamError(null);
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
@@ -364,19 +409,22 @@ function ChatView({
       const hasReferences = referencedFiles.length > 0;
       handleSubmit(e, { allowEmptySubmit: hasAttachments || hasReferences });
     },
-    [handleSubmit, attachedFiles, referencedFiles]
+    [attachedFiles, handleSubmit, hasParsingFiles, hasUploadingFiles, referencedFiles]
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
+        if (hasUploadingFiles || hasParsingFiles) {
+          return;
+        }
         if (input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0) {
           wrappedHandleSubmit(e as unknown as React.FormEvent);
         }
       }
     },
-    [wrappedHandleSubmit, input, attachedFiles, referencedFiles]
+    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles]
   );
 
   const handleFileSelect = useCallback(
@@ -502,104 +550,183 @@ function ChatView({
     [setInput]
   );
 
-  const referencedFileIds = useMemo(
-    () => new Set(referencedFiles.map((f) => f.file_id)),
-    [referencedFiles]
-  );
-  const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
-  const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
-  // Block send while any file is still being parsed by KB worker
-  const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
-
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full">
-        {/* Main chat area */}
-        <div className={`flex flex-col ${artifactOpen && isLargeScreen ? "w-[55%]" : "w-full"} transition-all duration-200 h-full`}>
-        {/* Messages area */}
-        <div ref={scrollRef} className="flex-1 overflow-auto py-6">
-          <div className="max-w-3xl mx-auto px-6">
-            {messages.length === 0 && (
-              <div className="text-center text-zinc-400 py-16">
-                开始对话吧
+      <div className="flex h-full bg-[radial-gradient(circle_at_top,rgba(15,118,110,0.08),transparent_26%),linear-gradient(180deg,rgba(15,23,42,0.02),transparent_24%)]">
+        <div
+          className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
+            artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
+          }`}
+        >
+          <div className="border-b border-border/80 px-4 py-4 md:px-6">
+            <div className="mx-auto max-w-4xl">
+              <div className="rounded-[16px] border border-border/80 bg-card/90 px-5 py-4 shadow-sm">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="info">AI 对话</Badge>
+                      {session.session_type === "scheduled_notify" ? (
+                        <Badge variant="warning">定时通知</Badge>
+                      ) : (
+                        <Badge variant="secondary">标准会话</Badge>
+                      )}
+                      {chatArtifactsEnabled ? (
+                        <Badge variant="secondary">Artifact 预览可用</Badge>
+                      ) : null}
+                    </div>
+                    <div className="space-y-1">
+                      <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
+                        {session.title}
+                      </h1>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        在同一会话里组合资料引用、附件上传、模型切换和技能提示词，让问答与技能调用更顺畅。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2 lg:w-[320px]">
+                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5">
+                      <div className="text-[11px] text-muted-foreground">消息数</div>
+                      <div className="mt-1 text-base font-semibold text-foreground">{messages.length}</div>
+                    </div>
+                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5">
+                      <div className="text-[11px] text-muted-foreground">最近更新</div>
+                      <div className="mt-1 text-sm font-medium text-foreground">
+                        {formatSessionMetaTime(session.last_message_at || session.updated_at)}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl border border-border/80 bg-background/80 px-3 py-2.5 sm:col-span-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkles className="size-3.5 text-primary" />
+                          当前模型
+                        </span>
+                        {currentModel ? (
+                          <Badge variant="outline" className="max-w-full truncate">
+                            {currentModel}
+                          </Badge>
+                        ) : (
+                          <span>跟随默认配置</span>
+                        )}
+                        {artifactOpen && artifactData ? (
+                          <span className="inline-flex items-center gap-1 text-primary">
+                            <PanelRightOpen className="size-3.5" />
+                            侧栏已打开
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-            )}
-            {messages.map((message, idx) => {
-              const isStreaming = status === "streaming" && message.role === "assistant" && idx === messages.length - 1;
-              // Find last assistant message index for artifact auto-expand
-              const lastAssistantIdx = messages.reduce((acc, m, i) => m.role === "assistant" ? i : acc, -1);
-              return (
-                <MessageBubble
-                  key={message.id}
-                  message={message}
-                  onOpenArtifact={openArtifact}
-                  autoOpenedRef={autoOpenedRef}
-                  hydratedRef={hydratedRef}
-                  isStreaming={isStreaming}
-                  chatArtifactsEnabled={chatArtifactsEnabled}
-                  isLatestAssistantMessage={idx === lastAssistantIdx}
-                  isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
-                />
-              );
-            })}
-            {(status === "submitted" || status === "streaming") &&
-              messages[messages.length - 1]?.role === "user" && (
-                <div className="flex items-center gap-2 text-zinc-400 text-sm">
-                  <span className="animate-pulse">●</span>
-                  {status === "submitted" ? "正在思考..." : "生成中..."}
+            </div>
+          </div>
+
+          <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
+            <div className="mx-auto max-w-4xl">
+              {messages.length === 0 ? (
+                <div className="rounded-[18px] border border-dashed border-border/80 bg-card/60 px-6 py-12 text-center shadow-sm">
+                  <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
+                    <MessageSquare className="size-7" />
+                  </div>
+                  <div className="mt-5 space-y-2">
+                    <div className="text-lg font-semibold text-foreground">开始一段新对话</div>
+                    <p className="mx-auto max-w-[44ch] text-sm leading-7 text-muted-foreground">
+                      你可以直接提问，也可以先附加文件、引用资料库文档，或插入已发布 Skill 的提示词模板。
+                    </p>
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="outline" className="gap-1">
+                      <Files className="size-3" />
+                      可添加附件
+                    </Badge>
+                    <Badge variant="outline" className="gap-1">
+                      <BookOpen className="size-3" />
+                      可引用资料
+                    </Badge>
+                    <Badge variant="outline" className="gap-1">
+                      <Sparkles className="size-3" />
+                      可插入技能 Prompt
+                    </Badge>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {messages.map((message, idx) => {
+                    const isStreaming = status === "streaming" && message.role === "assistant" && idx === messages.length - 1;
+                    return (
+                      <MessageBubble
+                        key={message.id}
+                        message={message}
+                        onOpenArtifact={openArtifact}
+                        autoOpenedRef={autoOpenedRef}
+                        hydratedRef={hydratedRef}
+                        isStreaming={isStreaming}
+                        chatArtifactsEnabled={chatArtifactsEnabled}
+                        isLatestAssistantMessage={idx === lastAssistantIdx}
+                        isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
+                      />
+                    );
+                  })}
                 </div>
               )}
-            {(streamError || error) && (
-              <div className="px-3.5 py-2.5 rounded-lg bg-red-50 text-red-600 text-sm mt-2 flex items-center justify-between">
-                <span>{streamError || error?.message || "发生错误"}</span>
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="text-xs text-red-700 hover:text-red-900 h-auto p-0 ml-2 shrink-0"
-                  onClick={() => { setStreamError(null); reload(); }}
-                >
-                  重试
-                </Button>
-              </div>
-            )}
+
+              {(status === "submitted" || status === "streaming") &&
+                messages[messages.length - 1]?.role === "user" && (
+                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-4 py-2 text-sm text-muted-foreground shadow-sm">
+                    <span className="animate-pulse text-primary">●</span>
+                    {status === "submitted" ? "正在思考..." : "正在生成回复..."}
+                  </div>
+                )}
+
+              {(streamError || error) && (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
+                  <span>{streamError || error?.message || "发生错误"}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-danger-border bg-background/80 text-danger-fg hover:bg-background"
+                    onClick={() => { setStreamError(null); reload(); }}
+                  >
+                    重试
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
+
+          <ChatInputArea
+            input={input}
+            onInputChange={handleInputChange}
+            onSubmit={wrappedHandleSubmit}
+            onKeyDown={handleKeyDown}
+            onStop={stop}
+            status={status}
+            models={models}
+            currentModel={currentModel}
+            onModelChange={handleModelChange}
+            skills={skills}
+            onSkillSelect={handleSkillSelect}
+            attachedFiles={attachedFiles}
+            onFileSelect={handleFileSelect}
+            onRemoveFile={removeFile}
+            fileInputRef={fileInputRef}
+            referencedFiles={referencedFiles}
+            onOpenReferencePicker={() => setRefPickerOpen(true)}
+            onRemoveReference={handleRemoveReference}
+            onClearContext={handleClearContext}
+            messagesLength={messages.length}
+            canSubmit={canSubmit}
+            hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
+          />
         </div>
 
-        {/* Input area with toolbar */}
-        <ChatInputArea
-          input={input}
-          onInputChange={handleInputChange}
-          onSubmit={wrappedHandleSubmit}
-          onKeyDown={handleKeyDown}
-          onStop={stop}
-          status={status}
-          models={models}
-          currentModel={currentModel}
-          onModelChange={handleModelChange}
-          skills={skills}
-          onSkillSelect={handleSkillSelect}
-          attachedFiles={attachedFiles}
-          onFileSelect={handleFileSelect}
-          onRemoveFile={removeFile}
-          fileInputRef={fileInputRef}
-          referencedFiles={referencedFiles}
-          onOpenReferencePicker={() => setRefPickerOpen(true)}
-          onRemoveReference={handleRemoveReference}
-          onClearContext={handleClearContext}
-          messagesLength={messages.length}
-          canSubmit={canSubmit}
-          hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
-        />
-        </div>{/* end main chat area */}
-
-        {/* Artifact side panel (lg+) */}
         {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[45%] border-l border-zinc-100 overflow-hidden">
+          <div className="w-[44%] border-l border-border/80 bg-card/80 overflow-hidden">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}
 
-        {/* Artifact dialog (<lg) */}
         {artifactOpen && !isLargeScreen && artifactData && (
           <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
             <DialogContent className="max-w-[95vw] h-[90vh] p-0">
@@ -626,14 +753,27 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   const isUser = message.role === "user";
 
   return (
-    <div
-      className={`mb-6 flex flex-col ${isUser ? "items-end" : "items-start"}`}
-    >
+    <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
+      <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
+        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-muted/60")}>
+          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>
+            {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
+          </AvatarFallback>
+        </Avatar>
+
+        <div className={cn("min-w-0", isUser ? "items-end text-right" : "items-start text-left")}>
+          <div className={cn("mb-2 flex items-center gap-2", isUser ? "justify-end" : "justify-start")}>
+            <span className="text-xs font-medium text-muted-foreground">
+              {isUser ? "你" : "MedAI 助手"}
+            </span>
+            {!isUser && isStreaming ? <Badge variant="info">生成中</Badge> : null}
+          </div>
+
       <div
-        className={`max-w-[85%] px-4 py-3 rounded-xl text-sm leading-relaxed ${
+            className={`overflow-hidden px-4 py-3 text-sm leading-7 shadow-sm ${
           isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-muted text-foreground"
+                ? "rounded-[18px] rounded-br-md bg-primary text-primary-foreground"
+                : "rounded-[18px] rounded-bl-md border border-border/80 bg-card/95 text-foreground"
         }`}
       >
         {message.parts && message.parts.length > 0
@@ -733,10 +873,12 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
 
       {/* Message action bar (copy) */}
       {!isUser && message.content && (
-        <div className="flex mt-1 opacity-0 hover:opacity-100 transition-opacity">
+            <div className="mt-2 flex">
           <CopyButton text={message.content} />
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }, (prev, next) => {
@@ -844,27 +986,27 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-2 rounded-lg border border-zinc-200 bg-white/60 overflow-hidden">
-        <CollapsibleTrigger className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-600 hover:bg-zinc-50 transition-colors">
+      <div className="mt-3 overflow-hidden rounded-2xl border border-border/70 bg-background/70">
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40">
           {isComplete ? (
             <span className="text-green-600">&#10003;</span>
           ) : (
             <span className="animate-spin">&#9696;</span>
           )}
-          <span className="font-medium">{toolLabel}</span>
+          <span className="font-medium text-foreground">{toolLabel}</span>
           {isRunSkillStoredHtml || isRunSkillFormatted ? (
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
             </Badge>
           ) : inv.args && Object.keys(inv.args).length > 0 ? (
-            <span className="text-zinc-400 truncate">
+            <span className="truncate text-muted-foreground/80">
               {Object.entries(inv.args)
                 .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
                 .join(", ")
                 .slice(0, 60)}
             </span>
           ) : null}
-          <span className="ml-auto text-zinc-400">
+          <span className="ml-auto text-muted-foreground">
             {open ? "▾" : "▸"}
           </span>
         </CollapsibleTrigger>
@@ -874,18 +1016,18 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             {isComplete ? (
               isRunSkillStoredHtml ? (
                 <div className="space-y-2">
-                  <p className="text-zinc-500 whitespace-pre-wrap">
+                  <p className="whitespace-pre-wrap text-muted-foreground">
                     {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
                   </p>
                   {resultWarnings.length > 0 ? (
-                    <div className="text-amber-600 text-[11px]">
+                    <div className="text-[11px] text-amber-600">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
                     </div>
                   ) : null}
                   {resultArtifacts.length > 0 ? (
-                    <div className="text-zinc-500 text-[11px]">
+                    <div className="text-[11px] text-muted-foreground">
                       <span className="font-medium">产出文件: </span>
                       {resultArtifacts.map((a, i) => (
                         <span key={`${a.path || a.name}-${i}`}>
@@ -925,17 +1067,17 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   {formattedOutputType === "markdown" ? (
                     <MarkdownRenderer content={formattedOutput ?? ""} />
                   ) : (
-                    <p className="text-zinc-500">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
+                    <p className="text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
                   )}
                   {resultWarnings.length > 0 && (
-                    <div className="text-amber-600 text-[11px]">
+                    <div className="text-[11px] text-amber-600">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
                     </div>
                   )}
                   {resultArtifacts.length > 0 && (
-                    <div className="text-zinc-500 text-[11px]">
+                    <div className="text-[11px] text-muted-foreground">
                       <span className="font-medium">产出文件: </span>
                       {resultArtifacts.map((a, i: number) => (
                         <span key={`${a.path || a.name}-${i}`}>
@@ -976,7 +1118,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                 <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
               )
             ) : (
-              <span className="text-zinc-400">执行中...</span>
+              <span className="text-muted-foreground">执行中...</span>
             )}
           </div>
         </CollapsibleContent>
@@ -1016,10 +1158,10 @@ function KBSearchResults({
       {results.map((r, i) => (
         <div
           key={i}
-          className="rounded border border-zinc-100 p-2 bg-zinc-50/50"
+          className="rounded-xl border border-border/70 bg-muted/30 p-2.5"
         >
           <div className="flex items-center gap-2 mb-1">
-            <span className="font-medium text-zinc-700">
+            <span className="font-medium text-foreground">
               {r.doc_title || "文档"}
             </span>
             {r.page_no != null && (
@@ -1028,12 +1170,12 @@ function KBSearchResults({
               </Badge>
             )}
             {r.score != null && (
-              <span className="text-zinc-400 text-[10px] ml-auto">
+              <span className="ml-auto text-[10px] text-muted-foreground">
                 {(r.score * 100).toFixed(0)}%
               </span>
             )}
           </div>
-          <p className="text-zinc-600 line-clamp-3">{r.content}</p>
+          <p className="line-clamp-3 text-muted-foreground">{r.content}</p>
         </div>
       ))}
     </div>
@@ -1059,7 +1201,7 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="sm"
-      className="text-xs text-zinc-400 hover:text-zinc-600 h-auto px-1.5 py-0.5"
+      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
       onClick={handleCopy}
       title="复制"
     >

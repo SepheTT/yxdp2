@@ -11,12 +11,15 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ListToolbar } from "@/components/shared/ListToolbar";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search, Store, WandSparkles } from "lucide-react";
 import { toast } from "sonner";
 
 const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
@@ -91,8 +94,8 @@ export default function MarketPage(): JSX.Element {
     const installed = installedIds.has(item.listing_id);
     const installId = installMap.get(item.listing_id);
     return (
-      <Card key={item.listing_id}>
-        <CardHeader className="flex-row items-center justify-between">
+      <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm">
+        <CardHeader className="flex-row items-start justify-between border-b border-border/70 bg-muted/20">
           <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
           <Badge
             variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"}
@@ -135,8 +138,8 @@ export default function MarketPage(): JSX.Element {
 
   function renderInstallCard(item: SkillInstall) {
     return (
-      <Card key={item.install_id}>
-        <CardHeader className="flex-row items-center justify-between">
+      <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm">
+        <CardHeader className="flex-row items-start justify-between border-b border-border/70 bg-muted/20">
           <CardTitle className="text-base">{item.display_name || item.skill_name}</CardTitle>
           <Badge
             variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
@@ -171,55 +174,120 @@ export default function MarketPage(): JSX.Element {
   return (
     <>
       <Header breadcrumbs={[{ label: "技能市场" }]} />
-      <Main>
-        <Tabs defaultValue="browse">
-          <TabsList>
-            <TabsTrigger value="browse">市场浏览</TabsTrigger>
-            <TabsTrigger value="installed">我的已安装</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="browse">
-            <div className="flex gap-2 items-center mb-4">
-              <Input
-                placeholder="搜索技能..."
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
-                className="w-[200px]"
-              />
-              <Input
-                placeholder="标签过滤"
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
-                className="w-[150px]"
-              />
-              <Button variant="outline" disabled={loading} onClick={() => void loadListings()}>
-                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                搜索
-              </Button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {listings.map(renderListingCard)}
-            </div>
-            {!loading && listings.length === 0 && (
-              <div className="text-center py-10 text-muted-foreground">
-                暂无已发布的技能
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(34,197,94,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  继续使用现有安装、卸载和列表接口，集中改善浏览体验、筛选布局和已安装视图的层级。
+                </p>
               </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="installed">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {installs.map(renderInstallCard)}
-            </div>
-            {installs.length === 0 && (
-              <div className="text-center py-10 text-muted-foreground">
-                尚未安装任何技能
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">市场技能 {listings.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">我的安装 {installs.length} 个</Badge>
+                {tag ? <Badge variant="warning" className="bg-background/80">标签筛选: {tag}</Badge> : null}
               </div>
-            )}
-          </TabsContent>
-        </Tabs>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">市场浏览</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{listings.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">当前筛选结果数量。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">可在“我的已安装”页管理。</div>
+              </div>
+              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">操作方式</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">一键安装</div>
+                <div className="mt-1 text-xs text-muted-foreground">支持安装、卸载和查看当前技能来源。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <PageSectionCard
+          title="技能市场"
+          description="浏览可安装技能，或者查看自己已经安装的市场技能。"
+        >
+          <div className="px-6 py-5">
+            <Tabs defaultValue="browse" className="space-y-5">
+              <TabsList>
+                <TabsTrigger value="browse">市场浏览</TabsTrigger>
+                <TabsTrigger value="installed">我的已安装</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="browse" className="space-y-5">
+                <ListToolbar
+                  className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4"
+                  actions={(
+                    <Button variant="outline" disabled={loading} onClick={() => void loadListings()}>
+                      {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
+                      搜索
+                    </Button>
+                  )}
+                >
+                  <div className="min-w-[220px] flex-1 space-y-1.5">
+                    <div className="text-xs font-medium text-muted-foreground">关键词</div>
+                    <Input
+                      placeholder="搜索技能..."
+                      value={keyword}
+                      onChange={(e) => setKeyword(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
+                    />
+                  </div>
+                  <div className="min-w-[180px] space-y-1.5">
+                    <div className="text-xs font-medium text-muted-foreground">标签</div>
+                    <Input
+                      placeholder="标签过滤"
+                      value={tag}
+                      onChange={(e) => setTag(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
+                    />
+                  </div>
+                </ListToolbar>
+
+                {loading ? (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, index) => (
+                      <div key={index} className="h-52 rounded-2xl border border-border/70 bg-muted/20" />
+                    ))}
+                  </div>
+                ) : listings.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {listings.map(renderListingCard)}
+                  </div>
+                ) : (
+                  <EmptyState
+                    icon={<Store className="h-10 w-10" />}
+                    title="暂无已发布技能"
+                    description="可以稍后重试，或者调整关键词和标签筛选。"
+                  />
+                )}
+              </TabsContent>
+
+              <TabsContent value="installed">
+                {installs.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {installs.map(renderInstallCard)}
+                  </div>
+                ) : (
+                  <EmptyState
+                    icon={<WandSparkles className="h-10 w-10" />}
+                    title="尚未安装任何技能"
+                    description="在市场浏览页挑选一个合适的技能安装后，这里就会显示你的安装记录。"
+                  />
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
+        </PageSectionCard>
       </Main>
     </>
   );

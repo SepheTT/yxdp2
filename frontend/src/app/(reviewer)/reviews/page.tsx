@@ -1,26 +1,50 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import {
+  ArrowUpDown,
+  ClipboardList,
+  Download,
+  FileSearch,
+  FileText,
+  Loader2,
+  MoreHorizontal,
+  RefreshCcw,
+  RotateCcw,
+  Search,
+  Undo2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import {
+  type ReviewListItem,
+  type ReviewQuery,
   type ReviewType,
   type RunStatus,
-  ReviewListItem,
-  ReviewQuery,
+  REVIEW_TYPE_OPTIONS,
   downloadReviewReport,
   listReviews,
   retryReview,
   reviewTypeLabel,
 } from "@/lib/api";
-import { FileSearch } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ListToolbar } from "@/components/shared/ListToolbar";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -37,28 +61,143 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import { cn } from "@/lib/utils";
 
-const STATUS_VARIANT: Record<string, "secondary" | "info" | "success" | "danger" | "warning"> = {
-  queued: "secondary",
-  running: "info",
-  success: "success",
-  failed: "danger",
-  blocked: "warning",
+const STATUS_META: Record<
+  RunStatus,
+  { badge: "secondary" | "info" | "success" | "danger" | "warning"; label: string }
+> = {
+  queued: { badge: "secondary", label: "排队中" },
+  running: { badge: "info", label: "运行中" },
+  success: { badge: "success", label: "成功" },
+  failed: { badge: "danger", label: "失败" },
+  blocked: { badge: "warning", label: "阻断" },
 };
 
-const OUTCOME_VARIANT: Record<string, "warning"> = {
-  insufficient_info: "warning",
-  blocked: "warning",
+const OUTCOME_META: Record<
+  string,
+  { badge: "success" | "warning" | "secondary"; label: string }
+> = {
+  normal: { badge: "success", label: "正常输出" },
+  insufficient_info: { badge: "warning", label: "信息不足" },
+  blocked: { badge: "warning", label: "阻断" },
+};
+
+const STATUS_ORDER: Record<RunStatus, number> = {
+  queued: 1,
+  running: 2,
+  success: 3,
+  blocked: 4,
+  failed: 5,
 };
 
 const ALL_VALUE = "__all__";
 
+type SortKey = "case_name" | "status" | "created_at";
+type SortDirection = "asc" | "desc";
+
+function formatDateTime(value: string): string {
+  try {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+    return date.toLocaleString("zh-CN", { hour12: false });
+  } catch {
+    return value;
+  }
+}
+
+function getActiveFilterCount(query: ReviewQuery): number {
+  return [
+    query.status,
+    query.review_type,
+    query.keyword,
+    query.date_from,
+    query.date_to,
+  ].filter(Boolean).length;
+}
+
+function sortItems(
+  items: ReviewListItem[],
+  sortKey: SortKey | null,
+  sortDirection: SortDirection,
+): ReviewListItem[] {
+  if (!sortKey) {
+    return items;
+  }
+
+  const factor = sortDirection === "asc" ? 1 : -1;
+  return [...items].sort((left, right) => {
+    if (sortKey === "case_name") {
+      return factor * left.case_name.localeCompare(right.case_name, "zh-CN");
+    }
+    if (sortKey === "status") {
+      return factor * (STATUS_ORDER[left.status] - STATUS_ORDER[right.status]);
+    }
+    const leftTime = new Date(left.created_at).getTime();
+    const rightTime = new Date(right.created_at).getTime();
+    return factor * (leftTime - rightTime);
+  });
+}
+
+function ToolbarField({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function SortHeaderButton({
+  label,
+  active,
+  direction,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  direction: SortDirection;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground",
+        active && "text-foreground",
+      )}
+    >
+      <span>{label}</span>
+      <ArrowUpDown className="size-3.5" />
+      {active ? <span className="text-[10px]">{direction === "asc" ? "↑" : "↓"}</span> : null}
+    </button>
+  );
+}
+
 export default function ReviewListPage(): JSX.Element {
+  const router = useRouter();
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
+  const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
+  const [reviewTypeInput, setReviewTypeInput] = useState<string>(ALL_VALUE);
+  const [dateFromInput, setDateFromInput] = useState("");
+  const [dateToInput, setDateToInput] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [total, setTotal] = useState(0);
 
   useEffect(() => {
@@ -90,7 +229,7 @@ export default function ReviewListPage(): JSX.Element {
 
   async function onDownload(
     runId: string,
-    format: "markdown" | "pdf" | "doctor_markdown"
+    format: "markdown" | "pdf" | "doctor_markdown",
   ): Promise<void> {
     try {
       const blob = await downloadReviewReport(runId, format);
@@ -113,242 +252,367 @@ export default function ReviewListPage(): JSX.Element {
     }
   }
 
+  function applyFilters(): void {
+    setQuery((prev) => ({
+      ...prev,
+      status: (statusInput === ALL_VALUE ? "" : statusInput) as RunStatus | "",
+      review_type: (reviewTypeInput === ALL_VALUE
+        ? ""
+        : reviewTypeInput) as ReviewType | "",
+      keyword: keywordInput.trim(),
+      date_from: dateFromInput || undefined,
+      date_to: dateToInput || undefined,
+      page: 1,
+    }));
+  }
+
+  function resetFilters(): void {
+    setKeywordInput("");
+    setStatusInput(ALL_VALUE);
+    setReviewTypeInput(ALL_VALUE);
+    setDateFromInput("");
+    setDateToInput("");
+    setQuery((prev) => ({
+      ...prev,
+      status: "",
+      review_type: "",
+      keyword: "",
+      date_from: undefined,
+      date_to: undefined,
+      page: 1,
+    }));
+  }
+
+  function toggleSort(nextKey: SortKey): void {
+    if (sortKey === nextKey) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection(nextKey === "created_at" ? "desc" : "asc");
+  }
+
+  const activeFilterCount = getActiveFilterCount(query);
+  const visibleItems = sortItems(items, sortKey, sortDirection);
+
   return (
     <>
-      <Header breadcrumbs={[{ label: "任务看板" }]} />
+      <Header breadcrumbs={[{ label: "任务看板" }]}>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
+            刷新
+          </Button>
+          <Button size="sm" asChild>
+            <Link href="/reviews/new">
+              <ClipboardList className="size-4" />
+              开始新任务
+            </Link>
+          </Button>
+        </div>
+      </Header>
       <Main>
-        <div className="max-w-[1400px] mx-auto">
-            {/* Filters */}
-            <div className="flex flex-wrap gap-3 mb-6 border border-border rounded-[6px] bg-card px-4 py-3">
-              <Select
-                onValueChange={(v) =>
-                  setQuery((prev) => ({
-                    ...prev,
-                    status: (v === ALL_VALUE ? "" : v) as RunStatus | "",
-                    page: 1,
-                  }))
-                }
-              >
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="状态" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_VALUE}>全部</SelectItem>
-                  <SelectItem value="queued">queued</SelectItem>
-                  <SelectItem value="running">running</SelectItem>
-                  <SelectItem value="success">success</SelectItem>
-                  <SelectItem value="failed">failed</SelectItem>
-                  <SelectItem value="blocked">blocked</SelectItem>
-                </SelectContent>
-              </Select>
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
+          <PageSectionCard
+            title="分析任务"
+            description="按状态、类型与时间范围筛选任务，并快速导出报告或重跑分析。"
+            action={
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Badge variant="secondary">共 {total} 条</Badge>
+                <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
+                  已应用筛选 {activeFilterCount}
+                </Badge>
+                <Badge variant="secondary">每页 {query.page_size ?? 10} 条</Badge>
+              </div>
+            }
+          >
+            <ListToolbar
+              actions={
+                <>
+                  <Button variant="ghost" size="sm" onClick={resetFilters}>
+                    <Undo2 className="size-4" />
+                    重置
+                  </Button>
+                  <Button size="sm" onClick={applyFilters}>
+                    <Search className="size-4" />
+                    查询
+                  </Button>
+                </>
+              }
+            >
+              <ToolbarField label="状态">
+                <Select value={statusInput} onValueChange={setStatusInput}>
+                  <SelectTrigger className="w-[160px]">
+                    <SelectValue placeholder="全部状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>全部状态</SelectItem>
+                    {Object.entries(STATUS_META).map(([value, meta]) => (
+                      <SelectItem key={value} value={value}>
+                        {meta.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
 
-              <Select
-                onValueChange={(v) =>
-                  setQuery((prev) => ({
-                    ...prev,
-                    review_type: (v === ALL_VALUE ? "" : v) as ReviewType | "",
-                    page: 1,
-                  }))
-                }
-              >
-                <SelectTrigger className="w-[220px]">
-                  <SelectValue placeholder="分析类型" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_VALUE}>全部</SelectItem>
-                  <SelectItem value="stroke_medication_review">脑卒中</SelectItem>
-                  <SelectItem value="pneumonia_medication_review">肺炎</SelectItem>
-                  <SelectItem value="ppi_medication_review">PPI</SelectItem>
-                  <SelectItem value="antibiotic_medication_review">抗菌药</SelectItem>
-                </SelectContent>
-              </Select>
+              <ToolbarField label="分析类型">
+                <Select value={reviewTypeInput} onValueChange={setReviewTypeInput}>
+                  <SelectTrigger className="w-[220px]">
+                    <SelectValue placeholder="全部分析类型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>全部分析类型</SelectItem>
+                    {REVIEW_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
 
-              <Input
-                placeholder="关键词：Run ID/案例/案例标识"
-                className="w-[260px]"
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter")
-                    setQuery((prev) => ({
-                      ...prev,
-                      keyword: keywordInput.trim(),
-                      page: 1,
-                    }));
-                }}
-              />
+              <ToolbarField label="关键词" className="min-w-[240px] flex-1">
+                <Input
+                  placeholder="Run ID / 案例名称 / 案例标识"
+                  value={keywordInput}
+                  onChange={(event) => setKeywordInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      applyFilters();
+                    }
+                  }}
+                />
+              </ToolbarField>
 
-              <Input
-                type="date"
-                className="w-[180px]"
-                placeholder="开始日期"
-                onChange={(e) =>
-                  setQuery((prev) => ({
-                    ...prev,
-                    date_from: e.target.value || undefined,
-                    page: 1,
-                  }))
-                }
-              />
+              <ToolbarField label="开始日期">
+                <Input
+                  type="date"
+                  className="w-[170px]"
+                  value={dateFromInput}
+                  onChange={(event) => setDateFromInput(event.target.value)}
+                />
+              </ToolbarField>
 
-              <Input
-                type="date"
-                className="w-[180px]"
-                placeholder="结束日期"
-                onChange={(e) =>
-                  setQuery((prev) => ({
-                    ...prev,
-                    date_to: e.target.value || undefined,
-                    page: 1,
-                  }))
-                }
-              />
+              <ToolbarField label="结束日期">
+                <Input
+                  type="date"
+                  className="w-[170px]"
+                  value={dateToInput}
+                  onChange={(event) => setDateToInput(event.target.value)}
+                />
+              </ToolbarField>
+            </ListToolbar>
 
-              <Button
-                variant="outline"
-                onClick={() =>
-                  setQuery((prev) => ({
-                    ...prev,
-                    keyword: keywordInput.trim(),
-                    page: 1,
-                  }))
-                }
-              >
-                查询
-              </Button>
-            </div>
+            {loading && items.length === 0 ? (
+              <SectionSkeleton variant="table" />
+            ) : visibleItems.length === 0 ? (
+              <div className="px-6 py-6">
+                <EmptyState
+                  icon={<FileSearch className="size-12" />}
+                  title={activeFilterCount > 0 ? "没有匹配的分析任务" : "尚无分析任务"}
+                  description={
+                    activeFilterCount > 0
+                      ? "换一个筛选条件，或清空条件后重新查看全部任务。"
+                      : "上传病历文档并运行分析后，任务会出现在这里。"
+                  }
+                  action={
+                    activeFilterCount > 0 ? (
+                      <Button variant="outline" size="sm" onClick={resetFilters}>
+                        清空筛选
+                      </Button>
+                    ) : (
+                      <Button variant="accent" size="sm" asChild>
+                        <Link href="/reviews/new">开始新任务</Link>
+                      </Button>
+                    )
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                <div className="border-b border-border/80 px-6 py-3">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <span>当前页 {visibleItems.length} 条</span>
+                    {sortKey ? (
+                      <Badge variant="outline">
+                        排序: {sortKey === "case_name" ? "案例" : sortKey === "status" ? "状态" : "创建时间"}
+                        {sortDirection === "asc" ? " ↑" : " ↓"}
+                      </Badge>
+                    ) : null}
+                    {loading ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Loader2 className="size-3.5 animate-spin" />
+                        正在刷新
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
 
-            {/* Table */}
-            <div className="overflow-x-auto rounded-[6px] border border-border bg-card">
-              <Table className="min-w-[1500px]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[240px]">Run ID</TableHead>
-                    <TableHead>案例</TableHead>
-                    <TableHead className="w-[160px]">案例标识</TableHead>
-                    <TableHead>分析类型</TableHead>
-                    <TableHead className="w-[120px]">状态</TableHead>
-                    <TableHead className="w-[140px]">结果</TableHead>
-                    <TableHead className="w-[240px]">创建时间</TableHead>
-                    <TableHead className="w-[420px]">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center py-8">
-                        <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
-                      </TableCell>
-                    </TableRow>
-                  ) : items.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={8}
-                        className="text-center py-16"
-                      >
-                        <div className="flex flex-col items-center gap-3">
-                          <FileSearch className="size-16 text-muted-foreground/30" />
-                          <div className="font-medium text-muted-foreground">尚无分析任务</div>
-                          <p className="text-sm text-muted-foreground/70 max-w-[30ch]">创建新任务开始药学点评</p>
-                          <Button variant="accent" size="sm" asChild>
-                            <Link href="/reviews/new">开始新任务</Link>
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    items.map((record) => (
-                      <TableRow key={record.run_id}>
-                        <TableCell className="font-mono text-sm">
-                          {record.run_id}
-                        </TableCell>
-                        <TableCell>{record.case_name}</TableCell>
-                        <TableCell>{record.patient_id_masked}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {record.review_types.map((type) => (
-                              <Badge key={type} variant="outline" className="text-xs">
-                                {reviewTypeLabel(type)}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={STATUS_VARIANT[record.status] ?? "secondary"}
-                          >
-                            {record.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {record.final_outcome && (
-                            <Badge
-                              variant={OUTCOME_VARIANT[record.final_outcome] ?? "info"}
-                            >
-                              {record.final_outcome}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          {record.created_at}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-2">
-                            <Button variant="link" size="sm" className="h-auto p-0" asChild>
-                              <Link href={`/reviews/${record.run_id}`}>
-                                查看详情
-                              </Link>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                void onDownload(record.run_id, "markdown")
-                              }
-                            >
-                              导出MD
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                void onDownload(
-                                  record.run_id,
-                                  "doctor_markdown"
-                                )
-                              }
-                            >
-                              完整报告
-                            </Button>
-                            {(authUser?.role === "admin" || record.operator === authUser?.user_id) && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => void onRetry(record.run_id)}
-                              >
-                                重跑
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
+                <div className="overflow-x-auto">
+                  <Table className="min-w-[1180px]">
+                    <TableHeader className="bg-muted/25">
+                      <TableRow className="hover:bg-muted/25">
+                        <TableHead className="w-[240px]">Run ID</TableHead>
+                        <TableHead className="w-[280px]">
+                          <SortHeaderButton
+                            label="案例"
+                            active={sortKey === "case_name"}
+                            direction={sortDirection}
+                            onClick={() => toggleSort("case_name")}
+                          />
+                        </TableHead>
+                        <TableHead className="w-[170px]">案例标识</TableHead>
+                        <TableHead className="w-[240px]">分析类型</TableHead>
+                        <TableHead className="w-[120px]">
+                          <SortHeaderButton
+                            label="状态"
+                            active={sortKey === "status"}
+                            direction={sortDirection}
+                            onClick={() => toggleSort("status")}
+                          />
+                        </TableHead>
+                        <TableHead className="w-[140px]">结果</TableHead>
+                        <TableHead className="w-[220px]">
+                          <SortHeaderButton
+                            label="创建时间"
+                            active={sortKey === "created_at"}
+                            direction={sortDirection}
+                            onClick={() => toggleSort("created_at")}
+                          />
+                        </TableHead>
+                        <TableHead className="w-[110px] text-right">操作</TableHead>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleItems.map((record) => {
+                      const canRetry =
+                        authUser?.role === "admin" || record.operator === authUser?.user_id;
+                      const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
 
-            <DataTablePagination
-              page={query.page ?? 1}
-              pageSize={query.page_size ?? 10}
-              total={total}
-              onPageChange={(page) =>
-                setQuery((prev) => ({ ...prev, page }))
-              }
-              onPageSizeChange={(size) =>
-                setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))
-              }
-            />
+                      return (
+                        <TableRow key={record.run_id} className="group">
+                          <TableCell className="align-top">
+                            <div className="space-y-1">
+                              <div className="font-mono text-xs text-foreground">
+                                {record.run_id}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                操作人: {record.operator}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <div className="space-y-1.5">
+                              <Link
+                                href={`/reviews/${record.run_id}`}
+                                className="line-clamp-2 text-sm font-medium text-foreground transition-colors hover:text-primary"
+                              >
+                                {record.case_name}
+                              </Link>
+                              <div className="text-xs text-muted-foreground">
+                                点击案例名称查看详情与报告
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-top text-sm text-muted-foreground">
+                            {record.patient_id_masked}
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <div className="flex flex-wrap gap-1">
+                              {record.review_types.map((type) => (
+                                <Badge key={type} variant="outline" className="text-xs">
+                                  {reviewTypeLabel(type)}
+                                </Badge>
+                              ))}
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <Badge variant={STATUS_META[record.status].badge}>
+                              {STATUS_META[record.status].label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            {outcomeMeta ? (
+                              <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
+                            ) : (
+                              <span className="text-sm text-muted-foreground">-</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <div className="space-y-1 text-sm">
+                              <div className="tabular-nums text-foreground">
+                                {formatDateTime(record.created_at)}
+                              </div>
+                              {record.duration_ms ? (
+                                <div className="text-xs text-muted-foreground">
+                                  耗时 {(record.duration_ms / 1000).toFixed(1)}s
+                                </div>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <div className="flex items-center justify-end gap-2">
+                              <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
+                                <Link href={`/reviews/${record.run_id}`}>查看</Link>
+                              </Button>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="outline"
+                                    size="icon"
+                                    className="size-8 opacity-70 transition-opacity group-hover:opacity-100"
+                                  >
+                                    <MoreHorizontal className="size-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem onSelect={() => router.push(`/reviews/${record.run_id}`)}>
+                                    <Search className="size-4" />
+                                    查看详情
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => void onDownload(record.run_id, "markdown")}>
+                                    <Download className="size-4" />
+                                    导出摘要 MD
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onSelect={() => void onDownload(record.run_id, "doctor_markdown")}
+                                  >
+                                    <FileText className="size-4" />
+                                    导出完整报告
+                                  </DropdownMenuItem>
+                                  {canRetry ? (
+                                    <DropdownMenuItem onSelect={() => void onRetry(record.run_id)}>
+                                      <RotateCcw className="size-4" />
+                                      重跑
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="border-t border-border/80 px-3">
+                  <DataTablePagination
+                    page={query.page ?? 1}
+                    pageSize={query.page_size ?? 10}
+                    total={total}
+                    onPageChange={(page) => setQuery((prev) => ({ ...prev, page }))}
+                    onPageSizeChange={(size) =>
+                      setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))
+                    }
+                  />
+                </div>
+              </>
+            )}
+          </PageSectionCard>
         </div>
       </Main>
     </>

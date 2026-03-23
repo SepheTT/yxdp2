@@ -166,18 +166,18 @@ const ChatInputArea = React.memo(function ChatInputArea({
   );
 
   return (
-    <div className="border-t border-border bg-card px-6 pt-2 pb-4">
-      <div className="max-w-3xl mx-auto">
-        {/* Toolbar */}
-        <div className="flex items-center gap-1 mb-2">
+    <div className="border-t border-border/80 bg-[linear-gradient(180deg,rgba(15,23,42,0.02),rgba(15,118,110,0.05))] px-4 py-4 md:px-6">
+      <div className="mx-auto max-w-4xl">
+        <div className="rounded-[16px] border border-border/80 bg-background/95 p-3 shadow-sm backdrop-blur md:p-4">
+          <div className="flex flex-wrap items-center gap-2">
           {/* File attach button */}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={status === "submitted" || status === "streaming"}
               >
@@ -202,9 +202,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                 onClick={onOpenReferencePicker}
                 disabled={status === "submitted" || status === "streaming"}
               >
@@ -220,7 +220,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
             <TooltipContent>从资料库引用已有文件</TooltipContent>
           </Tooltip>
 
-          <Separator orientation="vertical" className="h-4 mx-1" />
+          <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
 
           {/* Model selector */}
           {models.length > 0 && (
@@ -228,9 +228,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
               <PopoverTrigger asChild>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  className="h-7 px-2 text-xs text-muted-foreground"
+                  className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                 >
                   <BrainIcon className="h-3.5 w-3.5 mr-1" />
                   {currentModel || "选择模型"}
@@ -262,14 +262,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
           {/* Skills browser */}
           {skills.length > 0 && (
             <>
-              <Separator orientation="vertical" className="h-4 mx-1" />
+              <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
               <Popover open={skillsOpen} onOpenChange={setSkillsOpen}>
                 <PopoverTrigger asChild>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    className="h-7 px-2 text-xs text-muted-foreground"
+                    className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                   >
                     <SkillIcon className="h-3.5 w-3.5 mr-1" />
                     审查技能
@@ -320,16 +320,16 @@ const ChatInputArea = React.memo(function ChatInputArea({
             </>
           )}
 
-          <Separator orientation="vertical" className="h-4 mx-1" />
+          <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
 
           {/* Clear context */}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                 onClick={onClearContext}
                 disabled={status === "submitted" || status === "streaming" || messagesLength === 0}
               >
@@ -343,81 +343,118 @@ const ChatInputArea = React.memo(function ChatInputArea({
 
         {/* Attached files (new uploads) */}
         {attachedFiles.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             {attachedFiles.map((af, i) => {
               const isParsing = !af.uploading && af.fileId && !af.parseReady && !af.error;
               const displayName = af.file.name.length > 20
                 ? af.file.name.slice(0, 17) + "..."
                 : af.file.name;
               return (
-                <Badge
+                <div
                   key={i}
-                  variant={af.error ? "destructive" : "secondary"}
-                  className="gap-1 text-xs pr-1"
+                  className={`flex min-w-[180px] max-w-full items-center gap-2 rounded-2xl border px-3 py-2 text-xs ${
+                    af.error
+                      ? "border-danger-border bg-danger-bg text-danger-fg"
+                      : "border-border/80 bg-muted/30 text-foreground"
+                  }`}
                 >
-                  {af.uploading && (
-                    <span className="animate-spin mr-1">⏳</span>
-                  )}
-                  {isParsing && (
-                    <span className="text-[10px] mr-0.5 text-info-fg">{af.parseProgress ?? 0}%</span>
-                  )}
-                  {af.parseReady && (
-                    <span className="text-[10px] mr-0.5 text-success-fg">&#10003;</span>
-                  )}
-                  {!af.uploading && !isParsing && !af.parseReady && !af.error && (
-                    <span className="text-[10px] mr-0.5">📎</span>
-                  )}
-                  {displayName}
+                  <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+                    {af.uploading ? (
+                      <span className="animate-spin text-[11px]">⏳</span>
+                    ) : isParsing ? (
+                      <span className="text-[10px] text-info-fg">{af.parseProgress ?? 0}%</span>
+                    ) : af.parseReady ? (
+                      <span className="text-[10px] text-success-fg">&#10003;</span>
+                    ) : (
+                      <span className="text-[10px]">📎</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{displayName}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {af.error
+                        ? af.error
+                        : af.uploading
+                          ? "上传中"
+                          : isParsing
+                            ? "解析中"
+                            : af.parseReady
+                              ? "已可用"
+                              : "等待发送"}
+                    </div>
+                  </div>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-muted text-xs"
+                    className="size-7 rounded-full p-0 text-muted-foreground hover:bg-background"
                     onClick={() => onRemoveFile(i)}
                   >
                     ×
                   </Button>
-                </Badge>
+                </div>
               );
             })}
           </div>
         )}
 
         {/* Referenced library files */}
-        <ReferencedFileChips
-          files={referencedFiles}
-          onRemove={onRemoveReference}
-        />
+        <div className="mt-3">
+          <ReferencedFileChips
+            files={referencedFiles}
+            onRemove={onRemoveReference}
+          />
+        </div>
 
         {/* Input + send */}
-        <form onSubmit={onSubmit} className="flex gap-2 items-end">
-          <Textarea
-            value={input}
-            onChange={onInputChange}
-            onKeyDown={onKeyDown}
-            placeholder="输入消息..."
-            rows={1}
-            className="flex-1 resize-none min-h-[42px] max-h-[160px]"
-          />
-          {status === "submitted" || status === "streaming" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onStop}
-            >
-              停止
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              variant="default"
-              size="sm"
-              disabled={!canSubmit || hasUploadingFiles}
-            >
-              发送
-            </Button>
-          )}
-        </form>
+          <form onSubmit={onSubmit} className="mt-3 rounded-[14px] border border-border/80 bg-card/70 p-3 shadow-inner">
+            <Textarea
+              value={input}
+              onChange={onInputChange}
+              onKeyDown={onKeyDown}
+              placeholder="输入消息，或先引用资料/插入技能 Prompt..."
+              rows={1}
+              className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
+            />
+
+            <div className="mt-3 flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                {attachedFiles.length > 0 ? (
+                  <Badge variant="secondary">{attachedFiles.length} 个附件</Badge>
+                ) : null}
+                {referencedFiles.length > 0 ? (
+                  <Badge variant="secondary">{referencedFiles.length} 个资料引用</Badge>
+                ) : null}
+                {hasUploadingFiles ? (
+                  <Badge variant="info">文件处理中，暂不可发送</Badge>
+                ) : (
+                  <Badge variant="outline">Enter 发送，Shift + Enter 换行</Badge>
+                )}
+              </div>
+
+              {status === "submitted" || status === "streaming" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 rounded-full px-4"
+                  onClick={onStop}
+                >
+                  停止
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="default"
+                  size="sm"
+                  className="h-9 rounded-full px-4"
+                  disabled={!canSubmit || hasUploadingFiles}
+                >
+                  发送
+                </Button>
+              )}
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Info, Loader2, Settings2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  FileClock,
+  FileSearch,
+  Info,
+  Loader2,
+  RefreshCcw,
+  Settings2,
+  ShieldAlert,
+  UploadCloud,
+} from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -29,7 +32,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import {
   KbDocument,
@@ -43,12 +45,49 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import { Input } from "@/components/ui/input";
 
 const STRATEGY_LABELS: Record<string, string> = {
   opendataloader: "OpenDataLoader",
   vlm_ocr: "GLM-OCR",
   legacy: "Legacy",
 };
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "default" | "success" | "danger";
+}) {
+  return (
+    <div
+      className={[
+        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : tone === "danger"
+            ? "border-danger-border/60 bg-danger-bg/60"
+            : "border-border/70 bg-background/80",
+      ].join(" ")}
+    >
+      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+    </div>
+  );
+}
 
 export default function KbPage(): JSX.Element {
   // Upload form state
@@ -207,60 +246,102 @@ export default function KbPage(): JSX.Element {
     const start = (docPage - 1) * docPageSize;
     return documents.slice(start, start + docPageSize);
   }, [documents, docPage, docPageSize]);
+  const readyCount = useMemo(
+    () => documents.filter((doc) => doc.parse_status === "success" && doc.index_status === "success").length,
+    [documents],
+  );
+  const processingCount = useMemo(
+    () => documents.filter((doc) => ["pending", "running", "queued"].includes(doc.parse_status) || ["queued", "running"].includes(doc.index_status)).length,
+    [documents],
+  );
+  const failedCount = useMemo(
+    () => documents.filter((doc) => doc.parse_status === "failed" || doc.index_status === "failed").length,
+    [documents],
+  );
+  const boundCount = useMemo(
+    () => documents.filter((doc) => (doc.bound_skill_count || doc.bound_skills?.length || 0) > 0).length,
+    [documents],
+  );
+  const selectedFileNames = selectedFiles.slice(0, 3).map((file) => file.name);
 
   return (
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "知识库" }]} />
-      <Main>
-        <div className="flex flex-col gap-4 w-full">
-          {/* PDF Parse Engine Settings */}
-          {engineInfo && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Settings2 className="h-4 w-4" />
-                  PDF 解析配置
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground mb-3">
-                  影响后续新上传的 PDF 和新建的病例审核；已有文档重解析仍按文档自身记录的解析引擎执行。
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(217,119,6,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+            <div className="space-y-4">
+              <Badge variant="outline" className="bg-background/70">Knowledge Base</Badge>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">知识库文档中心</h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  集中管理 PDF 解析引擎、文档入库和重建索引任务。
                 </p>
-                <div className="flex items-center gap-3">
-                  <Select
-                    value={engineInfo.default_engine}
-                    onValueChange={(v) => void handleEngineChange(v)}
-                    disabled={savingEngine}
-                  >
-                    <SelectTrigger className="w-[240px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="legacy">Legacy（默认）</SelectItem>
-                      <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java；病例审核将降级为默认解析器）</SelectItem>
-                      <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
-                        GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled && " — 未配置"}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {savingEngine && <Loader2 className="h-4 w-4 animate-spin" />}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="bg-background/80">
+                  当前文档 {documents.length} 份
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  默认引擎 {engineInfo ? STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine : "读取中"}
+                </Badge>
+                {selectedFiles.length > 0 ? (
+                  <Badge variant="warning" className="bg-background/80">
+                    待上传 {selectedFiles.length} 份文件
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
 
-          {/* Upload Card */}
-          <Card>
-            <CardHeader>
-              <CardTitle>文档上传</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={(e) => void handleUpload(e)}>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  <div>
-                    <label className="text-sm font-medium mb-1.5 block">文档类型</label>
-                    <Select value={uploadDocType} onValueChange={(v) => setUploadDocType(v as "guideline" | "paper" | "consensus")}>
-                      <SelectTrigger>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MetricCard
+                label="已可检索"
+                value={String(readyCount)}
+                hint="解析和索引都成功，适合直接绑定到 Skill。"
+                tone="success"
+              />
+              <MetricCard
+                label="处理中"
+                value={String(processingCount)}
+                hint="仍在解析或索引，建议先观察队列进度。"
+              />
+              <MetricCard
+                label="需要修复"
+                value={String(failedCount)}
+                hint="解析或索引失败，可在下方触发重解析或重建索引。"
+                tone="danger"
+              />
+              <MetricCard
+                label="已绑定 Skill"
+                value={String(boundCount)}
+                hint="至少已和一个 Skill 建立引用关系。"
+              />
+            </div>
+          </div>
+        </section>
+
+        {engineInfo && !engineInfo.vlm_ocr_enabled ? (
+          <Alert>
+            <Info className="h-4 w-4" />
+            <AlertTitle>GLM-OCR 当前未配置</AlertTitle>
+            <AlertDescription>
+              你仍然可以继续使用当前可用的解析方式；启用线上 OCR 后这里会自动开放切换入口。
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_360px]">
+          <PageSectionCard
+            title="文档上传"
+            description="上传文档后可以查看入队状态、索引进度和处理反馈。"
+          >
+            <div className="space-y-5 px-6 py-5">
+              <form onSubmit={(e) => void handleUpload(e)} className="space-y-5">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">文档类型</label>
+                    <Select value={uploadDocType} onValueChange={(value) => setUploadDocType(value as "guideline" | "paper" | "consensus")}>
+                      <SelectTrigger className="h-10">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -270,211 +351,324 @@ export default function KbPage(): JSX.Element {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div>
-                    <label className="text-sm font-medium mb-1.5 block">版本号</label>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">版本号</label>
                     <Input
-                      placeholder="可选"
+                      className="h-10"
+                      placeholder="可选，如 2024 版"
                       value={uploadVersionLabel}
                       onChange={(e) => setUploadVersionLabel(e.target.value)}
                     />
                   </div>
-                  <div>
-                    <label className="text-sm font-medium mb-1.5 block">生效日期</label>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">生效日期</label>
                     <Input
+                      className="h-10"
                       type="date"
                       value={uploadEffectiveDate}
                       onChange={(e) => setUploadEffectiveDate(e.target.value)}
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-sm font-medium mb-1.5 block">
-                      上传文件 <span className="text-destructive">*</span>
-                    </label>
-                    <input
-                      type="file"
-                      accept=".pdf,.doc,.docx,.txt,.md,.rtf"
-                      multiple
-                      className="text-sm"
-                      onChange={(event) => {
-                        const files = event.target.files ? Array.from(event.target.files) : [];
-                        setSelectedFiles(files);
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <Button type="submit" className="w-full" disabled={uploading}>
-                      {uploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      上传文档
-                    </Button>
+                </div>
+
+                <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 px-5 py-5">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        <UploadCloud className="h-4 w-4 text-muted-foreground" />
+                        上传文件
+                      </div>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        支持 `.pdf`、`.doc`、`.docx`、`.txt`、`.md`、`.rtf`。文件会按当前类型和版本信息进入原有的入库流程。
+                      </p>
+                      {selectedFiles.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {selectedFileNames.map((fileName) => (
+                            <Badge key={fileName} variant="secondary">{fileName}</Badge>
+                          ))}
+                          {selectedFiles.length > selectedFileNames.length ? (
+                            <Badge variant="secondary">另有 {selectedFiles.length - selectedFileNames.length} 份文件</Badge>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="w-full max-w-sm space-y-3">
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,.txt,.md,.rtf"
+                        multiple
+                        className="block w-full text-sm text-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium"
+                        onChange={(event) => {
+                          const files = event.target.files ? Array.from(event.target.files) : [];
+                          setSelectedFiles(files);
+                        }}
+                      />
+                      <Button type="submit" className="w-full" disabled={uploading}>
+                        {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
+                        上传文档
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </form>
-            </CardContent>
-          </Card>
+            </div>
+          </PageSectionCard>
 
-          {/* Documents List Card */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle>知识库文档列表（{documents.length}）</CardTitle>
-              <Button variant="outline" onClick={() => void loadDocumentsOnly()} disabled={loadingDocs}>
-                {loadingDocs && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                刷新文档
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {loadingDocs ? (
-                <div className="flex justify-center py-12">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <div className="space-y-6">
+            {engineInfo ? (
+              <PageSectionCard
+                title="PDF 解析配置"
+                description="影响新上传文档与新建审核任务，不影响历史文档记录的解析引擎。"
+              >
+                <div className="space-y-4 px-6 py-5">
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">默认解析引擎</div>
+                    <Select
+                      value={engineInfo.default_engine}
+                      onValueChange={(value) => void handleEngineChange(value)}
+                      disabled={savingEngine}
+                    >
+                      <SelectTrigger className="h-10">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="legacy">Legacy（默认）</SelectItem>
+                        <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java）</SelectItem>
+                        <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
+                          GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm leading-6 text-muted-foreground">
+                    <div className="flex items-center gap-2 font-medium text-foreground">
+                      <Settings2 className="h-4 w-4 text-muted-foreground" />
+                      切换说明
+                    </div>
+                    <p className="mt-2">
+                      OpenDataLoader 需要本地 Java 支撑；GLM-OCR 会将整份 PDF 发送到线上 OCR 服务。已有文档若要切换策略，仍需在文档表里手动触发重解析。
+                    </p>
+                    {savingEngine ? (
+                      <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        正在保存配置...
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              ) : documents.length === 0 ? (
-                <div className="flex justify-center py-12 text-sm text-muted-foreground">
-                  暂无文档，点击"刷新文档"重试
+              </PageSectionCard>
+            ) : (
+              <PageSectionCard title="PDF 解析配置" description="读取设置接口中。">
+                <SectionSkeleton rows={3} variant="list" />
+              </PageSectionCard>
+            )}
+
+            <PageSectionCard
+              title="入库提醒"
+              description="上传前后关注这些要点，可以让知识文档更快进入可用状态。"
+            >
+              <div className="space-y-4 px-6 py-5 text-sm">
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                  <div className="flex items-center gap-2 font-medium text-foreground">
+                    <FileSearch className="h-4 w-4 text-muted-foreground" />
+                    建议先观察解析状态
+                  </div>
+                  <p className="mt-2 leading-6 text-muted-foreground">
+                    解析和索引都成功后，文档才更适合用于检索和绑定。失败文档可以在下方直接加入重解析或重建索引队列。
+                  </p>
                 </div>
-              ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <Table className="text-sm min-w-[1800px]">
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-[220px]">文档标题</TableHead>
-                          <TableHead className="w-[100px]">类型</TableHead>
-                          <TableHead className="w-[100px]">解析引擎</TableHead>
-                          <TableHead className="w-[260px]">状态</TableHead>
-                          <TableHead className="w-[280px]">已绑定 Skill</TableHead>
-                          <TableHead className="w-[70px]">总页数</TableHead>
-                          <TableHead className="w-[70px]">OCR页</TableHead>
-                          <TableHead className="w-[70px]">失败页</TableHead>
-                          <TableHead className="w-[200px]">操作</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {paginatedDocs.map((record) => (
-                          <TableRow key={record.doc_id}>
-                            <TableCell>
-                              <TooltipProvider>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <span className="cursor-default truncate block max-w-[200px]">{record.doc_title}</span>
-                                  </TooltipTrigger>
-                                  <TooltipContent>
-                                    <p className="font-mono text-xs">{record.doc_id}</p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              </TooltipProvider>
-                            </TableCell>
-                            <TableCell>{record.doc_type}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline" className="text-xs">
-                                {STRATEGY_LABELS[record.parse_strategy || ""] || "—"}
-                              </Badge>
-                            </TableCell>
-                            <TableCell>
-                              <TooltipProvider>
-                                <div className="flex flex-wrap gap-1">
-                                  <Badge variant="secondary" className="text-xs">{record.upload_status}</Badge>
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Badge
-                                        variant={record.parse_status === "failed" ? "destructive" : "secondary"}
-                                        className="text-xs cursor-default"
-                                      >
-                                        {record.parse_status}
-                                      </Badge>
-                                    </TooltipTrigger>
-                                    {record.last_parse_error_text && (
-                                      <TooltipContent className="max-w-xs">
-                                        <p className="text-xs">{record.last_parse_error_text}</p>
-                                      </TooltipContent>
-                                    )}
-                                  </Tooltip>
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Badge
-                                        variant={record.index_status === "failed" ? "destructive" : "secondary"}
-                                        className="text-xs cursor-default"
-                                      >
-                                        {record.index_status}
-                                      </Badge>
-                                    </TooltipTrigger>
-                                    {record.last_index_error_text && (
-                                      <TooltipContent className="max-w-xs">
-                                        <p className="text-xs">{record.last_index_error_text}</p>
-                                      </TooltipContent>
-                                    )}
-                                  </Tooltip>
-                                </div>
-                              </TooltipProvider>
-                            </TableCell>
-                            <TableCell>
-                              {!record.bound_skills?.length ? (
-                                <Badge variant="secondary" className="text-xs">未绑定</Badge>
-                              ) : (
-                                <TooltipProvider>
-                                  <div className="flex flex-wrap gap-1">
-                                    {record.bound_skills.map((skill) => (
-                                      <Tooltip key={`${skill.skill_id}-${skill.skill_code}`}>
-                                        <TooltipTrigger asChild>
-                                          <Badge variant="info" className="text-xs cursor-default">
-                                            {skill.skill_name}
-                                          </Badge>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          <p>{skill.skill_id}</p>
-                                        </TooltipContent>
-                                      </Tooltip>
-                                    ))}
+                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                  <div className="flex items-center gap-2 font-medium text-foreground">
+                    <ShieldAlert className="h-4 w-4 text-muted-foreground" />
+                    绑定 Skill 前先确认版本
+                  </div>
+                  <p className="mt-2 leading-6 text-muted-foreground">
+                    如果同名指南有多个版本，建议补全版本号和生效日期，方便后续溯源与绑定管理。
+                  </p>
+                </div>
+              </div>
+            </PageSectionCard>
+          </div>
+        </div>
+
+        <PageSectionCard
+          title={`知识库文档列表（${documents.length}）`}
+          description="沿用当前文档明细与操作接口，重点提升状态扫描效率和异常可见性。"
+          action={(
+            <Button variant="outline" size="sm" onClick={() => void loadDocumentsOnly()} disabled={loadingDocs}>
+              {loadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
+              刷新文档
+            </Button>
+          )}
+        >
+          {loadingDocs ? (
+            <SectionSkeleton rows={6} variant="table" />
+          ) : documents.length === 0 ? (
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<FileClock className="h-10 w-10" />}
+                title="知识库里还没有文档"
+                description="上传第一批指南或文献后，这里会显示解析状态、索引结果和已绑定 Skill。"
+                action={(
+                  <Button variant="outline" onClick={() => void loadDocumentsOnly()}>
+                    <RefreshCcw className="mr-2 h-4 w-4" />
+                    重新检查
+                  </Button>
+                )}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <TooltipProvider>
+                  <Table className="min-w-[1800px] text-sm">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-[240px]">文档标题</TableHead>
+                        <TableHead className="w-[100px]">类型</TableHead>
+                        <TableHead className="w-[120px]">解析引擎</TableHead>
+                        <TableHead className="w-[280px]">状态</TableHead>
+                        <TableHead className="w-[300px]">已绑定 Skill</TableHead>
+                        <TableHead className="w-[80px]">总页数</TableHead>
+                        <TableHead className="w-[80px]">OCR 页</TableHead>
+                        <TableHead className="w-[90px]">失败页</TableHead>
+                        <TableHead className="w-[210px]">操作</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {paginatedDocs.map((record) => (
+                        <TableRow key={record.doc_id} className="align-top">
+                          <TableCell>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <div className="space-y-2">
+                                  <span className="block max-w-[220px] truncate font-medium text-foreground">
+                                    {record.doc_title}
+                                  </span>
+                                  <div className="text-xs text-muted-foreground">
+                                    {record.version_label || "未填写版本"}{record.effective_date ? ` · ${record.effective_date}` : ""}
                                   </div>
-                                </TooltipProvider>
-                              )}
-                            </TableCell>
-                            <TableCell>{record.total_pages}</TableCell>
-                            <TableCell>{record.ocr_pages}</TableCell>
-                            <TableCell>{record.parse_failed_pages}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
+                                </div>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <p className="font-mono text-xs">{record.doc_id}</p>
+                              </TooltipContent>
+                            </Tooltip>
+                          </TableCell>
+                          <TableCell>{record.doc_type}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="text-xs">
+                              {STRATEGY_LABELS[record.parse_strategy || ""] || "—"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant="secondary" className="text-xs">{record.upload_status}</Badge>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Badge
+                                    variant={record.parse_status === "failed" ? "danger" : record.parse_status === "success" ? "success" : "secondary"}
+                                    className="cursor-default text-xs"
+                                  >
+                                    {record.parse_status}
+                                  </Badge>
+                                </TooltipTrigger>
+                                {record.last_parse_error_text ? (
+                                  <TooltipContent className="max-w-xs">
+                                    <p className="text-xs">{record.last_parse_error_text}</p>
+                                  </TooltipContent>
+                                ) : null}
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Badge
+                                    variant={record.index_status === "failed" ? "danger" : record.index_status === "success" ? "success" : "secondary"}
+                                    className="cursor-default text-xs"
+                                  >
+                                    {record.index_status}
+                                  </Badge>
+                                </TooltipTrigger>
+                                {record.last_index_error_text ? (
+                                  <TooltipContent className="max-w-xs">
+                                    <p className="text-xs">{record.last_index_error_text}</p>
+                                  </TooltipContent>
+                                ) : null}
+                              </Tooltip>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {!record.bound_skills?.length ? (
+                              <Badge variant="secondary" className="text-xs">未绑定</Badge>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {record.bound_skills.map((skill) => (
+                                  <Tooltip key={`${skill.skill_id}-${skill.skill_code}`}>
+                                    <TooltipTrigger asChild>
+                                      <Badge variant="info" className="cursor-default text-xs">
+                                        {skill.skill_name}
+                                      </Badge>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{skill.skill_id}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ))}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>{record.total_pages ?? "—"}</TableCell>
+                          <TableCell>{record.ocr_pages ?? "—"}</TableCell>
+                          <TableCell>{record.parse_failed_pages ?? "—"}</TableCell>
+                          <TableCell>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={isDocLocked(record) || !!docActionLoading[record.doc_id]}
+                                onClick={() => void onDocumentAction(record.doc_id, "reparse")}
+                              >
+                                {docActionLoading[record.doc_id] === "reparse" ? (
+                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                ) : null}
+                                重解析
+                              </Button>
+                              {record.parse_status === "success" && record.index_status === "failed" ? (
                                 <Button
                                   variant="outline"
                                   size="sm"
                                   disabled={isDocLocked(record) || !!docActionLoading[record.doc_id]}
-                                  onClick={() => void onDocumentAction(record.doc_id, "reparse")}
+                                  onClick={() => void onDocumentAction(record.doc_id, "reindex")}
                                 >
-                                  {docActionLoading[record.doc_id] === "reparse" && (
+                                  {docActionLoading[record.doc_id] === "reindex" ? (
                                     <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                  )}
-                                  重解析
+                                  ) : null}
+                                  重建索引
                                 </Button>
-                                {record.parse_status === "success" && record.index_status === "failed" && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={isDocLocked(record) || !!docActionLoading[record.doc_id]}
-                                    onClick={() => void onDocumentAction(record.doc_id, "reindex")}
-                                  >
-                                    {docActionLoading[record.doc_id] === "reindex" && (
-                                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                    )}
-                                    重建索引
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                  <DataTablePagination
-                    page={docPage}
-                    pageSize={docPageSize}
-                    total={documents.length}
-                    onPageChange={setDocPage}
-                    onPageSizeChange={(ps) => { setDocPageSize(ps); setDocPage(1); }}
-                  />
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TooltipProvider>
+              </div>
+
+              <div className="border-t border-border/70 px-6 py-4">
+                <DataTablePagination
+                  page={docPage}
+                  pageSize={docPageSize}
+                  total={documents.length}
+                  onPageChange={setDocPage}
+                  onPageSizeChange={(pageSize) => {
+                    setDocPageSize(pageSize);
+                    setDocPage(1);
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </PageSectionCard>
       </Main>
     </>
   );
