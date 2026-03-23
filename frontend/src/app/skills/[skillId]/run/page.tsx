@@ -12,6 +12,7 @@ import {
   getChatSession,
   resolvePinnedSession,
   newPinnedSession,
+  userHeaders,
 } from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
 import FormPreview from "@/components/skill-editor/FormPreview";
@@ -44,12 +45,6 @@ function parseInputFields(config: SkillRunConfig): FieldSchema[] {
   if (Array.isArray(schema)) return schema as FieldSchema[];
   if (Array.isArray(schema.fields)) return schema.fields as FieldSchema[];
   return [];
-}
-
-function userHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("auth_token") || sessionStorage.getItem("auth_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 const BLOCK_REASON_LABELS: Record<string, string> = {
