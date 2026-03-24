@@ -17,6 +17,7 @@ class CreateSkillRequest(BaseModel):
 
 
 RuntimeMode = Literal["default", "deep_agent"]
+ExecutionProtocol = Literal["code_block_v1", "tool_runtime_v1"]
 
 
 class CreateSkillVersionRequest(BaseModel):
@@ -29,6 +30,7 @@ class CreateSkillVersionRequest(BaseModel):
     rule_templates: list[dict] = Field(default_factory=list)
     risk_mapping_rules: list[dict] = Field(default_factory=list)
     runtime_mode: RuntimeMode = "default"
+    execution_protocol: ExecutionProtocol = "code_block_v1"
     agent_policy: Optional[dict] = None
 
 

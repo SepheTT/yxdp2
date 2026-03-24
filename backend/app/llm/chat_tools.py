@@ -357,6 +357,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     user_id = (context or {}).get("user_id", "system")
     is_admin = (context or {}).get("is_admin", False)
     safe_mode = (context or {}).get("safe_mode", False)
+    run_id_override = (context or {}).get("_run_id_override")
 
     if not input_text.strip():
         return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
@@ -438,6 +439,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 is_admin=is_admin,
                 safe_mode=safe_mode,
                 runtime_file_ids=attachment_file_ids,
+                run_id_override=run_id_override,
             )
         except ValueError as exc:
             error_code = str(exc)

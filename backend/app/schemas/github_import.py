@@ -64,7 +64,9 @@ class GitHubImportResult(BaseModel):
     # Extended fields
     compatibility_status: Optional[str] = None
     suggested_runtime_mode: Optional[str] = None
+    suggested_execution_protocol: Optional[str] = None
     runtime_mode: Optional[str] = None
+    execution_protocol: Optional[str] = None
     pack_format: str = "skill_md"
     is_bundle: bool = False
     auto_publish_failed: bool = False

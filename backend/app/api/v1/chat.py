@@ -30,6 +30,7 @@ from app.llm.data_stream_format import (
     format_data_part,
     format_finish,
     format_keepalive,
+    format_run_progress,
     format_text_delta,
     format_tool_call,
     format_tool_call_delta,
@@ -57,6 +58,7 @@ from app.services.chat_service import (
     list_sessions,
     update_session,
 )
+from app.services.general_run_event_service import list_general_run_events
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -780,6 +782,8 @@ async def _handle_pinned_skill_turn(
 
         _skill_result_holder: dict = {}
         _skill_error_holder: list = []
+        run_id_override = str(uuid.uuid4())
+        last_progress_seq = 0
 
         def _run_skill_in_thread():
             try:
@@ -796,6 +800,7 @@ async def _handle_pinned_skill_turn(
                             "chat_session_id": session_id,
                             "pinned_skill_id": skill_id,
                         },
+                        run_id_override=run_id_override,
                     )
             except Exception as e:
                 _skill_error_holder.append(e)
@@ -806,10 +811,35 @@ async def _handle_pinned_skill_turn(
         # Send keepalive + progress every 5 seconds while skill executes
         _keepalive_count = 0
         while not future.done():
-            _time.sleep(5)
+            _time.sleep(1)
             if not future.done():
                 _keepalive_count += 1
+                try:
+                    with get_conn() as progress_conn:
+                        progress_events = list_general_run_events(
+                            progress_conn,
+                            run_id_override,
+                            after_seq=last_progress_seq,
+                        )
+                    if progress_events:
+                        last_progress_seq = progress_events[-1]["seq"]
+                        yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                except Exception:
+                    logger.exception("failed to stream pinned skill progress for run_id=%s", run_id_override)
                 yield format_keepalive()
+
+        try:
+            with get_conn() as progress_conn:
+                progress_events = list_general_run_events(
+                    progress_conn,
+                    run_id_override,
+                    after_seq=last_progress_seq,
+                )
+            if progress_events:
+                last_progress_seq = progress_events[-1]["seq"]
+                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+        except Exception:
+            logger.exception("failed to flush pinned skill progress for run_id=%s", run_id_override)
 
         executor.shutdown(wait=False)
 
@@ -1197,12 +1227,21 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
                         # Execute tool with persistence wrapper — tool_result is written
                         # to DB by the wrapper regardless of SSE connection state
+                        tool_context_for_call = tool_context
+                        run_id_override = None
+                        last_progress_seq = 0
+                        if tc["name"] == "run_skill":
+                            run_id_override = str(uuid.uuid4())
+                            tool_context_for_call = {
+                                **tool_context,
+                                "_run_id_override": run_id_override,
+                            }
                         tool_future = asyncio.ensure_future(
                             loop.run_in_executor(
                                 _TOOL_EXECUTOR_POOL,
                                 partial(
                                     _execute_tool_with_persistence,
-                                    executor, tc["args"], tool_context,
+                                    executor, tc["args"], tool_context_for_call,
                                     session_id=session_id,
                                     tool_call_id=tc["id"],
                                     tool_name=tc["name"],
@@ -1221,8 +1260,21 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                 timed_out = True
                                 logger.warning("Tool %s timed out after %ss", tc["name"], effective_timeout)
                                 break
-                            wait_time = min(15.0, remaining)
+                            wait_time = min(1.0 if tc["name"] == "run_skill" else 15.0, remaining)
                             done, _ = await asyncio.wait({tool_future}, timeout=wait_time)
+                            if tc["name"] == "run_skill" and run_id_override:
+                                try:
+                                    with get_conn() as progress_conn:
+                                        progress_events = list_general_run_events(
+                                            progress_conn,
+                                            run_id_override,
+                                            after_seq=last_progress_seq,
+                                        )
+                                    if progress_events:
+                                        last_progress_seq = progress_events[-1]["seq"]
+                                        yield format_run_progress(tc["id"], run_id_override, progress_events)
+                                except Exception:
+                                    logger.exception("Failed to stream run progress for run_id=%s", run_id_override)
                             if not done:
                                 yield format_keepalive()
 
@@ -1231,6 +1283,20 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                             timeout_result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
                             yield format_tool_result(tc["id"], timeout_result)
                             return  # End streaming — wrapper will persist real result later
+
+                        if tc["name"] == "run_skill" and run_id_override:
+                            try:
+                                with get_conn() as progress_conn:
+                                    progress_events = list_general_run_events(
+                                        progress_conn,
+                                        run_id_override,
+                                        after_seq=last_progress_seq,
+                                    )
+                                if progress_events:
+                                    last_progress_seq = progress_events[-1]["seq"]
+                                    yield format_run_progress(tc["id"], run_id_override, progress_events)
+                            except Exception:
+                                logger.exception("Failed to flush final run progress for run_id=%s", run_id_override)
 
                         try:
                             result = tool_future.result()

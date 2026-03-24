@@ -673,6 +673,9 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         raise ValueError("invalid runtime_mode: must be 'default' or 'deep_agent'")
     if runtime_mode == "deep_agent" and skill_row.get("execution_profile") == "medical_strict":
         raise ValueError("medical_strict skills cannot use runtime_mode=deep_agent")
+    execution_protocol = payload.get("execution_protocol", "code_block_v1")
+    if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
+        execution_protocol = "code_block_v1"
 
     agent_policy = payload.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
@@ -749,8 +752,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          runtime_mode, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          runtime_mode, execution_protocol, agent_policy_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -769,6 +772,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             0,
             None,
             runtime_mode,
+            execution_protocol,
             agent_policy_json,
             utc_now_iso(),
         ),
@@ -936,6 +940,9 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
     runtime_mode = overrides.get("runtime_mode", "default")
     if runtime_mode not in ("default", "deep_agent"):
         runtime_mode = "default"
+    execution_protocol = overrides.get("execution_protocol", "code_block_v1")
+    if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
+        execution_protocol = "code_block_v1"
     agent_policy = overrides.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
 
@@ -947,8 +954,8 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          pack_format, skill_md_path, runtime_mode, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -969,6 +976,7 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             "skill_md",
             stored_path,
             runtime_mode,
+            execution_protocol,
             agent_policy_json,
             utc_now_iso(),
         ),
@@ -1225,6 +1233,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
         except (ValueError, TypeError):
             errors.append("agent_policy_json is not valid JSON")
             policy = {}
+    execution_protocol = str(version.get("execution_protocol") or "code_block_v1").strip()
 
     image = policy.get("sandbox_image") or settings.sandbox_image
 
@@ -1276,13 +1285,17 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
     if not policy_raw:
         errors.append("agent_policy_json is required for deep_agent mode")
     elif policy:
-        required_fields = {"allow_code_execution", "max_steps", "sandbox_image"}
+        required_fields = {"max_steps", "sandbox_image"}
+        if execution_protocol != "tool_runtime_v1":
+            required_fields.add("allow_code_execution")
         missing = required_fields - set(policy.keys())
         if missing:
             errors.append(f"agent_policy_json missing fields: {', '.join(sorted(missing))}")
         max_steps = policy.get("max_steps")
         if isinstance(max_steps, (int, float)) and max_steps <= 0:
             errors.append("agent_policy_json.max_steps must be > 0")
+        if execution_protocol == "tool_runtime_v1" and not version.get("bundle_root_path"):
+            errors.append("tool_runtime_v1 requires bundle_root_path")
 
     # 3. Probe Node.js availability — only when the skill requires node_runtime.
     compat_raw = version.get("compatibility_report_json")

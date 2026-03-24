@@ -475,6 +475,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                                     {selectedVersion.runtime_mode ?? "default"}
                                   </code>
                                 </span>
+                                {selectedVersion.runtime_mode === "deep_agent" ? (
+                                  <span className="text-sm">
+                                    协议:{" "}
+                                    <code className="rounded bg-muted px-1">
+                                      {selectedVersion.execution_protocol ?? "code_block_v1"}
+                                    </code>
+                                  </span>
+                                ) : null}
                                 {selectedVersion.runtime_mode === "deep_agent" && (
                                   <span
                                     className={`rounded-full px-2 py-0.5 text-xs ${

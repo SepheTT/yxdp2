@@ -25,6 +25,7 @@ from app.llm.data_stream_format import (
     format_text_delta,
 )
 from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
+from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
@@ -59,6 +60,7 @@ class TestPromptRequest(BaseModel):
     skill_id: Optional[str] = None
     skill_version_id: Optional[str] = None
     runtime_mode: Literal["default", "deep_agent"] = "default"
+    execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] = "code_block_v1"
     agent_policy: Optional[dict] = None
 
     model_config = {"populate_by_name": True}
@@ -94,13 +96,20 @@ def _resolve_prompt_template(
     )
 
 
-def _validate_deep_agent_policy(policy: Optional[dict], *, default_image: str) -> tuple[dict, list[str]]:
+def _validate_deep_agent_policy(
+    policy: Optional[dict],
+    *,
+    default_image: str,
+    execution_protocol: str = "code_block_v1",
+) -> tuple[dict, list[str]]:
     errors: list[str] = []
     resolved_policy = dict(policy or {})
     image = str(resolved_policy.get("sandbox_image") or default_image).strip()
     resolved_policy["sandbox_image"] = image
 
-    required_fields = {"allow_code_execution", "max_steps", "sandbox_image"}
+    required_fields = {"max_steps", "sandbox_image"}
+    if execution_protocol != "tool_runtime_v1":
+        required_fields.add("allow_code_execution")
     missing = required_fields - set(resolved_policy.keys())
     if missing:
         errors.append(f"agent_policy missing fields: {', '.join(sorted(missing))}")
@@ -187,6 +196,7 @@ async def api_test_prompt(
 
         bound_files: list[dict] = []
         version_meta: dict = {}
+        execution_protocol = req.execution_protocol
         if req.runtime_mode == "deep_agent":
             if not req.skill_id:
                 _release_test_slot(user_id)
@@ -197,7 +207,7 @@ async def api_test_prompt(
                     version_row = fetch_one(
                         conn,
                         """SELECT skill_version_id, skill_id, bundle_root_path,
-                                  agent_policy_json, compatibility_report_json
+                                  agent_policy_json, compatibility_report_json, execution_protocol
                            FROM skill_versions
                            WHERE skill_id = %s AND skill_version_id = %s""",
                         (req.skill_id, req.skill_version_id),
@@ -214,12 +224,18 @@ async def api_test_prompt(
                             version_meta["required_capabilities"] = compat.get("required_capabilities", [])
                         except (ValueError, TypeError):
                             pass
+                    version_protocol = version_meta.get("execution_protocol")
+                    if version_protocol in {"code_block_v1", "tool_runtime_v1"}:
+                        execution_protocol = version_protocol
                 bound_files = resolve_bound_files(conn, req.skill_id, user_id=user_id, is_admin=False)
 
             has_bundle = bool(version_meta.get("bundle_root_path"))
             if not bound_files and not has_bundle:
                 _release_test_slot(user_id)
                 raise HTTPException(409, "该 Skill 当前没有可读的已绑定文件")
+            if execution_protocol == "tool_runtime_v1" and not has_bundle:
+                _release_test_slot(user_id)
+                raise HTTPException(422, "tool_runtime_v1 仅支持带 bundle 的 deep_agent Skill")
 
             policy_input = req.agent_policy
             if policy_input is None and version_meta.get("agent_policy_json"):
@@ -232,6 +248,7 @@ async def api_test_prompt(
             resolved_policy, policy_errors = _validate_deep_agent_policy(
                 policy_input,
                 default_image=settings.sandbox_image,
+                execution_protocol=execution_protocol,
             )
             if policy_errors:
                 _release_test_slot(user_id)
@@ -282,8 +299,9 @@ async def api_test_prompt(
     async def generate() -> AsyncGenerator[str, None]:
         try:
             if req.runtime_mode == "deep_agent":
+                runner = run_tool_runtime_agent if execution_protocol == "tool_runtime_v1" else run_deep_agent
                 result = await asyncio.to_thread(
-                    run_deep_agent,
+                    runner,
                     run_id=str(uuid.uuid4()),
                     system_prompt=resolved,
                     user_input=_build_deep_agent_user_input(req.inputs),

@@ -65,6 +65,21 @@ import {
   parseRunSkillResult,
 } from "@/lib/run-skill-artifacts";
 
+type RunProgressEvent = {
+  seq: number;
+  event_type: string;
+  status: string;
+  label: string;
+  detail?: string;
+  created_at?: string;
+  payload?: Record<string, unknown>;
+};
+
+type RunProgressState = {
+  runId: string;
+  events: RunProgressEvent[];
+};
+
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
     return "刚刚更新";
@@ -198,6 +213,7 @@ function ChatView({
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
+  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Hydration gate: hold live auto-open until history replay has been scanned once.
   const hydratedRef = useRef(false);
@@ -312,6 +328,36 @@ function ChatView({
       if (errPart && typeof errPart === "object" && "message" in errPart) {
         const msg = String((errPart as { message: string }).message);
         setStreamError((prev) => (prev === msg ? prev : msg));
+      }
+      const progressPart = last.find(
+        (d: Record<string, unknown>) => d?.type === "run_progress"
+      );
+      if (progressPart && typeof progressPart === "object") {
+        const toolCallId = String((progressPart as { toolCallId?: string }).toolCallId || "");
+        const runId = String((progressPart as { runId?: string }).runId || "");
+        const events = Array.isArray((progressPart as { events?: unknown[] }).events)
+          ? ((progressPart as { events: unknown[] }).events as RunProgressEvent[])
+          : [];
+        if (toolCallId && runId && events.length > 0) {
+          setRunProgressByToolCall((prev) => {
+            const current = prev[toolCallId];
+            const seen = new Set((current?.events || []).map((event) => event.seq));
+            const merged = [...(current?.events || [])];
+            for (const event of events) {
+              if (!seen.has(event.seq)) {
+                merged.push(event);
+                seen.add(event.seq);
+              }
+            }
+            return {
+              ...prev,
+              [toolCallId]: {
+                runId,
+                events: merged.sort((a, b) => a.seq - b.seq),
+              },
+            };
+          });
+        }
       }
     }
   }, [dataLen]);
@@ -542,6 +588,7 @@ function ChatView({
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
+                        runProgressByToolCall={runProgressByToolCall}
                       />
                     );
                   })}
@@ -626,7 +673,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean }) {
+const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false, runProgressByToolCall = {} }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean; runProgressByToolCall?: Record<string, RunProgressState> }) {
   const isUser = message.role === "user";
 
   return (
@@ -730,6 +777,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                     onOpenArtifact={onOpenArtifact}
                     autoOpenedRef={autoOpenedRef}
                     hydratedRef={hydratedRef}
+                    runProgress={runProgressByToolCall[String(part.toolInvocation.toolCallId || "")]}
                   />
                 );
               }
@@ -764,6 +812,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
+  if (prev.runProgressByToolCall !== next.runProgressByToolCall) return false;
   // Other props are stable refs (useCallback / useRef), only compare message
   if (prev.message === next.message) return true;
   if (prev.message.id !== next.message.id) return false;
@@ -804,6 +853,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   onOpenArtifact,
   autoOpenedRef,
   hydratedRef,
+  runProgress,
 }: {
   inv: {
     toolCallId: string;
@@ -816,6 +866,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
+  runProgress?: RunProgressState;
 }) {
   const [open, setOpen] = useState(false);
   // Track if this tool was ever in a "running" state (not result)
@@ -848,6 +899,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
     [parsedResult, inv.toolCallId],
   );
+  const progressEvents = runProgress?.events ?? [];
+  const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;
 
   // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
@@ -883,6 +936,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
             </Badge>
+          ) : inv.toolName === "run_skill" && lastProgress ? (
+            <span className="truncate text-muted-foreground/80">
+              {lastProgress.label || lastProgress.event_type}
+            </span>
           ) : inv.args && Object.keys(inv.args).length > 0 ? (
             <span className="truncate text-muted-foreground/80">
               {Object.entries(inv.args)
@@ -933,6 +990,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             {isComplete ? (
               isRunSkillStoredHtml ? (
                 <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
                   <p className="whitespace-pre-wrap text-muted-foreground">
                     {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
                   </p>
@@ -946,6 +1006,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                 </div>
               ) : isRunSkillFormatted ? (
                 <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
                   {formattedOutputType === "markdown" ? (
                     <MarkdownRenderer content={formattedOutput ?? ""} />
                   ) : (
@@ -962,10 +1025,19 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               ) : parsedResult && Array.isArray(parsedResult.results) ? (
                 <KBSearchResults results={parsedResult.results} />
               ) : (
-                <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
+                <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
+                  <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
+                </div>
               )
             ) : (
-              <span className="text-muted-foreground">执行中...</span>
+              progressEvents.length > 0 ? (
+                <RunProgressList events={progressEvents} />
+              ) : (
+                <span className="text-muted-foreground">执行中...</span>
+              )
             )}
           </div>
         </CollapsibleContent>
@@ -978,9 +1050,23 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.inv.state === next.inv.state &&
     prev.inv.result === next.inv.result &&
     prev.inv.args === next.inv.args &&
-    prev.onOpenArtifact === next.onOpenArtifact
+    prev.onOpenArtifact === next.onOpenArtifact &&
+    prev.runProgress === next.runProgress
   );
 });
+
+function RunProgressList({ events }: { events: RunProgressEvent[] }) {
+  return (
+    <div className="rounded-md border border-border/70 bg-muted/30 p-2 text-[11px] text-muted-foreground">
+      {events.map((event) => (
+        <div key={event.seq}>
+          {event.status === "error" ? "!" : event.status === "done" ? "✓" : "·"} {event.label || event.event_type}
+          {event.detail ? ` - ${event.detail}` : ""}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",

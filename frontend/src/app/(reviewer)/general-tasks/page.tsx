@@ -236,6 +236,9 @@ export default function GeneralTasksPage(): JSX.Element {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}>{taskDetail.status}</Badge>
                 {taskDetail.runtime_mode === "deep_agent" ? <Badge variant="info">Deep Agent</Badge> : null}
+                {taskDetail.runtime_mode === "deep_agent" ? (
+                  <Badge variant="outline">{taskDetail.execution_protocol || "code_block_v1"}</Badge>
+                ) : null}
                 {(taskDetail.status === "queued" || taskDetail.status === "running") ? (
                   <span className="text-xs text-muted-foreground">自动刷新中...</span>
                 ) : null}

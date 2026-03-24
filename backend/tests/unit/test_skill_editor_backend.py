@@ -674,6 +674,74 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         self.assertEqual(resp.status_code, 422)
         self.assertIn("Node.js", resp.text)
 
+    @patch("app.api.v1.skill_test.run_tool_runtime_agent")
+    @patch("app.api.v1.skill_test.resolve_bound_files")
+    @patch("app.api.v1.skill_test.subprocess.run")
+    @patch("app.api.v1.skill_test.fetch_one")
+    @patch("app.api.v1.skill_test.get_conn")
+    @patch("app.api.v1.skill_test.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_tool_runtime_test_prompt_does_not_require_allow_code_execution(
+        self,
+        mock_deps_settings,
+        mock_settings,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_subprocess,
+        mock_resolve,
+        mock_run_tool_runtime,
+    ):
+        mock_deps_settings.return_value.auth_debug_mode = True
+        mock_deps_settings.return_value.auth_user_tokens = ""
+
+        settings = MagicMock()
+        settings.llm_model_name = "model-a"
+        settings.llm_temperature = 0.1
+        settings.llm_max_tokens = 2500
+        settings.chat_available_models = "model-a"
+        settings.sandbox_image = "skill-runtime:latest"
+        mock_settings.return_value = settings
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=MagicMock())
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+
+        import json as _json
+        mock_fetch_one.return_value = {
+            "skill_version_id": "sv1",
+            "skill_id": "s1",
+            "bundle_root_path": "/tmp/bundle",
+            "execution_protocol": "tool_runtime_v1",
+            "agent_policy_json": _json.dumps({
+                "sandbox_image": "skill-runtime:latest",
+                "max_steps": 12,
+            }),
+            "compatibility_report_json": _json.dumps({
+                "required_capabilities": ["code_execution"],
+            }),
+        }
+        mock_subprocess.return_value = MagicMock(returncode=0)
+        mock_resolve.return_value = [{
+            "file_id": "f1",
+            "stored_path": "/tmp/f1.csv",
+            "file_sha256": "abc",
+            "original_name": "data.csv",
+        }]
+        mock_run_tool_runtime.return_value = {"output": "ok", "warnings": [], "artifacts": []}
+
+        client = self._make_client()
+        resp = client.post(
+            "/skill-editor/test-prompt",
+            json={
+                "prompt_template": "analyze data",
+                "inputs": {},
+                "runtime_mode": "deep_agent",
+                "skill_id": "s1",
+                "skill_version_id": "sv1",
+            },
+            headers={"X-User-Id": "testuser"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(mock_run_tool_runtime.called)
+
 
 # ─── Rate limiter tests ──────────────────────────────────────────────
 
