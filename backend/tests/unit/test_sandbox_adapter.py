@@ -94,6 +94,7 @@ class TestNsjailMountContract(unittest.TestCase):
         )
         session._work_dir = Path("/tmp/work")
         session._output_dir = Path("/tmp/output")
+        session._tmp_dir = Path("/tmp/tmp")
 
         session.execute_command("python3 -c 'print(1)'", timeout=30)
 
@@ -119,6 +120,7 @@ class TestNsjailMountContract(unittest.TestCase):
         session = NsjailSandboxSession(input_dir="/tmp/input", skill_dir=None)
         session._work_dir = Path("/tmp/work")
         session._output_dir = Path("/tmp/output")
+        session._tmp_dir = Path("/tmp/tmp")
 
         session.execute_command("echo hi")
 
@@ -147,6 +149,25 @@ class TestNsjailCleanup(unittest.TestCase):
 
         self.assertFalse(work.exists())
         self.assertFalse(output.exists())
+
+
+class TestNsjailFileWriteGuards(unittest.TestCase):
+
+    @patch("app.core.config.get_settings")
+    def test_write_text_file_rejects_input_and_skill_paths(self, mock_settings):
+        from app.services.sandbox_backend_adapter import NsjailSandboxSession
+
+        mock_settings.return_value = _mock_settings()
+        session = NsjailSandboxSession(input_dir="/tmp/input", skill_dir="/tmp/skill")
+
+        with session:
+            ok, err = session.write_text_file("/input/nope.txt", "blocked")
+            self.assertFalse(ok)
+            self.assertIn("/work or /output", err)
+
+            ok, err = session.write_text_file("/skill/nope.txt", "blocked")
+            self.assertFalse(ok)
+            self.assertIn("/work or /output", err)
 
 
 class TestClassifyExit(unittest.TestCase):

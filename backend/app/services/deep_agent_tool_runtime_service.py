@@ -35,6 +35,7 @@ _CONSTRAINED_HTML_MAX_TOKENS = 3000
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
 _CONSTRAINED_HTML_MIN_WRITES = 2
 _MAX_CONSTRAINED_PREWRITE_ROUNDS = 3
+_EXECUTE_COMMAND_MAX_SECONDS = 30
 
 
 def _shell_quote(value: str) -> str:
@@ -484,6 +485,7 @@ def _build_tool_runtime_prompt(
         "- 只允许写 /work 或 /output；绝不能写 /skill 或 /input。\n"
         "- 读取大文件时，使用 read_file(path, offset, max_chars) 分段读取，不要反复读取同一段。\n"
         "- 写大文件时，先用 write_file 创建文件，再用 write_file(append=true) 逐段追加；单次写入尽量控制在几十 KB。\n"
+        f"- execute_command 的 timeout_seconds 最大只支持 {_EXECUTE_COMMAND_MAX_SECONDS} 秒；更长任务要拆成多步，不要假设 60 秒或更久会生效。\n"
         "- 对于 HTML、Markdown、JSON 等较长产物，不要尝试在单个 assistant 回合里生成完整文件；先写骨架，再分轮追加内容。\n"
         "- 生成大文件时，每一轮最多做一个 write_file，并优先按逻辑块追加，例如 head/style、slide sections、tail/script。\n"
         "- 优先复用模板、脚本和已有文件，不要为简单文件操作再生成额外代码。\n"
@@ -580,13 +582,13 @@ def _build_tool_schemas() -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "execute_command",
-                "description": "Execute a shell command inside the sandbox using /work or /skill/scripts as cwd.",
+                "description": f"Execute a shell command inside the sandbox using /work or /skill/scripts as cwd. timeout_seconds is capped at {_EXECUTE_COMMAND_MAX_SECONDS}.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "command": {"type": "string"},
                         "cwd": {"type": "string", "default": "/work"},
-                        "timeout_seconds": {"type": "integer", "default": 30},
+                        "timeout_seconds": {"type": "integer", "default": _EXECUTE_COMMAND_MAX_SECONDS},
                     },
                     "required": ["command"],
                 },
@@ -720,7 +722,7 @@ def run_tool_runtime_agent(
                                     else "[系统] 当前运行协议只允许 tool calls，不允许代码块。请改用 read_file、write_file、list_files、execute_command。"
                                 ),
                             }
-                        )
+                            )
                         if protocol_errors > _MAX_PROTOCOL_ERRORS:
                             raise DeepAgentError(
                                 "tool runtime protocol violation: repeated code block output",
@@ -730,6 +732,7 @@ def run_tool_runtime_agent(
                                 },
                             )
                         continue
+                    protocol_errors = 0
 
                     if (
                         strategy.get("constrained_html_mode")
@@ -840,6 +843,26 @@ def run_tool_runtime_agent(
                     output_text = content or "任务完成。"
                     break
                 constrained_stall_rounds = 0
+                protocol_errors = 0
+
+                remaining_tool_budget = max_steps - tool_calls_executed
+                if remaining_tool_budget <= 0:
+                    raise DeepAgentError(
+                        f"tool runtime exceeded max_steps ({max_steps})",
+                        partial_trace={"steps": trace_steps},
+                    )
+                if len(tool_calls) > remaining_tool_budget:
+                    warnings.append("tool_runtime_tool_call_batch_truncated")
+                    trace_steps.append(
+                        {
+                            "step": tool_calls_executed + 1,
+                            "tool": "tool_call_batch_truncated",
+                            "requested_tool_calls": len(tool_calls),
+                            "remaining_tool_budget": remaining_tool_budget,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    tool_calls = tool_calls[:remaining_tool_budget]
 
                 messages.append(
                     {
@@ -852,11 +875,6 @@ def run_tool_runtime_agent(
 
                 for tool_call in tool_calls:
                     tool_calls_executed += 1
-                    if tool_calls_executed > max_steps:
-                        raise DeepAgentError(
-                            f"tool runtime exceeded max_steps ({max_steps})",
-                            partial_trace={"steps": trace_steps},
-                        )
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
@@ -940,8 +958,8 @@ def run_tool_runtime_agent(
                         elif tool_name == "execute_command":
                             command = str(tool_args.get("command") or "").strip()
                             cwd = _normalize_cwd(tool_args.get("cwd", "/work"))
-                            timeout_seconds = int(tool_args.get("timeout_seconds") or 30)
-                            timeout_seconds = max(1, min(timeout_seconds, 30))
+                            timeout_seconds = int(tool_args.get("timeout_seconds") or _EXECUTE_COMMAND_MAX_SECONDS)
+                            timeout_seconds = max(1, min(timeout_seconds, _EXECUTE_COMMAND_MAX_SECONDS))
                             if not command:
                                 tool_payload = {"ok": False, "error": "command is required"}
                             else:

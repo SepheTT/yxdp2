@@ -4,7 +4,7 @@ import json
 import uuid
 from typing import Any, Optional
 
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import dumps_json, fetch_all, utc_now_iso
 
 
 def append_general_run_event(
@@ -17,16 +17,10 @@ def append_general_run_event(
     detail: str = "",
     payload: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    seq_row = fetch_one(
-        conn,
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM general_run_events WHERE run_id = %s",
-        (run_id,),
-    )
-    seq = int((seq_row or {}).get("next_seq") or 1)
     event = {
         "event_id": str(uuid.uuid4()),
         "run_id": run_id,
-        "seq": seq,
+        "seq": 0,
         "event_type": event_type,
         "status": status,
         "label": label,
@@ -34,24 +28,36 @@ def append_general_run_event(
         "payload": payload or {},
         "created_at": utc_now_iso(),
     }
-    execute(
-        conn,
-        """INSERT INTO general_run_events
+    insert_sql = """
+        INSERT INTO general_run_events
            (event_id, run_id, seq, event_type, status, label, detail, payload_json, created_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            event["event_id"],
-            run_id,
-            seq,
-            event_type,
-            status,
-            label,
-            event["detail"] or None,
-            dumps_json(event["payload"]) if event["payload"] else None,
-            event["created_at"],
-        ),
-    )
-    return event
+        SELECT %s, %s, COALESCE(MAX(seq), 0) + 1, %s, %s, %s, %s, %s, %s
+          FROM general_run_events
+         WHERE run_id = %s
+        ON CONFLICT (run_id, seq) DO NOTHING
+        RETURNING seq
+    """
+    for _ in range(5):
+        row = conn.execute(
+            insert_sql,
+            (
+                event["event_id"],
+                run_id,
+                event_type,
+                status,
+                label,
+                event["detail"] or None,
+                dumps_json(event["payload"]) if event["payload"] else None,
+                event["created_at"],
+                run_id,
+            ),
+        ).fetchone()
+        if row is not None:
+            event["seq"] = int(row[0] if not isinstance(row, dict) else row["seq"])
+            return event
+        event["event_id"] = str(uuid.uuid4())
+
+    raise RuntimeError(f"failed to append general_run_event for run {run_id}")
 
 
 def list_general_run_events(conn: Any, run_id: str, *, after_seq: int = 0) -> list[dict[str, Any]]:
