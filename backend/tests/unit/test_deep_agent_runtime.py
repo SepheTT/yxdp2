@@ -2961,8 +2961,12 @@ class TestReActLoop(unittest.TestCase):
         mock_session.execute_command.return_value = (0, "done", "")
 
         call_count = [0]
+        captured = []
+        captured_kwargs = []
 
         def mock_llm(messages, **kwargs):
+            captured.append(messages[:])
+            captured_kwargs.append(kwargs)
             call_count[0] += 1
             if call_count[0] == 1:
                 return "<<<PLAN>>>\n1. 读取文件\n2. 分析数据\n<<<END_PLAN>>>"
@@ -2985,6 +2989,66 @@ class TestReActLoop(unittest.TestCase):
         # Plan doesn't count as exec
         self.assertEqual(result["trace"]["plan_count"], 1)
         self.assertEqual(result["trace"]["exec_count"], 1)
+        self.assertIn("不要重复计划", captured[1][-1]["content"])
+        self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 2048)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_deep_agent_uses_conservative_default_max_tokens(self, mock_settings_fn, mock_stage, mock_cleanup):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        captured_kwargs = []
+
+        def mock_llm(messages, **kwargs):
+            captured_kwargs.append(kwargs)
+            return "最终结果"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-default-max", system_prompt="test", user_input="do it",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
+        self.assertEqual(result["output"], "最终结果")
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_incomplete_code_block_retries_instead_of_finishing(self, mock_settings_fn, mock_stage, mock_cleanup):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=False)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (0, "ok", "")
+
+        captured = []
+
+        def mock_llm(messages, **kwargs):
+            captured.append(messages[:])
+            if len(captured) == 1:
+                return '```python\nprint("partial")'
+            if len(captured) == 2:
+                return '```python\nprint("partial")\n```'
+            return "完成"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-incomplete-code", system_prompt="test", user_input="do it",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        self.assertEqual(mock_session.execute_command.call_count, 1)
+        self.assertEqual(result["output"], "完成")
+        self.assertIn("代码块输出被截断", captured[1][-1]["content"])
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))

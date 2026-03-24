@@ -235,6 +235,7 @@ def run_deep_agent(
     version_meta: dict,
     llm_config: Optional[dict] = None,
     runtime_files: list[dict] | None = None,
+    progress_callback: Any | None = None,
 ) -> dict:
     """Execute a deep agent run in sandbox.
 
@@ -269,6 +270,27 @@ def run_deep_agent(
     use_await_guard = not planning_enabled
     allow_followup = bool(agent_policy.get("allow_followup_code_after_success", False))
     _session_backend = "unknown"  # updated once session is created
+    default_llm_max_tokens = 2048
+
+    def _emit_progress(
+        *,
+        event_type: str = "progress",
+        status: str = "running",
+        label: str,
+        detail: str = "",
+        payload: Optional[dict[str, Any]] = None,
+    ) -> None:
+        if progress_callback is None:
+            return
+        progress_callback(
+            {
+                "event_type": event_type,
+                "status": status,
+                "label": label,
+                "detail": detail,
+                "payload": payload or {},
+            }
+        )
 
     def _build_partial_trace() -> dict:
         return {
@@ -293,6 +315,12 @@ def run_deep_agent(
             network_disabled=not agent_policy.get("network_enabled", True),
         ) as session:
             _session_backend = session.backend_name
+            _emit_progress(
+                event_type="sandbox_ready",
+                label="沙箱已启动",
+                detail=f"backend={session.backend_name}",
+                payload={"backend": session.backend_name, "start_ms": session.start_ms},
+            )
             # Build agent instructions
             file_lines = [
                 f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
@@ -362,6 +390,7 @@ def run_deep_agent(
                 "- 你必须使用 ```python 或 ```bash 代码块来执行代码\n"
                 "- 禁止使用 function call、tool_call 或任何非代码块格式来执行操作\n"
                 "- 写文件请用 Python 代码：open('/output/xxx', 'w').write(content)\n"
+                "- 如果写入 /work 或 /output 下的子目录文件，先创建父目录（例如 Path('/output/foo').mkdir(parents=True, exist_ok=True)）\n"
                 "- 不要使用 write_file、create_file 等不存在的工具\n"
                 "\n## 输出规则\n"
                 "- 生成 PPT 请优先使用 python-pptx 库（已安装），生成 Excel 用 openpyxl，生成 Word 用 python-docx\n"
@@ -409,12 +438,14 @@ def run_deep_agent(
             _PLAN_RE = _re.compile(r"<<<PLAN>>>(.*?)<<<END_PLAN>>>", _re.DOTALL)
             _REPLAN_RE = _re.compile(r"<<<REPLAN>>>(.*?)<<<END_REPLAN>>>", _re.DOTALL)
 
-            llm_kwargs: dict = {"max_tokens": 8000}
+            configured_max_tokens = None
+            llm_kwargs: dict = {"max_tokens": default_llm_max_tokens}
             if llm_config:
+                configured_max_tokens = llm_config.get("max_tokens")
                 llm_kwargs = {
                     "model": llm_config.get("model", "") or "",
                     "temperature": llm_config.get("temperature"),
-                    "max_tokens": llm_config.get("max_tokens") or 8000,
+                    "max_tokens": llm_config.get("max_tokens") or default_llm_max_tokens,
                 }
 
             # Build initial messages list
@@ -452,7 +483,24 @@ def run_deep_agent(
                     _maybe_trim_history(messages, trace_steps)
 
                 # Call LLM with full conversation history
-                llm_response = call_llm_raw_messages(messages, **llm_kwargs)
+                effective_llm_kwargs = dict(llm_kwargs)
+                if configured_max_tokens is None:
+                    if planning_enabled and exec_count == 0 and plan_used == 0:
+                        effective_llm_kwargs["max_tokens"] = 1024
+                    else:
+                        effective_llm_kwargs["max_tokens"] = default_llm_max_tokens
+
+                _emit_progress(
+                    event_type="llm_wait",
+                    label=f"第 {iteration} 轮思考中",
+                    detail=f"已执行 {exec_count} 步代码，等待模型响应",
+                    payload={
+                        "iteration": iteration,
+                        "exec_count": exec_count,
+                        "max_tokens": effective_llm_kwargs.get("max_tokens"),
+                    },
+                )
+                llm_response = call_llm_raw_messages(messages, **effective_llm_kwargs)
                 llm_call_count += 1
 
                 # Empty response = failure
@@ -493,6 +541,19 @@ def run_deep_agent(
                                 "tool": "replan" if replan_match else "plan",
                                 "plan_text": plan_text[:2000],
                                 "timestamp": utc_now_iso(),
+                            })
+                            _emit_progress(
+                                event_type="plan",
+                                label="规划完成",
+                                detail=plan_text[:200],
+                                payload={"iteration": iteration, "tool": "replan" if replan_match else "plan"},
+                            )
+                            messages.append({
+                                "role": "user",
+                                "content": (
+                                    "[系统] 计划已记录。现在不要重复计划，请直接执行下一步；"
+                                    "如果需要操作，请输出代码块；如果任务已经完成，请直接输出最终结果。"
+                                ),
                             })
                             continue  # Does not consume exec_count
 
@@ -546,6 +607,12 @@ def run_deep_agent(
 
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
+                    _emit_progress(
+                        event_type="execute",
+                        label=f"执行第 {exec_count} 步代码",
+                        detail=cmd_summary,
+                        payload={"iteration": iteration, "exec_count": exec_count, "language": lang},
+                    )
                     exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
                     last_stderr = stderr
                     duration_ms = int((time.monotonic() - step_start) * 1000)
@@ -570,6 +637,13 @@ def run_deep_agent(
 
                     if exit_code != 0:
                         warnings.append(f"Step {exec_count}: command failed (exit={exit_code})")
+                        _emit_progress(
+                            event_type="execute_failed",
+                            status="error",
+                            label=f"第 {exec_count} 步执行失败",
+                            detail=stderr[:200],
+                            payload={"iteration": iteration, "exec_count": exec_count, "exit_code": exit_code},
+                        )
                         observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
                         if "is not running" in stderr:
                             warnings.append("Sandbox container stopped, aborting remaining steps")
@@ -581,6 +655,12 @@ def run_deep_agent(
                     else:
                         last_success_output = stdout[:32000] if stdout else ""
                         output_text = last_success_output
+                        _emit_progress(
+                            event_type="execute_done",
+                            label=f"第 {exec_count} 步执行完成",
+                            detail=(stdout[:200] if stdout else "执行成功，无输出"),
+                            payload={"iteration": iteration, "exec_count": exec_count, "exit_code": exit_code},
+                        )
                         if use_await_guard:
                             awaiting_final_answer = True
 
@@ -627,7 +707,23 @@ def run_deep_agent(
                     messages.append({"role": "user", "content": observation})
                 else:
                     # ── 3. No code block → final answer ──
+                    if _has_unclosed_explicit_code_block(llm_response):
+                        warnings.append("incomplete_code_block_retry")
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "[系统] 你的代码块输出被截断了。请重新输出完整代码块，"
+                                "必须同时包含开始和结束的 ``` 标记，不要只输出解释。"
+                            ),
+                        })
+                        continue
                     output_text = llm_response
+                    _emit_progress(
+                        event_type="final_answer",
+                        label="生成最终结果",
+                        detail=llm_response[:200],
+                        payload={"iteration": iteration},
+                    )
                     _flush_pending_offload()
                     break
 
@@ -714,6 +810,16 @@ def _extract_code_block(text: str) -> Optional[tuple[str, str]]:
     # No unlabeled fallback — only explicit language tags trigger execution.
     # Prevents formatted text (tables, ASCII art) from being mis-extracted as code.
     return None
+
+
+def _has_unclosed_explicit_code_block(text: str) -> bool:
+    """Detect truncated explicit code fences like ```python without a closing fence."""
+    import re
+
+    match = re.search(r"```(python|javascript|js|bash|sh)\s*\n", text, re.DOTALL)
+    if not match:
+        return False
+    return "```" not in text[match.end():]
 
 
 def _shell_quote(s: str) -> str:
