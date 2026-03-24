@@ -294,6 +294,49 @@ class TestRunSkillTool(unittest.TestCase):
         params = call_args[0][2]
         self.assertIn("system", params)
 
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_one")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_chat_session_id_is_forwarded_to_run_options(
+        self,
+        mock_run_skill_sync,
+        mock_fetch_one,
+        mock_get_conn,
+    ):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1", "skill_name": "测试技能"},
+            {"installed_version_id": None, "pin_version": False},
+            {
+                "skill_version_id": "sv-1",
+                "skill_id": "sk-1",
+                "logic_notes": "prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+        ]
+        mock_run_skill_sync.return_value = {
+            "skill_name": "测试技能",
+            "output": "ok",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+        }
+
+        execute_run_skill(
+            {"skill_name": "测试技能", "input_text": "hello"},
+            context={"user_id": "u1", "chat_session_id": "session-123"},
+        )
+
+        self.assertEqual(
+            mock_run_skill_sync.call_args.kwargs["options_override"],
+            {"_source": "chat_tool", "chat_session_id": "session-123"},
+        )
+
 
 class TestListSkillsRunnable(unittest.TestCase):
     """T10, T14: list_review_skills with runnable flag."""

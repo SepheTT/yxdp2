@@ -1,3 +1,5 @@
+import type { RunProgressState } from "@/lib/run-progress";
+
 /** @deprecated Use skill_ids instead of review_types for new code. */
 export type ReviewType =
   | "stroke_medication_review"
@@ -1833,6 +1835,11 @@ export type ChatInlineArtifact = {
   source: "artifact_file" | "stdout_html" | string;
 };
 
+export type ChatSessionDetail = ChatSession & {
+  messages: ApiChatMessage[];
+  runProgressByToolCall?: Record<string, RunProgressState>;
+};
+
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
   content: string;
@@ -1889,7 +1896,7 @@ export async function listChatSessions(
 
 export async function getChatSession(
   sessionId: string
-): Promise<ChatSession & { messages: ApiChatMessage[] }> {
+): Promise<ChatSessionDetail> {
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     headers: userHeaders(),
   });

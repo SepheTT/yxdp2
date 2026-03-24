@@ -16,6 +16,7 @@ import {
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { RunProgressList, RunStatusStrip } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
@@ -64,21 +65,12 @@ import {
   openRunSkillArtifact,
   parseRunSkillResult,
 } from "@/lib/run-skill-artifacts";
-
-type RunProgressEvent = {
-  seq: number;
-  event_type: string;
-  status: string;
-  label: string;
-  detail?: string;
-  created_at?: string;
-  payload?: Record<string, unknown>;
-};
-
-type RunProgressState = {
-  runId: string;
-  events: RunProgressEvent[];
-};
+import {
+  mergeRunProgressByToolCall,
+  pickLatestActiveRunProgress,
+  type RunProgressEvent,
+  type RunProgressState,
+} from "@/lib/run-progress";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -105,6 +97,7 @@ export default function ChatSessionPage() {
   const [initialMessages, setInitialMessages] = useState<
     ReturnType<typeof toInitialMessages>
   >([]);
+  const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [models, setModels] = useState<ChatModel[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -124,6 +117,7 @@ export default function ChatSessionPage() {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
+        setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
         setModels(modelList);
         // Deduplicate skills by skill_name, keep the latest (first in desc-order list)
         const seen = new Set<string>();
@@ -172,6 +166,7 @@ export default function ChatSessionPage() {
       sessionId={sessionId}
       session={session!}
       initialMessages={initialMessages}
+      initialRunProgressByToolCall={initialRunProgressByToolCall}
       models={models}
       skills={skills}
       onSessionUpdate={setSession}
@@ -192,6 +187,7 @@ function ChatView({
   sessionId,
   session,
   initialMessages,
+  initialRunProgressByToolCall,
   models,
   skills,
   onSessionUpdate,
@@ -199,6 +195,7 @@ function ChatView({
   sessionId: string;
   session: ChatSession;
   initialMessages: ReturnType<typeof toInitialMessages>;
+  initialRunProgressByToolCall: Record<string, RunProgressState>;
   models: ChatModel[];
   skills: SkillItem[];
   onSessionUpdate: (s: ChatSession) => void;
@@ -213,12 +210,16 @@ function ChatView({
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
-  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
+  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Hydration gate: hold live auto-open until history replay has been scanned once.
   const hydratedRef = useRef(false);
   const historyReplayHandledRef = useRef(false);
   const initialMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
+
+  useEffect(() => {
+    setRunProgressByToolCall(initialRunProgressByToolCall);
+  }, [initialRunProgressByToolCall]);
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -340,22 +341,10 @@ function ChatView({
           : [];
         if (toolCallId && runId && events.length > 0) {
           setRunProgressByToolCall((prev) => {
-            const current = prev[toolCallId];
-            const seen = new Set((current?.events || []).map((event) => event.seq));
-            const merged = [...(current?.events || [])];
-            for (const event of events) {
-              if (!seen.has(event.seq)) {
-                merged.push(event);
-                seen.add(event.seq);
-              }
-            }
-            return {
-              ...prev,
-              [toolCallId]: {
-                runId,
-                events: merged.sort((a, b) => a.seq - b.seq),
-              },
-            };
+            return mergeRunProgressByToolCall(prev, toolCallId, {
+              runId,
+              events,
+            });
           });
         }
       }
@@ -376,10 +365,65 @@ function ChatView({
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
+  const activeRunProgress = useMemo(
+    () => pickLatestActiveRunProgress(runProgressByToolCall),
+    [runProgressByToolCall],
+  );
+  const hasPendingRunSkillToolCall = useMemo(() => {
+    return messages.some((message) =>
+      message.role === "assistant"
+      && Array.isArray(message.parts)
+      && message.parts.some((part) =>
+        part.type === "tool-invocation"
+        && "toolInvocation" in part
+        && part.toolInvocation?.toolName === "run_skill"
+        && part.toolInvocation?.state !== "result"
+      )
+    );
+  }, [messages]);
   const lastAssistantIdx = useMemo(
     () => messages.reduce((acc, message, index) => (message.role === "assistant" ? index : acc), -1),
     [messages],
   );
+
+  useEffect(() => {
+    if (!activeRunProgress && !hasPendingRunSkillToolCall) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (cancelled || inFlight) {
+        return;
+      }
+      inFlight = true;
+      try {
+        const full = await getChatSession(sessionId);
+        if (cancelled) {
+          return;
+        }
+        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        if (status !== "submitted" && status !== "streaming") {
+          setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+        }
+      } catch {
+        // Ignore polling errors and retry on next interval.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeRunProgress, hasPendingRunSkillToolCall, sessionId, setMessages, status]);
 
   // ─── Handlers ──────────────────────────────────────────────────
 
@@ -545,6 +589,16 @@ function ChatView({
             artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
           }`}
         >
+          {activeRunProgress ? (
+            <div className="border-b border-border/70 bg-background/80 px-4 py-3 md:px-6">
+              <div className="mx-auto max-w-4xl">
+                <RunStatusStrip
+                  title="技能执行进度"
+                  runProgress={activeRunProgress.runProgress}
+                />
+              </div>
+            </div>
+          ) : null}
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-4xl">
               {messages.length === 0 ? (
@@ -1054,19 +1108,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.runProgress === next.runProgress
   );
 });
-
-function RunProgressList({ events }: { events: RunProgressEvent[] }) {
-  return (
-    <div className="rounded-md border border-border/70 bg-muted/30 p-2 text-[11px] text-muted-foreground">
-      {events.map((event) => (
-        <div key={event.seq}>
-          {event.status === "error" ? "!" : event.status === "done" ? "✓" : "·"} {event.label || event.event_type}
-          {event.detail ? ` - ${event.detail}` : ""}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",

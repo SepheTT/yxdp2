@@ -167,6 +167,29 @@ class TestChatMessageAdapter(unittest.TestCase):
         self.assertEqual(inv["state"], "result")
         self.assertEqual(inv["result"], '{"output":"BMI=22.9"}')
 
+    def test_assistant_text_strips_internal_tool_markup(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        core = [
+            {
+                "message_id": "m1",
+                "role": "assistant",
+                "message_type": "text",
+                "content": (
+                    "开始分析\n"
+                    "<|tool_calls_section_begin|><|tool_call_begin|>functions.ReadFile:2"
+                    '<|tool_call_argument_begin|>{"file_path":"/skill/references/pitfalls.md"}'
+                    "<|tool_call_end|><|tool_calls_section_end|>\n"
+                    "已完成"
+                ),
+                "created_at": "t1",
+            },
+        ]
+
+        ui = core_to_ui_messages(core)
+        self.assertEqual(ui[0]["content"], "开始分析\n\n已完成")
+        self.assertNotIn("functions.ReadFile", ui[0]["content"])
+
 
 class TestBuildCoreMessagesForLLM(unittest.TestCase):
     def test_basic_build(self):
@@ -389,6 +412,53 @@ class TestReasoningSplitStripping(unittest.TestCase):
 
         self.assertEqual("".join(output_parts), "Hello world!")
 
+    def test_internal_tool_section_is_hidden_from_stream_output(self):
+        from app.llm.chat_stream import _get_safe_text
+
+        tokens = [
+            "前文",
+            "<|tool_calls_section_begin|>",
+            "<|tool_call_begin|>functions.ReadFile:2",
+            '<|tool_call_argument_begin|>{"file_path":"/skill/references/pitfalls.md"}',
+            "<|tool_call_end|><|tool_calls_section_end|>",
+            "后文",
+        ]
+        raw_buffer = ""
+        yielded_len = 0
+        output_parts = []
+
+        for token in tokens:
+            raw_buffer += token
+            safe = _get_safe_text(raw_buffer, strip_think=False)
+            if len(safe) > yielded_len:
+                output_parts.append(safe[yielded_len:])
+                yielded_len = len(safe)
+
+        self.assertEqual("".join(output_parts), "前文后文")
+
+    def test_standalone_tool_call_block_is_hidden_from_stream_output(self):
+        from app.llm.chat_stream import _get_safe_text
+
+        tokens = [
+            "Alpha",
+            "<|tool_call_begin|>functions.ReadFile:2",
+            '<|tool_call_argument_begin|>{"file_path":"/tmp/demo.txt"}',
+            "<|tool_call_end|>",
+            "Omega",
+        ]
+        raw_buffer = ""
+        yielded_len = 0
+        output_parts = []
+
+        for token in tokens:
+            raw_buffer += token
+            safe = _get_safe_text(raw_buffer, strip_think=False)
+            if len(safe) > yielded_len:
+                output_parts.append(safe[yielded_len:])
+                yielded_len = len(safe)
+
+        self.assertEqual("".join(output_parts), "AlphaOmega")
+
 
 class TestStreamErrorFinishReason(unittest.TestCase):
     """Test that format_finish distinguishes error vs stop."""
@@ -495,6 +565,281 @@ class TestPinnedSkillTurn(unittest.TestCase):
         self.assertTrue(mock_conn.commit.called)
         self.assertGreaterEqual(mock_append.call_count, 3)
         self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
+
+
+class TestPinnedSkillSessionRecovery(unittest.TestCase):
+    def test_compute_run_age_seconds_uses_iso_string_timestamps(self):
+        from datetime import datetime, timezone
+
+        from app.api.v1.chat import _compute_run_age_seconds
+
+        age_seconds = _compute_run_age_seconds(
+            {"started_at": "2026-03-25T00:00:04+00:00", "created_at": "2026-03-25T00:00:00+00:00"},
+            now=datetime(2026, 3, 25, 0, 10, 5, tzinfo=timezone.utc),
+        )
+
+        self.assertEqual(age_seconds, 601)
+
+    def test_compute_run_idle_seconds_prefers_latest_event_timestamp(self):
+        from datetime import datetime, timezone
+
+        from app.api.v1.chat import _compute_run_idle_seconds
+
+        conn = MagicMock()
+        with patch(
+            "app.api.v1.chat.fetch_one",
+            return_value={"created_at": "2026-03-25T00:09:55+00:00"},
+        ):
+            idle_seconds = _compute_run_idle_seconds(
+                conn,
+                {
+                    "run_id": "run-1",
+                    "started_at": "2026-03-25T00:00:04+00:00",
+                    "created_at": "2026-03-25T00:00:00+00:00",
+                },
+                now=datetime(2026, 3, 25, 0, 10, 5, tzinfo=timezone.utc),
+            )
+
+        self.assertEqual(idle_seconds, 10)
+
+    def test_build_session_run_progress_by_tool_call_keeps_pending_and_latest_terminal(self):
+        from app.api.v1.chat import _build_session_run_progress_by_tool_call
+
+        conn = MagicMock()
+        session = {
+            "session_id": "s1",
+            "user_id": "u1",
+        }
+        tool_calls = [
+            {
+                "message_id": "m1",
+                "tool_call_id": "tc-old",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:00:00+00:00",
+                "seq": 1,
+                "has_result": True,
+            },
+            {
+                "message_id": "m2",
+                "tool_call_id": "tc-latest-terminal",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:02:00+00:00",
+                "seq": 2,
+                "has_result": True,
+            },
+            {
+                "message_id": "m3",
+                "tool_call_id": "tc-pending",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:04:00+00:00",
+                "seq": 3,
+                "has_result": False,
+            },
+        ]
+        candidate_runs = [
+            {
+                "run_id": "run-old",
+                "status": "success",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:00:01+00:00",
+                "started_at": "2026-03-25T00:00:01+00:00",
+                "ended_at": "2026-03-25T00:00:30+00:00",
+                "duration_ms": 29000,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"chat_session_id":"s1"}',
+            },
+            {
+                "run_id": "run-latest-terminal",
+                "status": "failed",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:02:01+00:00",
+                "started_at": "2026-03-25T00:02:01+00:00",
+                "ended_at": "2026-03-25T00:02:45+00:00",
+                "duration_ms": 44000,
+                "error_text": "boom",
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"chat_session_id":"s1"}',
+            },
+            {
+                "run_id": "run-pending",
+                "status": "running",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:04:01+00:00",
+                "started_at": "2026-03-25T00:04:01+00:00",
+                "ended_at": None,
+                "duration_ms": None,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"chat_session_id":"s1"}',
+            },
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", side_effect=[tool_calls, candidate_runs]), \
+             patch("app.api.v1.chat.list_general_run_events", side_effect=[
+                 [{"seq": 10, "label": "旧完成"}],
+                 [{"seq": 20, "label": "最近失败"}],
+                 [{"seq": 30, "label": "执行中"}],
+             ]):
+            progress = _build_session_run_progress_by_tool_call(conn, session)
+
+        self.assertEqual(set(progress.keys()), {"tc-latest-terminal", "tc-pending"})
+        self.assertEqual(progress["tc-latest-terminal"]["runId"], "run-latest-terminal")
+        self.assertEqual(progress["tc-latest-terminal"]["status"], "failed")
+        self.assertEqual(progress["tc-latest-terminal"]["events"][0]["seq"], 20)
+        self.assertEqual(progress["tc-pending"]["runId"], "run-pending")
+        self.assertEqual(progress["tc-pending"]["status"], "running")
+        self.assertEqual(progress["tc-pending"]["events"][0]["seq"], 30)
+
+    def test_api_get_session_includes_run_progress_mapping(self):
+        from app.api.v1.chat import api_get_session
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        session = {
+            "session_id": "s1",
+            "title": "T",
+            "user_id": "u1",
+            "status": "active",
+            "message_count": 1,
+            "created_at": "2026-03-25T00:00:00+00:00",
+            "updated_at": "2026-03-25T00:00:01+00:00",
+            "metrics_json": None,
+        }
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat._require_session_owner", return_value=session), \
+             patch("app.api.v1.chat._recover_pinned_skill_pending_tool_results"), \
+             patch("app.api.v1.chat.get_session_messages_core", return_value=[]), \
+             patch("app.api.v1.chat._build_session_run_progress_by_tool_call", return_value={
+                 "tc-1": {"runId": "run-1", "status": "running", "events": [{"seq": 1}]},
+             }), \
+             patch("app.api.v1.chat.get_settings", return_value=MagicMock(feature_chat_artifacts=False, chat_orchestration_v2=False)), \
+             patch("app.api.v1.chat.core_to_ui_messages", return_value=[]):
+            result = api_get_session("s1", user_id="u1")
+
+        self.assertEqual(result["runProgressByToolCall"]["tc-1"]["runId"], "run-1")
+        self.assertEqual(result["runProgressByToolCall"]["tc-1"]["status"], "running")
+
+    def test_recover_stale_pending_pinned_skill_run(self):
+        from types import SimpleNamespace
+
+        from app.api.v1.chat import _recover_pinned_skill_pending_tool_results
+
+        conn = MagicMock()
+        session = {
+            "session_id": "s1",
+            "user_id": "u1",
+            "session_type": "pinned_skill",
+            "pinned_skill_id": "sk1",
+        }
+
+        pending_rows = [
+            {
+                "message_id": "m1",
+                "tool_call_id": "tc-1",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:00:00+00:00",
+            }
+        ]
+        candidate_runs = [
+            {
+                "run_id": "run-1",
+                "status": "running",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:00:01+00:00",
+                "started_at": "2026-03-25T00:00:01+00:00",
+                "ended_at": None,
+                "duration_ms": None,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"chat_session_id":"s1"}',
+            }
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", side_effect=[pending_rows, candidate_runs]), \
+             patch("app.api.v1.chat.fetch_one", return_value={"skill_name": "pptx-generator"}), \
+             patch("app.api.v1.chat.get_settings", return_value=SimpleNamespace(llm_timeout_seconds=180, sandbox_timeout_seconds=120)), \
+             patch("app.api.v1.chat._compute_run_idle_seconds", return_value=601), \
+             patch("app.api.v1.chat.execute") as mock_execute, \
+             patch("app.api.v1.chat.utc_now_iso", return_value="2026-03-25T00:10:05Z"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent", return_value=True) as mock_append, \
+             patch("app.services.general_run_event_service.append_general_run_event") as mock_event, \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
+                 "skill_name": "pptx-generator",
+                 "output": "⚠️ 技能执行失败: stale pinned skill run auto-recovered after 601s inactivity timeout",
+                 "output_format": "text",
+                 "run_id": "run-1",
+             }):
+            recovered = _recover_pinned_skill_pending_tool_results(conn, session)
+
+        self.assertEqual(recovered, 1)
+        self.assertTrue(mock_execute.called)
+        self.assertTrue(mock_event.called)
+        self.assertTrue(mock_append.called)
+        self.assertEqual(mock_append.call_args.kwargs["tool_call_id"], "tc-1")
+        self.assertIn("stale pinned skill run auto-recovered", mock_append.call_args.args[3])
+
+    def test_recover_running_pinned_skill_run_skips_when_recent_progress_exists(self):
+        from types import SimpleNamespace
+
+        from app.api.v1.chat import _recover_pinned_skill_pending_tool_results
+
+        conn = MagicMock()
+        session = {
+            "session_id": "s1",
+            "user_id": "u1",
+            "session_type": "pinned_skill",
+            "pinned_skill_id": "sk1",
+        }
+
+        pending_rows = [
+            {
+                "message_id": "m1",
+                "tool_call_id": "tc-1",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:00:00+00:00",
+            }
+        ]
+        candidate_runs = [
+            {
+                "run_id": "run-1",
+                "status": "running",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:00:01+00:00",
+                "started_at": "2026-03-25T00:00:01+00:00",
+                "ended_at": None,
+                "duration_ms": None,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"chat_session_id":"s1"}',
+            }
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", side_effect=[pending_rows, candidate_runs]), \
+             patch("app.api.v1.chat.fetch_one", return_value={"skill_name": "pptx-generator"}), \
+             patch("app.api.v1.chat.get_settings", return_value=SimpleNamespace(llm_timeout_seconds=180, sandbox_timeout_seconds=120)), \
+             patch("app.api.v1.chat._compute_run_idle_seconds", return_value=10), \
+             patch("app.api.v1.chat.execute") as mock_execute, \
+             patch("app.api.v1.chat.append_tool_result_if_absent") as mock_append, \
+             patch("app.services.general_run_event_service.append_general_run_event") as mock_event:
+            recovered = _recover_pinned_skill_pending_tool_results(conn, session)
+
+        self.assertEqual(recovered, 0)
+        mock_execute.assert_not_called()
+        mock_append.assert_not_called()
+        mock_event.assert_not_called()
 
 
 if __name__ == "__main__":
