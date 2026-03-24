@@ -250,6 +250,7 @@ export type SkillItem = {
   updated_at: string;
   current_version?: string | null;
   published_version?: string | null;
+  clinical_intent?: string | null;
   // Run summary fields (only present when include_run_summary=true)
   can_run?: boolean;
   run_block_reason?: string | null;
@@ -1009,6 +1010,27 @@ export async function updatePdfParseEngine(
   return requestJson<PdfParseEngineInfo>("/settings/pdf-parse-engine", {
     method: "PATCH",
     body: JSON.stringify({ default_engine: engine }),
+  });
+}
+
+// ─── LLM Model Settings ─────────────────────────────────────────
+
+export type LlmModelInfo = {
+  current_model: string;
+  available_models: string[];
+  env_default: string;
+};
+
+export async function getLlmModelInfo(): Promise<LlmModelInfo> {
+  return requestJson<LlmModelInfo>("/settings/llm-model");
+}
+
+export async function updateLlmModel(
+  modelName: string
+): Promise<{ current_model: string }> {
+  return requestJson<{ current_model: string }>("/settings/llm-model", {
+    method: "PUT",
+    body: JSON.stringify({ model_name: modelName }),
   });
 }
 

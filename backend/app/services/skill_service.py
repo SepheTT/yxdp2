@@ -525,18 +525,19 @@ def list_skills(
     skill_ids = [row["skill_id"] for row in rows]
     latest_map: dict[str, str] = {}
     published_map: dict[str, str] = {}
+    intent_map: dict[str, str] = {}
     if skill_ids:
         version_rows = fetch_all(
             conn,
             """
             WITH ranked AS (
-                SELECT skill_id, version_label, is_published,
+                SELECT skill_id, version_label, is_published, clinical_intent,
                        ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                        ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
                 FROM skill_versions
                 WHERE skill_id = ANY(%s)
             )
-            SELECT skill_id, version_label, is_published, rn_latest, rn_pub
+            SELECT skill_id, version_label, is_published, clinical_intent, rn_latest, rn_pub
             FROM ranked
             WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
             """,
@@ -545,14 +546,19 @@ def list_skills(
         for vr in version_rows:
             if vr["rn_latest"] == 1:
                 latest_map[vr["skill_id"]] = vr["version_label"]
+                if vr.get("clinical_intent"):
+                    intent_map[vr["skill_id"]] = vr["clinical_intent"]
             if vr["is_published"] and vr["rn_pub"] == 1:
                 published_map[vr["skill_id"]] = vr["version_label"]
+                if vr.get("clinical_intent"):
+                    intent_map[vr["skill_id"]] = vr["clinical_intent"]
 
     for row in rows:
         sid = row["skill_id"]
         pub_ver = published_map.get(sid)
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
+        row["clinical_intent"] = intent_map.get(sid)
 
     # Optionally append run summary (can_run / block_reason / install_source)
     if include_run_summary and rows:

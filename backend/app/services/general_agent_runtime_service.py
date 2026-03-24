@@ -364,6 +364,7 @@ def run_deep_agent(
                 "- 写文件请用 Python 代码：open('/output/xxx', 'w').write(content)\n"
                 "- 不要使用 write_file、create_file 等不存在的工具\n"
                 "\n## 输出规则\n"
+                "- 生成 PPT 请优先使用 python-pptx 库（已安装），生成 Excel 用 openpyxl，生成 Word 用 python-docx\n"
                 "- 大文件（HTML、PPT、代码、数据等）必须写到 /output/ 目录，不要直接 print 到 stdout\n"
                 "- stdout 有字符限制，超长输出会被截断导致结果不完整\n"
                 "- 小段文本结果可以直接 print\n"
@@ -529,12 +530,19 @@ def run_deep_agent(
                         break
 
                     # Build command based on language
+                    # For Python/JS: write to temp file to avoid shell quoting issues with large code
                     if lang == "javascript":
-                        cmd = f"cd /work && node --input-type=module -e {_shell_quote(code_block)}"
+                        if len(code_block) > 500:
+                            cmd = f"cat > /work/_step.mjs << '__CODEEOF__'\n{code_block}\n__CODEEOF__\ncd /work && node --input-type=module /work/_step.mjs"
+                        else:
+                            cmd = f"cd /work && node --input-type=module -e {_shell_quote(code_block)}"
                     elif lang == "bash":
                         cmd = f"cd /work && bash -c {_shell_quote(code_block)}"
                     else:
-                        cmd = f"cd /work && python3 -c {_shell_quote(code_block)}"
+                        if len(code_block) > 500:
+                            cmd = f"cat > /work/_step.py << '__CODEEOF__'\n{code_block}\n__CODEEOF__\ncd /work && python3 /work/_step.py"
+                        else:
+                            cmd = f"cd /work && python3 -c {_shell_quote(code_block)}"
 
                     # Execute in sandbox
                     cmd_summary = code_block[:100]
