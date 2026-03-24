@@ -358,6 +358,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     is_admin = (context or {}).get("is_admin", False)
     safe_mode = (context or {}).get("safe_mode", False)
     run_id_override = (context or {}).get("_run_id_override")
+    chat_session_id = (context or {}).get("chat_session_id")
 
     if not input_text.strip():
         return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
@@ -430,6 +431,12 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
 
         try:
             attachment_file_ids = (context or {}).get("attachment_file_ids")
+            options_override = None
+            if chat_session_id:
+                options_override = {
+                    "_source": "chat_tool",
+                    "chat_session_id": chat_session_id,
+                }
             result = run_skill_sync(
                 conn,
                 skill_id=row["skill_id"],
@@ -440,6 +447,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 safe_mode=safe_mode,
                 runtime_file_ids=attachment_file_ids,
                 run_id_override=run_id_override,
+                options_override=options_override,
             )
         except ValueError as exc:
             error_code = str(exc)

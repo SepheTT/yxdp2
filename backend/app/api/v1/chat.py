@@ -6,7 +6,9 @@ import logging
 import os
 import re
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import AsyncGenerator, List, Optional
@@ -62,6 +64,417 @@ from app.services.general_run_event_service import list_general_run_events
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_iso_datetime(value: str | None) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _compute_run_age_seconds(run_row: dict, *, now: Optional[datetime] = None) -> int:
+    started_at = _parse_iso_datetime(run_row.get("started_at"))
+    created_at = _parse_iso_datetime(run_row.get("created_at"))
+    baseline = started_at or created_at
+    if baseline is None:
+        return 0
+    if baseline.tzinfo is None:
+        baseline = baseline.replace(tzinfo=timezone.utc)
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    return max(0, int((current_time - baseline.astimezone(timezone.utc)).total_seconds()))
+
+
+def _compute_run_idle_seconds(conn, run_row: dict, *, now: Optional[datetime] = None) -> int:
+    candidates: list[datetime] = []
+    for key in ("ended_at", "started_at", "created_at"):
+        value = _parse_iso_datetime(run_row.get(key))
+        if value is None:
+            continue
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        candidates.append(value.astimezone(timezone.utc))
+
+    run_id = str(run_row.get("run_id") or "").strip()
+    if run_id:
+        event_row = fetch_one(
+            conn,
+            """
+            SELECT created_at
+            FROM general_run_events
+            WHERE run_id = %s
+            ORDER BY seq DESC
+            LIMIT 1
+            """,
+            (run_id,),
+        )
+        event_at = _parse_iso_datetime((event_row or {}).get("created_at"))
+        if event_at is not None:
+            if event_at.tzinfo is None:
+                event_at = event_at.replace(tzinfo=timezone.utc)
+            candidates.append(event_at.astimezone(timezone.utc))
+
+    if not candidates:
+        return 0
+
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    last_activity_at = max(candidates)
+    return max(0, int((current_time - last_activity_at).total_seconds()))
+
+
+def _build_recovered_pinned_skill_tool_result(skill_name: str, run_row: dict) -> str:
+    from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+    warnings: list[str] = []
+    artifacts: list[dict] = []
+    if run_row.get("warnings_json"):
+        try:
+            parsed_warnings = json.loads(run_row["warnings_json"])
+            if isinstance(parsed_warnings, list):
+                warnings = [str(item) for item in parsed_warnings if str(item).strip()]
+        except (json.JSONDecodeError, TypeError):
+            warnings = []
+    if run_row.get("output_artifacts_json"):
+        try:
+            parsed_artifacts = json.loads(run_row["output_artifacts_json"])
+            if isinstance(parsed_artifacts, list):
+                artifacts = parsed_artifacts
+        except (json.JSONDecodeError, TypeError):
+            artifacts = []
+
+    output = str(run_row.get("output") or "")
+    if run_row.get("status") != "success":
+        error_text = str(run_row.get("error_text") or "技能执行未正常结束").strip()
+        output = output.strip() or f"⚠️ 技能执行失败: {error_text}"
+        if error_text and error_text not in warnings:
+            warnings.append(error_text)
+
+    payload = build_skill_tool_result(
+        skill_name,
+        {
+            "run_id": run_row.get("run_id"),
+            "output": output,
+            "runtime_mode": run_row.get("runtime_mode") or "default",
+            "artifacts": artifacts,
+            "warnings": warnings,
+        },
+    )
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _list_session_run_skill_tool_calls(conn, session_id: str) -> list[dict]:
+    rows = fetch_all(
+        conn,
+        """
+        SELECT tc.message_id, tc.tool_call_id, tc.tool_name, tc.created_at, tc.seq,
+               EXISTS (
+                   SELECT 1
+                   FROM chat_messages tr
+                   WHERE tr.tool_call_id = tc.tool_call_id
+                     AND tr.message_type = 'tool_result'
+               ) AS has_result
+        FROM chat_messages tc
+        WHERE tc.session_id = %s
+          AND tc.message_type = 'tool_call'
+          AND tc.tool_name = 'run_skill'
+        ORDER BY tc.seq ASC
+        """,
+        (session_id,),
+    )
+    tool_calls: list[dict] = []
+    for row in rows:
+        tool_call_id = str(row.get("tool_call_id") or row.get("message_id") or "").strip()
+        if not tool_call_id:
+            continue
+        tool_calls.append(
+            {
+                **dict(row),
+                "tool_call_id": tool_call_id,
+                "has_result": bool(row.get("has_result")),
+            }
+        )
+    return tool_calls
+
+
+def _list_session_general_runs(
+    conn,
+    *,
+    session_id: str,
+    user_id: str,
+    oldest_created_at: str | None,
+) -> list[dict]:
+    if not oldest_created_at:
+        return []
+
+    candidate_runs = fetch_all(
+        conn,
+        """
+        SELECT run_id, status, runtime_mode, created_at, started_at, ended_at,
+               duration_ms, error_text, output, output_artifacts_json, warnings_json,
+               options_json
+        FROM general_runs
+        WHERE user_id = %s
+          AND created_at >= %s
+        ORDER BY created_at ASC
+        """,
+        (user_id, oldest_created_at),
+    )
+
+    runs_for_session: list[dict] = []
+    for row in candidate_runs:
+        try:
+            options = json.loads(row.get("options_json") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if options.get("chat_session_id") != session_id:
+            continue
+        runs_for_session.append(dict(row))
+    return runs_for_session
+
+
+def _match_session_tool_calls_to_runs(tool_calls: list[dict], runs_for_session: list[dict]) -> list[tuple[dict, Optional[dict]]]:
+    matches: list[tuple[dict, Optional[dict]]] = []
+    used_run_ids: set[str] = set()
+
+    for tool_call in tool_calls:
+        pending_created_at = _parse_iso_datetime(tool_call.get("created_at"))
+        run_match: Optional[dict] = None
+        for run in runs_for_session:
+            run_id = str(run.get("run_id") or "").strip()
+            if not run_id or run_id in used_run_ids:
+                continue
+            created_at = _parse_iso_datetime(run.get("created_at"))
+            if created_at is None:
+                continue
+            if pending_created_at is not None and created_at < pending_created_at:
+                continue
+            run_match = run
+            used_run_ids.add(run_id)
+            break
+        matches.append((tool_call, run_match))
+
+    return matches
+
+
+def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, dict]:
+    session_id = str(session.get("session_id") or "").strip()
+    user_id = str(session.get("user_id") or "").strip()
+    if not session_id or not user_id:
+        return {}
+
+    tool_calls = _list_session_run_skill_tool_calls(conn, session_id)
+    if not tool_calls:
+        return {}
+
+    runs_for_session = _list_session_general_runs(
+        conn,
+        session_id=session_id,
+        user_id=user_id,
+        oldest_created_at=tool_calls[0].get("created_at"),
+    )
+    if not runs_for_session:
+        return {}
+
+    events_by_run_id: dict[str, list[dict]] = {}
+    progress_by_tool_call: dict[str, dict] = {}
+    latest_terminal: tuple[int, dict, dict] | None = None
+
+    for tool_call, run in _match_session_tool_calls_to_runs(tool_calls, runs_for_session):
+        if run is None:
+            continue
+
+        run_id = str(run.get("run_id") or "").strip()
+        tool_call_id = str(tool_call.get("tool_call_id") or "").strip()
+        if not run_id or not tool_call_id:
+            continue
+
+        if run_id not in events_by_run_id:
+            events_by_run_id[run_id] = list_general_run_events(conn, run_id)
+
+        entry = {
+            "runId": run_id,
+            "status": str(run.get("status") or "running"),
+            "events": events_by_run_id[run_id],
+        }
+
+        if not tool_call.get("has_result"):
+            progress_by_tool_call[tool_call_id] = entry
+            continue
+
+        if entry["status"] in {"success", "failed"}:
+            seq = int(tool_call.get("seq") or 0)
+            latest_terminal = (seq, tool_call, entry)
+
+    if latest_terminal is not None:
+        _, tool_call, entry = latest_terminal
+        tool_call_id = str(tool_call.get("tool_call_id") or "").strip()
+        if tool_call_id and tool_call_id not in progress_by_tool_call:
+            progress_by_tool_call[tool_call_id] = entry
+
+    return progress_by_tool_call
+
+
+def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
+    """Repair dangling pinned-skill tool calls on session fetch.
+
+    This covers runs that already finished or timed out in the backend but never
+    wrote tool_result back to chat_messages, which otherwise leaves the UI stuck
+    in a perpetual "executing" state.
+    """
+    if session.get("session_type") != "pinned_skill":
+        return 0
+
+    session_id = str(session.get("session_id") or "").strip()
+    skill_id = str(session.get("pinned_skill_id") or "").strip()
+    user_id = str(session.get("user_id") or "").strip()
+    if not session_id or not skill_id or not user_id:
+        return 0
+
+    pending_calls = fetch_all(
+        conn,
+        """
+        SELECT message_id, tool_call_id, tool_name, created_at
+        FROM chat_messages tc
+        WHERE tc.session_id = %s
+          AND tc.message_type = 'tool_call'
+          AND tc.tool_name = 'run_skill'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM chat_messages tr
+              WHERE tr.tool_call_id = tc.tool_call_id
+                AND tr.message_type = 'tool_result'
+          )
+        ORDER BY tc.seq ASC
+        """,
+        (session_id,),
+    )
+    if not pending_calls:
+        return 0
+
+    oldest_created_at = pending_calls[0].get("created_at")
+    candidate_runs = fetch_all(
+        conn,
+        """
+        SELECT run_id, status, runtime_mode, created_at, started_at, ended_at,
+               duration_ms, error_text, output, output_artifacts_json, warnings_json,
+               options_json
+        FROM general_runs
+        WHERE user_id = %s
+          AND skill_id = %s
+          AND created_at >= %s
+        ORDER BY created_at ASC
+        """,
+        (user_id, skill_id, oldest_created_at),
+    )
+
+    runs_for_session: list[dict] = []
+    for row in candidate_runs:
+        try:
+            options = json.loads(row.get("options_json") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if options.get("chat_session_id") == session_id:
+            runs_for_session.append(dict(row))
+
+    if not runs_for_session:
+        return 0
+
+    skill_row = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id = %s", (skill_id,))
+    skill_name = str((skill_row or {}).get("skill_name") or "技能")
+    settings = get_settings()
+    stale_after_seconds = max(
+        int(settings.llm_timeout_seconds) + 60,
+        int(settings.sandbox_timeout_seconds) + 60,
+        300,
+    )
+
+    recovered = 0
+    used_run_ids: set[str] = set()
+    for pending in pending_calls:
+        pending_created_at = _parse_iso_datetime(pending.get("created_at"))
+        if pending_created_at is None:
+            continue
+
+        run_match: Optional[dict] = None
+        for run in runs_for_session:
+            if run.get("run_id") in used_run_ids:
+                continue
+            created_at = _parse_iso_datetime(run.get("created_at"))
+            if created_at is None or created_at < pending_created_at:
+                continue
+            run_match = run
+            break
+
+        if run_match is None:
+            continue
+
+        if run_match.get("status") == "running":
+            idle_seconds = _compute_run_idle_seconds(conn, run_match)
+            if idle_seconds <= stale_after_seconds:
+                continue
+            now = utc_now_iso()
+            reason = (
+                f"stale pinned skill run auto-recovered after {idle_seconds}s inactivity timeout"
+            )
+            execute(
+                conn,
+                """
+                UPDATE general_runs
+                SET status = 'failed',
+                    error_text = COALESCE(error_text, %s),
+                    ended_at = %s,
+                    error_stage = COALESCE(error_stage, 'chat_session_recovery')
+                WHERE run_id = %s
+                """,
+                (reason[:500], now, run_match["run_id"]),
+            )
+            from app.services.general_run_event_service import append_general_run_event
+
+            append_general_run_event(
+                conn,
+                run_match["run_id"],
+                event_type="failed",
+                status="error",
+                label="会话恢复超时",
+                detail=reason,
+                payload={
+                    "error_stage": "chat_session_recovery",
+                    "stale_after_seconds": stale_after_seconds,
+                    "idle_seconds": idle_seconds,
+                },
+            )
+            conn.commit()
+            run_match = {
+                **run_match,
+                "status": "failed",
+                "error_text": reason,
+                "ended_at": now,
+            }
+
+        if run_match.get("status") not in {"success", "failed"}:
+            continue
+
+        tool_result_json = _build_recovered_pinned_skill_tool_result(skill_name, run_match)
+        inserted = append_tool_result_if_absent(
+            conn,
+            session_id,
+            "assistant",
+            tool_result_json,
+            tool_call_id=pending["tool_call_id"],
+            tool_name="run_skill",
+            tool_result_json=tool_result_json,
+        )
+        if inserted:
+            recovered += 1
+            used_run_ids.add(str(run_match.get("run_id") or ""))
+
+    return recovered
 
 
 def _execute_tool_with_persistence(
@@ -547,12 +960,20 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
+        _recover_pinned_skill_pending_tool_results(conn, session)
         core_msgs = get_session_messages_core(conn, session_id, limit=200)
+        run_progress = _build_session_run_progress_by_tool_call(conn, session)
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
     ui_msgs = core_to_ui_messages(core_msgs, artifacts_enabled=artifacts_on)
-    metrics_raw = session.pop("metrics_json", None)
-    result = {**session, "messages": ui_msgs, "artifactsEnabled": artifacts_on}
+    session_payload = dict(session)
+    metrics_raw = session_payload.pop("metrics_json", None)
+    result = {
+        **session_payload,
+        "messages": ui_msgs,
+        "artifactsEnabled": artifacts_on,
+        "runProgressByToolCall": run_progress,
+    }
     if s.chat_orchestration_v2:
         metrics = None
         if metrics_raw:
@@ -811,7 +1232,7 @@ async def _handle_pinned_skill_turn(
         # Send keepalive + progress every 5 seconds while skill executes
         _keepalive_count = 0
         while not future.done():
-            _time.sleep(1)
+            await asyncio.sleep(1)
             if not future.done():
                 _keepalive_count += 1
                 try:
@@ -1068,7 +1489,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
     # Tool-level timeout (slightly wider than httpx internal timeout)
     tool_timeout = settings.llm_timeout_seconds + 10
     # _user_role already resolved at function entry
-    tool_context: dict = {"user_id": user_id, "role": _user_role}
+    tool_context: dict = {"user_id": user_id, "role": _user_role, "chat_session_id": session_id}
     if referenced_doc_ids:
         tool_context["referenced_doc_ids"] = referenced_doc_ids
     # Pass uploaded file IDs so run_skill can stage them in the sandbox
