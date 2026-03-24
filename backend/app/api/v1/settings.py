@@ -12,11 +12,13 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 from app.services.system_settings_service import (
+    get_llm_model_info,
     get_pdf_engine_info,
     get_sandbox_active_manifest,
     get_sandbox_desired_packages,
     is_sandbox_bootstrap_required,
     is_sandbox_packages_dirty,
+    set_default_llm_model,
     set_kb_default_pdf_parse_strategy,
     set_sandbox_desired_packages,
 )
@@ -235,3 +237,35 @@ def get_sandbox_build_log(
             "Build log not found", "build_not_found",
         ))
     return PlainTextResponse(log_content)
+
+
+# ─── LLM Model ──────────────────────────────────────────────────
+
+
+class LlmModelUpdate(BaseModel):
+    model_name: str
+
+
+@router.get("/llm-model")
+def api_get_llm_model(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Get current LLM model configuration."""
+    return ok(get_llm_model_info(conn))
+
+
+@router.put("/llm-model")
+def api_set_llm_model(
+    body: LlmModelUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Update the global default LLM model. Admin only."""
+    try:
+        model = set_default_llm_model(
+            conn, model_name=body.model_name, updated_by=current_user.user_id,
+        )
+    except ValueError as e:
+        return JSONResponse(status_code=422, content=fail(str(e), "invalid_model"))
+    return ok({"current_model": model})
