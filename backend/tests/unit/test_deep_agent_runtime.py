@@ -904,6 +904,14 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("## HTML 受限模式", prompt)
         self.assertIn("预期输出路径：`/output/history-deck.html`", prompt)
         self.assertIn("write_file(append=true)", prompt)
+        self.assertIn("timeout_seconds 最大只支持 30 秒", prompt)
+
+    def test_tool_runtime_schema_mentions_execute_command_timeout_cap(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_schemas
+
+        schemas = _build_tool_schemas()
+        execute_schema = next(item for item in schemas if item["function"]["name"] == "execute_command")
+        self.assertIn("capped at 30", execute_schema["function"]["description"])
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -1452,6 +1460,163 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_truncates_tool_call_batch_to_remaining_budget(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession(files={"/work/data.txt": "abcdefghij"})
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt"}),
+                            },
+                        },
+                        {
+                            "id": "call-list-2",
+                            "function": {
+                                "name": "list_files",
+                                "arguments": json.dumps({"path": "/work"}),
+                            },
+                        },
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-truncated-batch",
+                system_prompt="system",
+                user_input="read once only",
+                bound_files=[],
+                agent_policy={"max_steps": 1},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("tool_runtime_tool_call_batch_truncated", result["warnings"])
+        self.assertEqual(fake_session.read_calls, [("/work/data.txt", 12000, 0)])
+        second_call_messages = mock_call_llm.call_args_list[1].args[0]
+        assistant_with_tools = next(msg for msg in second_call_messages if msg.get("role") == "assistant" and msg.get("tool_calls"))
+        self.assertEqual(len(assistant_with_tools["tool_calls"]), 1)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_protocol_errors_reset_after_valid_tool_round(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession(files={"/work/data.txt": "abcdefghij"})
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {"content": "```python\nprint('bad')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt"}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "```python\nprint('bad again')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-2",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt", "offset": 1}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "```python\nprint('still bad')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-3",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt", "offset": 2}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-protocol-reset",
+                system_prompt="system",
+                user_input="keep going",
+                bound_files=[],
+                agent_policy={"max_steps": 5},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(result["warnings"].count("tool_runtime_protocol_error: code_block_detected"), 3)
+        self.assertEqual(fake_session.read_calls, [
+            ("/work/data.txt", 12000, 0),
+            ("/work/data.txt", 12000, 1),
+            ("/work/data.txt", 12000, 2),
+        ])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_tool_runtime_constrained_html_requires_multiple_writes_before_finish(
         self,
         mock_settings,
@@ -1594,6 +1759,31 @@ class TestGeneralRunJanitor(unittest.TestCase):
         mock_execute.assert_not_called()
         mock_append_event.assert_not_called()
         conn.commit.assert_not_called()
+
+
+class TestGeneralRunEvents(unittest.TestCase):
+
+    def test_append_general_run_event_retries_on_seq_conflict(self):
+        from app.services.general_run_event_service import append_general_run_event
+
+        conn = MagicMock()
+        first = MagicMock()
+        first.fetchone.return_value = None
+        second = MagicMock()
+        second.fetchone.return_value = (2,)
+        conn.execute.side_effect = [first, second]
+
+        event = append_general_run_event(
+            conn,
+            "run-1",
+            event_type="progress",
+            status="running",
+            label="step",
+            payload={"ok": True},
+        )
+
+        self.assertEqual(event["seq"], 2)
+        self.assertEqual(conn.execute.call_count, 2)
 
 
 # ─── 10. Runnable judgment in chat list_review_skills ──────────────────

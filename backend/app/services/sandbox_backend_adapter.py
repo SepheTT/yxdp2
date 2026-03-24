@@ -22,6 +22,13 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+_WRITABLE_RUNTIME_PREFIXES = ("/work", "/output")
+
+
+def _is_writable_runtime_path(runtime_path: str) -> bool:
+    raw = str(runtime_path or "").strip()
+    return any(raw == prefix or raw.startswith(prefix + "/") for prefix in _WRITABLE_RUNTIME_PREFIXES)
+
 
 # ─── Path mapping (DinD support) ──────────────────────────────────
 
@@ -319,6 +326,8 @@ class DockerSandboxSession(SandboxSession):
         *,
         append: bool = False,
     ) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "write path must stay under /work or /output"
         import tempfile as _tf
         import os as _os
         import subprocess as _sp
@@ -597,6 +606,8 @@ class NsjailSandboxSession(SandboxSession):
         *,
         append: bool = False,
     ) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "write path must stay under /work or /output"
         target = self._resolve_runtime_path(runtime_path)
         if target is None:
             return False, "invalid runtime path"
