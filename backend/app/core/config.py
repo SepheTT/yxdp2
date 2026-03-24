@@ -104,6 +104,8 @@ class Settings:
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
+    deep_agent_tool_runtime_enabled: bool  # enable tool_runtime_v1 protocol
+    deep_agent_tool_runtime_skill_allowlist: str  # comma-separated skill_id allowlist, empty = all
     # Scheduler
     feature_scheduler: bool
     scheduler_max_tasks_per_user: int
@@ -347,6 +349,8 @@ def get_settings() -> Settings:
         chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
+        deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        deep_agent_tool_runtime_skill_allowlist=os.getenv("DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST", "").strip(),
         feature_scheduler=os.getenv("FEATURE_SCHEDULER", "false").lower() in {"1", "true", "yes", "on"},
         scheduler_max_tasks_per_user=int(os.getenv("SCHEDULER_MAX_TASKS_PER_USER", "10")),
         scheduler_min_interval_seconds=int(os.getenv("SCHEDULER_MIN_INTERVAL_SECONDS", "300")),

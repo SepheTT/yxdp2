@@ -91,6 +91,7 @@ skill_versions = Table(
     Column("pack_format", String, server_default="native_json"),
     Column("skill_md_path", Text),
     Column("runtime_mode", String, server_default="default"),
+    Column("execution_protocol", String, server_default="code_block_v1"),
     Column("agent_policy_json", Text),
     Column("runtime_status", String),
     Column("runtime_error_text", Text),
@@ -328,6 +329,7 @@ general_runs = Table(
     Column("error_text", Text),
     Column("skill_snapshot_json", Text),
     Column("runtime_mode", String, server_default="default"),
+    Column("execution_protocol", String, server_default="code_block_v1"),
     Column("sandbox_session_id", String),
     Column("bound_files_snapshot_json", Text),
     Column("caller_is_admin", Integer, server_default="0"),
@@ -342,6 +344,21 @@ general_runs = Table(
     Column("created_at", String, nullable=False),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
+)
+
+general_run_events = Table(
+    "general_run_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("general_runs.run_id"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("event_type", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("label", String),
+    Column("detail", Text),
+    Column("payload_json", Text),
+    Column("created_at", String, nullable=False),
+    Index("idx_general_run_events_run_seq", "run_id", "seq", unique=True),
 )
 
 skill_market_listings = Table(
@@ -736,11 +753,13 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"
         # Deep Agents runtime: skill_versions
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS agent_policy_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_status VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_error_text TEXT",
         # Deep Agents runtime: general_runs
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS sandbox_session_id VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS bound_files_snapshot_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS caller_is_admin INTEGER DEFAULT 0",
@@ -749,6 +768,19 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS error_stage VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS warnings_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
+        """CREATE TABLE IF NOT EXISTS general_run_events (
+           event_id VARCHAR PRIMARY KEY,
+           run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),
+           seq INTEGER NOT NULL,
+           event_type VARCHAR NOT NULL,
+           status VARCHAR NOT NULL,
+           label VARCHAR,
+           detail TEXT,
+           payload_json TEXT,
+           created_at VARCHAR NOT NULL
+        )""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_general_run_events_run_seq
+           ON general_run_events (run_id, seq)""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         # MCP: owner tracking for object ACL
