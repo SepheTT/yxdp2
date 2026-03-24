@@ -726,6 +726,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                   <ToolInvocationCard
                     key={i}
                     inv={part.toolInvocation}
+                    chatStopped={status !== "streaming" && status !== "submitted"}
                     onOpenArtifact={onOpenArtifact}
                     autoOpenedRef={autoOpenedRef}
                     hydratedRef={hydratedRef}
@@ -799,6 +800,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
 
 const ToolInvocationCard = React.memo(function ToolInvocationCard({
   inv,
+  chatStopped,
   onOpenArtifact,
   autoOpenedRef,
   hydratedRef,
@@ -810,12 +812,19 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     state: string;
     result?: unknown;
   };
+  chatStopped?: boolean;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
 }) {
   const [open, setOpen] = useState(false);
-  const isComplete = inv.state === "result";
+  // Track if this tool was ever in a "running" state (not result)
+  // so we can detect user-initiated stop (chatStopped becomes true after streaming)
+  const wasRunningRef = React.useRef(false);
+  if (inv.state !== "result" && !chatStopped) {
+    wasRunningRef.current = true;
+  }
+  const isComplete = inv.state === "result" || (!!chatStopped && wasRunningRef.current);
   const resultText = useMemo(() => {
     if (!inv.result) return "";
     if (typeof inv.result === "string") return inv.result;

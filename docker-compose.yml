@@ -87,6 +87,7 @@ services:
       VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
       DOCKER_HOST: "unix:///var/run/docker.sock"
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./storage:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -131,6 +132,7 @@ services:
       PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
       REDIS_URL: redis://redis:6379
       STORAGE_ROOT: /data/storage
+      DOCKER_HOST: "unix:///var/run/docker.sock"
     volumes:
       - ./storage:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro

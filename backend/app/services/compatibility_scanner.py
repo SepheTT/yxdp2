@@ -25,6 +25,16 @@ ALLOWED_PACKAGES = frozenset({
     "hashlib", "base64", "uuid", "time", "enum", "abc",
     "yaml", "pyyaml",
     "pandas", "numpy",
+    # Standard library modules commonly used in sandbox scripts
+    "zipfile", "xml", "html", "subprocess", "shutil", "tempfile",
+    "struct", "binascii", "glob", "fnmatch", "stat",
+    "urllib", "http", "email", "mimetypes",
+    "threading", "multiprocessing", "concurrent",
+    "decimal", "fractions", "random", "statistics",
+    "pprint", "operator", "contextlib", "warnings",
+    # Common third-party packages in sandbox runtime
+    "openpyxl", "docx", "pptx", "PIL", "Pillow",
+    "duckdb", "defusedxml",
 })
 
 # Dangerous calls that indicate host escape / network access
@@ -242,11 +252,15 @@ def scan_bundle(
                 # ALL dangerous_call issues become warnings, not blockers —
                 # the sandbox itself is the security boundary.
                 is_deep_agent = has_scripts or has_execution_requirement
-                blocking = [
-                    i for i in issues
-                    if not _is_deep_agent_safe_issue(i)
-                    and not (is_deep_agent and i.startswith("dangerous_call:"))
-                ]
+                # In deep_agent sandbox mode, ALL script issues are non-blocking
+                # because the sandbox itself is the security boundary.
+                if is_deep_agent:
+                    blocking = []
+                else:
+                    blocking = [
+                        i for i in issues
+                        if not _is_deep_agent_safe_issue(i)
+                    ]
                 warnings = [i for i in issues if i not in blocking]
                 if blocking:
                     report.status = "incompatible"

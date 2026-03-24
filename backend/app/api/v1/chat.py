@@ -774,21 +774,48 @@ async def _handle_pinned_skill_turn(
         # Emit synthetic tool_call SSE
         yield format_tool_call(tool_call_id, "run_skill", tool_args)
 
-        # 6. Execute the skill
-        with get_conn() as conn:
-            result = run_skill_sync(
-                conn,
-                skill_id=skill["skill_id"],
-                version=version,
-                input_text=input_text,
-                user_id=user_id,
-                is_admin=is_admin,
-                options_override={
-                    "_source": "pinned_skill_chat",
-                    "chat_session_id": session_id,
-                    "pinned_skill_id": skill_id,
-                },
-            )
+        # 6. Execute the skill (in thread, with keepalive)
+        import concurrent.futures
+        from app.llm.data_stream_format import format_keepalive
+
+        _skill_result_holder: dict = {}
+        _skill_error_holder: list = []
+
+        def _run_skill_in_thread():
+            try:
+                with get_conn() as conn:
+                    _skill_result_holder["result"] = run_skill_sync(
+                        conn,
+                        skill_id=skill["skill_id"],
+                        version=version,
+                        input_text=input_text,
+                        user_id=user_id,
+                        is_admin=is_admin,
+                        options_override={
+                            "_source": "pinned_skill_chat",
+                            "chat_session_id": session_id,
+                            "pinned_skill_id": skill_id,
+                        },
+                    )
+            except Exception as e:
+                _skill_error_holder.append(e)
+
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(_run_skill_in_thread)
+
+        # Send keepalive + progress every 5 seconds while skill executes
+        _keepalive_count = 0
+        while not future.done():
+            _time.sleep(5)
+            if not future.done():
+                _keepalive_count += 1
+                yield format_keepalive()
+
+        executor.shutdown(wait=False)
+
+        if _skill_error_holder:
+            raise _skill_error_holder[0]
+        result = _skill_result_holder["result"]
 
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)

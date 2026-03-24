@@ -150,6 +150,7 @@ class DockerSandboxSession(SandboxSession):
             "--name", f"skill-sandbox-{os.getpid()}-{id(self)}",
             "-v", f"{self.input_dir}:/input:ro",
             "-w", "/work",
+            "-e", "NODE_PATH=/usr/lib/node_modules",
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
