@@ -159,7 +159,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
     (skill: SkillItem) => {
       setSkillsOpen(false);
       setSkillSearch("");
-      const prompt = `请使用「${skill.skill_name}」技能（${skill.skill_category}）进行审查分析。`;
+      const prompt = `使用【${skill.skill_name}】技能，请输入指令：`;
       onSkillSelect(prompt);
     },
     [onSkillSelect]
@@ -272,10 +272,10 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
                   >
                     <SkillIcon className="h-3.5 w-3.5 mr-1" />
-                    审查技能
+                    技能
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-72 p-2" align="start">
+                <PopoverContent className="w-64 p-2 overflow-x-hidden" align="start">
                   <input
                     type="text"
                     placeholder="搜索技能..."
@@ -284,35 +284,70 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     aria-label="搜索技能"
                     className="w-full px-2.5 py-1.5 text-xs border border-border rounded-md mb-2 outline-none focus:border-ring"
                   />
-                  <div className="max-h-60 overflow-auto space-y-0.5">
+                  <div className="max-h-60 overflow-y-auto overflow-x-hidden space-y-0.5">
                     {filteredSkills.length === 0 && (
                       <div className="text-xs text-muted-foreground text-center py-3">
                         无匹配技能
                       </div>
                     )}
                     {filteredSkills.map((s) => (
-                      <button
-                        key={s.skill_id}
-                        className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-                        onClick={() => handleSkillClick(s)}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-foreground text-xs">
-                            {s.skill_name}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] h-4 px-1 shrink-0"
+                      <Tooltip key={s.skill_id} delayDuration={300}>
+                        <TooltipTrigger asChild>
+                          <button
+                            className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-muted transition-colors overflow-hidden"
+                            onClick={() => handleSkillClick(s)}
                           >
-                            {s.execution_profile === "general_flexible"
-                              ? "通用"
-                              : "医学"}
-                          </Badge>
-                        </div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
-                          {s.skill_category} · {s.skill_code}
-                        </div>
-                      </button>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-medium text-foreground text-xs truncate">
+                                {s.skill_name}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-4 px-1 shrink-0"
+                              >
+                                {s.execution_profile === "general_flexible"
+                                  ? "通用"
+                                  : "分析"}
+                              </Badge>
+                            </div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                              {s.skill_category} · {s.skill_code}
+                            </div>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent
+                          side="right"
+                          align="start"
+                          className="max-w-xs bg-popover text-popover-foreground border border-border shadow-lg px-4 py-3 text-xs leading-relaxed space-y-2"
+                        >
+                          <div>
+                            <span className="font-semibold text-foreground">功能：</span>
+                            <span className="text-muted-foreground">
+                              {s.clinical_intent
+                                ? s.clinical_intent.length > 150
+                                  ? s.clinical_intent.slice(0, 150) + "..."
+                                  : s.clinical_intent
+                                : "暂无描述"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-semibold text-foreground">指令要求：</span>
+                            <span className="text-muted-foreground">
+                              {s.execution_profile === "general_flexible"
+                                ? "输入文本指令即可执行，支持多轮对话"
+                                : "需要选择分析类型并配置参数"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-semibold text-foreground">上传文件：</span>
+                            <span className="text-muted-foreground">
+                              {s.execution_profile === "medical_strict"
+                                ? "需要上传文档"
+                                : "可选，支持附加文件辅助分析"}
+                            </span>
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
                     ))}
                   </div>
                 </PopoverContent>

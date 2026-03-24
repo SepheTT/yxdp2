@@ -103,6 +103,11 @@ export const ADMIN_ITEMS = [
     icon: Briefcase,
   },
   {
+    title: '系统设置',
+    url: '/admin-settings',
+    icon: Settings,
+  },
+  {
     title: '沙箱环境',
     url: '/sandbox-settings',
     icon: Container,

@@ -1032,6 +1032,11 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
         t0 = time.time()
         stream_error = False
 
+        # Resolve effective model: session override > system_settings > env default
+        from app.services.system_settings_service import get_effective_llm_model
+        with get_conn() as _mc:
+            _effective_model = session.get("model_name") or get_effective_llm_model(_mc)
+
         # Counters initialized before try — safe in except
         round_idx = -1
         tool_call_total_count = 0
@@ -1045,7 +1050,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
                 async for event in stream_chat_completion(
                     llm_messages,
-                    model=session.get("model_name"),
+                    model=_effective_model,
                     tools=_active_chat_tools,
                     max_tokens=8000,
                 ):
@@ -1096,7 +1101,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         append_message(
                             conn, session_id, "assistant", assistant_content,
                             duration_ms=duration_ms,
-                            model_name=session.get("model_name") or settings.llm_model_name,
+                            model_name=_effective_model,
                             artifact_json=artifact_json_str,
                         )
 
@@ -1285,9 +1290,11 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
 @router.get("/models")
 def api_list_models():
+    from app.services.system_settings_service import get_effective_llm_model
     settings = get_settings()
     models = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
-    default_model = settings.llm_model_name
+    with get_conn() as conn:
+        default_model = get_effective_llm_model(conn)
     return [{"id": m, "name": m, "default": m == default_model} for m in models]
 
 

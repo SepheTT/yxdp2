@@ -246,3 +246,50 @@ def get_pdf_engine_info(conn) -> dict:
         "available_engines": available,
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
     }
+
+
+# ─── LLM Model ──────────────────────────────────────────────────
+
+_SETTING_KEY_DEFAULT_MODEL = "default_llm_model"
+
+
+def get_effective_llm_model(conn) -> str:
+    """Return the effective default LLM model name.
+
+    Priority: system_settings > env LLM_MODEL_NAME.
+    """
+    raw = _read_setting(conn, _SETTING_KEY_DEFAULT_MODEL)
+    if raw and isinstance(raw, str):
+        s = get_settings()
+        allowed = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+        if not allowed or raw in allowed:
+            return raw
+    return get_settings().llm_model_name
+
+
+def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> str:
+    """Update the global default LLM model.
+
+    Validates against CHAT_AVAILABLE_MODELS whitelist.
+    """
+    s = get_settings()
+    allowed = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+    if allowed and model_name not in allowed:
+        raise ValueError(
+            f"不支持的模型: {model_name}。可选: {', '.join(allowed)}"
+        )
+    _write_setting(conn, _SETTING_KEY_DEFAULT_MODEL, model_name, updated_by=updated_by)
+    logger.info("Default LLM model changed to '%s' by %s", model_name, updated_by)
+    return model_name
+
+
+def get_llm_model_info(conn) -> dict:
+    """Return LLM model configuration summary for API responses."""
+    s = get_settings()
+    available = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+    current = get_effective_llm_model(conn)
+    return {
+        "current_model": current,
+        "available_models": available,
+        "env_default": s.llm_model_name,
+    }

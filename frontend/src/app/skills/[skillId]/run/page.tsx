@@ -540,7 +540,11 @@ function ToolResultCard({
 
   let parsedResult: any = null;
   if (inv.state === "result" && inv.result) {
-    try { parsedResult = JSON.parse(inv.result); } catch { /* ignore */ }
+    if (typeof inv.result === "string") {
+      try { parsedResult = JSON.parse(inv.result); } catch { /* ignore */ }
+    } else {
+      parsedResult = inv.result;
+    }
   }
 
   const isRunSkill = inv.toolName === "run_skill";
@@ -548,6 +552,26 @@ function ToolResultCard({
 
   return (
     <div className="my-2">
+      {/* Artifact download buttons — always visible */}
+      {parsedResult?.artifacts?.length > 0 && parsedResult.run_id && (
+        <div className="flex flex-wrap gap-2 mb-2">
+          {parsedResult.artifacts.map((a: any, i: number) => (
+            <Button
+              key={i}
+              variant="outline"
+              size="sm"
+              className="text-xs"
+              onClick={() => {
+                const filePath = a.path || a.name;
+                void downloadChatArtifact(parsedResult.run_id, filePath, a.name);
+              }}
+            >
+              <FileText className="mr-1.5 h-3.5 w-3.5" />
+              {a.name} ({(a.size_bytes / 1024).toFixed(1)}KB)
+            </Button>
+          ))}
+        </div>
+      )}
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -562,37 +586,38 @@ function ToolResultCard({
           {hasOutput ? (
             <div className="text-sm">
               <MarkdownRenderer content={parsedResult.output} />
-              {parsedResult.artifacts?.length > 0 && (
-                <div className="mt-2 text-xs text-muted-foreground">
-                  产出文件: {parsedResult.artifacts.map((a: any, i: number) => (
-                    <span key={i}>
-                      {i > 0 ? ", " : ""}
-                      {parsedResult.run_id ? (
-                        <button
-                          type="button"
-                          className="text-blue-600 hover:underline"
-                          onClick={() => {
-                            const filePath = a.path || a.name;
-                            void downloadChatArtifact(parsedResult.run_id, filePath, a.name);
-                          }}
-                        >
-                          {a.name}
-                        </button>
-                      ) : a.name}
-                      {" "}({(a.size_bytes / 1024).toFixed(1)}KB)
-                    </span>
-                  ))}
-                </div>
-              )}
-              {onOpenArtifact && parsedResult.output_format === "html" && (
+              {onOpenArtifact && (parsedResult.output_format === "html" || parsedResult.inline_artifact?.artifact_type === "html") && (
                 <Button variant="link" size="sm" className="text-xs p-0 h-auto mt-1"
-                  onClick={() => onOpenArtifact({
-                    id: `skill-${inv.toolCallId}`,
-                    type: "html",
-                    code: parsedResult.output,
-                    language: "html",
-                    title: parsedResult.skill_name || "技能输出",
-                  })}>
+                  onClick={async () => {
+                    const ia = parsedResult.inline_artifact;
+                    if (ia?.run_id && ia?.filename) {
+                      try {
+                        const API = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+                        const resp = await fetch(
+                          `${API}/chat/artifacts/${encodeURIComponent(ia.run_id)}/${encodeURIComponent(ia.filename)}`,
+                          { headers: userHeaders() },
+                        );
+                        if (resp.ok) {
+                          const html = await resp.text();
+                          onOpenArtifact?.({
+                            id: `skill-${inv.toolCallId}`,
+                            type: "html",
+                            code: html,
+                            language: "html",
+                            title: ia.title || parsedResult.skill_name || "技能输出",
+                          });
+                        }
+                      } catch { /* ignore */ }
+                    } else {
+                      onOpenArtifact({
+                        id: `skill-${inv.toolCallId}`,
+                        type: "html",
+                        code: parsedResult.output,
+                        language: "html",
+                        title: parsedResult.skill_name || "技能输出",
+                      });
+                    }
+                  }}>
                   在面板中打开
                 </Button>
               )}
