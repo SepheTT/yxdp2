@@ -483,6 +483,7 @@ def _build_tool_runtime_prompt(
         "- 运行 /skill/scripts 下的脚本时，优先显式使用解释器：python3 /skill/scripts/foo.py、node /skill/scripts/foo.mjs、bash /skill/scripts/foo。\n"
         "- 不要依赖 chmod 修改 /skill 下文件权限；/skill 是只读挂载。\n"
         "- 只允许写 /work 或 /output；绝不能写 /skill 或 /input。\n"
+        "- **最终产物文件**（.pptx、.docx、.xlsx、.html、.pdf 等用户需要下载的文件）**必须写到 /output/ 目录**。/work/ 仅用于中间临时文件。如果 SKILL.md 指定的输出路径在 /work 下，你仍然必须在最后把产物复制或直接写到 /output/。\n"
         "- 读取大文件时，使用 read_file(path, offset, max_chars) 分段读取，不要反复读取同一段。\n"
         "- 写大文件时，先用 write_file 创建文件，再用 write_file(append=true) 逐段追加；单次写入尽量控制在几十 KB。\n"
         f"- execute_command 的 timeout_seconds 最大只支持 {_EXECUTE_COMMAND_MAX_SECONDS} 秒；更长任务要拆成多步，不要假设 60 秒或更久会生效。\n"
@@ -1123,6 +1124,25 @@ def run_tool_runtime_agent(
                 )
 
             artifacts = session.collect_output_artifacts(str(output_dir))
+
+            # Fallback: if /output/ is empty, rescue common artifact files from /work/
+            if not artifacts:
+                _RESCUE_EXTS = {".pptx", ".docx", ".xlsx", ".pdf", ".html", ".zip", ".csv"}
+                rescue_ok, rescue_entries, _ = session.list_directory("/work", recursive=True, max_entries=500)
+                if rescue_ok:
+                    rescued = []
+                    for entry in rescue_entries:
+                        name = entry.get("name", "")
+                        rel_path = entry.get("path", "")
+                        if entry.get("type") == "file" and any(name.lower().endswith(ext) for ext in _RESCUE_EXTS):
+                            # Copy from /work to /output via execute_command
+                            src = f"/work/{rel_path}" if rel_path else f"/work/{name}"
+                            dst = f"/output/{name}"
+                            session.execute_command(f"cp {_shell_quote(src)} {_shell_quote(dst)}", timeout=10)
+                            rescued.append(dst)
+                    if rescued:
+                        warnings.append(f"产物文件未写入 /output，已从 /work 自动救回 {len(rescued)} 个文件")
+                        artifacts = session.collect_output_artifacts(str(output_dir))
 
         if artifacts:
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)

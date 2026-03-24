@@ -428,6 +428,55 @@ class TestCallLlmRawUrlConstruction(unittest.TestCase):
 class TestSkillMdPathTraversal(unittest.TestCase):
     """T-G16: Path traversal protection."""
 
+    @patch("app.services.general_task_service.httpx.Client")
+    @patch("app.services.general_task_service.get_settings")
+    def test_call_llm_raw_messages_strips_internal_tool_markup_even_without_reasoning_split(
+        self,
+        mock_settings,
+        mock_client_cls,
+    ):
+        from app.services.general_task_service import _call_llm_raw_messages
+
+        mock_settings.return_value.llm_enabled = True
+        mock_settings.return_value.llm_mock_mode = False
+        mock_settings.return_value.llm_api_key = "test-key"
+        mock_settings.return_value.llm_api_base = "http://localhost:8000"
+        mock_settings.return_value.llm_model_name = "test-model"
+        mock_settings.return_value.llm_temperature = 0.1
+        mock_settings.return_value.llm_top_p = 0.8
+        mock_settings.return_value.llm_max_tokens = 321
+        mock_settings.return_value.llm_timeout_seconds = 5
+        mock_settings.return_value.llm_retry_attempts = 0
+        mock_settings.return_value.llm_retry_backoff_seconds = 0.2
+        mock_settings.return_value.llm_enable_thinking = False
+        mock_settings.return_value.llm_reasoning_split = False
+
+        mock_client = MagicMock()
+        mock_client_cls.return_value.__enter__.return_value = mock_client
+
+        ok_resp = MagicMock()
+        ok_resp.raise_for_status.return_value = None
+        ok_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            "准备读取\n"
+                            "<|tool_calls_section_begin|><|tool_call_begin|>functions.ReadFile:2"
+                            '<|tool_call_argument_begin|>{"file_path":"/skill/references/pitfalls.md"}'
+                            "<|tool_call_end|><|tool_calls_section_end|>\n"
+                            "完成"
+                        )
+                    }
+                }
+            ]
+        }
+        mock_client.post.return_value = ok_resp
+
+        result = _call_llm_raw_messages([{"role": "user", "content": "test"}])
+        self.assertEqual(result, "准备读取\n\n完成")
+        self.assertNotIn("functions.ReadFile", result)
+
     @patch("app.services.general_task_service.get_settings")
     def test_skill_md_path_traversal_blocked(self, mock_settings):
         """T-G16: ../../etc/passwd -> blocked, returns None."""

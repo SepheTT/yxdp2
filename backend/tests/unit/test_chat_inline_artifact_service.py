@@ -132,6 +132,30 @@ class TestChatInlineArtifactService(unittest.TestCase):
         self.assertNotIn("inline_artifact", result)
         self.assertIn("<html>", result["output"])
 
+    def test_build_skill_tool_result_strips_internal_tool_markup_from_output(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            settings = MagicMock(storage_root=tmpdir)
+            with patch("app.services.chat_inline_artifact_service.get_settings", return_value=settings):
+                from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+                result = build_skill_tool_result(
+                    "Demo Skill",
+                    {
+                        "run_id": "run-4a",
+                        "output": (
+                            "执行中\n"
+                            "<|tool_calls_section_begin|><|tool_call_begin|>functions.ReadFile:2"
+                            '<|tool_call_argument_begin|>{"file_path":"/skill/references/pitfalls.md"}'
+                            "<|tool_call_end|><|tool_calls_section_end|>\n"
+                            "执行完成"
+                        ),
+                        "runtime_mode": "deep_agent",
+                    },
+                )
+
+        self.assertEqual(result["output"], "执行中\n\n执行完成")
+        self.assertNotIn("functions.ReadFile", result["output"])
+
 
 class TestChatArtifactDownloadEndpoint(unittest.TestCase):
     def _make_user(self, user_id: str, role: str = "member") -> CurrentUser:

@@ -24,6 +24,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 
 logger = logging.getLogger(__name__)
@@ -1684,8 +1685,10 @@ def _call_llm_with_tools(
         body = resp.json()
         message = body.get("choices", [{}])[0].get("message", {})
         content = _coerce_message_content(message.get("content", ""))
-        if settings.llm_reasoning_split:
-            content = _strip_think(content)
+        content = _sanitize_user_visible_llm_text(
+            content,
+            strip_think=settings.llm_reasoning_split,
+        )
         return {
             "content": content.strip(),
             "tool_calls": message.get("tool_calls") or None,
@@ -1734,8 +1737,10 @@ def _call_llm_with_tools(
 
     # Assemble
     full_content = "".join(content_parts)
-    if settings.llm_reasoning_split:
-        full_content = _strip_think(full_content)
+    full_content = _sanitize_user_visible_llm_text(
+        full_content,
+        strip_think=settings.llm_reasoning_split,
+    )
 
     assembled_tools = None
     if tool_calls_map:
@@ -1975,6 +1980,7 @@ def _execute_deep_agent(
         version_meta=version_meta,
         llm_config=llm_config,
         runtime_files=runtime_files,
+        progress_callback=progress_callback,
     )
 
 
@@ -2514,10 +2520,7 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
 
     data = resp.json()
     text = data["choices"][0]["message"]["content"] or ""
-
-    # Strip <think> blocks if present (reasoning models)
-    if settings.llm_reasoning_split:
-        text = _strip_think(text)
+    text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
 
     return text.strip()
 
@@ -2534,15 +2537,14 @@ def _normalize_chat_url(base: str) -> str:
 
 def _strip_think(text: str) -> str:
     """Remove <think>...</think> blocks and internal tool-call tokens from model output."""
-    text = re.sub(r"<think>[\s\S]*?</think>", "", text)
-    # Strip kimi-k2.5 style internal tool-call sections
-    text = re.sub(r"<\|tool_calls_section_begin\|>[\s\S]*?(?:<\|tool_calls_section_end\|>|$)", "", text)
-    text = re.sub(
-        r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
-        r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>",
-        "", text,
-    )
-    return text.strip()
+    return sanitize_llm_text(text, strip_think=True).strip()
+
+
+def _sanitize_user_visible_llm_text(text: str, *, strip_think: bool) -> str:
+    """Always remove internal tool markup before any user-facing use."""
+    if strip_think:
+        return sanitize_llm_text(text, strip_think=True).strip()
+    return strip_internal_tool_markup(text).strip()
 
 
 def _call_llm_raw_messages(
@@ -2614,8 +2616,7 @@ def _call_llm_raw_messages(
     data = resp.json()
     text = data["choices"][0]["message"]["content"] or ""
 
-    if settings.llm_reasoning_split:
-        text = _strip_think(text)
+    text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
 
     return text.strip()
 
