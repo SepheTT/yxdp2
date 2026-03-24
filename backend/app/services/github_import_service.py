@@ -358,18 +358,30 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
-def _github_get(url: str, *, timeout: float = 15.0) -> Any:
-    """GET from GitHub API. Raises ValueError on error."""
+def _github_get(url: str, *, timeout: float = 15.0, retries: int = 3) -> Any:
+    """GET from GitHub API with retry on transient errors."""
+    import time as _time
     if not url.startswith(_GITHUB_API + "/"):
         raise ValueError("unsupported github api host")
-    resp = httpx.get(url, headers=_github_headers(), timeout=timeout)
-    if resp.status_code == 404:
-        raise ValueError(f"github resource not found (404): {url}")
-    if resp.status_code == 403:
-        raise ValueError(f"GitHub 403 (rate limit or auth): {url}")
-    if resp.status_code >= 400:
-        raise ValueError(f"GitHub API error {resp.status_code}: {url}")
-    return resp.json()
+    last_err: Exception | None = None
+    for attempt in range(retries):
+        try:
+            resp = httpx.get(url, headers=_github_headers(), timeout=timeout)
+            if resp.status_code == 404:
+                raise ValueError(f"github resource not found (404): {url}")
+            if resp.status_code == 403:
+                raise ValueError(f"GitHub 403 (rate limit or auth): {url}")
+            if resp.status_code >= 400:
+                raise ValueError(f"GitHub API error {resp.status_code}: {url}")
+            return resp.json()
+        except ValueError:
+            raise  # Don't retry 4xx errors
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                logger.warning("GitHub GET retry %d/%d for %s: %s", attempt + 1, retries, url, e)
+                _time.sleep(1.5 * (attempt + 1))
+    raise ValueError(f"GitHub API request failed after {retries} retries: {last_err}")
 
 
 def _resolve_branch_sha(owner: str, repo: str, branch: str) -> str:
