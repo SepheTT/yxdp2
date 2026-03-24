@@ -295,6 +295,7 @@ export type SkillVersion = {
   release_note?: string | null;
   created_at: string;
   runtime_mode?: string | null;
+  execution_protocol?: string | null;
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
@@ -1374,10 +1375,13 @@ export type PreviewResponse = {
   compatibility_preview: {
     status: string;
     suggested_runtime_mode: string;
+    suggested_execution_protocol?: string;
     required_capabilities: string[];
     network_requirement: boolean;
     notes: string[];
     bundle_manifest: Record<string, number>;
+    script_manifest?: Array<{ path: string; runtime: string; top_level: boolean }>;
+    entrypoint_hints?: string[];
   };
   bundle_summary: {
     file_count: number;
@@ -1404,7 +1408,9 @@ export type ImportResult = {
   pack_format: string;
   is_bundle: boolean;
   compatibility_status: string;
+  suggested_execution_protocol?: string;
   runtime_mode: string;
+  execution_protocol?: string;
   auto_publish_failed: boolean;
   auto_publish_failure_reason?: string;
   post_commit_error?: string;
@@ -1418,7 +1424,9 @@ export type RefreshResult = {
   source_ref: string;
   compatibility_status: string;
   suggested_runtime_mode: string;
+  suggested_execution_protocol?: string;
   runtime_mode: string;
+  execution_protocol?: string;
   pack_format: string;
   is_bundle: boolean;
   post_commit_error?: string;
@@ -1582,6 +1590,7 @@ export type GeneralTaskCreate = {
   status: "queued";
   engine_profile: "general_flexible";
   runtime_mode: "default" | "deep_agent";
+  execution_protocol?: string;
 };
 
 export type GeneralTaskArtifact = {
@@ -1610,12 +1619,14 @@ export type GeneralTaskDetail = {
   status: "queued" | "running" | "success" | "failed";
   engine_profile: "general_flexible";
   runtime_mode: "default" | "deep_agent";
+  execution_protocol?: string;
   output?: string | null;
   error?: string | null;
   error_stage?: string | null;
   artifacts: GeneralTaskArtifact[];
   warnings: string[];
   trace?: GeneralTaskTrace | null;
+  events?: Array<Record<string, unknown>>;
   started_at?: string | null;
   ended_at?: string | null;
   duration_ms?: number | null;

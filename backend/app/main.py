@@ -109,6 +109,8 @@ async def startup() -> None:
     cleanup_stale_uploads()
     from app.services.general_agent_runtime_service import janitor_cleanup_stale
     janitor_cleanup_stale()
+    from app.services.general_task_service import janitor_cleanup_stale_general_runs
+    janitor_cleanup_stale_general_runs()
     # Sandbox backend readiness check
     if settings.sandbox_backend == "nsjail":
         from app.services.sandbox_backend_adapter import resolve_effective_backend
