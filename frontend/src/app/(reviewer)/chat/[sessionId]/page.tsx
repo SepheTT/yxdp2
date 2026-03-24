@@ -6,6 +6,7 @@ import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
   BookOpen,
+  FileText,
   Files,
   MessageSquare,
   PanelRightOpen,
@@ -22,7 +23,7 @@ import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import { downloadChatArtifact, userHeaders } from "@/lib/api";
-import type { ChatInlineArtifact, LibraryFile } from "@/lib/api";
+import type { LibraryFile } from "@/lib/api";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
 import {
@@ -56,71 +57,13 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-
-type RunSkillArtifactFile = {
-  name: string;
-  path?: string;
-  size_bytes?: number;
-};
-
-type RunSkillResultPayload = {
-  skill_name?: string;
-  output?: string;
-  output_format?: string;
-  run_id?: string;
-  warnings?: string[];
-  artifacts?: RunSkillArtifactFile[];
-  inline_artifact?: ChatInlineArtifact | null;
-  results?: Array<Record<string, unknown>>;
-};
-
-function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifact {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<ChatInlineArtifact>;
-  return candidate.kind === "stored_html"
-    && candidate.artifact_type === "html"
-    && typeof candidate.run_id === "string"
-    && typeof candidate.filename === "string";
-}
-
-function openRunSkillArtifact(
-  parsed: RunSkillResultPayload | null,
-  toolCallId: string,
-  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void,
-): boolean {
-  if (!parsed || !onOpenArtifact) return false;
-  if (isStoredHtmlArtifact(parsed.inline_artifact)) {
-    onOpenArtifact({
-      id: `skill-${toolCallId}`,
-      type: "html",
-      code: "",
-      language: "html",
-      title: parsed.inline_artifact.title || parsed.skill_name || "技能输出",
-      storedArtifact: {
-        runId: parsed.inline_artifact.run_id,
-        filename: parsed.inline_artifact.filename,
-        summary: parsed.inline_artifact.summary,
-      },
-    });
-    return true;
-  }
-  if (parsed.output && ["html", "markdown"].includes(parsed.output_format || "")) {
-    onOpenArtifact({
-      id: `skill-${toolCallId}`,
-      type: parsed.output_format === "html" ? "html" : "markdown",
-      code: parsed.output,
-      language: parsed.output_format || "text",
-      title: parsed.skill_name || "技能输出",
-    });
-    return true;
-  }
-  return false;
-}
-
-function formatArtifactSize(sizeBytes?: number): string {
-  if (!sizeBytes) return "";
-  return `${(sizeBytes / 1024).toFixed(1)}KB`;
-}
+import {
+  buildRunSkillPanelData,
+  formatArtifactSize,
+  isStoredHtmlArtifact,
+  openRunSkillArtifact,
+  parseRunSkillResult,
+} from "@/lib/run-skill-artifacts";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -343,14 +286,12 @@ function ChatView({
         if (part.type !== "tool-invocation") continue;
         const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
         if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
-        try {
-          const parsed = JSON.parse(typeof inv.result === "string" ? inv.result : JSON.stringify(inv.result)) as RunSkillResultPayload;
-          if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
-            autoOpenedRef.current.add(inv.toolCallId);
-            opened = true;
-            break;
-          }
-        } catch { /* ignore */ }
+        const parsed = parseRunSkillResult(inv.result);
+        if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
+          autoOpenedRef.current.add(inv.toolCallId);
+          opened = true;
+          break;
+        }
       }
       if (opened) break;
     }
@@ -882,14 +823,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   }, [inv.result]);
 
   // Parse result to check if it's structured data
-  const parsedResult = useMemo(() => {
-    if (!resultText) return null;
-    try {
-      return JSON.parse(resultText) as RunSkillResultPayload;
-    } catch {
-      return null;
-    }
-  }, [resultText]);
+  const parsedResult = useMemo(() => parseRunSkillResult(inv.result), [inv.result]);
 
   const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
     ? parsedResult.inline_artifact
@@ -901,6 +835,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const resultWarnings = parsedResult?.warnings ?? [];
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
+  const panelData = useMemo(
+    () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
+    [parsedResult, inv.toolCallId],
+  );
 
   // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
@@ -918,6 +856,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   // Determine if this is a run_skill result with formatted output
   const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && !!formattedOutput && !!formattedOutputType;
   const isRunSkillStoredHtml = inv.toolName === "run_skill" && isComplete && !!storedHtmlArtifact;
+  const showActionStrip = inv.toolName === "run_skill"
+    && isComplete
+    && ((resultArtifacts.length > 0 && !!resultRunId) || !!panelData);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -945,6 +886,38 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             {open ? "▾" : "▸"}
           </span>
         </CollapsibleTrigger>
+        {showActionStrip ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-3 py-2">
+            {resultRunId && resultArtifacts.length > 0 ? (
+              resultArtifacts.map((artifact, i) => (
+                <Button
+                  key={`${artifact.path || artifact.name}-${i}`}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => {
+                    const filePath = artifact.path || artifact.name;
+                    void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                  }}
+                >
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />
+                  {artifact.name}
+                  {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
+                </Button>
+              ))
+            ) : null}
+            {panelData && onOpenArtifact ? (
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs text-blue-600 hover:text-blue-800"
+                onClick={() => onOpenArtifact(panelData)}
+              >
+                在面板中打开
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <CollapsibleContent>
           <Separator />
           <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
@@ -961,41 +934,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       ))}
                     </div>
                   ) : null}
-                  {resultArtifacts.length > 0 ? (
-                    <div className="text-[11px] text-muted-foreground">
-                      <span className="font-medium">产出文件: </span>
-                      {resultArtifacts.map((a, i) => (
-                        <span key={`${a.path || a.name}-${i}`}>
-                          {i > 0 ? ", " : ""}
-                          {resultRunId ? (
-                            <button
-                              type="button"
-                              className="text-blue-600 hover:text-blue-800 hover:underline"
-                              onClick={() => {
-                                const filePath = a.path || a.name;
-                                void downloadChatArtifact(resultRunId, filePath, a.name);
-                              }}
-                            >
-                              {a.name}
-                            </button>
-                          ) : (
-                            <span>{a.name}</span>
-                          )}
-                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {onOpenArtifact && storedHtmlArtifact && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
-                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
-                    >
-                      在面板中打开
-                    </Button>
-                  )}
                 </div>
               ) : isRunSkillFormatted ? (
                 <div className="space-y-2">
@@ -1010,41 +948,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                         <div key={i}>⚠ {w}</div>
                       ))}
                     </div>
-                  )}
-                  {resultArtifacts.length > 0 && (
-                    <div className="text-[11px] text-muted-foreground">
-                      <span className="font-medium">产出文件: </span>
-                      {resultArtifacts.map((a, i: number) => (
-                        <span key={`${a.path || a.name}-${i}`}>
-                          {i > 0 ? ", " : ""}
-                          {resultRunId ? (
-                            <button
-                              type="button"
-                              className="text-blue-600 hover:text-blue-800 hover:underline"
-                              onClick={() => {
-                                const filePath = a.path || a.name;
-                                void downloadChatArtifact(resultRunId, filePath, a.name);
-                              }}
-                            >
-                              {a.name}
-                            </button>
-                          ) : (
-                            <span>{a.name}</span>
-                          )}
-                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {onOpenArtifact && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
-                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
-                    >
-                      在面板中打开
-                    </Button>
                   )}
                 </div>
               ) : parsedResult && Array.isArray(parsedResult.results) ? (
