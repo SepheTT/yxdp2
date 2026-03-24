@@ -229,6 +229,9 @@ bash -n scripts/restore.sh
 - 业务镜像构建
 - 启动 `postgres`、`redis`、`qdrant`、`backend`、`frontend`、`worker`、`kb-worker`、`nginx`
 - 自动验收 `/health`、`/api/v1/features`、管理员登录、前端首页
+- 空库首启时自动 seed 默认管理员账号与 4 个默认 skills
+
+注意：如果要把你现有数据库中的账号、自定义 skills、KB 文档一并带到线上，需要用备份恢复，不是靠空库启动自动补齐。
 
 ## 10. 部署后验收
 
@@ -236,6 +239,12 @@ bash -n scripts/restore.sh
 
 ```bash
 ./scripts/deploy.sh status
+```
+
+执行更完整的部署后验收：
+
+```bash
+./scripts/post-deploy-check.sh
 ```
 
 检查本机健康接口：

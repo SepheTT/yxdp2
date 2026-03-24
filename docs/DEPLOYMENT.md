@@ -84,6 +84,13 @@ cp .env.production.template .env.production
   - 前端首页
   - `skill-runtime:latest`
 
+如果是空库首启，后端启动时还会自动补齐：
+
+- 默认管理员账号（用户名来自 `INITIAL_ADMIN_USERNAME`）
+- 4 个默认 skills：`stroke-med-v1`、`pneumonia-med-v1`、`ppi-med-v1`、`abx-med-v1`
+
+注意：如果你希望线上直接带上“已有数据库里的预置账号、历史账号、自定义 skills、KB 文档”等完整业务数据，仍然需要使用备份恢复，而不是指望空库启动自动生成。
+
 ## 推荐的部署前检查
 
 在正式部署前，建议先做一次 compose 解析检查：
@@ -171,6 +178,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.production config
 
 ```bash
 ./scripts/deploy.sh status
+```
+
+执行部署后自动验收：
+
+```bash
+./scripts/post-deploy-check.sh
 ```
 
 执行全量备份：
