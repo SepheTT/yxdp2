@@ -35,6 +35,11 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { AlertTriangle, FileText, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import {
+  buildRunSkillPanelData,
+  formatArtifactSize,
+  parseRunSkillResult,
+} from "@/lib/run-skill-artifacts";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 
@@ -534,44 +539,57 @@ function ToolResultCard({
   onOpenArtifact,
 }: {
   inv: { toolCallId: string; toolName: string; args: object; state: string; result?: string };
-  onOpenArtifact?: (data: any) => void;
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
 }) {
   const [open, setOpen] = useState(false);
-
-  let parsedResult: any = null;
-  if (inv.state === "result" && inv.result) {
-    if (typeof inv.result === "string") {
-      try { parsedResult = JSON.parse(inv.result); } catch { /* ignore */ }
-    } else {
-      parsedResult = inv.result;
-    }
-  }
+  const parsedResult = inv.state === "result" ? parseRunSkillResult(inv.result) : null;
 
   const isRunSkill = inv.toolName === "run_skill";
-  const hasOutput = parsedResult?.output;
+  const outputText = typeof parsedResult?.output === "string" ? parsedResult.output : null;
+  const hasOutput = !!outputText;
+  const downloadArtifacts = parsedResult?.artifacts ?? [];
+  const resultRunId = parsedResult?.run_id ?? null;
+  const hasDownloadArtifacts = downloadArtifacts.length > 0 && !!resultRunId;
+  const panelData = buildRunSkillPanelData(parsedResult, inv.toolCallId);
+  const showActionStrip = isRunSkill
+    && inv.state === "result"
+    && (hasDownloadArtifacts || !!panelData);
 
   return (
     <div className="my-2">
-      {/* Artifact download buttons — always visible */}
-      {parsedResult?.artifacts?.length > 0 && parsedResult.run_id && (
-        <div className="flex flex-wrap gap-2 mb-2">
-          {parsedResult.artifacts.map((a: any, i: number) => (
+      {showActionStrip ? (
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {hasDownloadArtifacts ? (
+            downloadArtifacts.map((artifact, i: number) => (
+              <Button
+                key={`${artifact.path || artifact.name}-${i}`}
+                variant="outline"
+                size="sm"
+                className="text-xs"
+                onClick={() => {
+                  if (!resultRunId) return;
+                  const filePath = artifact.path || artifact.name;
+                  void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                }}
+              >
+                <FileText className="mr-1.5 h-3.5 w-3.5" />
+                {artifact.name}
+                {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
+              </Button>
+            ))
+          ) : null}
+          {panelData && onOpenArtifact ? (
             <Button
-              key={i}
-              variant="outline"
+              variant="link"
               size="sm"
-              className="text-xs"
-              onClick={() => {
-                const filePath = a.path || a.name;
-                void downloadChatArtifact(parsedResult.run_id, filePath, a.name);
-              }}
+              className="mt-0 h-auto p-0 text-xs"
+              onClick={() => onOpenArtifact(panelData)}
             >
-              <FileText className="mr-1.5 h-3.5 w-3.5" />
-              {a.name} ({(a.size_bytes / 1024).toFixed(1)}KB)
+              在面板中打开
             </Button>
-          ))}
+          ) : null}
         </div>
-      )}
+      ) : null}
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -585,42 +603,7 @@ function ToolResultCard({
         <CollapsibleContent className="mt-2">
           {hasOutput ? (
             <div className="text-sm">
-              <MarkdownRenderer content={parsedResult.output} />
-              {onOpenArtifact && (parsedResult.output_format === "html" || parsedResult.inline_artifact?.artifact_type === "html") && (
-                <Button variant="link" size="sm" className="text-xs p-0 h-auto mt-1"
-                  onClick={async () => {
-                    const ia = parsedResult.inline_artifact;
-                    if (ia?.run_id && ia?.filename) {
-                      try {
-                        const API = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
-                        const resp = await fetch(
-                          `${API}/chat/artifacts/${encodeURIComponent(ia.run_id)}/${encodeURIComponent(ia.filename)}`,
-                          { headers: userHeaders() },
-                        );
-                        if (resp.ok) {
-                          const html = await resp.text();
-                          onOpenArtifact?.({
-                            id: `skill-${inv.toolCallId}`,
-                            type: "html",
-                            code: html,
-                            language: "html",
-                            title: ia.title || parsedResult.skill_name || "技能输出",
-                          });
-                        }
-                      } catch { /* ignore */ }
-                    } else {
-                      onOpenArtifact({
-                        id: `skill-${inv.toolCallId}`,
-                        type: "html",
-                        code: parsedResult.output,
-                        language: "html",
-                        title: parsedResult.skill_name || "技能输出",
-                      });
-                    }
-                  }}>
-                  在面板中打开
-                </Button>
-              )}
+              <MarkdownRenderer content={outputText ?? ""} />
             </div>
           ) : (
             <pre className="text-xs bg-muted/50 p-2 rounded overflow-auto max-h-[200px] whitespace-pre-wrap">
