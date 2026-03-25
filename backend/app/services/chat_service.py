@@ -302,7 +302,7 @@ def append_tool_result_if_absent(
             tool_call_id, tool_name, tool_args_json, tool_result_json,
             token_count, duration_ms, model_name, created_at
         ) VALUES (%s, %s, %s, %s, 'tool_result', %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (session_id, tool_call_id) WHERE message_type = 'tool_result' DO NOTHING
         """,
         (
             message_id, session_id, next_seq, role, content,

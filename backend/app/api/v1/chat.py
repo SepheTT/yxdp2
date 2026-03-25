@@ -1271,11 +1271,10 @@ async def _handle_pinned_skill_turn(
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
-        # 7. Write tool_result message
+        # 7. Write tool_result message (idempotent — recovery may have already written it)
         with get_conn() as conn:
-            append_message(
+            append_tool_result_if_absent(
                 conn, session_id, "assistant", tool_result_json,
-                message_type="tool_result",
                 tool_name="run_skill",
                 tool_result_json=tool_result_json,
                 tool_call_id=tool_call_id,
