@@ -44,7 +44,7 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "legacy", "opendataloader", "vlm_ocr".
+        parse_strategy: Required. One of "legacy", "opendataloader", "vlm_ocr", "adaptive".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
             Controls VLM OCR behavior when PDF exceeds vlm_ocr_max_pages.
 
@@ -67,6 +67,10 @@ def parse_pdf_routed(
         result = parse_document(path)
         result.parse_sources = ["legacy_rollback"]
         return result
+
+    if parse_strategy == "adaptive":
+        from app.parsing.adaptive_parser import parse_pdf_adaptive
+        return parse_pdf_adaptive(path)
 
     if parse_strategy == "opendataloader":
         return _route_opendataloader(path)

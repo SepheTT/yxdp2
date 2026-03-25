@@ -143,6 +143,7 @@ def upload_library_files(
     visibility_scope: Optional[str] = Form(default=None),
     doc_type: Optional[str] = Form(default=None),
     skip_dedup: Optional[str] = Form(default=None),
+    upload_origin: Optional[str] = Form(default=None),
     relative_paths: Optional[list[str]] = Form(default=None, alias="relative_paths[]"),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
@@ -299,21 +300,30 @@ def upload_library_files(
                 raise HTTPException(status_code=400, detail=msg)
             raise
 
-    # Fast path: extract inline context immediately for Chat use.
-    # Commit after each file so OCR results survive even if the client
-    # disconnects during a long-running extraction (e.g. 20s VLM OCR).
+    # Fast path: extract inline context immediately.
+    # Chat PDF uses text_layer_only (pymupdf, <1s); Library uses full adaptive (may OCR).
+    # Commit after each file so results survive even if client disconnects.
+    is_chat_upload = (upload_origin == "chat")
     for rec in result.uploaded:
-        inline_ctx = extract_inline_context(rec["stored_path"])
+        is_pdf = rec["stored_path"].lower().endswith(".pdf")
+        pdf_mode = "text_layer_only" if (is_chat_upload and is_pdf) else "legacy"
+        inline_ctx = extract_inline_context(rec["stored_path"], pdf_mode=pdf_mode)
         if inline_ctx:
             store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
             conn.commit()
 
-    # Create placeholder kb_documents and enqueue async ingest
+    # Create placeholder kb_documents and enqueue async ingest.
+    # Chat PDFs get parse_strategy='adaptive' for async per-page OCR.
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
     for rec in result.uploaded:
-        doc_meta = create_pending_kb_document(conn, file_record=rec, doc_type=effective_doc_type)
+        is_pdf = rec["stored_path"].lower().endswith(".pdf")
+        strategy_override = "adaptive" if (is_chat_upload and is_pdf) else None
+        doc_meta = create_pending_kb_document(
+            conn, file_record=rec, doc_type=effective_doc_type,
+            parse_strategy_override=strategy_override,
+        )
         try:
             enqueue_library_ingest(
                 conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],

@@ -127,7 +127,7 @@ def _enqueue_arq_job(doc_id: str, stored_path: str) -> None:
 # ─── Fast-path inline context ────────────────────────────────────────
 
 # Max chars to extract for inline context (budget per file)
-INLINE_CONTEXT_MAX_CHARS = 50000
+INLINE_CONTEXT_MAX_CHARS = 16000
 
 # Per-page text threshold: pages with fewer non-whitespace chars are
 # considered "image pages" and need OCR.
@@ -246,14 +246,22 @@ def _ocr_selected_pages(doc, page_indices: list[int], original_path: Path) -> li
             pass
 
 
-def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_MAX_CHARS) -> str:
-    """Extract text from a file for immediate Chat inline context.
+def extract_inline_context(
+    stored_path: str,
+    *,
+    max_chars: int = INLINE_CONTEXT_MAX_CHARS,
+    pdf_mode: str = "legacy",
+) -> str:
+    """Extract text from a file for immediate inline context.
 
-    Lightweight extraction (no chunking, no indexing, no embedding).
-    For PDFs, uses parse_document which has multi-layer fallback
-    (docling → pypdf → ocrmypdf → paddleocr) for better quality
-    with table layouts and scanned documents.
-    Returns truncated text up to max_chars.
+    Args:
+        stored_path: Path to the file.
+        max_chars: Truncation limit.
+        pdf_mode: PDF extraction strategy.
+            "legacy" (default) — full adaptive extraction with VLM OCR fallback
+                (used by Library uploads).
+            "text_layer_only" — pymupdf text layer only, no OCR, sub-second
+                (used by Chat uploads; KB worker handles OCR asynchronously).
     """
     from app.core.config import normalize_stored_path
     p = Path(normalize_stored_path(stored_path))
@@ -262,9 +270,21 @@ def extract_inline_context(stored_path: str, *, max_chars: int = INLINE_CONTEXT_
     suffix = p.suffix.lower()
     text = ""
     if suffix == ".pdf":
-        text = _extract_pdf_adaptive(p)
-        if not text.strip():
-            text = "[PDF 内容提取失败]"
+        if pdf_mode == "text_layer_only":
+            # Chat PDF fast-path: pymupdf text layer only, never OCR
+            try:
+                import fitz
+                doc = fitz.open(str(p))
+                pages = [page.get_text() for page in doc]
+                doc.close()
+                text = "\n".join(pages)
+            except Exception:
+                text = ""
+        else:
+            # Library / default: full adaptive extraction (may be slow for scanned PDFs)
+            text = _extract_pdf_adaptive(p)
+            if not text.strip():
+                text = "[PDF 内容提取失败]"
     elif suffix == ".xlsx":
         try:
             import openpyxl

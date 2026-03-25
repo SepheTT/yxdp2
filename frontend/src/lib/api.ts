@@ -676,6 +676,7 @@ export async function uploadLibraryFiles(payload: {
   visibility_scope?: string;
   doc_type?: string;
   skip_dedup?: boolean;
+  upload_origin?: string;
   relative_paths?: string[];
 }): Promise<LibraryUploadResponse> {
   const formData = new FormData();
@@ -693,6 +694,9 @@ export async function uploadLibraryFiles(payload: {
   }
   if (payload.skip_dedup !== undefined) {
     formData.append("skip_dedup", String(payload.skip_dedup));
+  }
+  if (payload.upload_origin) {
+    formData.append("upload_origin", payload.upload_origin);
   }
   if (payload.relative_paths) {
     for (const rp of payload.relative_paths) {
@@ -718,6 +722,7 @@ export async function uploadChatFiles(files: File[]): Promise<(string | null)[]>
       const result = await uploadLibraryFiles({
         files: [file],
         skip_dedup: false,
+        upload_origin: "chat",
       });
       results.push(result.files.length > 0 ? result.files[0].file_id : null);
     } catch {

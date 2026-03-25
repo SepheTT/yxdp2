@@ -209,16 +209,22 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 is_skill_bound=bool(bound_row),
             )
 
-            # ── All success ──
+            # ── All success (or partial success) ──
             # parse metadata (sources, pages) was already persisted in Phase 3-4 entry
             # Note: graph_status/domain/entity_count are already persisted by maybe_build_trigraph
+            _failed_pg = getattr(parsed, "parse_failed_pages", 0) or 0
+            _err_text = (
+                f"adaptive OCR: {_failed_pg} pages failed"
+                if _failed_pg > 0 else None
+            )
             execute(conn, """UPDATE kb_documents SET
                 index_status = 'success', is_searchable = TRUE,
                 active_job_id = NULL,
-                last_parse_error_text = NULL, last_index_error_text = NULL,
+                parse_failed_pages = %s,
+                last_parse_error_text = %s, last_index_error_text = NULL,
                 status_updated_at = NOW()
                 WHERE doc_id = %s""",
-                (did,))
+                (_failed_pg, _err_text, did))
 
             # Clear fast-path inline context
             if row.get("source_file_id"):

@@ -628,49 +628,67 @@ def _get_kb_parsed_text(conn, file_id: str) -> str | None:
 
 
 def _get_file_parse_status(conn, file_id: str) -> dict:
-    """Query parse/index status for a chat attachment file."""
+    """Query parse/index status for a chat attachment file.
+
+    Ready semantics differ by file type:
+    - PDF: must wait for KB worker (is_searchable=TRUE) for complete content.
+    - Non-PDF: inline_context is sufficient (秒 ready).
+    """
+    file_row = fetch_one(conn, "SELECT stored_path, inline_context FROM files WHERE file_id = %s", (file_id,))
+    if not file_row:
+        return {"file_id": file_id, "parse_status": "no_doc", "is_ready": False, "progress": 0}
+
+    is_pdf = (file_row.get("stored_path") or "").lower().endswith(".pdf")
+    has_inline = bool((file_row.get("inline_context") or "").strip())
+
     doc = fetch_one(conn,
-        """SELECT doc_id, parse_status, index_status, is_searchable
+        """SELECT doc_id, parse_status, index_status, is_searchable, parse_failed_pages
            FROM kb_documents WHERE source_file_id = %s
            ORDER BY created_at DESC LIMIT 1""",
         (file_id,))
+
     if not doc:
-        # No KB document — check if file has inline_context (chat attachment, already parsed at upload)
-        file_row = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
-        has_content = bool(file_row and (file_row.get("inline_context") or "").strip())
-        return {"file_id": file_id, "parse_status": "ready" if has_content else "no_doc", "is_ready": has_content, "progress": 100 if has_content else 0}
+        # No KB doc → pure inline_context check (non-PDF or legacy data)
+        return {"file_id": file_id, "parse_status": "ready" if has_inline else "no_doc",
+                "is_ready": has_inline, "progress": 100 if has_inline else 0}
 
     ps = doc["parse_status"]
     ix = doc["index_status"]
-    is_ready = bool(doc["is_searchable"])
+    is_searchable = bool(doc.get("is_searchable"))
 
-    # For chat attachments: even if KB parsing is pending/running,
-    # file is usable if inline_context exists (extracted at upload time)
-    if not is_ready:
-        file_row = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
-        if file_row and (file_row.get("inline_context") or "").strip():
-            is_ready = True
+    if is_pdf:
+        # PDF: must wait for KB completion for full OCR content
+        is_ready = is_searchable
+    else:
+        # Non-PDF: inline_context is enough, don't wait for KB
+        is_ready = has_inline or is_searchable
 
     if is_ready:
         progress = 100
+    elif ps == "failed":
+        progress = 100  # done, just failed
     elif ps == "success" and ix in ("pending", "queued", "running"):
         progress = 70
     elif ps == "running":
         progress = 40
-    elif ps == "pending":
+    elif ps in ("pending", "queued"):
         progress = 10
-    elif ps == "failed":
-        progress = 100  # done, just failed
     else:
         progress = 0
 
-    return {
+    result: dict = {
         "file_id": file_id,
         "parse_status": ps,
         "index_status": ix,
         "is_ready": is_ready,
         "progress": progress,
     }
+
+    # Partial success hint
+    if is_searchable and (doc.get("parse_failed_pages") or 0) > 0:
+        result["warning"] = f"文档已解析，但有 {doc['parse_failed_pages']} 页无法识别"
+
+    return result
 
 
 @router.get("/files/{file_id}/parse-status")
@@ -694,9 +712,9 @@ def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
     """Read file content as text.
 
     Priority:
-    1. KB parsed text (high quality, from async KB worker with ODL/GLM-OCR)
-    2. extract_inline_context (parse_document multi-layer fallback)
-    3. Direct file read (plain text)
+    1. KB parsed text (high quality, from async KB worker)
+    2. For PDF: read stored inline_context only (never re-trigger sync OCR)
+    3. For non-PDF: extract_inline_context (fast) → direct text read
     """
     # 1. Try KB parsed result first (best quality)
     if file_id:
@@ -709,18 +727,33 @@ def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
             pass
 
     from app.core.config import normalize_stored_path
-    from app.services.ingest_service import extract_inline_context
     p = Path(normalize_stored_path(stored_path))
     if not p.exists():
         return ""
-    # 2. Try extract_inline_context
+
+    suffix = p.suffix.lower()
+
+    # 2. PDF: only use stored inline_context, never re-trigger sync OCR
+    if suffix == ".pdf":
+        if file_id:
+            try:
+                with get_conn() as conn:
+                    row = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
+                    if row and (row.get("inline_context") or "").strip():
+                        return row["inline_context"]
+            except Exception:
+                pass
+        return ""
+
+    # 3. Non-PDF: extract_inline_context (fast)
+    from app.services.ingest_service import extract_inline_context
     try:
         result = extract_inline_context(stored_path)
         if result and result.strip():
             return result
     except Exception:
         pass
-    # 3. Fallback: direct text read
+    # 4. Fallback: direct text read
     try:
         return p.read_text(encoding="utf-8", errors="replace")
     except Exception:
@@ -825,7 +858,11 @@ def _materialize_snapshots(
                 "origin": origin,
             })
             continue
-        if not row.get("is_searchable") and row.get("inline_context"):
+        _is_pdf = (row.get("stored_path") or "").lower().endswith(".pdf")
+        if _is_pdf and not row.get("is_searchable"):
+            # PDF not yet ready: don't inject partial inline_context
+            content = "[PDF 正在后台解析中，暂不可用于问答]"
+        elif not row.get("is_searchable") and row.get("inline_context"):
             content = row["inline_context"]
         else:
             content = _read_file_content(row["stored_path"], file_id=fid)
