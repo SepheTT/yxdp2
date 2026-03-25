@@ -897,7 +897,7 @@ def run_tool_runtime_agent(
 
                     try:
                         if tool_name == "read_file":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output"))
+                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
                             offset = max(0, int(tool_args.get("offset") or 0))
                             max_chars = int(tool_args.get("max_chars") or _READ_FILE_MAX_CHARS)
                             max_chars = max(1, min(max_chars, _READ_FILE_MAX_CHARS))
@@ -946,7 +946,7 @@ def run_tool_runtime_agent(
                                         if not ok:
                                             tool_payload["error"] = err
                         elif tool_name == "list_files":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output"))
+                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
                             recursive = bool(tool_args.get("recursive", False))
                             max_entries = int(tool_args.get("max_entries") or _MAX_LIST_ENTRIES)
                             max_entries = max(1, min(max_entries, _MAX_LIST_ENTRIES))
