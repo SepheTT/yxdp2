@@ -641,6 +641,13 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
     ix = doc["index_status"]
     is_ready = bool(doc["is_searchable"])
 
+    # For chat attachments: even if KB parsing is pending/running,
+    # file is usable if inline_context exists (extracted at upload time)
+    if not is_ready:
+        file_row = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
+        if file_row and (file_row.get("inline_context") or "").strip():
+            is_ready = True
+
     if is_ready:
         progress = 100
     elif ps == "success" and ix in ("pending", "queued", "running"):
