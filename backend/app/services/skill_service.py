@@ -674,8 +674,20 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         raise ValueError("invalid runtime_mode: must be 'default' or 'deep_agent'")
     if runtime_mode == "deep_agent" and skill_row.get("execution_profile") == "medical_strict":
         raise ValueError("medical_strict skills cannot use runtime_mode=deep_agent")
-    execution_protocol = payload.get("execution_protocol", "code_block_v1")
+    # Inherit execution_protocol and bundle_root_path from previous version if not explicitly set
+    prev_version = fetch_one(
+        conn,
+        "SELECT execution_protocol, bundle_root_path FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    prev_protocol = (prev_version or {}).get("execution_protocol", "code_block_v1")
+    prev_bundle = (prev_version or {}).get("bundle_root_path")
+
+    execution_protocol = payload.get("execution_protocol") or prev_protocol or "code_block_v1"
     if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
+        execution_protocol = "code_block_v1"
+    # Block tool_runtime_v1 if no bundle exists (neither inherited nor new)
+    if execution_protocol == "tool_runtime_v1" and not prev_bundle:
         execution_protocol = "code_block_v1"
 
     agent_policy = payload.get("agent_policy")
@@ -753,8 +765,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           contraindication_notes, input_schema_json, output_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          runtime_mode, execution_protocol, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          runtime_mode, execution_protocol, agent_policy_json, bundle_root_path, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -775,6 +787,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             runtime_mode,
             execution_protocol,
             agent_policy_json,
+            prev_bundle,  # inherit bundle_root_path from previous version
             utc_now_iso(),
         ),
     )
