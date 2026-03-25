@@ -9,6 +9,7 @@
 | 信号 | Pattern |
 |------|---------|
 | 需要查阅外部文档/知识库才能回答 | Tool Wrapper |
+| 需要查询绑定的结构化数据表（data_source） | Tool Wrapper |
 | 需要固定格式输出（报告、文档、模板填充） | Generator |
 | 需要逐条检查/审查/评分/核验 | Reviewer |
 | 需要先收集信息/确认需求再执行（注意：当前运行时为单次调用，见下方说明） | Inversion（仅 authoring 参考） |
@@ -26,6 +27,17 @@
 - 如果技能将绑定知识库文档，引导 LLM 使用 search_skill_kb 按需检索
 - 如果技能将绑定参考文件，引导 LLM 使用 read_reference_file 读取
 - 关键句式："你的知识来源是绑定的文档，回答时请引用检索到的原文"
+
+##### Tool Wrapper — 数据查询写法
+当 Tool Wrapper 的数据来源是 data_source（CSV/Excel 导入的结构化表），prompt 应遵循：
+- 角色定位 + "必须使用 query_data_table 工具回答，禁止凭自己的知识回答" 硬约束
+- 表间关联关系说明（仅写入用户已确认或从列名/样例可可靠判断的关系；不确定时显式标注"该关系待确认"，并采用保守查询策略——不加 JOIN、不加过滤条件）
+- 查询策略：优先单次 JOIN 完成同一实体图内的关联查询；聚合/统计/无关问题可分步查询
+- 结果格式模板（Markdown 表格或列表）
+- 空结果处理："如果结果为空，告知用户未找到匹配信息"
+- 常见 WHERE 模式：模糊匹配用 LIKE、有 deleted 列时过滤已删除记录
+- 关键句式："你的数据来自绑定的数据表，回答时必须先查表，禁止凭知识回答。"
+- 效率原则：每次用户提问尽量用最少的 query_data_table 调用完成
 
 #### Generator
 - 定义输出模板（必填字段清单，每个字段有描述）
@@ -65,4 +77,5 @@
 - [ ] 知识外置到 KB（prompt 中不包含大段知识文本）
 - [ ] 输出有明确约束（模板/字段/分组/格式——由 prompt 正文定义）
 - [ ] 多步骤有显式顺序和检查点（Pipeline 模式）
-- [ ] 工具引用使用正确名称（search_skill_kb / read_reference_file）
+- [ ] 工具引用使用正确名称（search_skill_kb / read_reference_file / query_data_table）
+- [ ] data_source 技能：prompt 包含关联关系、查询策略、结果格式和空结果处理

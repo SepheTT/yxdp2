@@ -1197,6 +1197,31 @@ async def _handle_pinned_skill_turn(
         # Emit synthetic tool_call SSE
         yield format_tool_call(tool_call_id, "run_skill", tool_args)
 
+        # 5b. Find previous run's artifacts for carry-over
+        _prev_artifact_dir: str | None = None
+        if runtime_mode == "deep_agent":
+            try:
+                with get_conn() as conn:
+                    prev_run = fetch_one(
+                        conn,
+                        """SELECT run_id, output_artifacts_json
+                           FROM general_runs
+                           WHERE skill_id = %s AND status = 'success'
+                             AND options_json::text LIKE %s
+                           ORDER BY created_at DESC LIMIT 1""",
+                        (skill["skill_id"], f'%"chat_session_id": "{session_id}"%'),
+                    )
+                if prev_run and prev_run.get("output_artifacts_json"):
+                    import json as _json
+                    arts = _json.loads(prev_run["output_artifacts_json"]) if isinstance(prev_run["output_artifacts_json"], str) else prev_run["output_artifacts_json"]
+                    if arts:
+                        from app.core.config import get_settings as _gs
+                        candidate = _gs().storage_root / "artifacts" / prev_run["run_id"]
+                        if candidate.is_dir() and any(candidate.iterdir()):
+                            _prev_artifact_dir = str(candidate)
+            except Exception:
+                logger.debug("Failed to resolve previous run artifacts for carry-over", exc_info=True)
+
         # 6. Execute the skill (in thread, with keepalive)
         import concurrent.futures
         from app.llm.data_stream_format import format_keepalive
@@ -1209,6 +1234,13 @@ async def _handle_pinned_skill_turn(
         def _run_skill_in_thread():
             try:
                 with get_conn() as conn:
+                    _opts = {
+                        "_source": "pinned_skill_chat",
+                        "chat_session_id": session_id,
+                        "pinned_skill_id": skill_id,
+                    }
+                    if _prev_artifact_dir:
+                        _opts["_prev_artifact_dir"] = _prev_artifact_dir
                     _skill_result_holder["result"] = run_skill_sync(
                         conn,
                         skill_id=skill["skill_id"],
@@ -1216,11 +1248,7 @@ async def _handle_pinned_skill_turn(
                         input_text=input_text,
                         user_id=user_id,
                         is_admin=is_admin,
-                        options_override={
-                            "_source": "pinned_skill_chat",
-                            "chat_session_id": session_id,
-                            "pinned_skill_id": skill_id,
-                        },
+                        options_override=_opts,
                         run_id_override=run_id_override,
                     )
             except Exception as e:
@@ -1271,11 +1299,10 @@ async def _handle_pinned_skill_turn(
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
-        # 7. Write tool_result message
+        # 7. Write tool_result message (idempotent — recovery may have already written it)
         with get_conn() as conn:
-            append_message(
+            append_tool_result_if_absent(
                 conn, session_id, "assistant", tool_result_json,
-                message_type="tool_result",
                 tool_name="run_skill",
                 tool_result_json=tool_result_json,
                 tool_call_id=tool_call_id,
