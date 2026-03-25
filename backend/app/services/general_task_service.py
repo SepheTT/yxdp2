@@ -552,6 +552,8 @@ def run_skill_sync(
     if runtime_file_ids:
         input_files_json = dumps_json(runtime_file_ids)
 
+    # Extract carry-over artifact dir before serializing options
+    prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
     options_json = dumps_json(options_override) if options_override else None
     existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
     if existing:
@@ -701,6 +703,7 @@ def run_skill_sync(
                 file_role_context=file_role_context,
                 sample_data_context=sample_data_context,
                 progress_callback=_progress_callback,
+                prev_artifact_dir=prev_artifact_dir,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
@@ -1899,11 +1902,33 @@ def _execute_deep_agent(
     file_role_context: str = "",
     sample_data_context: str = "",
     progress_callback: Any | None = None,
+    prev_artifact_dir: str | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
     from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+    # Carry over previous run's artifacts as additional runtime files
+    if prev_artifact_dir:
+        from pathlib import Path
+        prev_dir = Path(prev_artifact_dir)
+        if prev_dir.is_dir():
+            carry_over = []
+            for f in prev_dir.rglob("*"):
+                if f.is_file():
+                    carry_over.append({
+                        "stored_path": str(f),
+                        "original_name": f.name,
+                        "_staged_name": f"prev_output/{f.name}",
+                        "_carry_over": True,
+                    })
+            if carry_over:
+                runtime_files = list(runtime_files or []) + carry_over
+                input_text = (
+                    f"[上次生成的文件在 /input/prev_output/ 目录中可用，包含：{', '.join(c['original_name'] for c in carry_over)}]\n\n"
+                    + input_text
+                )
 
     # Sample data goes into user message to prevent elevation to system instructions
     if sample_data_context:
