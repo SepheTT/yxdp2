@@ -569,10 +569,11 @@ function ChatView({
     try {
       await clearChatMessages(sessionId);
       setMessages([]);
+      closeArtifact();
     } catch {
       // silently ignore
     }
-  }, [sessionId, setMessages]);
+  }, [sessionId, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
     (prompt: string) => {
