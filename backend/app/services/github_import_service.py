@@ -358,18 +358,30 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
-def _github_get(url: str, *, timeout: float = 15.0) -> Any:
-    """GET from GitHub API. Raises ValueError on error."""
+def _github_get(url: str, *, timeout: float = 15.0, retries: int = 3) -> Any:
+    """GET from GitHub API with retry on transient errors."""
+    import time as _time
     if not url.startswith(_GITHUB_API + "/"):
         raise ValueError("unsupported github api host")
-    resp = httpx.get(url, headers=_github_headers(), timeout=timeout)
-    if resp.status_code == 404:
-        raise ValueError(f"github resource not found (404): {url}")
-    if resp.status_code == 403:
-        raise ValueError(f"GitHub 403 (rate limit or auth): {url}")
-    if resp.status_code >= 400:
-        raise ValueError(f"GitHub API error {resp.status_code}: {url}")
-    return resp.json()
+    last_err: Exception | None = None
+    for attempt in range(retries):
+        try:
+            resp = httpx.get(url, headers=_github_headers(), timeout=timeout)
+            if resp.status_code == 404:
+                raise ValueError(f"github resource not found (404): {url}")
+            if resp.status_code == 403:
+                raise ValueError(f"GitHub 403 (rate limit or auth): {url}")
+            if resp.status_code >= 400:
+                raise ValueError(f"GitHub API error {resp.status_code}: {url}")
+            return resp.json()
+        except ValueError:
+            raise  # Don't retry 4xx errors
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                logger.warning("GitHub GET retry %d/%d for %s: %s", attempt + 1, retries, url, e)
+                _time.sleep(1.5 * (attempt + 1))
+    raise ValueError(f"GitHub API request failed after {retries} retries: {last_err}")
 
 
 def _resolve_branch_sha(owner: str, repo: str, branch: str) -> str:
@@ -810,7 +822,9 @@ def import_skill_from_github(
             source_ref=refresh_result.get("source_ref", ""),
             compatibility_status=refresh_result.get("compatibility_status", ""),
             suggested_runtime_mode=refresh_result.get("suggested_runtime_mode", "default"),
+            suggested_execution_protocol=refresh_result.get("suggested_execution_protocol", "code_block_v1"),
             runtime_mode=refresh_result.get("runtime_mode", "default"),
+            execution_protocol=refresh_result.get("execution_protocol", "code_block_v1"),
             pack_format=refresh_result.get("pack_format", "markdown_skill"),
             is_bundle=refresh_result.get("is_bundle", False),
             auto_publish_failed=auto_publish_failed,
@@ -925,6 +939,12 @@ def import_skill_from_github(
         bundle_root = str(tmp_dir) if tmp_dir else None
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
+        execution_protocol = (
+            "tool_runtime_v1"
+            if effective_mode == "deep_agent"
+            and compat_report.suggested_execution_protocol == "tool_runtime_v1"
+            else "code_block_v1"
+        )
 
         # Compute pattern metadata
         from app.skills_runtime.skillmd_parser import normalize_skill_meta
@@ -946,12 +966,12 @@ def import_skill_from_github(
                 compiled_dsl_json, validation_result, validation_messages_json,
                 is_published, release_note,
                 pack_format, skill_md_path,
-                runtime_mode, agent_policy_json, runtime_status,
+                runtime_mode, execution_protocol, agent_policy_json, runtime_status,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -969,6 +989,7 @@ def import_skill_from_github(
                 pack_format,
                 skill_md_path,
                 effective_mode,
+                execution_protocol,
                 dumps_json(agent_policy),
                 runtime_status,
                 bundle_root,
@@ -1096,7 +1117,9 @@ def import_skill_from_github(
         source_ref=resolved_ref,
         compatibility_status=compat_report.status,
         suggested_runtime_mode=compat_report.suggested_runtime_mode,
+        suggested_execution_protocol=compat_report.suggested_execution_protocol,
         runtime_mode=effective_mode,
+        execution_protocol=execution_protocol,
         pack_format=pack_format,
         is_bundle=is_bundle,
         auto_publish_failed=auto_publish_failed,
@@ -1240,6 +1263,12 @@ def refresh_from_source(
         bundle_root = str(tmp_dir) if tmp_dir else None
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
+        execution_protocol = (
+            "tool_runtime_v1"
+            if effective_mode == "deep_agent"
+            and compat_report.suggested_execution_protocol == "tool_runtime_v1"
+            else "code_block_v1"
+        )
 
         # Compute pattern metadata (refresh)
         from app.skills_runtime.skillmd_parser import normalize_skill_meta
@@ -1261,12 +1290,12 @@ def refresh_from_source(
                 compiled_dsl_json, validation_result, validation_messages_json,
                 is_published, release_note,
                 pack_format, skill_md_path,
-                runtime_mode, agent_policy_json, runtime_status,
+                runtime_mode, execution_protocol, agent_policy_json, runtime_status,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -1284,6 +1313,7 @@ def refresh_from_source(
                 pack_format,
                 skill_md_path,
                 effective_mode,
+                execution_protocol,
                 dumps_json(agent_policy),
                 runtime_status,
                 bundle_root,
@@ -1366,7 +1396,9 @@ def refresh_from_source(
         "source_ref": resolved_ref,
         "compatibility_status": compat_report.status,
         "suggested_runtime_mode": compat_report.suggested_runtime_mode,
+        "suggested_execution_protocol": compat_report.suggested_execution_protocol,
         "runtime_mode": effective_mode,
+        "execution_protocol": execution_protocol,
         "pack_format": pack_format,
         "is_bundle": is_bundle,
     }

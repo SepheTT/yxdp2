@@ -22,6 +22,13 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+_WRITABLE_RUNTIME_PREFIXES = ("/work", "/output")
+
+
+def _is_writable_runtime_path(runtime_path: str) -> bool:
+    raw = str(runtime_path or "").strip()
+    return any(raw == prefix or raw.startswith(prefix + "/") for prefix in _WRITABLE_RUNTIME_PREFIXES)
+
 
 # ─── Path mapping (DinD support) ──────────────────────────────────
 
@@ -70,6 +77,26 @@ class SandboxSession:
         raise NotImplementedError
 
     def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
+        raise NotImplementedError
+
+    def read_text_file(
+        self,
+        runtime_path: str,
+        max_chars: int = 12000,
+        offset: int = 0,
+    ) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def write_text_file(
+        self,
+        runtime_path: str,
+        content: str,
+        *,
+        append: bool = False,
+    ) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
         raise NotImplementedError
 
     # ─── Stdout offload (Phase 3) ─────────────────────────────────
@@ -150,6 +177,7 @@ class DockerSandboxSession(SandboxSession):
             "--name", f"skill-sandbox-{os.getpid()}-{id(self)}",
             "-v", f"{self.input_dir}:/input:ro",
             "-w", "/work",
+            "-e", "NODE_PATH=/usr/lib/node_modules",
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
@@ -265,6 +293,125 @@ class DockerSandboxSession(SandboxSession):
             return result.returncode == 0
         except Exception:
             return False
+
+    def read_text_file(
+        self,
+        runtime_path: str,
+        max_chars: int = 12000,
+        offset: int = 0,
+    ) -> tuple[bool, str]:
+        import json as _json
+        script = (
+            "from pathlib import Path\n"
+            f"path = Path({_json.dumps(runtime_path)})\n"
+            f"limit = {int(max_chars)}\n"
+            f"offset = {max(0, int(offset))}\n"
+            "if not path.exists():\n"
+            "    raise FileNotFoundError(str(path))\n"
+            "if path.is_dir():\n"
+            "    raise IsADirectoryError(str(path))\n"
+            "data = path.read_text(encoding='utf-8', errors='replace')\n"
+            "print(data[offset:offset + limit], end='')\n"
+        )
+        code, out, err = self.execute_command(
+            f"python3 - <<'PY'\n{script}\nPY",
+            timeout=10,
+        )
+        return (code == 0, out if code == 0 else err[:500])
+
+    def write_text_file(
+        self,
+        runtime_path: str,
+        content: str,
+        *,
+        append: bool = False,
+    ) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "write path must stay under /work or /output"
+        import tempfile as _tf
+        import os as _os
+        import subprocess as _sp
+        import json as _json
+        import uuid as _uuid
+        if not self.container_id:
+            return False, "Sandbox session not started"
+        tmp_name = ""
+        try:
+            with _tf.NamedTemporaryFile(mode="w", suffix=".txt", encoding="utf-8", delete=False) as f:
+                f.write(content)
+                tmp_name = f.name
+            parent = str(Path(runtime_path).parent)
+            mkdir = self.execute_command(
+                f"python3 - <<'PY'\nfrom pathlib import Path\nPath({_json.dumps(parent)}).mkdir(parents=True, exist_ok=True)\nPY",
+                timeout=10,
+            )
+            if mkdir[0] != 0:
+                return False, mkdir[2][:500]
+            sandbox_tmp_path = f"/tmp/tool-runtime-write-{_uuid.uuid4().hex}.txt"
+            result = _sp.run(
+                ["docker", "cp", tmp_name, f"{self.container_id}:{sandbox_tmp_path}"],
+                capture_output=True, text=True, timeout=15,
+            )
+            if result.returncode != 0:
+                return False, result.stderr[:500]
+            script = (
+                "from pathlib import Path\n"
+                f"target = Path({_json.dumps(runtime_path)})\n"
+                f"source = Path({_json.dumps(sandbox_tmp_path)})\n"
+                f"append = {bool(append)!r}\n"
+                "target.parent.mkdir(parents=True, exist_ok=True)\n"
+                "data = source.read_text(encoding='utf-8', errors='replace')\n"
+                "with target.open('a' if append else 'w', encoding='utf-8') as fh:\n"
+                "    fh.write(data)\n"
+                "source.unlink(missing_ok=True)\n"
+            )
+            code, _, err = self.execute_command(
+                f"python3 - <<'PY'\n{script}\nPY",
+                timeout=10,
+            )
+            if code != 0:
+                return False, err[:500]
+            return True, ""
+        except Exception as exc:
+            return False, str(exc)[:500]
+        finally:
+            if tmp_name:
+                try:
+                    _os.unlink(tmp_name)
+                except OSError:
+                    pass
+
+    def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
+        import json as _json
+        script = (
+            "from pathlib import Path\n"
+            f"path = Path({_json.dumps(runtime_path)})\n"
+            f"recursive = {bool(recursive)!r}\n"
+            f"max_entries = {int(max_entries)}\n"
+            "if not path.exists():\n"
+            "    raise FileNotFoundError(str(path))\n"
+            "if not path.is_dir():\n"
+            "    raise NotADirectoryError(str(path))\n"
+            "items = []\n"
+            "iterator = path.rglob('*') if recursive else path.iterdir()\n"
+            "for item in iterator:\n"
+            "    rel = item.relative_to(path)\n"
+            "    items.append({'path': str(rel) if str(rel) else '.', 'type': 'dir' if item.is_dir() else 'file'})\n"
+            "    if len(items) >= max_entries:\n"
+            "        break\n"
+            "print(__import__('json').dumps(items, ensure_ascii=False), end='')\n"
+        )
+        code, out, err = self.execute_command(
+            f"python3 - <<'PY'\n{script}\nPY",
+            timeout=10,
+        )
+        if code != 0:
+            return False, [], err[:500]
+        try:
+            import json as _json2
+            return True, _json2.loads(out or "[]"), ""
+        except Exception as exc:
+            return False, [], str(exc)[:500]
 
 
 # ─── nsjail backend ──────────────────────────────────────────────
@@ -411,6 +558,90 @@ class NsjailSandboxSession(SandboxSession):
             shutil.copy2(str(src), host_path)
             return True
         return False
+
+    def _resolve_runtime_path(self, runtime_path: str) -> Optional[Path]:
+        if not runtime_path.startswith("/"):
+            return None
+        mapping = [
+            ("/input", Path(self.input_dir)),
+            ("/work", self._work_dir),
+            ("/output", self._output_dir),
+            ("/skill", Path(self.skill_dir) if self.skill_dir else None),
+        ]
+        for prefix, root in mapping:
+            if root is None:
+                continue
+            if runtime_path == prefix or runtime_path.startswith(prefix + "/"):
+                rel = runtime_path[len(prefix):].lstrip("/")
+                candidate = (root / rel).resolve()
+                root_resolved = root.resolve()
+                if candidate == root_resolved or str(candidate).startswith(str(root_resolved) + os.sep):
+                    return candidate
+        return None
+
+    def read_text_file(
+        self,
+        runtime_path: str,
+        max_chars: int = 12000,
+        offset: int = 0,
+    ) -> tuple[bool, str]:
+        target = self._resolve_runtime_path(runtime_path)
+        if target is None:
+            return False, "invalid runtime path"
+        if not target.exists():
+            return False, f"file not found: {runtime_path}"
+        if target.is_dir():
+            return False, f"is a directory: {runtime_path}"
+        try:
+            data = target.read_text(encoding="utf-8", errors="replace")
+            start = max(0, int(offset))
+            return True, data[start:start + max_chars]
+        except Exception as exc:
+            return False, str(exc)[:500]
+
+    def write_text_file(
+        self,
+        runtime_path: str,
+        content: str,
+        *,
+        append: bool = False,
+    ) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "write path must stay under /work or /output"
+        target = self._resolve_runtime_path(runtime_path)
+        if target is None:
+            return False, "invalid runtime path"
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            mode = "a" if append else "w"
+            with target.open(mode, encoding="utf-8") as fh:
+                fh.write(content)
+            return True, ""
+        except Exception as exc:
+            return False, str(exc)[:500]
+
+    def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
+        target = self._resolve_runtime_path(runtime_path)
+        if target is None:
+            return False, [], "invalid runtime path"
+        if not target.exists():
+            return False, [], f"path not found: {runtime_path}"
+        if not target.is_dir():
+            return False, [], f"not a directory: {runtime_path}"
+        try:
+            items = []
+            iterator = target.rglob("*") if recursive else target.iterdir()
+            for item in iterator:
+                rel = item.relative_to(target)
+                items.append({
+                    "path": str(rel) if str(rel) else ".",
+                    "type": "dir" if item.is_dir() else "file",
+                })
+                if len(items) >= max_entries:
+                    break
+            return True, items, ""
+        except Exception as exc:
+            return False, [], str(exc)[:500]
 
     @staticmethod
     def _parse_memory(mem_str: str) -> Optional[int]:

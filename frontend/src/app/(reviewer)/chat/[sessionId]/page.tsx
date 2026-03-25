@@ -6,6 +6,7 @@ import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
   BookOpen,
+  FileText,
   Files,
   MessageSquare,
   PanelRightOpen,
@@ -15,6 +16,7 @@ import {
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { RunProgressList, RunStatusStrip } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
@@ -22,7 +24,7 @@ import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import { downloadChatArtifact, userHeaders } from "@/lib/api";
-import type { ChatInlineArtifact, LibraryFile } from "@/lib/api";
+import type { LibraryFile } from "@/lib/api";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
 import {
@@ -56,71 +58,19 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-
-type RunSkillArtifactFile = {
-  name: string;
-  path?: string;
-  size_bytes?: number;
-};
-
-type RunSkillResultPayload = {
-  skill_name?: string;
-  output?: string;
-  output_format?: string;
-  run_id?: string;
-  warnings?: string[];
-  artifacts?: RunSkillArtifactFile[];
-  inline_artifact?: ChatInlineArtifact | null;
-  results?: Array<Record<string, unknown>>;
-};
-
-function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifact {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<ChatInlineArtifact>;
-  return candidate.kind === "stored_html"
-    && candidate.artifact_type === "html"
-    && typeof candidate.run_id === "string"
-    && typeof candidate.filename === "string";
-}
-
-function openRunSkillArtifact(
-  parsed: RunSkillResultPayload | null,
-  toolCallId: string,
-  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void,
-): boolean {
-  if (!parsed || !onOpenArtifact) return false;
-  if (isStoredHtmlArtifact(parsed.inline_artifact)) {
-    onOpenArtifact({
-      id: `skill-${toolCallId}`,
-      type: "html",
-      code: "",
-      language: "html",
-      title: parsed.inline_artifact.title || parsed.skill_name || "技能输出",
-      storedArtifact: {
-        runId: parsed.inline_artifact.run_id,
-        filename: parsed.inline_artifact.filename,
-        summary: parsed.inline_artifact.summary,
-      },
-    });
-    return true;
-  }
-  if (parsed.output && ["html", "markdown"].includes(parsed.output_format || "")) {
-    onOpenArtifact({
-      id: `skill-${toolCallId}`,
-      type: parsed.output_format === "html" ? "html" : "markdown",
-      code: parsed.output,
-      language: parsed.output_format || "text",
-      title: parsed.skill_name || "技能输出",
-    });
-    return true;
-  }
-  return false;
-}
-
-function formatArtifactSize(sizeBytes?: number): string {
-  if (!sizeBytes) return "";
-  return `${(sizeBytes / 1024).toFixed(1)}KB`;
-}
+import {
+  buildRunSkillPanelData,
+  formatArtifactSize,
+  isStoredHtmlArtifact,
+  openRunSkillArtifact,
+  parseRunSkillResult,
+} from "@/lib/run-skill-artifacts";
+import {
+  mergeRunProgressByToolCall,
+  pickLatestActiveRunProgress,
+  type RunProgressEvent,
+  type RunProgressState,
+} from "@/lib/run-progress";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -147,6 +97,7 @@ export default function ChatSessionPage() {
   const [initialMessages, setInitialMessages] = useState<
     ReturnType<typeof toInitialMessages>
   >([]);
+  const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [models, setModels] = useState<ChatModel[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -166,6 +117,7 @@ export default function ChatSessionPage() {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
+        setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
         setModels(modelList);
         // Deduplicate skills by skill_name, keep the latest (first in desc-order list)
         const seen = new Set<string>();
@@ -214,6 +166,7 @@ export default function ChatSessionPage() {
       sessionId={sessionId}
       session={session!}
       initialMessages={initialMessages}
+      initialRunProgressByToolCall={initialRunProgressByToolCall}
       models={models}
       skills={skills}
       onSessionUpdate={setSession}
@@ -234,6 +187,7 @@ function ChatView({
   sessionId,
   session,
   initialMessages,
+  initialRunProgressByToolCall,
   models,
   skills,
   onSessionUpdate,
@@ -241,6 +195,7 @@ function ChatView({
   sessionId: string;
   session: ChatSession;
   initialMessages: ReturnType<typeof toInitialMessages>;
+  initialRunProgressByToolCall: Record<string, RunProgressState>;
   models: ChatModel[];
   skills: SkillItem[];
   onSessionUpdate: (s: ChatSession) => void;
@@ -255,11 +210,16 @@ function ChatView({
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
+  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Hydration gate: hold live auto-open until history replay has been scanned once.
   const hydratedRef = useRef(false);
   const historyReplayHandledRef = useRef(false);
   const initialMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
+
+  useEffect(() => {
+    setRunProgressByToolCall(initialRunProgressByToolCall);
+  }, [initialRunProgressByToolCall]);
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -343,14 +303,12 @@ function ChatView({
         if (part.type !== "tool-invocation") continue;
         const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
         if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
-        try {
-          const parsed = JSON.parse(typeof inv.result === "string" ? inv.result : JSON.stringify(inv.result)) as RunSkillResultPayload;
-          if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
-            autoOpenedRef.current.add(inv.toolCallId);
-            opened = true;
-            break;
-          }
-        } catch { /* ignore */ }
+        const parsed = parseRunSkillResult(inv.result);
+        if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
+          autoOpenedRef.current.add(inv.toolCallId);
+          opened = true;
+          break;
+        }
       }
       if (opened) break;
     }
@@ -372,6 +330,24 @@ function ChatView({
         const msg = String((errPart as { message: string }).message);
         setStreamError((prev) => (prev === msg ? prev : msg));
       }
+      const progressPart = last.find(
+        (d: Record<string, unknown>) => d?.type === "run_progress"
+      );
+      if (progressPart && typeof progressPart === "object") {
+        const toolCallId = String((progressPart as { toolCallId?: string }).toolCallId || "");
+        const runId = String((progressPart as { runId?: string }).runId || "");
+        const events = Array.isArray((progressPart as { events?: unknown[] }).events)
+          ? ((progressPart as { events: unknown[] }).events as RunProgressEvent[])
+          : [];
+        if (toolCallId && runId && events.length > 0) {
+          setRunProgressByToolCall((prev) => {
+            return mergeRunProgressByToolCall(prev, toolCallId, {
+              runId,
+              events,
+            });
+          });
+        }
+      }
     }
   }, [dataLen]);
 
@@ -389,10 +365,65 @@ function ChatView({
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
+  const activeRunProgress = useMemo(
+    () => pickLatestActiveRunProgress(runProgressByToolCall),
+    [runProgressByToolCall],
+  );
+  const hasPendingRunSkillToolCall = useMemo(() => {
+    return messages.some((message) =>
+      message.role === "assistant"
+      && Array.isArray(message.parts)
+      && message.parts.some((part) =>
+        part.type === "tool-invocation"
+        && "toolInvocation" in part
+        && part.toolInvocation?.toolName === "run_skill"
+        && part.toolInvocation?.state !== "result"
+      )
+    );
+  }, [messages]);
   const lastAssistantIdx = useMemo(
     () => messages.reduce((acc, message, index) => (message.role === "assistant" ? index : acc), -1),
     [messages],
   );
+
+  useEffect(() => {
+    if (!activeRunProgress && !hasPendingRunSkillToolCall) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (cancelled || inFlight) {
+        return;
+      }
+      inFlight = true;
+      try {
+        const full = await getChatSession(sessionId);
+        if (cancelled) {
+          return;
+        }
+        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        if (status !== "submitted" && status !== "streaming") {
+          setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+        }
+      } catch {
+        // Ignore polling errors and retry on next interval.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeRunProgress, hasPendingRunSkillToolCall, sessionId, setMessages, status]);
 
   // ─── Handlers ──────────────────────────────────────────────────
 
@@ -558,6 +589,16 @@ function ChatView({
             artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
           }`}
         >
+          {activeRunProgress ? (
+            <div className="border-b border-border/70 bg-background/80 px-4 py-3 md:px-6">
+              <div className="mx-auto max-w-4xl">
+                <RunStatusStrip
+                  title="技能执行进度"
+                  runProgress={activeRunProgress.runProgress}
+                />
+              </div>
+            </div>
+          ) : null}
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-4xl">
               {messages.length === 0 ? (
@@ -601,6 +642,7 @@ function ChatView({
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
+                        runProgressByToolCall={runProgressByToolCall}
                       />
                     );
                   })}
@@ -685,7 +727,7 @@ function ChatView({
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
-const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean }) {
+const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false, runProgressByToolCall = {} }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean; runProgressByToolCall?: Record<string, RunProgressState> }) {
   const isUser = message.role === "user";
 
   return (
@@ -785,9 +827,11 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                   <ToolInvocationCard
                     key={i}
                     inv={part.toolInvocation}
+                    chatStopped={status !== "streaming" && status !== "submitted"}
                     onOpenArtifact={onOpenArtifact}
                     autoOpenedRef={autoOpenedRef}
                     hydratedRef={hydratedRef}
+                    runProgress={runProgressByToolCall[String(part.toolInvocation.toolCallId || "")]}
                   />
                 );
               }
@@ -822,6 +866,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
+  if (prev.runProgressByToolCall !== next.runProgressByToolCall) return false;
   // Other props are stable refs (useCallback / useRef), only compare message
   if (prev.message === next.message) return true;
   if (prev.message.id !== next.message.id) return false;
@@ -858,9 +903,11 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
 
 const ToolInvocationCard = React.memo(function ToolInvocationCard({
   inv,
+  chatStopped,
   onOpenArtifact,
   autoOpenedRef,
   hydratedRef,
+  runProgress,
 }: {
   inv: {
     toolCallId: string;
@@ -869,12 +916,20 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     state: string;
     result?: unknown;
   };
+  chatStopped?: boolean;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
+  runProgress?: RunProgressState;
 }) {
   const [open, setOpen] = useState(false);
-  const isComplete = inv.state === "result";
+  // Track if this tool was ever in a "running" state (not result)
+  // so we can detect user-initiated stop (chatStopped becomes true after streaming)
+  const wasRunningRef = React.useRef(false);
+  if (inv.state !== "result" && !chatStopped) {
+    wasRunningRef.current = true;
+  }
+  const isComplete = inv.state === "result" || (!!chatStopped && wasRunningRef.current);
   const resultText = useMemo(() => {
     if (!inv.result) return "";
     if (typeof inv.result === "string") return inv.result;
@@ -882,14 +937,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   }, [inv.result]);
 
   // Parse result to check if it's structured data
-  const parsedResult = useMemo(() => {
-    if (!resultText) return null;
-    try {
-      return JSON.parse(resultText) as RunSkillResultPayload;
-    } catch {
-      return null;
-    }
-  }, [resultText]);
+  const parsedResult = useMemo(() => parseRunSkillResult(inv.result), [inv.result]);
 
   const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
     ? parsedResult.inline_artifact
@@ -901,6 +949,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const resultWarnings = parsedResult?.warnings ?? [];
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
+  const panelData = useMemo(
+    () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
+    [parsedResult, inv.toolCallId],
+  );
+  const progressEvents = runProgress?.events ?? [];
+  const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;
 
   // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
@@ -918,6 +972,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   // Determine if this is a run_skill result with formatted output
   const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && !!formattedOutput && !!formattedOutputType;
   const isRunSkillStoredHtml = inv.toolName === "run_skill" && isComplete && !!storedHtmlArtifact;
+  const showActionStrip = inv.toolName === "run_skill"
+    && isComplete
+    && ((resultArtifacts.length > 0 && !!resultRunId) || !!panelData);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -933,6 +990,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
             </Badge>
+          ) : inv.toolName === "run_skill" && lastProgress ? (
+            <span className="truncate text-muted-foreground/80">
+              {lastProgress.label || lastProgress.event_type}
+            </span>
           ) : inv.args && Object.keys(inv.args).length > 0 ? (
             <span className="truncate text-muted-foreground/80">
               {Object.entries(inv.args)
@@ -945,12 +1006,47 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             {open ? "▾" : "▸"}
           </span>
         </CollapsibleTrigger>
+        {showActionStrip ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-3 py-2">
+            {resultRunId && resultArtifacts.length > 0 ? (
+              resultArtifacts.map((artifact, i) => (
+                <Button
+                  key={`${artifact.path || artifact.name}-${i}`}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => {
+                    const filePath = artifact.path || artifact.name;
+                    void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                  }}
+                >
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />
+                  {artifact.name}
+                  {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
+                </Button>
+              ))
+            ) : null}
+            {panelData && onOpenArtifact ? (
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs text-blue-600 hover:text-blue-800"
+                onClick={() => onOpenArtifact(panelData)}
+              >
+                在面板中打开
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <CollapsibleContent>
           <Separator />
           <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
             {isComplete ? (
               isRunSkillStoredHtml ? (
                 <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
                   <p className="whitespace-pre-wrap text-muted-foreground">
                     {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
                   </p>
@@ -961,44 +1057,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       ))}
                     </div>
                   ) : null}
-                  {resultArtifacts.length > 0 ? (
-                    <div className="text-[11px] text-muted-foreground">
-                      <span className="font-medium">产出文件: </span>
-                      {resultArtifacts.map((a, i) => (
-                        <span key={`${a.path || a.name}-${i}`}>
-                          {i > 0 ? ", " : ""}
-                          {resultRunId ? (
-                            <button
-                              type="button"
-                              className="text-blue-600 hover:text-blue-800 hover:underline"
-                              onClick={() => {
-                                const filePath = a.path || a.name;
-                                void downloadChatArtifact(resultRunId, filePath, a.name);
-                              }}
-                            >
-                              {a.name}
-                            </button>
-                          ) : (
-                            <span>{a.name}</span>
-                          )}
-                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {onOpenArtifact && storedHtmlArtifact && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
-                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
-                    >
-                      在面板中打开
-                    </Button>
-                  )}
                 </div>
               ) : isRunSkillFormatted ? (
                 <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
                   {formattedOutputType === "markdown" ? (
                     <MarkdownRenderer content={formattedOutput ?? ""} />
                   ) : (
@@ -1011,49 +1075,23 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       ))}
                     </div>
                   )}
-                  {resultArtifacts.length > 0 && (
-                    <div className="text-[11px] text-muted-foreground">
-                      <span className="font-medium">产出文件: </span>
-                      {resultArtifacts.map((a, i: number) => (
-                        <span key={`${a.path || a.name}-${i}`}>
-                          {i > 0 ? ", " : ""}
-                          {resultRunId ? (
-                            <button
-                              type="button"
-                              className="text-blue-600 hover:text-blue-800 hover:underline"
-                              onClick={() => {
-                                const filePath = a.path || a.name;
-                                void downloadChatArtifact(resultRunId, filePath, a.name);
-                              }}
-                            >
-                              {a.name}
-                            </button>
-                          ) : (
-                            <span>{a.name}</span>
-                          )}
-                          {a.size_bytes ? ` (${formatArtifactSize(a.size_bytes)})` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {onOpenArtifact && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="text-xs text-blue-600 hover:text-blue-800 h-auto p-0"
-                      onClick={() => openRunSkillArtifact(parsedResult, inv.toolCallId, onOpenArtifact)}
-                    >
-                      在面板中打开
-                    </Button>
-                  )}
                 </div>
               ) : parsedResult && Array.isArray(parsedResult.results) ? (
                 <KBSearchResults results={parsedResult.results} />
               ) : (
-                <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
+                <div className="space-y-2">
+                  {progressEvents.length > 0 ? (
+                    <RunProgressList events={progressEvents} />
+                  ) : null}
+                  <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
+                </div>
               )
             ) : (
-              <span className="text-muted-foreground">执行中...</span>
+              progressEvents.length > 0 ? (
+                <RunProgressList events={progressEvents} />
+              ) : (
+                <span className="text-muted-foreground">执行中...</span>
+              )
             )}
           </div>
         </CollapsibleContent>
@@ -1066,7 +1104,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.inv.state === next.inv.state &&
     prev.inv.result === next.inv.result &&
     prev.inv.args === next.inv.args &&
-    prev.onOpenArtifact === next.onOpenArtifact
+    prev.onOpenArtifact === next.onOpenArtifact &&
+    prev.runProgress === next.runProgress
   );
 });
 

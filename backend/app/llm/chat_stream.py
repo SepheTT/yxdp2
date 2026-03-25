@@ -5,26 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
 from app.core.config import get_settings
 from app.llm.client import _chat_completions_url
+from app.llm.output_sanitizer import sanitize_llm_text
 
 logger = logging.getLogger(__name__)
-
-_THINK_RE = re.compile(r"<think>[\s\S]*?</think>")
-# Kimi-k2.5 / similar models sometimes emit internal tool-call tokens in content
-_INTERNAL_TOOL_CALL_RE = re.compile(
-    r"<\|tool_calls_section_begin\|>[\s\S]*?(?:<\|tool_calls_section_end\|>|$)"
-)
-_INTERNAL_TOOL_TAGS_RE = re.compile(
-    r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
-    r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>"
-)
 
 _MOCK_TEXT = "这是一条模拟回复。系统当前处于 Mock 模式，实际 LLM 未被调用。如需真实响应，请关闭 LLM_MOCK_MODE。"
 
@@ -45,23 +35,9 @@ class _ToolCallAccumulator:
     started: bool = False
 
 
-def _get_safe_text(raw: str) -> str:
-    """Strip completed <think>...</think> blocks, internal tool-call tokens,
-    then truncate at any unclosed <think> or tool_calls tag.
-    Returns only text safe to show the user."""
-    cleaned = _THINK_RE.sub("", raw)
-    # Strip complete internal tool-call sections
-    cleaned = _INTERNAL_TOOL_CALL_RE.sub("", cleaned)
-    # Strip any remaining individual internal tool tags
-    cleaned = _INTERNAL_TOOL_TAGS_RE.sub("", cleaned)
-    idx = cleaned.find("<think>")
-    if idx != -1:
-        cleaned = cleaned[:idx]
-    # Truncate at unclosed internal tool-call section
-    idx2 = cleaned.find("<|tool_calls_section_begin|>")
-    if idx2 != -1:
-        cleaned = cleaned[:idx2]
-    return cleaned
+def _get_safe_text(raw: str, *, strip_think: bool = True) -> str:
+    """Return only text safe to show the user from a streaming raw buffer."""
+    return sanitize_llm_text(raw, strip_think=strip_think)
 
 
 async def stream_chat_completion(
@@ -127,15 +103,15 @@ async def stream_chat_completion(
                     # --- Text content ---
                     content = delta.get("content")
                     if content:
-                        if not settings.llm_reasoning_split:
-                            yield StreamEvent(type="text", data=content)
-                        else:
-                            raw_buffer += content
-                            safe = _get_safe_text(raw_buffer)
-                            if len(safe) > yielded_len:
-                                delta_text = safe[yielded_len:]
-                                yielded_len = len(safe)
-                                yield StreamEvent(type="text", data=delta_text)
+                        raw_buffer += content
+                        safe = _get_safe_text(
+                            raw_buffer,
+                            strip_think=settings.llm_reasoning_split,
+                        )
+                        if len(safe) > yielded_len:
+                            delta_text = safe[yielded_len:]
+                            yielded_len = len(safe)
+                            yield StreamEvent(type="text", data=delta_text)
 
                     # --- Tool calls ---
                     tool_calls = delta.get("tool_calls")
@@ -176,8 +152,11 @@ async def stream_chat_completion(
                     continue
 
             # Flush remaining safe text
-            if settings.llm_reasoning_split and raw_buffer:
-                safe = _get_safe_text(raw_buffer)
+            if raw_buffer:
+                safe = _get_safe_text(
+                    raw_buffer,
+                    strip_think=settings.llm_reasoning_split,
+                )
                 if len(safe) > yielded_len:
                     yield StreamEvent(type="text", data=safe[yielded_len:])
 

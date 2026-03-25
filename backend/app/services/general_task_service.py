@@ -16,6 +16,7 @@ import time
 import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -23,11 +24,16 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 
 logger = logging.getLogger(__name__)
 
 # Module-level singleton executor (max_workers=4 for single-tenant)
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
+
+_DEFAULT_EXECUTION_PROTOCOL = "code_block_v1"
+_SUPPORTED_EXECUTION_PROTOCOLS = frozenset({"code_block_v1", "tool_runtime_v1"})
 
 
 # ─── Constants for list output sanitization ─────────────────────────
@@ -38,6 +44,35 @@ _MAX_TAG_LEN = 30
 _MAX_TAGS = 10
 _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 200
+
+
+def _normalize_execution_protocol(raw: Any) -> str:
+    value = str(raw or _DEFAULT_EXECUTION_PROTOCOL).strip()
+    if value not in _SUPPORTED_EXECUTION_PROTOCOLS:
+        return _DEFAULT_EXECUTION_PROTOCOL
+    return value
+
+
+def _tool_runtime_allowed_for_version(version: dict) -> bool:
+    settings = get_settings()
+    if not settings.deep_agent_tool_runtime_enabled:
+        return False
+    allowlist_raw = (settings.deep_agent_tool_runtime_skill_allowlist or "").strip()
+    if not allowlist_raw:
+        return True
+    allowlist = {item.strip() for item in allowlist_raw.split(",") if item.strip()}
+    skill_id = str(version.get("skill_id") or "")
+    return skill_id in allowlist
+
+
+def _resolve_execution_protocol(version: dict) -> str:
+    runtime_mode = version.get("runtime_mode") or "default"
+    if runtime_mode != "deep_agent":
+        return _DEFAULT_EXECUTION_PROTOCOL
+    protocol = _normalize_execution_protocol(version.get("execution_protocol"))
+    if protocol == "tool_runtime_v1" and not _tool_runtime_allowed_for_version(version):
+        return _DEFAULT_EXECUTION_PROTOCOL
+    return protocol
 
 
 def _sanitize_text(text: str, max_len: int) -> str:
@@ -51,6 +86,74 @@ def _sanitize_text(text: str, max_len: int) -> str:
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if len(cleaned) > max_len:
         cleaned = cleaned[:max_len] + "…"
+    return cleaned
+
+
+def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours: int = 2) -> int:
+    """Mark stale queued/running general runs as failed and release any task lease."""
+    if conn is None:
+        with get_conn() as managed_conn:
+            cleaned = janitor_cleanup_stale_general_runs(managed_conn, max_age_hours=max_age_hours)
+            managed_conn.commit()
+            return cleaned
+
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+    stale_rows = fetch_all(
+        conn,
+        """SELECT run_id, status, scheduled_task_id, COALESCE(started_at, created_at) AS activity_at
+           FROM general_runs
+           WHERE status IN ('queued', 'running')
+             AND COALESCE(started_at, created_at) < %s""",
+        (cutoff_iso,),
+    )
+    if not stale_rows:
+        return 0
+
+    now = utc_now_iso()
+    cleaned = 0
+    for row in stale_rows:
+        run_id = str(row.get("run_id") or "").strip()
+        if not run_id:
+            continue
+        reason = f"stale general run auto-recovered after {max_age_hours}h timeout"
+        execute(
+            conn,
+            """UPDATE general_runs
+               SET status = 'failed',
+                   error_text = COALESCE(error_text, %s),
+                   ended_at = %s,
+                   error_stage = COALESCE(error_stage, 'startup_recovery')
+               WHERE run_id = %s""",
+            (reason[:500], now, run_id),
+        )
+        scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
+        if scheduled_task_id:
+            execute(
+                conn,
+                """UPDATE scheduled_tasks
+                   SET current_run_id = NULL,
+                       lease_acquired_at = NULL,
+                       last_run_id = %s,
+                       last_run_status = 'failed',
+                       last_run_at = %s,
+                       total_runs = total_runs + 1,
+                       total_failures = total_failures + 1,
+                       updated_at = %s
+                   WHERE task_id = %s AND current_run_id = %s""",
+                (run_id, now, now, scheduled_task_id, run_id),
+            )
+        append_general_run_event(
+            conn,
+            run_id,
+            event_type="failed",
+            status="error",
+            label="运行已过期",
+            detail=reason,
+            payload={"error_stage": "startup_recovery", "max_age_hours": max_age_hours},
+        )
+        logger.warning("Janitor marked stale general run as failed: %s", run_id)
+        cleaned += 1
+    conn.commit()
     return cleaned
 
 
@@ -202,6 +305,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         raise ValueError("skill has no published version")
 
     runtime_mode = version.get("runtime_mode") or "default"
+    execution_protocol = _resolve_execution_protocol(version)
 
     # Gate 6: runtime_status check
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -258,6 +362,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         "skill_name": skill.get("skill_name"),
         "skill_version_id": version.get("skill_version_id"),
         "clinical_intent": version.get("clinical_intent"),
+        "execution_protocol": execution_protocol,
     }
 
     task_options = dict(payload.get("options") or {})
@@ -268,11 +373,11 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
-            skill_snapshot_json, status, runtime_mode,
+            skill_snapshot_json, status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -283,6 +388,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             dumps_json(task_options),
             dumps_json(skill_snapshot),
             runtime_mode,
+            execution_protocol,
             bound_files_snapshot,
             1 if is_admin else 0,
             file_role_context_snapshot,
@@ -291,6 +397,16 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     )
 
     # Critical: commit before submitting to thread pool (transaction visibility)
+    conn.commit()
+
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="queued",
+        status="queued",
+        label="排队中",
+        payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
+    )
     conn.commit()
 
     # Submit background execution with failure fallback
@@ -313,6 +429,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         "status": "queued",
         "engine_profile": "general_flexible",
         "runtime_mode": runtime_mode,
+        "execution_protocol": execution_protocol,
     }
 
 
@@ -372,6 +489,7 @@ def run_skill_sync(
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
     runtime_mode = version.get("runtime_mode") or "default"
+    execution_protocol = _resolve_execution_protocol(version)
 
     # Runtime checks
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -426,6 +544,7 @@ def run_skill_sync(
     skill_snapshot = {
         "skill_id": skill_id,
         "skill_version_id": version.get("skill_version_id"),
+        "execution_protocol": execution_protocol,
     }
 
     # Build input_files_json for audit (runtime files uploaded by the user)
@@ -451,6 +570,7 @@ def run_skill_sync(
                    status = 'running',
                    error_text = NULL,
                    runtime_mode = %s,
+                   execution_protocol = %s,
                    sandbox_session_id = NULL,
                    bound_files_snapshot_json = %s,
                    caller_is_admin = %s,
@@ -471,6 +591,7 @@ def run_skill_sync(
                 options_json,
                 dumps_json(skill_snapshot),
                 runtime_mode,
+                execution_protocol,
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 now,
@@ -489,12 +610,12 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode,
+                skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
                 scheduled_task_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -505,6 +626,7 @@ def run_skill_sync(
                 options_json,
                 dumps_json(skill_snapshot),
                 runtime_mode,
+                execution_protocol,
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 scheduled_task_id,
@@ -518,12 +640,12 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode,
+                skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
                 started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -534,6 +656,7 @@ def run_skill_sync(
                 options_json,
                 dumps_json(skill_snapshot),
                 runtime_mode,
+                execution_protocol,
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 now,
@@ -542,10 +665,43 @@ def run_skill_sync(
         )
     conn.commit()
 
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="started",
+        status="running",
+        label="开始执行",
+        payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
+    )
+    conn.commit()
+
+    def _progress_callback(event: dict[str, Any]) -> None:
+        append_general_run_event(
+            conn,
+            run_id,
+            event_type=str(event.get("event_type") or "progress"),
+            status=str(event.get("status") or "running"),
+            label=str(event.get("label") or ""),
+            detail=str(event.get("detail") or ""),
+            payload=event.get("payload") if isinstance(event.get("payload"), dict) else {},
+        )
+        conn.commit()
+
     start_ts = time.monotonic()
     try:
         if runtime_mode == "deep_agent":
-            result = _execute_deep_agent(run_id, version, input_text, bound_files_snapshot, runtime_files=runtime_files, model_override=model_override, temperature_override=temperature_override, file_role_context=file_role_context, sample_data_context=sample_data_context)
+            result = _execute_deep_agent(
+                run_id,
+                version,
+                input_text,
+                bound_files_snapshot,
+                runtime_files=runtime_files,
+                model_override=model_override,
+                temperature_override=temperature_override,
+                file_role_context=file_role_context,
+                sample_data_context=sample_data_context,
+                progress_callback=_progress_callback,
+            )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                 conn, skill_id, runtime_files=runtime_files,
@@ -588,9 +744,20 @@ def run_skill_sync(
         )
         conn.commit()
 
+        append_general_run_event(
+            conn,
+            run_id,
+            event_type="completed",
+            status="done",
+            label="执行完成",
+            payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+        )
+        conn.commit()
+
         return {
             "output": result.get("output", ""),
             "runtime_mode": runtime_mode,
+            "execution_protocol": execution_protocol,
             "artifacts": _sanitize_artifacts(result.get("artifacts", [])),
             "warnings": warnings,
             "run_id": run_id,
@@ -610,6 +777,16 @@ def run_skill_sync(
                 (error_text, utc_now_iso(), duration_ms, "execution",
                  dumps_json(partial_trace) if partial_trace else None,
                  run_id),
+            )
+            conn.commit()
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="failed",
+                status="error",
+                label="执行失败",
+                detail=error_text,
+                payload={"error_stage": "execution"},
             )
             conn.commit()
         except Exception:
@@ -659,6 +836,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "status": row["status"],
         "engine_profile": row.get("engine_profile", "general_flexible"),
         "runtime_mode": row.get("runtime_mode", "default"),
+        "execution_protocol": _normalize_execution_protocol(row.get("execution_protocol")),
         "output": row.get("output"),
         "error": row.get("error_text"),
         "error_stage": row.get("error_stage"),
@@ -669,6 +847,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
         "created_at": row["created_at"],
+        "events": list_general_run_events(conn, run_id),
     }
 
 
@@ -970,7 +1149,11 @@ def _build_skill_runtime_tools(
     - read_uploaded_file: read user-uploaded file content from KB parsed results
     """
     from app.services.data_table_service import list_skill_data_tables, query_data_table
-    from app.services.kb_service import list_bound_doc_ids_for_skills
+    try:
+        from app.services.kb_service import list_bound_doc_ids_for_skills
+    except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific fallback
+        logger.warning("KB runtime tools unavailable due to optional dependency import failure: %s", exc)
+        list_bound_doc_ids_for_skills = None
 
     tools: list[dict[str, Any]] = []
     executors: dict[str, Any] = {}
@@ -1009,11 +1192,13 @@ def _build_skill_runtime_tools(
 
         executors["query_data_table"] = _exec_query
 
-    bound_doc_ids = list_bound_doc_ids_for_skills(
-        conn,
-        [skill_id],
-        require_searchable=True,
-    )
+    bound_doc_ids = []
+    if list_bound_doc_ids_for_skills is not None:
+        bound_doc_ids = list_bound_doc_ids_for_skills(
+            conn,
+            [skill_id],
+            require_searchable=True,
+        )
     if bound_doc_ids:
         tools.append(
             {
@@ -1500,8 +1685,10 @@ def _call_llm_with_tools(
         body = resp.json()
         message = body.get("choices", [{}])[0].get("message", {})
         content = _coerce_message_content(message.get("content", ""))
-        if settings.llm_reasoning_split:
-            content = _strip_think(content)
+        content = _sanitize_user_visible_llm_text(
+            content,
+            strip_think=settings.llm_reasoning_split,
+        )
         return {
             "content": content.strip(),
             "tool_calls": message.get("tool_calls") or None,
@@ -1550,8 +1737,10 @@ def _call_llm_with_tools(
 
     # Assemble
     full_content = "".join(content_parts)
-    if settings.llm_reasoning_split:
-        full_content = _strip_think(full_content)
+    full_content = _sanitize_user_visible_llm_text(
+        full_content,
+        strip_think=settings.llm_reasoning_split,
+    )
 
     assembled_tools = None
     if tool_calls_map:
@@ -1698,10 +1887,23 @@ def _execute_default(
     )
 
 
-def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files_snapshot_json: Optional[str], *, runtime_files: list[dict] | None = None, model_override: str | None = None, temperature_override: float | None = None, file_role_context: str = "", sample_data_context: str = "") -> dict:
+def _execute_deep_agent(
+    run_id: str,
+    version: dict,
+    input_text: str,
+    bound_files_snapshot_json: Optional[str],
+    *,
+    runtime_files: list[dict] | None = None,
+    model_override: str | None = None,
+    temperature_override: float | None = None,
+    file_role_context: str = "",
+    sample_data_context: str = "",
+    progress_callback: Any | None = None,
+) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
+    from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
 
     # Sample data goes into user message to prevent elevation to system instructions
     if sample_data_context:
@@ -1739,12 +1941,35 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
     # Extract required_capabilities from compatibility report (if available)
     compat_raw = version.get("compatibility_report_json")
     required_capabilities = []
+    entrypoint_hints = []
     if compat_raw:
         try:
             compat = json_mod.loads(compat_raw) if isinstance(compat_raw, str) else compat_raw
             required_capabilities = compat.get("required_capabilities", [])
+            entrypoint_hints = compat.get("entrypoint_hints", [])
         except (ValueError, TypeError):
             pass
+    version_meta = {
+        "skill_version_id": version.get("skill_version_id"),
+        "skill_id": version.get("skill_id"),
+        "bundle_root_path": version.get("bundle_root_path"),
+        "required_capabilities": required_capabilities,
+        "entrypoint_hints": entrypoint_hints,
+    }
+    execution_protocol = _resolve_execution_protocol(version)
+
+    if execution_protocol == "tool_runtime_v1":
+        return run_tool_runtime_agent(
+            run_id=run_id,
+            system_prompt=system_prompt,
+            user_input=input_text,
+            bound_files=bound_files,
+            agent_policy=policy,
+            version_meta=version_meta,
+            llm_config=llm_config,
+            runtime_files=runtime_files,
+            progress_callback=progress_callback,
+        )
 
     return run_deep_agent(
         run_id=run_id,
@@ -1752,14 +1977,10 @@ def _execute_deep_agent(run_id: str, version: dict, input_text: str, bound_files
         user_input=input_text,
         bound_files=bound_files,
         agent_policy=policy,
-        version_meta={
-            "skill_version_id": version.get("skill_version_id"),
-            "skill_id": version.get("skill_id"),
-            "bundle_root_path": version.get("bundle_root_path"),
-            "required_capabilities": required_capabilities,
-        },
+        version_meta=version_meta,
         llm_config=llm_config,
         runtime_files=runtime_files,
+        progress_callback=progress_callback,
     )
 
 
@@ -1776,6 +1997,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 "UPDATE general_runs SET status = 'running', started_at = %s WHERE run_id = %s",
                 (now, run_id),
             )
+            conn.commit()
+            append_general_run_event(conn, run_id, event_type="started", status="running", label="开始执行")
             conn.commit()
 
             runtime_mode = version.get("runtime_mode") or "default"
@@ -1816,6 +2039,18 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
             start_ts = time.monotonic()
 
+            def _progress_callback(event: dict[str, Any]) -> None:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type=str(event.get("event_type") or "progress"),
+                    status=str(event.get("status") or "running"),
+                    label=str(event.get("label") or ""),
+                    detail=str(event.get("detail") or ""),
+                    payload=event.get("payload") if isinstance(event.get("payload"), dict) else {},
+                )
+                conn.commit()
+
             if runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
                 # Resolve runtime files from input_files_json (file IDs stored at queue time)
@@ -1831,7 +2066,16 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                             )
                     except (ValueError, TypeError):
                         pass
-                result = _execute_deep_agent(run_id, version, user_message, snapshot, runtime_files=runtime_files, file_role_context=file_role_context, sample_data_context=sample_data_context)
+                result = _execute_deep_agent(
+                    run_id,
+                    version,
+                    user_message,
+                    snapshot,
+                    runtime_files=runtime_files,
+                    file_role_context=file_role_context,
+                    sample_data_context=sample_data_context,
+                    progress_callback=_progress_callback,
+                )
             else:
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                     conn,
@@ -1865,11 +2109,20 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     ended_at,
                     duration_ms,
                     dumps_json(result.get("trace")),
-                    dumps_json(result.get("artifacts")),
-                    result.get("sandbox_session_id"),
-                    dumps_json(warnings) if warnings else None,
+                   dumps_json(result.get("artifacts")),
+                   result.get("sandbox_session_id"),
+                   dumps_json(warnings) if warnings else None,
                     run_id,
                 ),
+            )
+            conn.commit()
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="completed",
+                status="done",
+                label="执行完成",
+                payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
             )
             conn.commit()
     except Exception as exc:
@@ -1886,6 +2139,16 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
                      run_id),
+                )
+                err_conn.commit()
+                append_general_run_event(
+                    err_conn,
+                    run_id,
+                    event_type="failed",
+                    status="error",
+                    label="执行失败",
+                    detail=str(exc)[:500],
+                    payload={"error_stage": "execution"},
                 )
                 err_conn.commit()
         except Exception:
@@ -2257,10 +2520,7 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
 
     data = resp.json()
     text = data["choices"][0]["message"]["content"] or ""
-
-    # Strip <think> blocks if present (reasoning models)
-    if settings.llm_reasoning_split:
-        text = _strip_think(text)
+    text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
 
     return text.strip()
 
@@ -2277,15 +2537,14 @@ def _normalize_chat_url(base: str) -> str:
 
 def _strip_think(text: str) -> str:
     """Remove <think>...</think> blocks and internal tool-call tokens from model output."""
-    text = re.sub(r"<think>[\s\S]*?</think>", "", text)
-    # Strip kimi-k2.5 style internal tool-call sections
-    text = re.sub(r"<\|tool_calls_section_begin\|>[\s\S]*?(?:<\|tool_calls_section_end\|>|$)", "", text)
-    text = re.sub(
-        r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
-        r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>",
-        "", text,
-    )
-    return text.strip()
+    return sanitize_llm_text(text, strip_think=True).strip()
+
+
+def _sanitize_user_visible_llm_text(text: str, *, strip_think: bool) -> str:
+    """Always remove internal tool markup before any user-facing use."""
+    if strip_think:
+        return sanitize_llm_text(text, strip_think=True).strip()
+    return strip_internal_tool_markup(text).strip()
 
 
 def _call_llm_raw_messages(
@@ -2357,8 +2616,7 @@ def _call_llm_raw_messages(
     data = resp.json()
     text = data["choices"][0]["message"]["content"] or ""
 
-    if settings.llm_reasoning_split:
-        text = _strip_think(text)
+    text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
 
     return text.strip()
 

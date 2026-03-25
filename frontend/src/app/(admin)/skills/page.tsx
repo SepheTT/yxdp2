@@ -143,7 +143,7 @@ export default function SkillsPage(): JSX.Element {
         const result = await importRepoShortcutFromUrl(url, sources);
         const message = result.post_commit_error
           ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
-          : `已导入技能 ${result.source_path}（${result.runtime_mode}）`;
+          : `已导入技能 ${result.source_path}（${result.runtime_mode} / ${result.execution_protocol ?? "code_block_v1"}）`;
         toast.success(message);
         if (result.missing_dependencies?.length) {
           toast.warning(

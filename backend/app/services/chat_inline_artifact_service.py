@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import get_settings
+from app.llm.output_sanitizer import strip_internal_tool_markup
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ def build_skill_tool_result(
     *,
     html_threshold_chars: int = 4000,
 ) -> dict[str, Any]:
-    output = str(run_result.get("output") or "")
+    output = strip_internal_tool_markup(str(run_result.get("output") or ""))
     artifacts = list(run_result.get("artifacts") or [])
     warnings = list(run_result.get("warnings") or [])
     runtime_mode = run_result.get("runtime_mode", "default")

@@ -121,7 +121,9 @@ export default function SkillPreviewModal({
         `${verb}技能，但未自动发布${result.auto_publish_failure_reason ? `：${result.auto_publish_failure_reason}` : ""}`
       );
     } else {
-      toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）`);
+      toast.success(
+        `${verb}技能 ${result.source_path}（${result.runtime_mode} / ${result.execution_protocol ?? "code_block_v1"}）`
+      );
     }
 
     if (result.missing_dependencies?.length) {
@@ -134,6 +136,7 @@ export default function SkillPreviewModal({
 
   const fm = preview?.frontmatter ?? {};
   const suggested = preview?.compatibility_preview?.suggested_runtime_mode;
+  const suggestedProtocol = preview?.compatibility_preview?.suggested_execution_protocol;
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
@@ -271,9 +274,16 @@ export default function SkillPreviewModal({
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mt-2">
                 <dt className="text-muted-foreground">建议运行模式</dt>
                 <dd>{suggested ?? "-"}</dd>
+                <dt className="text-muted-foreground">建议执行协议</dt>
+                <dd>{suggestedProtocol ?? "code_block_v1"}</dd>
                 <dt className="text-muted-foreground">需要网络访问</dt>
                 <dd>{preview.compatibility_preview.network_requirement ? "是" : "否"}</dd>
               </dl>
+              {preview.compatibility_preview.entrypoint_hints?.length ? (
+                <div className="mt-2 text-xs text-muted-foreground">
+                  入口提示：{preview.compatibility_preview.entrypoint_hints.join(", ")}
+                </div>
+              ) : null}
             </div>
 
             {/* SKILL.md preview */}

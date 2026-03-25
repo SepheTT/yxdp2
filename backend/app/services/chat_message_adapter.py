@@ -6,6 +6,18 @@ import json
 import uuid
 from typing import Any, Optional
 
+from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+
+
+def _sanitize_display_text(role: str, content: str) -> str:
+    if role != "assistant":
+        return content
+    return sanitize_llm_text(content, strip_think=True)
+
+
+def _sanitize_tool_payload_text(content: str) -> str:
+    return strip_internal_tool_markup(content)
+
 
 def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enabled: bool = False) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
@@ -55,7 +67,9 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
 
             if result_row:
                 matched_result_ids.add(result_row.get("message_id", ""))
-                result_content = result_row.get("content") or result_row.get("tool_result_json") or ""
+                result_content = _sanitize_tool_payload_text(
+                    result_row.get("content") or result_row.get("tool_result_json") or ""
+                )
                 part = {
                     "type": "tool-invocation",
                     "toolInvocation": {
@@ -108,6 +122,7 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                 # Flag off: restore as plain text (no XML tags, no iframe)
                 from app.services.chat_artifact_service import restore_artifact_as_plaintext
                 content = restore_artifact_as_plaintext(content, artifact_raw)
+        content = _sanitize_display_text(role, content)
         has_artifact = bool(artifact_raw) and artifacts_enabled
         text_part = {"type": "text", "text": content}
 
@@ -215,7 +230,9 @@ def build_core_messages_for_llm(
                     "tool_calls": [tc_entry],
                 })
                 pending_assistant_text = None
-                result_content = result_row.get("content") or result_row.get("tool_result_json") or ""
+                result_content = _sanitize_tool_payload_text(
+                    result_row.get("content") or result_row.get("tool_result_json") or ""
+                )
                 if orch_v2:
                     result_content = _truncate_tool_content_for_replay(result_content)
                 messages.append({
@@ -239,7 +256,7 @@ def build_core_messages_for_llm(
             # Buffer assistant text — may merge with following tool_calls
             if pending_assistant_text is not None:
                 messages.append({"role": "assistant", "content": pending_assistant_text})
-            pending_assistant_text = content
+            pending_assistant_text = _sanitize_display_text(role, content)
             continue
 
         if role in ("user", "assistant", "system"):
@@ -249,6 +266,8 @@ def build_core_messages_for_llm(
                 pending_assistant_text = None
 
             msg_content = content or ""
+            if role == "assistant":
+                msg_content = _sanitize_display_text(role, msg_content)
             has_attachments = False
             if role == "user":
                 att_ids = row.get("attachment_ids_json")

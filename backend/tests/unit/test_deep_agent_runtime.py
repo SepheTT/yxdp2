@@ -18,7 +18,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch, call
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -37,6 +39,13 @@ def _mock_conn():
     conn = MagicMock()
     conn.commit = MagicMock()
     return conn
+
+
+def _make_fake_pptx(path: Path, *, slide_count: int) -> None:
+    with ZipFile(path, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        for idx in range(1, slide_count + 1):
+            archive.writestr(f"ppt/slides/slide{idx}.xml", "<p:sld/>")
 
 
 # ─── 1. medical_strict no regression ────────────────────────────────
@@ -663,6 +672,43 @@ class TestPreflight(unittest.TestCase):
 
     @patch("subprocess.run")
     @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_tool_runtime_does_not_require_allow_code_execution(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "execution_protocol": "tool_runtime_v1",
+            "bundle_root_path": "/tmp/bundle",
+            "agent_policy_json": json.dumps({
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "ready")
+        self.assertIsNone(error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_preflight_tool_runtime_requires_bundle_root(self, mock_exec, mock_subprocess):
+        from app.services.skill_service import _run_deep_agent_preflight
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+
+        version = {
+            "execution_protocol": "tool_runtime_v1",
+            "agent_policy_json": json.dumps({
+                "max_steps": 12,
+                "sandbox_image": "skill-runtime:latest",
+            }),
+        }
+        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        self.assertEqual(status, "failed")
+        self.assertIn("bundle_root_path", error)
+
+    @patch("subprocess.run")
+    @patch(f"{_SKILL_SVC}.execute")
     def test_preflight_no_policy(self, mock_exec, mock_subprocess):
         from app.services.skill_service import _run_deep_agent_preflight
 
@@ -703,6 +749,1041 @@ class TestPreflight(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             revalidate_version(MagicMock(), "sk-1", "vid-1")
         self.assertIn("deep_agent", str(ctx.exception))
+
+
+class _FakeToolRuntimeSession:
+
+    def __init__(self, files: dict[str, str] | None = None):
+        self.files = dict(files or {})
+        self.read_calls: list[tuple[str, int, int]] = []
+        self.write_calls: list[tuple[str, str, bool]] = []
+        self.last_stdout_was_truncated = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def read_text_file(self, runtime_path: str, max_chars: int = 12000, offset: int = 0):
+        self.read_calls.append((runtime_path, max_chars, offset))
+        if runtime_path not in self.files:
+            return False, f"file not found: {runtime_path}"
+        data = self.files[runtime_path]
+        return True, data[offset:offset + max_chars]
+
+    def write_text_file(self, runtime_path: str, content: str, *, append: bool = False):
+        self.write_calls.append((runtime_path, content, append))
+        if append:
+            self.files[runtime_path] = self.files.get(runtime_path, "") + content
+        else:
+            self.files[runtime_path] = content
+        return True, ""
+
+    def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200):
+        return True, [], ""
+
+    def execute_command(self, command: str, timeout: int = 30):
+        return 0, "", ""
+
+    def offload_last_stdout(self, sandbox_path: str) -> bool:
+        return False
+
+    def collect_output_artifacts(self, host_output_dir: str):
+        output_root = Path(host_output_dir)
+        output_root.mkdir(parents=True, exist_ok=True)
+        artifacts = []
+        for runtime_path, content in self.files.items():
+            if not runtime_path.startswith("/output/"):
+                continue
+            rel = runtime_path[len("/output/"):]
+            dest = output_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
+            artifacts.append(
+                {
+                    "name": dest.name,
+                    "path": rel,
+                    "size_bytes": dest.stat().st_size,
+                }
+            )
+        return artifacts
+
+
+class TestToolRuntimeRunner(unittest.TestCase):
+
+    def test_tool_runtime_prompt_lists_bundle_root_files(self):
+        from app.services.deep_agent_tool_runtime_service import (
+            _build_bundle_file_hints,
+            _build_relative_path_hints,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "viewport-base.css").write_text("body {}", encoding="utf-8")
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir()
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+
+            hints = _build_bundle_file_hints({"bundle_root_path": str(root)})
+            rel_hints = _build_relative_path_hints({"bundle_root_path": str(root)})
+
+        self.assertIn("/skill/viewport-base.css", hints)
+        self.assertIn("/skill/scripts/extract-pptx.py", hints)
+        self.assertIn("`viewport-base.css` 表示 `/skill/viewport-base.css`", rel_hints)
+
+    @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
+    def test_tool_runtime_prompt_prefers_exact_root_paths(self, _mock_pkgs):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_prompt
+
+        prompt = _build_tool_runtime_prompt(
+            base_prompt="You are helpful.",
+            bound_files=[],
+            runtime_files=None,
+            version_meta={
+                "bundle_root_path": "/tmp/fake-bundle",
+                "required_capabilities": [],
+                "entrypoint_hints": [],
+            },
+            agent_policy={"max_steps": 12, "network_enabled": False},
+        )
+
+        self.assertIn("默认按 `/skill/<文件名>` 解析", prompt)
+        self.assertIn("不要先尝试 `/skill/references/<文件名>`", prompt)
+
+    def test_infer_tool_runtime_strategy_enables_constrained_html_mode_for_large_pptx(self):
+        from app.services.deep_agent_tool_runtime_service import _infer_tool_runtime_strategy
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "bundle"
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+            pptx_path = Path(tmpdir) / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=22)
+
+            strategy = _infer_tool_runtime_strategy(
+                user_input="Create /output/history-deck.html from this HTML presentation request",
+                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                version_meta={"bundle_root_path": str(root)},
+            )
+
+        self.assertTrue(strategy["constrained_html_mode"])
+        self.assertEqual(strategy["source_name"], "history.pptx")
+        self.assertEqual(strategy["source_slide_count"], 22)
+        self.assertEqual(strategy["expected_output_path"], "/output/history-deck.html")
+        self.assertEqual(strategy["theme"], "clean tech")
+
+    @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
+    def test_tool_runtime_prompt_includes_constrained_html_section(self, _mock_pkgs):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_prompt
+
+        strategy = {
+            "constrained_html_mode": True,
+            "source_name": "history.pptx",
+            "source_slide_count": 22,
+            "expected_output_path": "/output/history-deck.html",
+            "theme": "clean tech",
+            "target_slide_plan": "6-8",
+            "style_file_budget": 2,
+            "minimum_output_writes": 2,
+        }
+        prompt = _build_tool_runtime_prompt(
+            base_prompt="You are helpful.",
+            bound_files=[],
+            runtime_files=None,
+            version_meta={
+                "bundle_root_path": "/tmp/fake-bundle",
+                "required_capabilities": [],
+                "entrypoint_hints": [],
+            },
+            agent_policy={"max_steps": 12, "network_enabled": False},
+            strategy=strategy,
+        )
+
+        self.assertIn("## HTML 受限模式", prompt)
+        self.assertIn("预期输出路径：`/output/history-deck.html`", prompt)
+        self.assertIn("write_file(append=true)", prompt)
+        self.assertIn("timeout_seconds 最大只支持 30 秒", prompt)
+
+    def test_tool_runtime_schema_mentions_execute_command_timeout_cap(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_schemas
+
+        schemas = _build_tool_schemas()
+        execute_schema = next(item for item in schemas if item["function"]["name"] == "execute_command")
+        self.assertIn("capped at 30", execute_schema["function"]["description"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_read_file_supports_offset_and_max_chars(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={"/work/data.txt": "abcdefghij"},
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/data.txt", "offset": 3, "max_chars": 4}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-read-offset",
+                system_prompt="system",
+                user_input="read the chunk",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(fake_session.read_calls, [("/work/data.txt", 4, 3)])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_write_file_supports_append(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-1",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {"path": "/output/demo.html", "content": "<html><body>"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-2",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "/output/demo.html",
+                                        "content": "<section>chunk</section></body></html>",
+                                        "append": True,
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "html complete", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-write-append",
+                system_prompt="system",
+                user_input="write the html in chunks",
+                bound_files=[],
+                agent_policy={"max_steps": 6},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "html complete")
+        self.assertEqual(
+            fake_session.write_calls,
+            [
+                ("/output/demo.html", "<html><body>", False),
+                ("/output/demo.html", "<section>chunk</section></body></html>", True),
+            ],
+        )
+        self.assertEqual(
+            fake_session.files["/output/demo.html"],
+            "<html><body><section>chunk</section></body></html>",
+        )
+        self.assertEqual(result["artifacts"][0]["name"], "demo.html")
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_constrained_html_auto_bootstraps_skeleton_after_first_no_tool_reply(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            pptx_path = staged_root / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=20)
+
+            bundle_root = staged_root / "bundle"
+            scripts_dir = bundle_root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={"/work/extracted/extracted-slides.json": '{"slides":[1,2,3]}'},
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-extract-1",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {
+                                        "command": "python3 /skill/scripts/extract-pptx.py /input/history.pptx /work/extracted",
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/extracted/extracted-slides.json"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "I need a bit more time to plan the slides.", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-append-1",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "/output/history-deck.html",
+                                        "content": "<section class='slide'><h2>Overview</h2></section></main></body></html>",
+                                        "append": True,
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "html complete", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-constrained-html-auto-bootstrap",
+                system_prompt="system",
+                user_input="Create /output/history-deck.html as an HTML presentation from this PPTX",
+                bound_files=[],
+                agent_policy={"max_steps": 8},
+                version_meta={"bundle_root_path": str(bundle_root)},
+                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+            )
+
+        self.assertEqual(result["output"], "html complete")
+        self.assertIn("tool_runtime_constrained_html_autobootstrap", result["warnings"])
+        self.assertEqual(mock_call_llm.call_count, 5)
+        self.assertEqual(fake_session.write_calls[0][0], "/output/history-deck.html")
+        self.assertFalse(fake_session.write_calls[0][2])
+        self.assertTrue(fake_session.write_calls[0][1].startswith("<!DOCTYPE html>"))
+        self.assertEqual(fake_session.write_calls[1][0], "/output/history-deck.html")
+        self.assertTrue(fake_session.write_calls[1][2])
+        fourth_call_messages = mock_call_llm.call_args_list[3].args[0]
+        self.assertTrue(any("已为你创建 `/output/history-deck.html` 的基础 skeleton" in str(msg.get("content")) for msg in fourth_call_messages if isinstance(msg, dict)))
+        self.assertIn("<section class='slide'><h2>Overview</h2></section>", fake_session.files["/output/history-deck.html"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_constrained_html_requires_multiple_writes_before_finish(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            pptx_path = staged_root / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=20)
+
+            bundle_root = staged_root / "bundle"
+            scripts_dir = bundle_root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={
+                    "/work/extracted/extracted-slides.json": '{"slides":[1,2,3,4,5]}',
+                    "/skill/viewport-base.css": "body{}",
+                },
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-extract-1",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {
+                                        "command": "python3 /skill/scripts/extract-pptx.py /input/history.pptx /work/extracted",
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/extracted/extracted-slides.json"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-2",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/extracted/extracted-slides.json", "offset": 12_000, "max_chars": 12_000}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-append-1",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "/output/history-deck.html",
+                                        "content": "<section class='slide'><h2>Overview</h2></section></main></body></html>",
+                                        "append": True,
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "html complete", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-constrained-html-auto-bootstrap-round-limit",
+                system_prompt="system",
+                user_input="Create /output/history-deck.html as an HTML presentation from this PPTX",
+                bound_files=[],
+                agent_policy={"max_steps": 8},
+                version_meta={"bundle_root_path": str(bundle_root)},
+                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+            )
+
+        self.assertEqual(result["output"], "html complete")
+        self.assertIn("tool_runtime_constrained_html_autobootstrap", result["warnings"])
+        self.assertEqual(mock_call_llm.call_count, 5)
+        self.assertEqual(fake_session.write_calls[0][0], "/output/history-deck.html")
+        self.assertFalse(fake_session.write_calls[0][2])
+        self.assertTrue(fake_session.write_calls[0][1].startswith("<!DOCTYPE html>"))
+        fourth_call_messages = mock_call_llm.call_args_list[3].args[0]
+        self.assertTrue(any("提取后已经过多轮仍未开始写 `/output/history-deck.html`" in str(msg.get("content")) for msg in fourth_call_messages if isinstance(msg, dict)))
+        self.assertTrue(fake_session.write_calls[1][2])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_constrained_html_blocks_skill_reads_after_bootstrap(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            pptx_path = staged_root / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=20)
+
+            bundle_root = staged_root / "bundle"
+            scripts_dir = bundle_root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={
+                    "/work/extracted/extracted-slides.json": '{"slides":[1,2,3,4,5]}',
+                    "/skill/viewport-base.css": "body{}",
+                },
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-extract-1",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {
+                                        "command": "python3 /skill/scripts/extract-pptx.py /input/history.pptx /work/extracted",
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/extracted/extracted-slides.json"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-2",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/work/extracted/extracted-slides.json", "offset": 12_000, "max_chars": 12_000}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-skill-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"path": "/skill/viewport-base.css"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-append-1",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "/output/history-deck.html",
+                                        "content": "<section class='slide'><h2>Overview</h2></section></main></body></html>",
+                                        "append": True,
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "html complete", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-constrained-html-block-skill-read-after-bootstrap",
+                system_prompt="system",
+                user_input="Create /output/history-deck.html as an HTML presentation from this PPTX",
+                bound_files=[],
+                agent_policy={"max_steps": 9},
+                version_meta={"bundle_root_path": str(bundle_root)},
+                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+            )
+
+        self.assertEqual(result["output"], "html complete")
+        self.assertIn("tool_runtime_constrained_html_autobootstrap", result["warnings"])
+        self.assertIn("tool_runtime_constrained_html_blocked_skill_read_after_bootstrap", result["warnings"])
+        self.assertEqual(fake_session.read_calls, [
+            ("/work/extracted/extracted-slides.json", 12000, 0),
+            ("/work/extracted/extracted-slides.json", 12000, 12000),
+        ])
+        self.assertEqual(fake_session.write_calls[0][0], "/output/history-deck.html")
+        self.assertEqual(fake_session.write_calls[1][0], "/output/history-deck.html")
+        self.assertTrue(fake_session.write_calls[1][2])
+        fifth_call_messages = mock_call_llm.call_args_list[4].args[0]
+        self.assertTrue(any("不要再读取 `/skill` 下的模板或样式文件" in str(msg.get("content")) for msg in fifth_call_messages if isinstance(msg, dict)))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_truncates_tool_call_batch_to_remaining_budget(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession(files={"/work/data.txt": "abcdefghij"})
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt"}),
+                            },
+                        },
+                        {
+                            "id": "call-list-2",
+                            "function": {
+                                "name": "list_files",
+                                "arguments": json.dumps({"path": "/work"}),
+                            },
+                        },
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-truncated-batch",
+                system_prompt="system",
+                user_input="read once only",
+                bound_files=[],
+                agent_policy={"max_steps": 1},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("tool_runtime_tool_call_batch_truncated", result["warnings"])
+        self.assertEqual(fake_session.read_calls, [("/work/data.txt", 12000, 0)])
+        second_call_messages = mock_call_llm.call_args_list[1].args[0]
+        assistant_with_tools = next(msg for msg in second_call_messages if msg.get("role") == "assistant" and msg.get("tool_calls"))
+        self.assertEqual(len(assistant_with_tools["tool_calls"]), 1)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_protocol_errors_reset_after_valid_tool_round(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession(files={"/work/data.txt": "abcdefghij"})
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {"content": "```python\nprint('bad')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-1",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt"}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "```python\nprint('bad again')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-2",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt", "offset": 1}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "```python\nprint('still bad')\n```", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-read-3",
+                            "function": {
+                                "name": "read_file",
+                                "arguments": json.dumps({"path": "/work/data.txt", "offset": 2}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-protocol-reset",
+                system_prompt="system",
+                user_input="keep going",
+                bound_files=[],
+                agent_policy={"max_steps": 5},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(result["warnings"].count("tool_runtime_protocol_error: code_block_detected"), 3)
+        self.assertEqual(fake_session.read_calls, [
+            ("/work/data.txt", 12000, 0),
+            ("/work/data.txt", 12000, 1),
+            ("/work/data.txt", 12000, 2),
+        ])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_constrained_html_requires_multiple_writes_before_finish(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            pptx_path = staged_root / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=20)
+
+            bundle_root = staged_root / "bundle"
+            scripts_dir = bundle_root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {"content": "I will think about the design first.", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-1",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {"path": "/output/history-deck.html", "content": "<html><body>"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "The deck is basically done.", "tool_calls": []},
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-2",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "/output/history-deck.html",
+                                        "content": "<section>slides</section></body></html>",
+                                        "append": True,
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "html complete", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-constrained-html",
+                system_prompt="system",
+                user_input="Create /output/history-deck.html as an HTML presentation from this PPTX",
+                bound_files=[],
+                agent_policy={"max_steps": 8},
+                version_meta={"bundle_root_path": str(bundle_root)},
+                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+            )
+
+        self.assertEqual(result["output"], "html complete")
+        self.assertEqual(mock_call_llm.call_count, 5)
+        second_call_messages = mock_call_llm.call_args_list[1].args[0]
+        fourth_call_messages = mock_call_llm.call_args_list[3].args[0]
+        self.assertTrue(any("HTML 受限模式未完成" in str(msg.get("content")) for msg in second_call_messages if isinstance(msg, dict)))
+        self.assertTrue(any("HTML 受限模式未完成" in str(msg.get("content")) for msg in fourth_call_messages if isinstance(msg, dict)))
+        self.assertEqual(
+            fake_session.files["/output/history-deck.html"],
+            "<html><body><section>slides</section></body></html>",
+        )
+
+
+class TestGeneralRunJanitor(unittest.TestCase):
+
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_all")
+    def test_janitor_cleanup_stale_general_runs_marks_failed_and_releases_lease(
+        self,
+        mock_fetch_all,
+        mock_execute,
+        mock_append_event,
+    ):
+        from app.services.general_task_service import janitor_cleanup_stale_general_runs
+
+        conn = _mock_conn()
+        mock_fetch_all.return_value = [
+            {
+                "run_id": "run-1",
+                "status": "running",
+                "scheduled_task_id": "task-1",
+                "activity_at": "2026-03-24T00:00:00+00:00",
+            }
+        ]
+
+        cleaned = janitor_cleanup_stale_general_runs(conn, max_age_hours=2)
+
+        self.assertEqual(cleaned, 1)
+        sqls = [call.args[1] for call in mock_execute.call_args_list]
+        self.assertTrue(any("UPDATE general_runs" in sql for sql in sqls))
+        self.assertTrue(any("UPDATE scheduled_tasks" in sql for sql in sqls))
+        mock_append_event.assert_called_once()
+        conn.commit.assert_called_once()
+
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_all", return_value=[])
+    def test_janitor_cleanup_stale_general_runs_noop_when_no_rows(
+        self,
+        _mock_fetch_all,
+        mock_execute,
+        mock_append_event,
+    ):
+        from app.services.general_task_service import janitor_cleanup_stale_general_runs
+
+        conn = _mock_conn()
+        cleaned = janitor_cleanup_stale_general_runs(conn, max_age_hours=2)
+
+        self.assertEqual(cleaned, 0)
+        mock_execute.assert_not_called()
+        mock_append_event.assert_not_called()
+        conn.commit.assert_not_called()
+
+
+class TestGeneralRunEvents(unittest.TestCase):
+
+    def test_append_general_run_event_retries_on_seq_conflict(self):
+        from app.services.general_run_event_service import append_general_run_event
+
+        conn = MagicMock()
+        first = MagicMock()
+        first.fetchone.return_value = None
+        second = MagicMock()
+        second.fetchone.return_value = (2,)
+        conn.execute.side_effect = [first, second]
+
+        event = append_general_run_event(
+            conn,
+            "run-1",
+            event_type="progress",
+            status="running",
+            label="step",
+            payload={"ok": True},
+        )
+
+        self.assertEqual(event["seq"], 2)
+        self.assertEqual(conn.execute.call_count, 2)
 
 
 # ─── 10. Runnable judgment in chat list_review_skills ──────────────────
@@ -1880,8 +2961,12 @@ class TestReActLoop(unittest.TestCase):
         mock_session.execute_command.return_value = (0, "done", "")
 
         call_count = [0]
+        captured = []
+        captured_kwargs = []
 
         def mock_llm(messages, **kwargs):
+            captured.append(messages[:])
+            captured_kwargs.append(kwargs)
             call_count[0] += 1
             if call_count[0] == 1:
                 return "<<<PLAN>>>\n1. 读取文件\n2. 分析数据\n<<<END_PLAN>>>"
@@ -1904,6 +2989,66 @@ class TestReActLoop(unittest.TestCase):
         # Plan doesn't count as exec
         self.assertEqual(result["trace"]["plan_count"], 1)
         self.assertEqual(result["trace"]["exec_count"], 1)
+        self.assertIn("不要重复计划", captured[1][-1]["content"])
+        self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 2048)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_deep_agent_uses_conservative_default_max_tokens(self, mock_settings_fn, mock_stage, mock_cleanup):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        captured_kwargs = []
+
+        def mock_llm(messages, **kwargs):
+            captured_kwargs.append(kwargs)
+            return "最终结果"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-default-max", system_prompt="test", user_input="do it",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
+        self.assertEqual(result["output"], "最终结果")
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_incomplete_code_block_retries_instead_of_finishing(self, mock_settings_fn, mock_stage, mock_cleanup):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=False)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (0, "ok", "")
+
+        captured = []
+
+        def mock_llm(messages, **kwargs):
+            captured.append(messages[:])
+            if len(captured) == 1:
+                return '```python\nprint("partial")'
+            if len(captured) == 2:
+                return '```python\nprint("partial")\n```'
+            return "完成"
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            result = run_deep_agent(
+                run_id="r-incomplete-code", system_prompt="test", user_input="do it",
+                bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+            )
+
+        self.assertEqual(mock_session.execute_command.call_count, 1)
+        self.assertEqual(result["output"], "完成")
+        self.assertIn("代码块输出被截断", captured[1][-1]["content"])
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))

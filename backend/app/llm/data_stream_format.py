@@ -62,6 +62,20 @@ def format_keepalive() -> str:
     return f'2:{json.dumps([{"type": "keepalive"}])}\n'
 
 
+def format_run_progress(tool_call_id: str, run_id: str, events: list[dict]) -> str:
+    """2: custom data part for incremental run_skill progress events."""
+    return format_data_part(
+        [
+            {
+                "type": "run_progress",
+                "toolCallId": tool_call_id,
+                "runId": run_id,
+                "events": events,
+            }
+        ]
+    )
+
+
 def data_stream_headers() -> dict[str, str]:
     return {
         "Content-Type": "text/plain; charset=utf-8",

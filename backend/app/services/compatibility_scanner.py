@@ -25,6 +25,16 @@ ALLOWED_PACKAGES = frozenset({
     "hashlib", "base64", "uuid", "time", "enum", "abc",
     "yaml", "pyyaml",
     "pandas", "numpy",
+    # Standard library modules commonly used in sandbox scripts
+    "zipfile", "xml", "html", "subprocess", "shutil", "tempfile",
+    "struct", "binascii", "glob", "fnmatch", "stat",
+    "urllib", "http", "email", "mimetypes",
+    "threading", "multiprocessing", "concurrent",
+    "decimal", "fractions", "random", "statistics",
+    "pprint", "operator", "contextlib", "warnings",
+    # Common third-party packages in sandbox runtime
+    "openpyxl", "docx", "pptx", "PIL", "Pillow",
+    "duckdb", "defusedxml",
 })
 
 # Dangerous calls that indicate host escape / network access
@@ -89,6 +99,7 @@ DANGEROUS_JS_PATTERNS = re.compile(
 class CompatibilityReport:
     status: str = "compatible"  # compatible | compatible_with_warnings | incompatible
     suggested_runtime_mode: str = "default"  # default | deep_agent
+    suggested_execution_protocol: str = "code_block_v1"  # code_block_v1 | tool_runtime_v1
     required_capabilities: List[str] = field(default_factory=list)
     unsupported_capabilities: List[str] = field(default_factory=list)
     required_dependencies: List[str] = field(default_factory=list)
@@ -96,6 +107,8 @@ class CompatibilityReport:
     network_requirement: bool = False
     notes: List[str] = field(default_factory=list)
     bundle_manifest: Dict[str, int] = field(default_factory=dict)
+    script_manifest: List[dict] = field(default_factory=list)
+    entrypoint_hints: List[str] = field(default_factory=list)
 
 
 # ─── Core Scan ───────────────────────────────────────────────────────
@@ -178,6 +191,9 @@ def scan_bundle(
         elif top_dir == "assets":
             has_assets = True
 
+    report.script_manifest = _build_script_manifest(tree_entries)
+    report.entrypoint_hints = _build_entrypoint_hints(report.script_manifest)
+
     # ── Frontmatter analysis ─────────────────────────────────────────
     # Network and install keywords are only checked in frontmatter (not body),
     # because documentation text often contains URLs/references that don't
@@ -238,14 +254,13 @@ def scan_bundle(
             else:
                 issues = _scan_script(script_path, content, extra_allowed=extra_allowed_imports)
             if issues:
-                # If the bundle has scripts, it will run in deep_agent sandbox.
-                # ALL dangerous_call issues become warnings, not blockers —
-                # the sandbox itself is the security boundary.
                 is_deep_agent = has_scripts or has_execution_requirement
+                # In deep_agent mode we only downgrade a very small allowlist
+                # of sandbox-safe issues (for example fetch/process.exit in JS).
+                # All other static-scan findings remain blocking.
                 blocking = [
                     i for i in issues
-                    if not _is_deep_agent_safe_issue(i)
-                    and not (is_deep_agent and i.startswith("dangerous_call:"))
+                    if not (is_deep_agent and _is_deep_agent_safe_issue(i))
                 ]
                 warnings = [i for i in issues if i not in blocking]
                 if blocking:
@@ -282,6 +297,17 @@ def scan_bundle(
         report.required_capabilities.append("bundle_mount")
     else:
         report.suggested_runtime_mode = "default"
+
+    is_bundle = has_scripts or has_references or has_assets
+    if report.suggested_runtime_mode == "deep_agent" and is_bundle:
+        if report.script_manifest:
+            report.suggested_execution_protocol = "tool_runtime_v1"
+        elif _frontmatter_has_tool_call_tools(frontmatter_text):
+            report.suggested_execution_protocol = "tool_runtime_v1"
+        else:
+            report.suggested_execution_protocol = "code_block_v1"
+    else:
+        report.suggested_execution_protocol = "code_block_v1"
 
     # ── Warnings for non-blocking issues ─────────────────────────────
     if report.status == "compatible" and (has_references or has_assets) and not has_scripts:
@@ -378,6 +404,81 @@ def _extract_frontmatter(md_content: str) -> str:
     if end == -1:
         return ""
     return md_content[3:end]
+
+
+_TOOL_CALL_TOOL_NAMES = frozenset({"write_file", "execute_command"})
+
+
+def _frontmatter_has_tool_call_tools(frontmatter_text: str) -> bool:
+    """Check if frontmatter declares tool-call tools (write_file, execute_command).
+
+    Supports two formats:
+    - YAML list: allowed-tools: ["write_file", "read_file"]
+    - Space/comma-separated string: allowed-tools: "write_file read_file edit_file"
+
+    Returns False on missing field, empty value, or malformed YAML.
+    """
+    if not frontmatter_text.strip():
+        return False
+    try:
+        import yaml
+        parsed = yaml.safe_load(frontmatter_text)
+    except Exception:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    raw = parsed.get("allowed-tools") or parsed.get("allowed_tools")
+    if not raw:
+        return False
+    tools: set[str] = set()
+    if isinstance(raw, list):
+        for item in raw:
+            tools.add(str(item).strip().lower())
+    elif isinstance(raw, str):
+        # Split by comma, space, or both
+        import re
+        tools = {t.strip().lower() for t in re.split(r"[,\s]+", raw) if t.strip()}
+    return bool(tools & _TOOL_CALL_TOOL_NAMES)
+
+
+def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:
+    """Build a compact manifest of executable scripts in /scripts."""
+    runtime_by_suffix = {
+        ".py": "python",
+        ".sh": "shell",
+        ".js": "node",
+        ".mjs": "node",
+        ".cjs": "node",
+    }
+    items: List[dict] = []
+    for entry in tree_entries:
+        if entry.get("type") != "blob":
+            continue
+        path = str(entry.get("path", ""))
+        if not path.startswith("scripts/"):
+            continue
+        suffix = PurePosixPath(path).suffix.lower()
+        runtime = runtime_by_suffix.get(suffix)
+        if not runtime:
+            continue
+        rel = path[len("scripts/"):]
+        items.append(
+            {
+                "path": path,
+                "runtime": runtime,
+                "top_level": "/" not in rel,
+            }
+        )
+    items.sort(key=lambda item: (not bool(item.get("top_level")), str(item.get("path", ""))))
+    return items
+
+
+def _build_entrypoint_hints(script_manifest: List[dict]) -> List[str]:
+    """Return likely runnable script paths, preferring top-level scripts."""
+    top_level = [str(item.get("path")) for item in script_manifest if item.get("top_level")]
+    if top_level:
+        return top_level
+    return [str(item.get("path")) for item in script_manifest[:8]]
 
 
 def _is_deep_agent_safe_issue(issue: str) -> bool:

@@ -19,6 +19,7 @@ import FormPreview from "@/components/skill-editor/FormPreview";
 import PinnedSkillInputPanel from "@/components/skill-run/PinnedSkillInputPanel";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import ArtifactCard from "@/components/chat/ArtifactCard";
+import { RunProgressList, RunStatusStrip } from "@/components/chat/RunProgress";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -35,6 +36,16 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { AlertTriangle, FileText, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import {
+  buildRunSkillPanelData,
+  formatArtifactSize,
+  parseRunSkillResult,
+} from "@/lib/run-skill-artifacts";
+import {
+  mergeRunProgressByToolCall,
+  pickLatestActiveRunProgress,
+  type RunProgressState,
+} from "@/lib/run-progress";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 
@@ -80,6 +91,7 @@ export default function SkillRunPage(): JSX.Element {
   const [messages, setMessages] = useState<ApiChatMessage[]>([]);
   const [running, setRunning] = useState(false);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
 
   // Artifact panel
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
@@ -130,6 +142,7 @@ export default function SkillRunPage(): JSX.Element {
         // Load existing messages
         const full = await getChatSession(sess.session_id);
         setMessages(full.messages || []);
+        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
 
         // Restore form from pinned_inputs_json
         if (sess.pinned_inputs_json) {
@@ -152,6 +165,50 @@ export default function SkillRunPage(): JSX.Element {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  const activeRunProgress = useMemo(
+    () => pickLatestActiveRunProgress(runProgressByToolCall),
+    [runProgressByToolCall],
+  );
+
+  useEffect(() => {
+    if (!session || (!running && !activeRunProgress)) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (cancelled || inFlight) {
+        return;
+      }
+      inFlight = true;
+      try {
+        const full = await getChatSession(session.session_id);
+        if (cancelled) {
+          return;
+        }
+        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        if (!running) {
+          setMessages(full.messages || []);
+        }
+      } catch {
+        // Ignore transient polling errors and retry on the next tick.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeRunProgress, running, session]);
 
   // ── Send message ──────────────────────────────────────────────
 
@@ -197,17 +254,75 @@ export default function SkillRunPage(): JSX.Element {
       const reader = resp.body?.getReader();
       if (reader) {
         const decoder = new TextDecoder();
+        let streamBuffer = "";
+
+        const flushRunProgress = (buffer: string): string => {
+          const lines = buffer.split("\n");
+          const remainder = lines.pop() ?? "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("2:")) {
+              continue;
+            }
+            try {
+              const dataParts = JSON.parse(line.slice(2));
+              if (!Array.isArray(dataParts)) {
+                continue;
+              }
+              for (const part of dataParts) {
+                if (!part || typeof part !== "object") {
+                  continue;
+                }
+                const toolCallId = typeof (part as { toolCallId?: unknown }).toolCallId === "string"
+                  ? String((part as { toolCallId: string }).toolCallId)
+                  : "";
+                const runId = typeof (part as { runId?: unknown }).runId === "string"
+                  ? String((part as { runId: string }).runId)
+                  : "";
+                const events = Array.isArray((part as { events?: unknown[] }).events)
+                  ? ((part as { events: unknown[] }).events.filter((event): event is {
+                      seq: number;
+                      event_type: string;
+                      status: string;
+                      label: string;
+                      detail?: string;
+                      created_at?: string;
+                      payload?: Record<string, unknown>;
+                    } => typeof event === "object" && event !== null) as RunProgressState["events"])
+                  : [];
+                if ((part as { type?: unknown }).type !== "run_progress" || !toolCallId || !runId || events.length === 0) {
+                  continue;
+                }
+                setRunProgressByToolCall((prev) => mergeRunProgressByToolCall(prev, toolCallId, {
+                  runId,
+                  events,
+                }));
+              }
+            } catch {
+              // Ignore partial/incompatible lines — final state is still reloaded from session.
+            }
+          }
+
+          return remainder;
+        };
+
         while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
-          // Just consume — we'll reload messages after
-          decoder.decode(value, { stream: true });
+          if (done) {
+            streamBuffer += decoder.decode();
+            streamBuffer = flushRunProgress(streamBuffer);
+            break;
+          }
+          streamBuffer += decoder.decode(value, { stream: true });
+          streamBuffer = flushRunProgress(streamBuffer);
         }
       }
 
       // Reload full messages from server
       const full = await getChatSession(session.session_id);
       setMessages(full.messages || []);
+      setRunProgressByToolCall(full.runProgressByToolCall ?? {});
     } catch (err: any) {
       if (err?.name !== "AbortError") {
         toast.error(err?.message || "发送失败");
@@ -215,6 +330,7 @@ export default function SkillRunPage(): JSX.Element {
         try {
           const full = await getChatSession(session.session_id);
           setMessages(full.messages || []);
+          setRunProgressByToolCall(full.runProgressByToolCall ?? {});
         } catch { /* ignore */ }
       }
     } finally {
@@ -234,6 +350,7 @@ export default function SkillRunPage(): JSX.Element {
       const newSess = await newPinnedSession(session.session_id);
       setSession(newSess);
       setMessages([]);
+      setRunProgressByToolCall({});
       // Reset form to defaults
       if (config) {
         const flds = parseInputFields(config);
@@ -387,8 +504,8 @@ export default function SkillRunPage(): JSX.Element {
           {/* ── Left column: skill info + form + input ── */}
           <div className="space-y-4 flex flex-col">
             {/* Skill info */}
-            <Card className="gap-0 overflow-hidden border-border/70 shadow-sm">
-              <CardHeader className="border-b border-border/70 bg-muted/20">
+            <Card className="gap-0 overflow-hidden border-border/70 shadow-md bg-card/95 backdrop-blur">
+              <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   {config.skill_name}
                   {config.runtime_mode === "deep_agent" && (
@@ -398,8 +515,8 @@ export default function SkillRunPage(): JSX.Element {
                 <p className="text-xs text-muted-foreground">{config.skill_code}</p>
               </CardHeader>
               {config.clinical_intent && (
-                <CardContent className="pt-0">
-                  <p className="text-xs text-muted-foreground">{config.clinical_intent}</p>
+                <CardContent className="pt-0 border-t border-border/50">
+                  <p className="text-xs leading-relaxed text-muted-foreground pt-3">{config.clinical_intent}</p>
                 </CardContent>
               )}
             </Card>
@@ -431,6 +548,15 @@ export default function SkillRunPage(): JSX.Element {
 
           {/* ── Right column: message flow ── */}
           <div className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
+            {activeRunProgress ? (
+              <div className="border-b border-border/70 p-4">
+                <RunStatusStrip
+                  title="技能执行进度"
+                  toolLabel={config.skill_name}
+                  runProgress={activeRunProgress.runProgress}
+                />
+              </div>
+            ) : null}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {messages.length === 0 ? (
                 <EmptyState
@@ -445,10 +571,11 @@ export default function SkillRunPage(): JSX.Element {
                     message={msg}
                     isLast={idx === messages.length - 1}
                     onOpenArtifact={openArtifact}
+                    runProgressByToolCall={runProgressByToolCall}
                   />
                 ))
               )}
-              {running && (
+              {running && !activeRunProgress && (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   技能执行中...
@@ -476,10 +603,12 @@ function MessageItem({
   message,
   isLast,
   onOpenArtifact,
+  runProgressByToolCall = {},
 }: {
   message: ApiChatMessage;
   isLast: boolean;
   onOpenArtifact?: (data: any) => void;
+  runProgressByToolCall?: Record<string, RunProgressState>;
 }) {
   const isUser = message.role === "user";
 
@@ -520,7 +649,14 @@ function MessageItem({
             return <MarkdownRenderer key={i} content={part.text} />;
           }
           if (part.type === "tool-invocation" && part.toolInvocation) {
-            return <ToolResultCard key={i} inv={part.toolInvocation} onOpenArtifact={onOpenArtifact} />;
+            return (
+              <ToolResultCard
+                key={i}
+                inv={part.toolInvocation}
+                onOpenArtifact={onOpenArtifact}
+                runProgress={runProgressByToolCall[String(part.toolInvocation.toolCallId || "")]}
+              />
+            );
           }
           return null;
         })}
@@ -532,46 +668,63 @@ function MessageItem({
 function ToolResultCard({
   inv,
   onOpenArtifact,
+  runProgress,
 }: {
   inv: { toolCallId: string; toolName: string; args: object; state: string; result?: string };
-  onOpenArtifact?: (data: any) => void;
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  runProgress?: RunProgressState;
 }) {
   const [open, setOpen] = useState(false);
-
-  let parsedResult: any = null;
-  if (inv.state === "result" && inv.result) {
-    if (typeof inv.result === "string") {
-      try { parsedResult = JSON.parse(inv.result); } catch { /* ignore */ }
-    } else {
-      parsedResult = inv.result;
-    }
-  }
+  const parsedResult = inv.state === "result" ? parseRunSkillResult(inv.result) : null;
 
   const isRunSkill = inv.toolName === "run_skill";
-  const hasOutput = parsedResult?.output;
+  const outputText = typeof parsedResult?.output === "string" ? parsedResult.output : null;
+  const hasOutput = !!outputText;
+  const downloadArtifacts = parsedResult?.artifacts ?? [];
+  const resultRunId = parsedResult?.run_id ?? null;
+  const hasDownloadArtifacts = downloadArtifacts.length > 0 && !!resultRunId;
+  const panelData = buildRunSkillPanelData(parsedResult, inv.toolCallId);
+  const progressEvents = runProgress?.events ?? [];
+  const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;
+  const showActionStrip = isRunSkill
+    && inv.state === "result"
+    && (hasDownloadArtifacts || !!panelData);
 
   return (
     <div className="my-2">
-      {/* Artifact download buttons — always visible */}
-      {parsedResult?.artifacts?.length > 0 && parsedResult.run_id && (
-        <div className="flex flex-wrap gap-2 mb-2">
-          {parsedResult.artifacts.map((a: any, i: number) => (
+      {showActionStrip ? (
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {hasDownloadArtifacts ? (
+            downloadArtifacts.map((artifact, i: number) => (
+              <Button
+                key={`${artifact.path || artifact.name}-${i}`}
+                variant="outline"
+                size="sm"
+                className="text-xs"
+                onClick={() => {
+                  if (!resultRunId) return;
+                  const filePath = artifact.path || artifact.name;
+                  void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                }}
+              >
+                <FileText className="mr-1.5 h-3.5 w-3.5" />
+                {artifact.name}
+                {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
+              </Button>
+            ))
+          ) : null}
+          {panelData && onOpenArtifact ? (
             <Button
-              key={i}
-              variant="outline"
+              variant="link"
               size="sm"
-              className="text-xs"
-              onClick={() => {
-                const filePath = a.path || a.name;
-                void downloadChatArtifact(parsedResult.run_id, filePath, a.name);
-              }}
+              className="mt-0 h-auto p-0 text-xs"
+              onClick={() => onOpenArtifact(panelData)}
             >
-              <FileText className="mr-1.5 h-3.5 w-3.5" />
-              {a.name} ({(a.size_bytes / 1024).toFixed(1)}KB)
+              在面板中打开
             </Button>
-          ))}
+          ) : null}
         </div>
-      )}
+      ) : null}
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -581,51 +734,25 @@ function ToolResultCard({
             <Loader2 className="h-3 w-3 animate-spin" />
           )}
           <span>{isRunSkill ? parsedResult?.skill_name || "run_skill" : inv.toolName}</span>
+          {isRunSkill && lastProgress ? (
+            <span className="truncate text-muted-foreground/80">
+              {lastProgress.label || lastProgress.event_type}
+            </span>
+          ) : null}
         </CollapsibleTrigger>
         <CollapsibleContent className="mt-2">
           {hasOutput ? (
-            <div className="text-sm">
-              <MarkdownRenderer content={parsedResult.output} />
-              {onOpenArtifact && (parsedResult.output_format === "html" || parsedResult.inline_artifact?.artifact_type === "html") && (
-                <Button variant="link" size="sm" className="text-xs p-0 h-auto mt-1"
-                  onClick={async () => {
-                    const ia = parsedResult.inline_artifact;
-                    if (ia?.run_id && ia?.filename) {
-                      try {
-                        const API = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
-                        const resp = await fetch(
-                          `${API}/chat/artifacts/${encodeURIComponent(ia.run_id)}/${encodeURIComponent(ia.filename)}`,
-                          { headers: userHeaders() },
-                        );
-                        if (resp.ok) {
-                          const html = await resp.text();
-                          onOpenArtifact?.({
-                            id: `skill-${inv.toolCallId}`,
-                            type: "html",
-                            code: html,
-                            language: "html",
-                            title: ia.title || parsedResult.skill_name || "技能输出",
-                          });
-                        }
-                      } catch { /* ignore */ }
-                    } else {
-                      onOpenArtifact({
-                        id: `skill-${inv.toolCallId}`,
-                        type: "html",
-                        code: parsedResult.output,
-                        language: "html",
-                        title: parsedResult.skill_name || "技能输出",
-                      });
-                    }
-                  }}>
-                  在面板中打开
-                </Button>
-              )}
+            <div className="space-y-2 text-sm">
+              {progressEvents.length > 0 ? <RunProgressList events={progressEvents} /> : null}
+              <MarkdownRenderer content={outputText ?? ""} />
             </div>
           ) : (
-            <pre className="text-xs bg-muted/50 p-2 rounded overflow-auto max-h-[200px] whitespace-pre-wrap">
-              {inv.result || JSON.stringify(inv.args, null, 2)}
-            </pre>
+            <div className="space-y-2">
+              {progressEvents.length > 0 ? <RunProgressList events={progressEvents} /> : null}
+              <pre className="text-xs bg-muted/50 p-2 rounded overflow-auto max-h-[200px] whitespace-pre-wrap">
+                {inv.result || JSON.stringify(inv.args, null, 2)}
+              </pre>
+            </div>
           )}
         </CollapsibleContent>
       </Collapsible>

@@ -10,6 +10,7 @@ from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_tasks import GeneralTaskRequest
 from app.services.general_task_service import create_general_task, get_general_task
+from app.services.general_run_event_service import list_general_run_events
 
 logger = logging.getLogger(__name__)
 
@@ -82,3 +83,20 @@ def get_task_endpoint(
     if not is_admin and run_owner != current_user.user_id:
         raise HTTPException(status_code=403, detail="access denied")
     return ok(result)
+
+
+@router.get("/{run_id}/events", dependencies=[Depends(_require_general_engine)])
+def get_task_events_endpoint(
+    run_id: str,
+    after_seq: int = 0,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    run = get_general_task(conn, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="general task not found")
+    is_admin = current_user.role == "admin"
+    run_owner = run.get("user_id", "system")
+    if not is_admin and run_owner != current_user.user_id:
+        raise HTTPException(status_code=403, detail="access denied")
+    return ok({"items": list_general_run_events(conn, run_id, after_seq=after_seq)})

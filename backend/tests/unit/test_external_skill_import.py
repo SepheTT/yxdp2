@@ -54,6 +54,7 @@ class TestCompatibilityScanner(unittest.TestCase):
             self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 100}]),
         )
         self.assertEqual(r.suggested_runtime_mode, "deep_agent")
+        self.assertEqual(r.suggested_execution_protocol, "tool_runtime_v1")
 
     def test_references_dir_suggests_deep_agent(self):
         r = scan_bundle(
@@ -61,6 +62,7 @@ class TestCompatibilityScanner(unittest.TestCase):
             self._simple_tree([{"path": "references/guide.pdf", "type": "blob", "size": 100}]),
         )
         self.assertEqual(r.suggested_runtime_mode, "deep_agent")
+        self.assertEqual(r.suggested_execution_protocol, "code_block_v1")
 
     def test_oversized_file_incompatible(self):
         """Test 3: Single file >10MB → incompatible."""
@@ -165,6 +167,19 @@ class TestCompatibilityScanner(unittest.TestCase):
         r = scan_bundle("---\ntitle: Test\n---\n", tree)
         self.assertIn("SKILL.md", r.bundle_manifest)
         self.assertIn("scripts/a.py", r.bundle_manifest)
+
+    def test_script_manifest_and_entrypoint_hints_populated(self):
+        tree = self._simple_tree([
+            {"path": "scripts/run.py", "type": "blob", "size": 50},
+            {"path": "scripts/lib/helper.py", "type": "blob", "size": 30},
+            {"path": "scripts/compile.mjs", "type": "blob", "size": 40},
+        ])
+        r = scan_bundle("---\ntitle: Test\n---\n", tree)
+        self.assertEqual(
+            [item["path"] for item in r.script_manifest],
+            ["scripts/compile.mjs", "scripts/run.py", "scripts/lib/helper.py"],
+        )
+        self.assertEqual(r.entrypoint_hints, ["scripts/compile.mjs", "scripts/run.py"])
 
     # ── JS scanning tests ──
 
@@ -856,8 +871,12 @@ class TestPublishListing(unittest.TestCase):
         self.assertEqual(result["listing_id"], "l1")
         self.assertEqual(result["version_id"], "v1")
         self.assertEqual(result["status"], "published")
-        # Should call execute 4 times: unpublish old, publish version, update skill, update listing
-        self.assertEqual(mock_exec.call_count, 4)
+        # Current behavior also auto-installs the published skill for system user.
+        self.assertEqual(mock_exec.call_count, 5)
+        self.assertTrue(
+            any("INSERT INTO skill_installs" in str(call.args[1]) for call in mock_exec.call_args_list),
+            "publish_listing should auto-install the published skill for system user",
+        )
 
     def test_publish_incompatible_rejected(self):
         """Test 29: publish incompatible → ValueError."""
