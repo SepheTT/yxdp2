@@ -924,7 +924,7 @@ def run_tool_runtime_agent(
                                 else:
                                     tool_payload["error"] = payload
                         elif tool_name == "write_file":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/work", "/output"))
+                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/work", "/output", "/tmp"))
                             content_to_write = str(tool_args.get("content") or "")
                             overwrite = bool(tool_args.get("overwrite", True))
                             append_mode = bool(tool_args.get("append", False))
