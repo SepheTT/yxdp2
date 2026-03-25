@@ -188,9 +188,11 @@ backup_qdrant() {
 import json
 import os
 import shutil
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from urllib.error import HTTPError
 
 backup_root = Path("/backup")
 backup_root.mkdir(parents=True, exist_ok=True)
@@ -206,17 +208,38 @@ def open_json(path: str, method: str = "GET") -> dict:
         return json.load(resp)
 
 
+def collection_exists(name: str) -> bool:
+    quoted = urllib.parse.quote(name, safe="")
+    try:
+        open_json(f"/collections/{quoted}")
+        return True
+    except HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
 payload = open_json("/collections")
 collections = [item["name"] for item in payload.get("result", {}).get("collections", []) if item.get("name")]
 if not collections:
     fallback = os.environ.get("QDRANT_COLLECTION", "").strip()
-    if fallback:
+    if fallback and collection_exists(fallback):
         collections = [fallback]
+
+if not collections:
+    print("No Qdrant collections found; skipping snapshot backup.", file=sys.stderr)
+    raise SystemExit(0)
 
 manifest: dict[str, dict[str, str | None]] = {}
 for collection in collections:
     quoted_collection = urllib.parse.quote(collection, safe="")
-    snapshot_resp = open_json(f"/collections/{quoted_collection}/snapshots?wait=true", method="POST")
+    try:
+        snapshot_resp = open_json(f"/collections/{quoted_collection}/snapshots?wait=true", method="POST")
+    except HTTPError as exc:
+        if exc.code == 404:
+            print(f"Qdrant collection {collection!r} has no snapshot endpoint or no longer exists; skipping.", file=sys.stderr)
+            continue
+        raise
     snapshot_meta = snapshot_resp.get("result") or {}
     snapshot_name = snapshot_meta.get("name")
     if not snapshot_name:
@@ -241,11 +264,18 @@ for collection in collections:
         "checksum": snapshot_meta.get("checksum"),
     }
 
+if not manifest:
+    print("No Qdrant snapshots were created; skipping snapshot backup.", file=sys.stderr)
+    raise SystemExit(0)
+
 (backup_root / "manifest.json").write_text(
     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
     encoding="utf-8",
 )
 PY
+  if ! find "$target_dir" -mindepth 1 -print -quit | grep -q .; then
+    rmdir "$target_dir" 2>/dev/null || true
+  fi
 }
 
 backup_redis() {
