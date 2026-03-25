@@ -1215,7 +1215,7 @@ def _build_skill_runtime_tools(
                             "query": {"type": "string", "description": "检索查询词"},
                             "top_k": {
                                 "type": "integer",
-                                "description": "返回条数，默认 5，最大 10",
+                                "description": "返回条数，默认 5，最大 20",
                             },
                         },
                         "required": ["query"],
@@ -1231,7 +1231,7 @@ def _build_skill_runtime_tools(
             query = str(args.get("query", "")).strip()
             if not query:
                 return _json.dumps({"results": [], "total": 0}, ensure_ascii=False)
-            top_k = max(1, min(int(args.get("top_k", 5)), 10))
+            top_k = max(1, min(int(args.get("top_k", 5)), 20))
             try:
                 s = _gs()
                 general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
