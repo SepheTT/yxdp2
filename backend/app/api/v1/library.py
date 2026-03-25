@@ -299,11 +299,14 @@ def upload_library_files(
                 raise HTTPException(status_code=400, detail=msg)
             raise
 
-    # Fast path: extract inline context immediately for Chat use
+    # Fast path: extract inline context immediately for Chat use.
+    # Commit after each file so OCR results survive even if the client
+    # disconnects during a long-running extraction (e.g. 20s VLM OCR).
     for rec in result.uploaded:
         inline_ctx = extract_inline_context(rec["stored_path"])
         if inline_ctx:
             store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
+            conn.commit()
 
     # Create placeholder kb_documents and enqueue async ingest
     from app.services.kb_service import IngestEnqueueError
