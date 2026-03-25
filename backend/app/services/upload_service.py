@@ -293,10 +293,16 @@ def create_pending_kb_document(
     *,
     file_record: dict[str, Any],
     doc_type: str = "other",
+    parse_strategy_override: str | None = None,
 ) -> dict[str, Any]:
     """Create a placeholder kb_documents row for a newly uploaded file.
 
     Sets parse_status='pending', index_status='pending', is_searchable=false.
+
+    Args:
+        parse_strategy_override: If provided, use this strategy instead of the
+            system default. Used by Chat uploads to force "adaptive" for PDFs.
+
     Returns the created row metadata (doc_id + statuses).
     """
     doc_id = str(uuid.uuid4())
@@ -306,8 +312,11 @@ def create_pending_kb_document(
     parse_strategy = None
     stored_path = file_record.get("stored_path") or ""
     if stored_path.lower().endswith(".pdf"):
-        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
-        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+        if parse_strategy_override:
+            parse_strategy = parse_strategy_override
+        else:
+            from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+            parse_strategy = get_kb_default_pdf_parse_strategy(conn)
 
     execute(
         conn,
