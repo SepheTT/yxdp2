@@ -474,15 +474,15 @@ def _body_has_workflow_patterns(skill_md_content: str) -> bool:
         if end != -1:
             body = body[end + 3:]
 
-    signals = 0
-    if _WORKFLOW_STEP_RE.search(body):
-        signals += 1
-    if _OUTPUT_PATH_RE.search(body):
-        signals += 1
-    if _EXEC_COMMAND_RE.search(body):
-        signals += 1
-    if _WORKFLOW_ARROW_RE.search(body):
-        signals += 1
+    has_steps = bool(_WORKFLOW_STEP_RE.search(body)) or bool(_WORKFLOW_ARROW_RE.search(body))
+    has_output = bool(_OUTPUT_PATH_RE.search(body))
+    has_exec = bool(_EXEC_COMMAND_RE.search(body))
+
+    # Must have file output or command execution — workflow steps alone are not enough
+    # (e.g. translate-polisher has step headers but outputs pure text, not files)
+    if not has_output and not has_exec:
+        return False
+    signals = int(has_steps) + int(has_output) + int(has_exec)
     return signals >= 2
 
 
