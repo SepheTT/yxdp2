@@ -170,7 +170,7 @@ Path(sys.argv[1]).write_text(
     encoding="utf-8",
 )
 PY
-  log "检查管理员登录"
+  log "检查管理员登录" >&2
   curl -fsS \
     -H 'Content-Type: application/json' \
     -d @"$payload_file" \
