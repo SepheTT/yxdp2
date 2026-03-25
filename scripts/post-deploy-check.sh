@@ -156,7 +156,7 @@ PY
 }
 
 admin_login() {
-  local payload_file response_file token
+  local payload_file response_file http_code token
   payload_file="$(mktemp)"
   response_file="$(mktemp)"
   trap 'rm -f "$payload_file" "$response_file"' RETURN
@@ -171,15 +171,29 @@ Path(sys.argv[1]).write_text(
 )
 PY
   log "检查管理员登录" >&2
-  curl -fsS \
+  http_code="$(
+    curl -sS \
+    -o "$response_file" \
+    -w '%{http_code}' \
     -H 'Content-Type: application/json' \
     -d @"$payload_file" \
-    "$BASE_URL/api/v1/auth/login" >"$response_file"
+    "$BASE_URL/api/v1/auth/login"
+  )"
+  if [[ "$http_code" != "200" ]]; then
+    warn_msg="管理员登录失败（HTTP $http_code）"
+    if [[ -s "$response_file" ]]; then
+      warn_msg="$warn_msg，响应如下：$(tr '\n' ' ' < "$response_file")"
+    fi
+    die "$warn_msg。若刚执行过 restore，优先检查恢复后的管理员密码是否与 .env.production 中的 INITIAL_ADMIN_PASSWORD 一致。"
+  fi
   token="$(python3 - "$response_file" <<'PY'
 import json
 import sys
 
-payload = json.load(open(sys.argv[1], encoding="utf-8"))
+try:
+    payload = json.load(open(sys.argv[1], encoding="utf-8"))
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"invalid login response json: {exc}")
 assert payload.get("success") is True, payload
 token = payload.get("data", {}).get("token")
 assert token, payload
