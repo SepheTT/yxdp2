@@ -1,6 +1,7 @@
 """Tests for ARQ worker health configuration."""
 from __future__ import annotations
 
+import importlib
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,16 @@ class TestWorkerHealthSettings(unittest.TestCase):
         from app.worker import WorkerSettings
 
         self.assertLessEqual(WorkerSettings.health_check_interval, 10)
+
+    def test_worker_uses_shared_arq_redis_settings_parser(self) -> None:
+        import app.worker as worker_module
+
+        sentinel = object()
+        with patch("app.services.sandbox_arq_utils.get_arq_redis_settings", return_value=sentinel):
+            worker_module = importlib.reload(worker_module)
+            self.assertIs(worker_module.WorkerSettings.redis_settings, sentinel)
+
+        importlib.reload(worker_module)
 
 
 class TestKbQueueRouting(unittest.TestCase):
