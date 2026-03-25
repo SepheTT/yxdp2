@@ -77,4 +77,5 @@
 - [ ] 知识外置到 KB（prompt 中不包含大段知识文本）
 - [ ] 输出有明确约束（模板/字段/分组/格式——由 prompt 正文定义）
 - [ ] 多步骤有显式顺序和检查点（Pipeline 模式）
-- [ ] 工具引用使用正确名称（search_skill_kb / read_reference_file）
+- [ ] 工具引用使用正确名称（search_skill_kb / read_reference_file / query_data_table）
+- [ ] data_source 技能：prompt 包含关联关系、查询策略、结果格式和空结果处理

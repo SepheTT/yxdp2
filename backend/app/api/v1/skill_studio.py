@@ -333,7 +333,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "### 两种执行协议\n"
     "deep_agent 有两种执行协议：\n"
     "- **code_block_v1**（默认）：内层 LLM 编写 Python/Bash 代码在沙箱执行。适合自定义逻辑。AI 创建的 deep_agent skill 默认使用此模式。\n"
-    "- **tool_runtime_v1**：内层 LLM 通过结构化工具调用（read_file/write_file/execute_command）编排脚本。需要 bundle（scripts/ 目录），AI 创建无法生成 bundle，此模式仅供通过 GitHub 导入的 skill 使用。\n\n"
+    "- **tool_runtime_v1**：内层 LLM 通过结构化工具调用（read_file/write_file/execute_command）编排脚本。需要 bundle（即版本有 bundle_root_path）。AI 创建不生成 bundle，因此此模式不可用；有 bundle 的 skill（如通过导入或手动上传 bundle 的）可在编辑器中切换到此模式。\n\n"
     "以下规范针对 code_block_v1 模式（AI 创建的唯一可用模式）。\n\n"
     "### 双层 LLM 结构\n"
     "deep_agent 模式下有两层 LLM：\n"
