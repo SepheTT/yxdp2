@@ -632,7 +632,10 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
            ORDER BY created_at DESC LIMIT 1""",
         (file_id,))
     if not doc:
-        return {"file_id": file_id, "parse_status": "no_doc", "is_ready": False, "progress": 0}
+        # No KB document — check if file has inline_context (chat attachment, already parsed at upload)
+        file_row = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
+        has_content = bool(file_row and (file_row.get("inline_context") or "").strip())
+        return {"file_id": file_id, "parse_status": "ready" if has_content else "no_doc", "is_ready": has_content, "progress": 100 if has_content else 0}
 
     ps = doc["parse_status"]
     ix = doc["index_status"]
