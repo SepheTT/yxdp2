@@ -166,7 +166,7 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
   if (draft.runtime_mode) {
     payload.runtime_mode = draft.runtime_mode;
   }
-  if (draft.execution_protocol) {
+  if (draft.runtime_mode === "deep_agent" && draft.execution_protocol) {
     payload.execution_protocol = draft.execution_protocol;
   }
   if (draft.runtime_mode === "deep_agent") {

@@ -298,7 +298,8 @@ def scan_bundle(
     else:
         report.suggested_runtime_mode = "default"
 
-    if report.suggested_runtime_mode == "deep_agent":
+    is_bundle = has_scripts or has_references or has_assets
+    if report.suggested_runtime_mode == "deep_agent" and is_bundle:
         if report.script_manifest:
             report.suggested_execution_protocol = "tool_runtime_v1"
         elif _frontmatter_has_tool_call_tools(frontmatter_text):
