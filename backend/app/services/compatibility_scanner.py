@@ -304,6 +304,8 @@ def scan_bundle(
             report.suggested_execution_protocol = "tool_runtime_v1"
         elif _frontmatter_has_tool_call_tools(frontmatter_text):
             report.suggested_execution_protocol = "tool_runtime_v1"
+        elif _body_has_workflow_patterns(skill_md_content):
+            report.suggested_execution_protocol = "tool_runtime_v1"
         else:
             report.suggested_execution_protocol = "code_block_v1"
     else:
@@ -439,6 +441,49 @@ def _frontmatter_has_tool_call_tools(frontmatter_text: str) -> bool:
         import re
         tools = {t.strip().lower() for t in re.split(r"[,\s]+", raw) if t.strip()}
     return bool(tools & _TOOL_CALL_TOOL_NAMES)
+
+
+_WORKFLOW_STEP_RE = re.compile(
+    r"(?:^|\n)#+\s*(?:step|步骤|phase|阶段|第[一二三四五六七八九十\d]+步)\s*",
+    re.IGNORECASE,
+)
+_OUTPUT_PATH_RE = re.compile(r"/output/\S+", re.IGNORECASE)
+_EXEC_COMMAND_RE = re.compile(
+    r"(?:^|\n)\s*(?:```(?:bash|sh|python|javascript|js)\b|(?:curl|python3?|node|bash|npm)\s+)",
+    re.IGNORECASE,
+)
+_WORKFLOW_ARROW_RE = re.compile(
+    r"(?:→|->)\s*\S+.*(?:→|->)",  # At least 2 arrows: "分析 → 初译 → 审校"
+)
+
+
+def _body_has_workflow_patterns(skill_md_content: str) -> bool:
+    """Check if SKILL.md body describes a multi-step workflow with file output or command execution.
+
+    Signals (need at least 2 to trigger):
+    - Numbered step headers (## Step 1, ### 步骤 2, etc.)
+    - /output/ path references
+    - Command execution patterns (```bash, curl, python3, node)
+
+    Returns True only when 2+ signals are present, to reduce false positives.
+    """
+    # Strip frontmatter to only scan body
+    body = skill_md_content
+    if body.startswith("---"):
+        end = body.find("---", 3)
+        if end != -1:
+            body = body[end + 3:]
+
+    signals = 0
+    if _WORKFLOW_STEP_RE.search(body):
+        signals += 1
+    if _OUTPUT_PATH_RE.search(body):
+        signals += 1
+    if _EXEC_COMMAND_RE.search(body):
+        signals += 1
+    if _WORKFLOW_ARROW_RE.search(body):
+        signals += 1
+    return signals >= 2
 
 
 def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:
