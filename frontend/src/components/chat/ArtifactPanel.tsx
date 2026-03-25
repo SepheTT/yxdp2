@@ -249,7 +249,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           <ArtifactClose onClick={onClose} />
         </ArtifactActions>
       </ArtifactHeader>
-      <ArtifactContent className="p-0">
+      <ArtifactContent className="p-0 flex-1 flex flex-col overflow-hidden">
         {isStoredLoading && !!displayCode && (
           <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-muted-foreground">
             正在重新加载 artifact 内容...
@@ -300,8 +300,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               ? wrapHtmlArtifact(displayCode)
               : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"></head><body>${displayCode}</body></html>`
             }
-            className="w-full border-0 bg-card"
-            style={{ minHeight: "400px", height: data.interactive ? `${panelHeight}px` : undefined }}
+            className="w-full border-0 bg-card flex-1"
+            style={{ minHeight: "400px", height: data.interactive ? `${panelHeight}px` : "100%" }}
             sandbox={data.interactive ? "allow-scripts" : ""}
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />
