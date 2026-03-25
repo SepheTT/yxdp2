@@ -298,8 +298,13 @@ def scan_bundle(
     else:
         report.suggested_runtime_mode = "default"
 
-    if report.suggested_runtime_mode == "deep_agent" and report.script_manifest:
-        report.suggested_execution_protocol = "tool_runtime_v1"
+    if report.suggested_runtime_mode == "deep_agent":
+        if report.script_manifest:
+            report.suggested_execution_protocol = "tool_runtime_v1"
+        elif _frontmatter_has_tool_call_tools(frontmatter_text):
+            report.suggested_execution_protocol = "tool_runtime_v1"
+        else:
+            report.suggested_execution_protocol = "code_block_v1"
     else:
         report.suggested_execution_protocol = "code_block_v1"
 
@@ -398,6 +403,41 @@ def _extract_frontmatter(md_content: str) -> str:
     if end == -1:
         return ""
     return md_content[3:end]
+
+
+_TOOL_CALL_TOOL_NAMES = frozenset({"write_file", "execute_command"})
+
+
+def _frontmatter_has_tool_call_tools(frontmatter_text: str) -> bool:
+    """Check if frontmatter declares tool-call tools (write_file, execute_command).
+
+    Supports two formats:
+    - YAML list: allowed-tools: ["write_file", "read_file"]
+    - Space/comma-separated string: allowed-tools: "write_file read_file edit_file"
+
+    Returns False on missing field, empty value, or malformed YAML.
+    """
+    if not frontmatter_text.strip():
+        return False
+    try:
+        import yaml
+        parsed = yaml.safe_load(frontmatter_text)
+    except Exception:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    raw = parsed.get("allowed-tools") or parsed.get("allowed_tools")
+    if not raw:
+        return False
+    tools: set[str] = set()
+    if isinstance(raw, list):
+        for item in raw:
+            tools.add(str(item).strip().lower())
+    elif isinstance(raw, str):
+        # Split by comma, space, or both
+        import re
+        tools = {t.strip().lower() for t in re.split(r"[,\s]+", raw) if t.strip()}
+    return bool(tools & _TOOL_CALL_TOOL_NAMES)
 
 
 def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:

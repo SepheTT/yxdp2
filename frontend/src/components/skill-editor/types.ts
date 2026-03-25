@@ -44,6 +44,7 @@ export type EditorDraft = {
   rule_templates?: RuleTemplate[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: "default" | "deep_agent";
+  execution_protocol?: string;
   agent_policy?: AgentPolicy | null;
   agent_policy_text?: string;
 };

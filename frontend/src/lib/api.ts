@@ -298,6 +298,7 @@ export type SkillVersion = {
   created_at: string;
   runtime_mode?: string | null;
   execution_protocol?: string | null;
+  has_bundle?: boolean;
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
@@ -321,6 +322,7 @@ export type CreateSkillVersionPayload = {
   rule_templates?: Record<string, unknown>[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: string;
+  execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
 };
 
