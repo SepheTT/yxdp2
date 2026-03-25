@@ -179,17 +179,25 @@ def scan_bundle(
     has_scripts = False
     has_references = False
     has_assets = False
+    has_root_executables = False
+    _EXEC_EXTS = {".py", ".sh", ".js", ".mjs", ".cjs"}
+    _SKIP_ROOT = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
 
     for entry in tree_entries:
         path = entry.get("path", "")
         parts = path.split("/")
         top_dir = parts[0] if len(parts) > 1 else ""
+        filename = parts[-1]
         if top_dir == "scripts":
             has_scripts = True
         elif top_dir == "references":
             has_references = True
         elif top_dir == "assets":
             has_assets = True
+        elif not top_dir and filename not in _SKIP_ROOT and not filename.startswith("."):
+            ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
+            if ext.lower() in _EXEC_EXTS:
+                has_root_executables = True
 
     report.script_manifest = _build_script_manifest(tree_entries)
     report.entrypoint_hints = _build_entrypoint_hints(report.script_manifest)
@@ -289,7 +297,7 @@ def scan_bundle(
         report.required_capabilities.append("node_runtime")
 
     # ── Runtime mode suggestion ──────────────────────────────────────
-    if has_scripts or has_execution_requirement:
+    if has_scripts or has_root_executables or has_execution_requirement:
         report.suggested_runtime_mode = "deep_agent"
         report.required_capabilities.append("code_execution")
     elif has_references or has_assets:
@@ -298,7 +306,7 @@ def scan_bundle(
     else:
         report.suggested_runtime_mode = "default"
 
-    is_bundle = has_scripts or has_references or has_assets
+    is_bundle = has_scripts or has_references or has_assets or has_root_executables
     if report.suggested_runtime_mode == "deep_agent" and is_bundle:
         if report.script_manifest:
             report.suggested_execution_protocol = "tool_runtime_v1"
@@ -496,24 +504,21 @@ def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:
         ".cjs": "node",
     }
     items: List[dict] = []
+    _skip_root = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
     for entry in tree_entries:
         if entry.get("type") != "blob":
             continue
         path = str(entry.get("path", ""))
-        if not path.startswith("scripts/"):
-            continue
         suffix = PurePosixPath(path).suffix.lower()
         runtime = runtime_by_suffix.get(suffix)
         if not runtime:
             continue
-        rel = path[len("scripts/"):]
-        items.append(
-            {
-                "path": path,
-                "runtime": runtime,
-                "top_level": "/" not in rel,
-            }
-        )
+        if path.startswith("scripts/"):
+            rel = path[len("scripts/"):]
+            items.append({"path": path, "runtime": runtime, "top_level": "/" not in rel})
+        elif "/" not in path and path not in _skip_root and not path.startswith("."):
+            # Root-level executable file
+            items.append({"path": path, "runtime": runtime, "top_level": True})
     items.sort(key=lambda item: (not bool(item.get("top_level")), str(item.get("path", ""))))
     return items
 
