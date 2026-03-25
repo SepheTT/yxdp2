@@ -677,7 +677,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     # Inherit execution_protocol and bundle_root_path from previous version if not explicitly set
     prev_version = fetch_one(
         conn,
-        "SELECT execution_protocol, bundle_root_path FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
+        "SELECT execution_protocol, bundle_root_path FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
         (skill_id,),
     )
     prev_protocol = (prev_version or {}).get("execution_protocol", "code_block_v1")
