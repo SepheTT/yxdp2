@@ -476,11 +476,21 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                                   </code>
                                 </span>
                                 {selectedVersion.runtime_mode === "deep_agent" ? (
-                                  <span className="text-sm">
+                                  <span className="text-sm flex items-center gap-1">
                                     协议:{" "}
-                                    <code className="rounded bg-muted px-1">
-                                      {selectedVersion.execution_protocol ?? "code_block_v1"}
-                                    </code>
+                                    <select
+                                      value={draft.execution_protocol ?? "code_block_v1"}
+                                      onChange={(e) => dispatch({ type: "SET_EXECUTION_PROTOCOL", payload: e.target.value })}
+                                      className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs"
+                                    >
+                                      <option value="code_block_v1">code_block_v1（代码块）</option>
+                                      <option
+                                        value="tool_runtime_v1"
+                                        disabled={!selectedVersion.has_bundle}
+                                      >
+                                        tool_runtime_v1（工具调用）{!selectedVersion.has_bundle ? " — 需要 bundle" : ""}
+                                      </option>
+                                    </select>
                                   </span>
                                 ) : null}
                                 {selectedVersion.runtime_mode === "deep_agent" && (

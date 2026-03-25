@@ -476,6 +476,7 @@ def _hydrate_version(row: dict) -> dict:
     item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
     item["validation_messages"] = loads_json(item.pop("validation_messages_json"), [])
     item["is_published"] = bool(item.get("is_published"))
+    item["has_bundle"] = bool(item.get("bundle_root_path"))
     return item
 
 

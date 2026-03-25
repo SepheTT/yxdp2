@@ -18,7 +18,8 @@ type Action =
   | { type: "SET_CONTRAINDICATION"; payload: string }
   | { type: "SET_RUNTIME_MODE"; payload: "default" | "deep_agent" }
   | { type: "SET_AGENT_POLICY_TEXT"; payload: string }
-  | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null };
+  | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null }
+  | { type: "SET_EXECUTION_PROTOCOL"; payload: string };
 
 // ─── Default State ───────────────────────────────────────────────────
 
@@ -131,6 +132,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     rule_templates,
     risk_mapping_rules,
     runtime_mode: (version.runtime_mode as "default" | "deep_agent") ?? "default",
+    execution_protocol: version.execution_protocol ?? "code_block_v1",
     agent_policy,
     agent_policy_text: JSON.stringify(
       agent_policy ?? DEFAULT_AGENT_POLICY_TEMPLATE,
@@ -163,6 +165,9 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
 
   if (draft.runtime_mode) {
     payload.runtime_mode = draft.runtime_mode;
+  }
+  if (draft.execution_protocol) {
+    payload.execution_protocol = draft.execution_protocol;
   }
   if (draft.runtime_mode === "deep_agent") {
     const rawPolicy = draft.agent_policy_text?.trim() ?? "";
@@ -239,6 +244,9 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_AGENT_POLICY":
       return { ...state, agent_policy: action.payload };
+
+    case "SET_EXECUTION_PROTOCOL":
+      return { ...state, execution_protocol: action.payload };
 
     default:
       return state;
