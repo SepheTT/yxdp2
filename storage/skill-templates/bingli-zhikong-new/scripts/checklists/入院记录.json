@@ -1,0 +1,246 @@
+{
+  "section_type": "入院记录",
+  "description": "入院记录质控检查表，基于病历内涵质控规则0001-0012及卫健委指标41",
+  "items": [
+    {
+      "id": "AR-01",
+      "group": "基本要素",
+      "field": "一般项目",
+      "check": "入院记录一般项目是否完整，应包括：姓名、性别、年龄、民族、婚姻状况、出生地、职业、入院时间、记录时间、病史陈述者，任一缺失即为缺陷",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-02",
+      "group": "基本要素",
+      "field": "入院日期与时间",
+      "check": "是否精确到分钟（格式：YYYY-MM-DD HH:MM），不得仅写日期",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-03",
+      "group": "基本要素",
+      "field": "记录日期与时间",
+      "check": "是否填写，记录时间减去入院时间应≤24小时（排除24小时内入出院或24小时内入院死亡患者）",
+      "rule_ref": "规则0005",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-04",
+      "group": "基本要素",
+      "field": "病史陈述者",
+      "check": "是否注明病史陈述者身份（患者本人/家属/其他），若非患者本人应注明与患者关系",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-05",
+      "group": "基本要素",
+      "field": "入院记录完整性",
+      "check": "入院记录应包含以下全部章节：主诉、现病史、既往史、个人史、婚姻史、月经生育史（女性）、家族史、体格检查、专科情况、辅助检查、初步诊断，缺少任一章节即为缺陷",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-10",
+      "group": "病史",
+      "field": "主诉",
+      "check": "是否填写，不得为空；应包含主要症状/体征及持续时间；长度一般不超过20个字",
+      "rule_ref": "规则0002",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-11",
+      "group": "病史",
+      "field": "主诉时间描述",
+      "check": "主诉中是否包含症状持续时间描述（年/月/日/小时），无时间描述为缺陷",
+      "rule_ref": "规则0003",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-12",
+      "group": "病史",
+      "field": "主诉用词规范",
+      "check": "主诉应使用症状学名词描述，原则上不得用诊断名称（如'糖尿病'）或辅助检查结果（如'血糖升高'）代替症状描述",
+      "rule_ref": "规则0004",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-13",
+      "group": "病史",
+      "field": "现病史",
+      "check": "是否详细记录，应反映疾病的发生、发展和演变过程，包括发病时间、症状特点、诊疗经过等；不得为空",
+      "rule_ref": "规则0007",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-14",
+      "group": "病史",
+      "field": "现病史与主诉一致性",
+      "check": "现病史描述的内容应与主诉一致，主诉中提到的症状在现病史中均应有详细展开",
+      "rule_ref": "规则0008",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-15",
+      "group": "病史",
+      "field": "既往史",
+      "check": "是否填写；无特殊应注明'否认…'或'无特殊'；应包含传染病史、预防接种史、手术外伤史、输血史、食物或药物过敏史五项",
+      "rule_ref": "规则0010",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-16",
+      "group": "病史",
+      "field": "既往史与本次疾病关系",
+      "check": "既往史记录内容应与本次疾病无紧密关系的疾病情况；与本次疾病密切相关的应在现病史中描述",
+      "rule_ref": "规则0009",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-17",
+      "group": "病史",
+      "field": "个人史",
+      "check": "是否填写，应包含出生地、居住地、吸烟/饮酒史等；无特殊应注明'否认…'",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-18",
+      "group": "病史",
+      "field": "月经生育史/婚姻史",
+      "check": "女性患者应有月经史和婚姻生育史记录；男性患者不应出现月经史；男性应有婚姻史",
+      "rule_ref": "规则0006",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-19",
+      "group": "病史",
+      "field": "家族史",
+      "check": "是否填写，应记录家族中有无类似疾病或遗传性疾病；无特殊应注明'否认家族遗传性疾病史'",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-20",
+      "group": "体格检查",
+      "field": "生命体征（T/P/R/BP）",
+      "check": "体温、脉搏、呼吸、血压四项是否均有记录且有具体数值，不得为空或填'-'",
+      "rule_ref": "规则0012",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-21",
+      "group": "体格检查",
+      "field": "一般情况",
+      "check": "是否记录一般情况描述（如发育、营养、神志、体位等）",
+      "rule_ref": "规则0012",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-22",
+      "group": "体格检查",
+      "field": "系统查体完整性",
+      "check": "体格检查应包含皮肤黏膜、浅表淋巴结、头颈部、胸部（心肺）、腹部、脊柱四肢、神经系统等系统检查，不得遗漏重要系统",
+      "rule_ref": "规则0012",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-23",
+      "group": "体格检查",
+      "field": "专科查体",
+      "check": "是否有与主诉、现病史和初步诊断相关的专科体格检查记录，应重点描述相关阳性和有鉴别意义的阴性体征",
+      "rule_ref": "规则0011",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-30",
+      "group": "辅助检查",
+      "field": "辅助检查结果",
+      "check": "入院前已完成的辅助检查结果是否在入院记录中记录，应注明检查日期和结果",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-40",
+      "group": "诊断与计划",
+      "field": "初步诊断",
+      "check": "是否有初步诊断，不得为空；主要诊断应排在第一位；诊断名称应规范",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-41",
+      "group": "诊断与计划",
+      "field": "过敏药物与医嘱一致性",
+      "check": "若既往史中记载药物过敏，该过敏药物不应出现在住院医嘱中",
+      "rule_ref": "规则0100",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-50",
+      "group": "签名",
+      "field": "记录医师签名",
+      "check": "是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "AR-51",
+      "group": "签名",
+      "field": "上级医师审签",
+      "check": "实习医师、试用期医师书写的入院记录是否有上级医师审阅修改签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "指标41",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}

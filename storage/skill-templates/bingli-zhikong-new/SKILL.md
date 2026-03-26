@@ -39,69 +39,74 @@ python /skill/scripts/scan_structure.py /input/xxx.parsed.txt
 
 **不要 read_file 读取 scan_summary.json**——stdout 已经包含了全部摘要信息，不需要再读一遍。
 
-## 第三步：逐段分析（核心步骤）
+## 第三步：逐批分析（核心步骤）
 
-根据第二步 stdout 中的摘要信息，对**每一个 `has_checklist=true` 的 section**，按顺序执行以下循环：
+根据第二步 stdout 中的 `batches` 列表，对**每一个 batch**，按顺序执行以下循环：
 
-### 3.1 读取该 section 的文件
+### 3.1 读取 batch 文件
 
-使用 `read_file` 读取 `/work/section_{index}.json`（index 从摘要中获取）。
+使用 `read_file` 读取 `/work/batch_{name}.json`（文件名从 batches 列表中获取）。
 
 该文件包含：
-- `text`：该文书的 OCR 原文
-- `checklist`：需要填写的检查表（含 items 列表）
+- `checklist`：该类型的 checklist 模板（只出现一次）
+- `sections`：该类型的所有文书实例（每个包含 instance_name + text）
 
-⚠️ **每次只读一个 section 文件，处理完写入结果后，再读下一个。不要一次性读取所有 section 文件。**
+⚠️ **每次只读一个 batch 文件，处理完写入结果后，再读下一个。**
 
-### 3.2 逐项分析并填写结果
+### 3.2 逐份检查，批量输出
 
-阅读 `text` 原文，对照 `checklist.items` 中的每一个 item，判断 result。
-
-判断规则：
-- `"pass"` — 检查通过，内容完整规范
+对 batch 中的**每一个 section**，用 `checklist.items` 逐项检查其 `text`，判断 result：
+- `"pass"` — 检查通过
 - `"fail"` — 存在问题
-- `"na"` — 不适用于本文书（如手术字段但患者未手术）
+- `"na"` — 不适用
 
-### 3.3 写入结果（极简格式）
+⚠️ **只输出 fail 项的详情。pass 和 na 项只列 id 数组。**
 
-⚠️ **只输出 fail 项的详情。pass 和 na 项只需要计数，不需要逐条列出。**
-
-使用 `write_file` 写入 `/work/result_{index}.json`，格式如下：
+使用 `write_file` 写入 `/work/result_{name}.json`（同一个 batch 的所有 section 结果写入同一个文件）：
 
 ```json
 {
-  "section_type": "病案首页",
-  "section_instance": "病案首页",
-  "total": 37,
-  "pass_ids": ["CF-01", "CF-02", "CF-03", "CF-10", "CF-12"],
-  "na_ids": ["CF-40", "CF-41", "CF-42", "CF-43", "CF-44", "CF-45", "CF-46", "CF-47", "CF-48"],
-  "fails": [
-    {"id": "CF-11", "evidence": "原文未见出院时间", "detail": "出院时间未填写"},
-    {"id": "CF-30", "evidence": "过敏药物：-", "detail": "填'-'不规范"},
-    {"id": "CF-31", "evidence": "血型：未查", "detail": "住院手术患者应完成血型检查"},
-    {"id": "CF-32", "evidence": "Rh：未查", "detail": "同上"},
-    {"id": "CF-50", "evidence": "护理天数全空", "detail": "各级护理天数未填写"},
-    {"id": "CF-51", "evidence": "抢救次数空", "detail": "应填0，不得为空"}
+  "checklist_category": "检查检验报告",
+  "section_results": [
+    {
+      "section_index": 0,
+      "instance_name": "心脏超声诊断报告",
+      "total": 9,
+      "pass_ids": ["ER-01", "ER-02", "ER-10", "ER-12", "ER-13", "ER-14"],
+      "na_ids": [],
+      "fails": [
+        {"id": "ER-11", "evidence": "报告日期未见", "detail": "报告日期缺失"},
+        {"id": "ER-20", "evidence": "", "detail": "检查医师签名缺失"},
+        {"id": "ER-21", "evidence": "", "detail": "报告医师签名缺失"}
+      ]
+    },
+    {
+      "section_index": 1,
+      "instance_name": "内镜检查报告单",
+      "total": 9,
+      "pass_ids": ["ER-01", "ER-10", "ER-12", "ER-13", "ER-14", "ER-20"],
+      "na_ids": [],
+      "fails": [
+        {"id": "ER-02", "evidence": "", "detail": "住院号未显示"},
+        {"id": "ER-11", "evidence": "", "detail": "报告日期缺失"},
+        {"id": "ER-21", "evidence": "", "detail": "报告医师签名缺失"}
+      ]
+    }
   ]
 }
 ```
 
 **要求**：
-1. `total` = checklist.items 的总数。`pass_ids` + `na_ids` + `fails` 的 id 数量之和必须等于 total
-2. `pass_ids`：通过的 item，只列 id 数组
-3. `na_ids`：不适用的 item，只列 id 数组
-4. `fails`：不合格的 item，每项包含 id + evidence + detail
-5. `evidence` 简短摘录原文（不超过 20 字），找不到写 `""`
-6. `detail` 一句话说明（不超过 30 字）
-7. 不得编造原文中不存在的内容
-8. 对签名异常（姓名不一致、签名栏空白、不可辨认）标 fail
-9. 对"-"、"/"等非规范填写标 fail
+1. 每个 section_result 中：`total` = checklist.items 总数，`pass_ids` + `na_ids` + `fails` 数量之和 = total
+2. `evidence` 简短摘录原文（不超过 20 字），找不到写 `""`
+3. `detail` 一句话说明（不超过 30 字）
+4. 不得编造原文中不存在的内容
+5. 对签名异常（姓名不一致、签名栏空白、不可辨认）标 fail
+6. 对"-"、"/"等非规范填写标 fail
 
-### 3.4 处理下一个 section
+### 3.3 处理下一个 batch
 
-回到 3.1，读取下一个 `has_checklist=true` 的 section 文件，重复 3.1-3.3。
-
-知情同意书和检查报告可能有多份，每份是独立的 section 文件，独立检查、独立输出 result 文件。
+回到 3.1，读取下一个 batch 文件，重复 3.1-3.2。
 
 ## 第四步：拼装报告（必须执行）
 

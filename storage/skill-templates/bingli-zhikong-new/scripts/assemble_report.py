@@ -32,8 +32,15 @@ def load_scan_summary() -> dict:
 
 
 def load_section_templates() -> dict:
-    """读取 section_*.json，提取 checklist 模板。返回 {index: template}"""
+    """读取模板。返回 {key: template}。
+
+    支持两种来源：
+    - section_*.json（旧格式，key=index）
+    - batch_*.json（新格式，key=checklist_category）
+    """
     templates = {}
+
+    # 从 section_*.json 读取（旧格式兼容）
     for fpath in sorted(glob.glob("/work/section_*.json")):
         try:
             with open(fpath, "r", encoding="utf-8") as f:
@@ -53,16 +60,70 @@ def load_section_templates() -> dict:
             }
         except Exception as e:
             print(f"WARNING: failed to load {fpath}: {e}", file=sys.stderr)
+
+    # 从 batch_*.json 读取（新格式，key=checklist_category）
+    for fpath in sorted(glob.glob("/work/batch_*.json")):
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            cat = data.get("checklist_category", "")
+            checklist = data.get("checklist")
+            if not cat or not checklist:
+                continue
+            items_map = {}
+            for item in checklist.get("items", []):
+                items_map[item["id"]] = item
+            templates[cat] = {
+                "section_type": cat,
+                "instance_name": cat,
+                "items_map": items_map,
+                "items_order": [item["id"] for item in checklist.get("items", [])],
+            }
+        except Exception as e:
+            print(f"WARNING: failed to load batch {fpath}: {e}", file=sys.stderr)
+
     return templates
 
 
 def load_llm_results() -> list[dict]:
-    """读取 result_*.json"""
+    """读取 result_*.json，展开批量格式为独立 section 结果。
+
+    兼容两种格式：
+    - 批量格式（新）：{"checklist_category": "...", "section_results": [...]}
+      → 展开为多个独立结果，每个带 section_type/section_instance
+    - 单 section 格式（旧）：{"section_type": "...", "pass_ids": [...], ...}
+      → 直接使用
+    """
     results = []
+
+    # 加载 batch 文件中的 checklist 模板（用于补充 section_type）
+    batch_category_map = {}  # batch filename → checklist_category
+    for bpath in glob.glob("/work/batch_*.json"):
+        try:
+            with open(bpath, "r", encoding="utf-8") as f:
+                bd = json.load(f)
+                cat = bd.get("checklist_category", "")
+                fname = os.path.basename(bpath).replace("batch_", "").replace(".json", "")
+                batch_category_map[fname] = cat
+        except Exception:
+            pass
+
     for fpath in sorted(glob.glob("/work/result_*.json")):
         try:
             with open(fpath, "r", encoding="utf-8") as f:
                 data = json.load(f)
+
+            if "section_results" in data:
+                # 批量格式：展开为独立结果
+                cat = data.get("checklist_category", "")
+                for sr in data["section_results"]:
+                    sr["section_type"] = cat
+                    sr["section_instance"] = sr.get("instance_name", cat)
+                    sr["_source_file"] = os.path.basename(fpath)
+                    sr["_batch_category"] = cat
+                    results.append(sr)
+            else:
+                # 单 section 格式
                 data["_source_file"] = os.path.basename(fpath)
                 results.append(data)
         except Exception as e:
@@ -85,14 +146,20 @@ def merge_results(templates: dict, llm_results: list[dict]) -> list[dict]:
         section_type = r.get("section_type", "")
         section_instance = r.get("section_instance", section_type)
 
-        # 从文件名提取 section index（result_0.json → 0）
-        section_idx = None
-        fname = r.get("_source_file", "").replace("result_", "").replace(".json", "")
-        parts = fname.split("_")
-        if parts and parts[0].isdigit():
-            section_idx = int(parts[0])
+        # 查找模板：优先用 batch_category，其次用 section index
+        tmpl = {}
+        batch_cat = r.get("_batch_category")
+        if batch_cat and batch_cat in templates:
+            tmpl = templates[batch_cat]
+        else:
+            section_idx = None
+            fname = r.get("_source_file", "").replace("result_", "").replace(".json", "")
+            parts = fname.split("_")
+            if parts and parts[0].isdigit():
+                section_idx = int(parts[0])
+            if section_idx is not None:
+                tmpl = templates.get(section_idx, {})
 
-        tmpl = templates.get(section_idx, {})
         items_map = tmpl.get("items_map", {})
 
         # 判断格式

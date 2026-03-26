@@ -424,12 +424,63 @@ def main():
         else:
             stats["no_checklist"] += 1
 
+    # ---- Batch 输出：按 checklist_category 分组 ----
+    CATEGORY_PINYIN = {
+        "病案首页": "binganshouye",
+        "入院记录": "ruyuanjilu",
+        "病程记录": "bingchengjilu",
+        "出院记录": "chuyuanjilu",
+        "知情同意书": "zhiqingtongyi",
+        "检查检验报告": "jianchabaogao",
+    }
+
+    # 按 checklist_category 分组
+    batch_groups: dict[str, list[dict]] = {}
+    for i, sec in enumerate(sections):
+        cat = sec.get("checklist_category")
+        if not cat or not sec.get("checklist"):
+            continue
+        batch_groups.setdefault(cat, []).append({
+            "section_index": i,
+            "instance_name": sec["instance_name"],
+            "pages": sec["pages"],
+            "char_count": sec["char_count"],
+            "text": sec["text"],
+        })
+
+    batches_summary = []
+    for cat, group_sections in batch_groups.items():
+        pinyin = CATEGORY_PINYIN.get(cat, cat)
+        batch_filename = f"batch_{pinyin}.json"
+        batch_data = {
+            "checklist_category": cat,
+            "checklist": checklists.get(cat, {}),
+            "sections": group_sections,
+        }
+        batch_path = os.path.join(work_dir, batch_filename)
+        with open(batch_path, "w", encoding="utf-8") as f:
+            json.dump(batch_data, f, ensure_ascii=False, indent=2)
+
+        total_chars = sum(s["char_count"] for s in group_sections)
+        cl_items = len(checklists.get(cat, {}).get("items", []))
+        batches_summary.append({
+            "file": batch_filename,
+            "checklist_category": cat,
+            "section_count": len(group_sections),
+            "total_chars": total_chars,
+            "checklist_items": cl_items,
+        })
+
+    print(f"[scan_structure] 输出 {len(batches_summary)} 个 batch 文件", file=sys.stderr)
+
+    # ---- scan_summary.json ----
     summary = {
         "source_file": os.path.basename(input_file),
         "total_chars": len(text),
         "total_pages": len(page_map),
         "sections_found": len(sections),
         "sections": summary_sections,
+        "batches": batches_summary,
         "not_identified_in_file": not_identified,
         "summary": stats,
     }
@@ -437,7 +488,7 @@ def main():
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
 
-    print(f"[scan_structure] 输出: {summary_path} + {len(sections)} 个 section 文件", file=sys.stderr)
+    print(f"[scan_structure] 输出: {summary_path} + {len(sections)} section + {len(batches_summary)} batch", file=sys.stderr)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
