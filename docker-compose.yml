@@ -283,6 +283,10 @@ services:
       EMBEDDING_API_BASE: "https://aiapi.chocwell.com/v1"
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-sk-yWl7LHY99Q2s8WDqYRYqDwJC2P9g6BJmo2zxz3ApYQe9nmuY}
       EMBEDDING_MODEL_NAME: "bge-m3"
+      VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
+      VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-ea15d803e0884fed863819cfe3554d9f.34N7OvdmhHhaqCrQ}
+      VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
     volumes:
       - ./storage:/data/storage
     restart: unless-stopped

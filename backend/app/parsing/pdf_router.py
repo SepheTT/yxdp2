@@ -63,14 +63,16 @@ def parse_pdf_routed(
     if path.suffix.lower() != ".pdf":
         return parse_document(path)
 
+    # adaptive is always honored (explicitly requested by Chat upload),
+    # regardless of the router-enabled flag.
+    if parse_strategy == "adaptive":
+        from app.parsing.adaptive_parser import parse_pdf_adaptive
+        return parse_pdf_adaptive(path)
+
     if not _is_router_enabled():
         result = parse_document(path)
         result.parse_sources = ["legacy_rollback"]
         return result
-
-    if parse_strategy == "adaptive":
-        from app.parsing.adaptive_parser import parse_pdf_adaptive
-        return parse_pdf_adaptive(path)
 
     if parse_strategy == "opendataloader":
         return _route_opendataloader(path)
