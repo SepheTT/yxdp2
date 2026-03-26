@@ -103,6 +103,7 @@ python /skill/scripts/scan_structure.py /input/xxx.parsed.txt
 4. 不得编造原文中不存在的内容
 5. 对签名异常（姓名不一致、签名栏空白、不可辨认）标 fail
 6. 对"-"、"/"等非规范填写标 fail
+7. evidence 必须引用原文原话，不得用"不完整""较简略"等概括性描述。正确示例：`"主诉：确诊胆管细胞癌4天"`。错误示例：`"主诉不规范"`
 
 ### 3.3 处理下一个 batch
 

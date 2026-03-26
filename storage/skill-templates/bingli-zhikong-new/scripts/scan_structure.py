@@ -41,21 +41,21 @@ SECTION_DEFS = [
     },
     {
         "section_type": "首次病程记录",
-        "checklist_category": "病程记录",
+        "checklist_category": "首次病程记录",
         "keywords": ["首次病程记录", "首次病程"],
         "is_required": True,
         "is_multi_instance": False,
     },
     {
         "section_type": "日常病程记录",
-        "checklist_category": "病程记录",
+        "checklist_category": "日常病程记录",
         "keywords": ["日常病程记录", "病程记录", "病程录"],
         "is_required": True,
         "is_multi_instance": True,
     },
     {
         "section_type": "上级医师查房记录",
-        "checklist_category": "病程记录",
+        "checklist_category": "上级医师查房记录",
         "keywords": ["上级医师查房", "主任医师查房", "副主任医师查房", "主治医师查房", "三级查房"],
         "is_required": True,
         "is_multi_instance": True,
@@ -425,12 +425,14 @@ def main():
             stats["no_checklist"] += 1
 
     # ---- Batch 输出：按 checklist_category 分组，每 batch 最多 5 个 section ----
-    MAX_SECTIONS_PER_BATCH = 5
+    MAX_SECTIONS_PER_BATCH = 3
 
     CATEGORY_PINYIN = {
         "病案首页": "binganshouye",
         "入院记录": "ruyuanjilu",
-        "病程记录": "bingchengjilu",
+        "首次病程记录": "shoucibingcheng",
+        "日常病程记录": "richangbingcheng",
+        "上级医师查房记录": "shangjichafang",
         "出院记录": "chuyuanjilu",
         "知情同意书": "zhiqingtongyi",
         "检查检验报告": "jianchabaogao",
