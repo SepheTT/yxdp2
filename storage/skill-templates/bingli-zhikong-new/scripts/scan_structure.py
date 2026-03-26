@@ -424,7 +424,9 @@ def main():
         else:
             stats["no_checklist"] += 1
 
-    # ---- Batch 输出：按 checklist_category 分组 ----
+    # ---- Batch 输出：按 checklist_category 分组，每 batch 最多 5 个 section ----
+    MAX_SECTIONS_PER_BATCH = 5
+
     CATEGORY_PINYIN = {
         "病案首页": "binganshouye",
         "入院记录": "ruyuanjilu",
@@ -435,12 +437,12 @@ def main():
     }
 
     # 按 checklist_category 分组
-    batch_groups: dict[str, list[dict]] = {}
+    category_groups: dict[str, list[dict]] = {}
     for i, sec in enumerate(sections):
         cat = sec.get("checklist_category")
         if not cat or not sec.get("checklist"):
             continue
-        batch_groups.setdefault(cat, []).append({
+        category_groups.setdefault(cat, []).append({
             "section_index": i,
             "instance_name": sec["instance_name"],
             "pages": sec["pages"],
@@ -448,28 +450,48 @@ def main():
             "text": sec["text"],
         })
 
+    # 输出 batch 文件，超过 MAX_SECTIONS_PER_BATCH 的自动拆分
     batches_summary = []
-    for cat, group_sections in batch_groups.items():
+    for cat, secs in category_groups.items():
         pinyin = CATEGORY_PINYIN.get(cat, cat)
-        batch_filename = f"batch_{pinyin}.json"
-        batch_data = {
-            "checklist_category": cat,
-            "checklist": checklists.get(cat, {}),
-            "sections": group_sections,
-        }
-        batch_path = os.path.join(work_dir, batch_filename)
-        with open(batch_path, "w", encoding="utf-8") as f:
-            json.dump(batch_data, f, ensure_ascii=False, indent=2)
+        total_chunks = (len(secs) + MAX_SECTIONS_PER_BATCH - 1) // MAX_SECTIONS_PER_BATCH
 
-        total_chars = sum(s["char_count"] for s in group_sections)
-        cl_items = len(checklists.get(cat, {}).get("items", []))
-        batches_summary.append({
-            "file": batch_filename,
-            "checklist_category": cat,
-            "section_count": len(group_sections),
-            "total_chars": total_chars,
-            "checklist_items": cl_items,
-        })
+        for chunk_idx in range(0, len(secs), MAX_SECTIONS_PER_BATCH):
+            chunk = secs[chunk_idx:chunk_idx + MAX_SECTIONS_PER_BATCH]
+
+            if total_chunks == 1:
+                batch_filename = f"batch_{pinyin}.json"
+            else:
+                batch_filename = f"batch_{pinyin}_{chunk_idx // MAX_SECTIONS_PER_BATCH + 1}.json"
+
+            batch_data = {
+                "checklist_category": cat,
+                "batch_file": batch_filename,
+                "checklist": copy.deepcopy(checklists.get(cat, {})),
+                "sections": [
+                    {
+                        "section_index": idx,
+                        "instance_name": s["instance_name"],
+                        "pages": s["pages"],
+                        "char_count": s["char_count"],
+                        "text": s["text"],
+                    }
+                    for idx, s in enumerate(chunk)
+                ],
+            }
+            batch_path = os.path.join(work_dir, batch_filename)
+            with open(batch_path, "w", encoding="utf-8") as f:
+                json.dump(batch_data, f, ensure_ascii=False, indent=2)
+
+            total_chars = sum(s["char_count"] for s in chunk)
+            cl_items = len(checklists.get(cat, {}).get("items", []))
+            batches_summary.append({
+                "file": batch_filename,
+                "checklist_category": cat,
+                "section_count": len(chunk),
+                "total_chars": total_chars,
+                "checklist_items": cl_items,
+            })
 
     print(f"[scan_structure] 输出 {len(batches_summary)} 个 batch 文件", file=sys.stderr)
 
