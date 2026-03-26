@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-病历结构扫描 + 分段提取 + Checklist 挂载（逐页扫描版）
+病历结构扫描 + 分段提取 + Checklist 挂载（按标题位置分割版）
 
-功能：
-1. 按 <<<PAGE N>>> 标记解析页面结构
-2. 逐页做关键词匹配，识别每页包含的文书类型
-3. 连续同类型页面归组为一个 section
-4. 为每个 section 加载对应的 checklist 模板
-5. 输出 scan_summary.json + section_N.json 供 LLM 逐段分析
+核心逻辑：
+1. 从 <<<PAGE N>>> 标记构建 字符位置→页码 映射表
+2. 全文扫描关键词，记录每个匹配的字符位置
+3. 按标题位置切分文本（不按页切，页码只是元数据）
+4. 每个标题匹配 = 一个独立 section
+5. 为每个 section 加载对应的 checklist 模板
 
 用法：
     python scan_structure.py /input/xxx.parsed.txt
@@ -30,64 +30,57 @@ SECTION_DEFS = [
         "checklist_category": "病案首页",
         "keywords": ["病案首页", "病历首页", "住院病案首页", "出院病案首页"],
         "is_required": True,
-        "is_multi_instance": False,
     },
     {
         "section_type": "入院记录",
         "checklist_category": "入院记录",
         "keywords": ["入院记录", "住院记录", "入院病历"],
         "is_required": True,
-        "is_multi_instance": False,
     },
     {
         "section_type": "首次病程记录",
         "checklist_category": "病程记录",
         "keywords": ["首次病程记录", "首次病程"],
         "is_required": True,
-        "is_multi_instance": False,
     },
     {
         "section_type": "日常病程记录",
         "checklist_category": "病程记录",
         "keywords": ["日常病程记录", "病程记录", "病程录"],
         "is_required": True,
-        "is_multi_instance": True,
     },
     {
         "section_type": "上级医师查房记录",
         "checklist_category": "病程记录",
         "keywords": ["上级医师查房", "主任医师查房", "副主任医师查房", "主治医师查房", "三级查房"],
         "is_required": True,
-        "is_multi_instance": True,
     },
     {
         "section_type": "出院记录",
         "checklist_category": "出院记录",
         "keywords": ["出院记录", "出院小结", "出院摘要"],
         "is_required": True,
-        "is_multi_instance": False,
     },
     {
         "section_type": "手术记录",
         "checklist_category": None,
         "keywords": ["手术记录", "手术操作记录"],
         "is_required": False,
-        "is_multi_instance": True,
     },
     {
         "section_type": "知情同意书",
         "checklist_category": "知情同意书",
         "keywords": [
-            "知情同意书", "知情同意", "告知同意书", "告知书",
-            "手术同意书", "麻醉同意书",
+            "知情同意书", "告知同意书",
+            "手术同意书", "麻醉同意书", "麻醉知情同意",
+            "检查.*知情同意", "治疗.*知情同意",
             "检查.*同意书", "治疗.*同意书",
-            "自费.*同意书", "自费.*告知",
-            "授权委托书", "委托书",
-            "医患协议", "医患沟通",
-            "陪护.*告知", "陪护.*同意",
+            "自费.*同意书", "自费.*告知书",
+            "授权委托书",
+            "医患协议书",
+            "陪护.*告知同意书", "陪护.*告知书",
         ],
         "is_required": True,
-        "is_multi_instance": True,
     },
     {
         "section_type": "检查检验报告",
@@ -102,163 +95,166 @@ SECTION_DEFS = [
             "检验结果", "化验报告",
         ],
         "is_required": False,
-        "is_multi_instance": True,
     },
     {
         "section_type": "住院个人信息确认单",
         "checklist_category": None,
         "keywords": ["个人信息确认", "住院信息确认", "患者信息确认"],
         "is_required": False,
-        "is_multi_instance": False,
     },
     {
         "section_type": "护理记录",
         "checklist_category": None,
         "keywords": ["护理记录", "护理单"],
         "is_required": False,
-        "is_multi_instance": True,
     },
     {
         "section_type": "医嘱单",
         "checklist_category": None,
         "keywords": ["医嘱单", "长期医嘱", "临时医嘱"],
         "is_required": False,
-        "is_multi_instance": True,
     },
 ]
 
 
 # ============================================================
-# 第二部分：页面解析
+# 第二部分：页码映射
 # ============================================================
 
 _PAGE_MARKER = re.compile(r"^<<<PAGE\s+(\d+)>>>$", re.MULTILINE)
 
 
-def parse_pages(text: str) -> list[dict]:
-    """按 <<<PAGE N>>> 标记切分文本为页面列表。
+def build_page_map(text: str) -> list[tuple[int, int]]:
+    """构建 [(char_position, page_no), ...] 映射表，按位置排序。
 
-    如果文本中没有标记（兼容旧版），回退到把整个文本当作一页。
-    返回 [{"page_no": 1, "text": "..."}, ...]
+    如果没有页码标记（旧版兼容），返回 [(0, 1)]。
     """
     markers = list(_PAGE_MARKER.finditer(text))
     if not markers:
-        # 旧版兼容：无标记，全文当一页
-        return [{"page_no": 1, "text": text.strip()}]
+        return [(0, 1)]
+    return [(m.start(), int(m.group(1))) for m in markers]
 
-    pages = []
-    for i, m in enumerate(markers):
-        page_no = int(m.group(1))
-        start = m.end()
-        end = markers[i + 1].start() if i + 1 < len(markers) else len(text)
-        page_text = text[start:end].strip()
-        pages.append({"page_no": page_no, "text": page_text})
 
-    return pages
+def pos_to_page(pos: int, page_map: list[tuple[int, int]]) -> int:
+    """根据字符位置查找所在页码。"""
+    page = 1
+    for marker_pos, page_no in page_map:
+        if marker_pos > pos:
+            break
+        page = page_no
+    return page
+
+
+def pos_to_pages(start: int, end: int, page_map: list[tuple[int, int]]) -> list[int]:
+    """根据起止位置计算跨越的所有页码。"""
+    pages = set()
+    for marker_pos, page_no in page_map:
+        if marker_pos >= end:
+            break
+        if marker_pos >= start or page_no == pos_to_page(start, page_map):
+            pages.add(page_no)
+    if not pages:
+        pages.add(pos_to_page(start, page_map))
+    return sorted(pages)
+
+
+def strip_page_markers(text: str) -> str:
+    """去掉 <<<PAGE N>>> 标记行，返回纯文本。"""
+    return _PAGE_MARKER.sub("", text)
 
 
 # ============================================================
-# 第三部分：逐页文书识别
+# 第三部分：全文标题扫描
 # ============================================================
 
-def identify_page(page_text: str) -> list[dict]:
-    """对一个页面的全文做关键词匹配，返回该页识别到的文书类型列表。
+def scan_all_titles(text: str) -> list[dict]:
+    """全文扫描所有文书标题关键词。
 
-    不做行长限制。整页文本（通常 200-500 字符）直接 re.search。
-    一个页面可能识别出多个文书类型。
+    不限行长，不限页面。直接在全文上 re.search。
+    返回按字符位置排序的匹配列表。
     """
-    found = []
-    seen_types = set()
+    matches = []
 
     for sdef in SECTION_DEFS:
         for kw in sdef["keywords"]:
             pattern = re.compile(kw)
-            m = pattern.search(page_text)
-            if m:
-                # 提取匹配上下文作为 instance_name
-                start = max(0, m.start() - 10)
-                end = min(len(page_text), m.end() + 40)
-                context = page_text[start:end].replace("\n", " ").strip()
+            for m in pattern.finditer(text):
+                # 提取上下文作为 instance_name
+                ctx_start = max(0, m.start() - 10)
+                ctx_end = min(len(text), m.end() + 40)
+                context = text[ctx_start:ctx_end].replace("\n", " ").strip()
 
-                if sdef["section_type"] not in seen_types:
-                    found.append({
-                        "section_type": sdef["section_type"],
-                        "checklist_category": sdef["checklist_category"],
-                        "is_required": sdef["is_required"],
-                        "is_multi_instance": sdef.get("is_multi_instance", False),
-                        "matched_keyword": kw,
-                        "matched_context": context,
-                    })
-                    seen_types.add(sdef["section_type"])
-                break  # 该 section_type 已匹配，不再试其他关键词
+                matches.append({
+                    "section_type": sdef["section_type"],
+                    "checklist_category": sdef["checklist_category"],
+                    "is_required": sdef["is_required"],
+                    "matched_keyword": kw,
+                    "instance_name": context,
+                    "char_pos": m.start(),
+                })
 
-    return found
+    # 按字符位置排序
+    matches.sort(key=lambda x: x["char_pos"])
+
+    # 去重：同一位置（±50 字符内）只保留第一个匹配
+    deduped = []
+    for m in matches:
+        if deduped and abs(m["char_pos"] - deduped[-1]["char_pos"]) < 50:
+            continue
+        deduped.append(m)
+
+    return deduped
 
 
 # ============================================================
-# 第四部分：连续同类型页面归组
+# 第四部分：按标题位置切分 section
 # ============================================================
 
-def group_sections(pages: list[dict]) -> list[dict]:
-    """把页面的识别结果归组为 section 列表。
+def split_sections(text: str, titles: list[dict], page_map: list[tuple[int, int]]) -> list[dict]:
+    """按标题位置切分文本为 section 列表。
 
-    规则：
-    - 连续的同类型页面合并为一个 section（如第 1-2 页都是病案首页）
-    - 一个页面识别出多个文书 → 拆成多个 section（共享同一页文本）
-    - 未识别到任何文书的页面 → 归入前一个 section（可能是续页）
-    - is_multi_instance=True 的类型（知情同意书、检查报告等）：
-      只在下一页没有新的标题匹配时才合并（续页）。
-      一旦下一页有新的标题匹配（即使类型相同），就拆成新 section。
+    每个标题匹配 = 一个独立 section。
+    section 的文本 = 从当前标题位置到下一个标题位置。
+    页码根据 page_map 计算，仅作为元数据。
     """
-    # 先为每页生成 (page_no, page_text, identified_types) 三元组
-    page_items = []
-    for page in pages:
-        types = identify_page(page["text"])
-        page_items.append({
-            "page_no": page["page_no"],
-            "text": page["text"],
-            "types": types,
+    clean_text = strip_page_markers(text)
+
+    # 需要把 char_pos 从原始文本映射到去掉标记后的文本
+    # 简单方法：用原始文本的位置来切分原始文本，然后清理标记
+    sections = []
+    for i, title in enumerate(titles):
+        start = title["char_pos"]
+        end = titles[i + 1]["char_pos"] if i + 1 < len(titles) else len(text)
+
+        section_text = text[start:end]
+        # 去掉其中的页码标记
+        section_text = _PAGE_MARKER.sub("", section_text).strip()
+
+        pages = pos_to_pages(start, end, page_map)
+
+        sections.append({
+            "section_type": title["section_type"],
+            "checklist_category": title["checklist_category"],
+            "is_required": title["is_required"],
+            "instance_name": title["instance_name"],
+            "pages": pages,
+            "text": section_text,
+            "char_count": len(section_text),
+            "evidence": f"关键词匹配：'{title['matched_keyword']}' 在第 {pages[0]} 页",
         })
 
-    sections = []
-    for pi in page_items:
-        if not pi["types"]:
-            # 未识别到文书 → 归入最后一个 section 的续页
-            if sections:
-                sections[-1]["pages"].append(pi["page_no"])
-                sections[-1]["text"] += "\n" + pi["text"]
-                sections[-1]["char_count"] = len(sections[-1]["text"])
-            continue
-
-        for t in pi["types"]:
-            can_merge = False
-            if (sections
-                    and sections[-1]["section_type"] == t["section_type"]
-                    and pi["page_no"] - sections[-1]["pages"][-1] <= 1):
-                if t.get("is_multi_instance"):
-                    # multi_instance 类型：只有当本页没有新标题匹配时才合并
-                    # （即本页是上一份文书的续页，不是新的一份）
-                    # 判断依据：本页有标题匹配 → 是新的一份 → 不合并
-                    can_merge = False  # 本页有匹配（pi["types"]非空），所以是新实例
-                else:
-                    # 非 multi_instance 类型（病案首页、入院记录等）：连续同类型合并
-                    can_merge = True
-
-            if can_merge:
-                sections[-1]["pages"].append(pi["page_no"])
-                sections[-1]["text"] += "\n" + pi["text"]
-                sections[-1]["char_count"] = len(sections[-1]["text"])
-            else:
-                sections.append({
-                    "section_type": t["section_type"],
-                    "checklist_category": t["checklist_category"],
-                    "is_required": t["is_required"],
-                    "instance_name": t["matched_context"],
-                    "pages": [pi["page_no"]],
-                    "text": pi["text"],
-                    "char_count": len(pi["text"]),
-                    "evidence": f"关键词匹配：'{t['matched_keyword']}' 在第 {pi['page_no']} 页",
-                })
+    # 最小长度过滤：< 100 字符的 section 合并到前一个
+    filtered = []
+    for sec in sections:
+        if sec["char_count"] < 100 and filtered:
+            prev = filtered[-1]
+            prev["text"] = prev["text"] + "\n" + sec["text"]
+            prev["char_count"] = len(prev["text"])
+            all_pages = set(prev["pages"] + sec["pages"])
+            prev["pages"] = sorted(all_pages)
+        else:
+            filtered.append(sec)
+    sections = filtered
 
     return sections
 
@@ -290,7 +286,6 @@ def find_not_identified(sections: list[dict]) -> list[dict]:
 # ============================================================
 
 def load_checklists(checklist_dir: str) -> dict:
-    """加载所有 checklist 模板，返回 {category_name: checklist_dict}"""
     checklists = {}
     checklist_path = Path(checklist_dir)
     if not checklist_path.exists():
@@ -309,7 +304,6 @@ def load_checklists(checklist_dir: str) -> dict:
 
 
 def attach_checklists(sections: list[dict], checklists: dict) -> list[dict]:
-    """为每个 section 挂载对应的 checklist 模板（deep copy）。"""
     for sec in sections:
         cat = sec.get("checklist_category")
         if cat and cat in checklists:
@@ -339,23 +333,27 @@ def main():
 
     print(f"[scan_structure] 读取文件: {input_file} ({len(text)} 字符)", file=sys.stderr)
 
-    # Step 1: 解析页面
-    pages = parse_pages(text)
-    print(f"[scan_structure] 解析到 {len(pages)} 页", file=sys.stderr)
+    # Step 1: 构建页码映射
+    page_map = build_page_map(text)
+    print(f"[scan_structure] 页码标记: {len(page_map)} 个", file=sys.stderr)
 
-    # Step 2: 逐页识别 + 归组
-    sections = group_sections(pages)
-    print(f"[scan_structure] 归组为 {len(sections)} 个 section", file=sys.stderr)
+    # Step 2: 全文扫描标题
+    titles = scan_all_titles(text)
+    print(f"[scan_structure] 扫描到 {len(titles)} 个标题", file=sys.stderr)
 
-    # Step 3: 加载 & 挂载 checklist
+    # Step 3: 按标题位置切分 section
+    sections = split_sections(text, titles, page_map)
+    print(f"[scan_structure] 切分为 {len(sections)} 个 section", file=sys.stderr)
+
+    # Step 4: 加载 & 挂载 checklist
     checklists = load_checklists(str(checklist_dir))
     print(f"[scan_structure] 加载了 {len(checklists)} 个 checklist 模板", file=sys.stderr)
     sections = attach_checklists(sections, checklists)
 
-    # Step 4: 检测未识别文书
+    # Step 5: 检测未识别文书
     not_identified = find_not_identified(sections)
 
-    # ---- 输出：拆分为 summary + 独立 section 文件 ----
+    # ---- 输出 ----
     work_dir = "/work"
     os.makedirs(work_dir, exist_ok=True)
 
@@ -366,7 +364,6 @@ def main():
         has_cl = sec["checklist"] is not None
         cl_items = len(sec["checklist"]["items"]) if has_cl else 0
 
-        # 写独立 section 文件
         section_file = {
             "index": i,
             "section_type": sec["section_type"],
@@ -380,7 +377,6 @@ def main():
         with open(section_path, "w", encoding="utf-8") as f:
             json.dump(section_file, f, ensure_ascii=False, indent=2)
 
-        # 收集摘要（不含 text 和 checklist）
         summary_sections.append({
             "index": i,
             "file": f"section_{i}.json",
@@ -399,11 +395,10 @@ def main():
         else:
             stats["no_checklist"] += 1
 
-    # 写 scan_summary.json
     summary = {
         "source_file": os.path.basename(input_file),
         "total_chars": len(text),
-        "total_pages": len(pages),
+        "total_pages": len(page_map),
         "sections_found": len(sections),
         "sections": summary_sections,
         "not_identified_in_file": not_identified,
@@ -414,8 +409,6 @@ def main():
         json.dump(summary, f, ensure_ascii=False, indent=2)
 
     print(f"[scan_structure] 输出: {summary_path} + {len(sections)} 个 section 文件", file=sys.stderr)
-
-    # stdout 输出 summary
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
