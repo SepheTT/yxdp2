@@ -1,0 +1,456 @@
+{
+  "section_type": "病案首页",
+  "description": "住院病案首页质控检查表，基于卫健委《住院病案首页数据填写质量规范》及病历内涵质控规则",
+  "items": [
+    {
+      "id": "CF-01",
+      "group": "基本信息",
+      "field": "患者姓名",
+      "check": "是否填写完整，不得为空、不得使用'-'或'/'代替",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-02",
+      "group": "基本信息",
+      "field": "性别",
+      "check": "是否填写，应为'男'或'女'，不得为空",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-03",
+      "group": "基本信息",
+      "field": "年龄",
+      "check": "是否填写，应为数字+单位（岁/月/天），不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-04",
+      "group": "基本信息",
+      "field": "民族",
+      "check": "是否填写，应为标准民族名称，不得为空",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-05",
+      "group": "基本信息",
+      "field": "婚姻状况",
+      "check": "是否填写（未婚/已婚/丧偶/离婚/其他），不得为空",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-06",
+      "group": "基本信息",
+      "field": "职业",
+      "check": "是否填写，不得为空",
+      "rule_ref": "规则0001",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-07",
+      "group": "基本信息",
+      "field": "身份证号/证件号",
+      "check": "是否填写，长度和格式是否合理（18位身份证号应校验校验码）（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-08",
+      "group": "基本信息",
+      "field": "联系人及电话",
+      "check": "是否填写联系人姓名、与患者关系和联系电话，三项不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-09",
+      "group": "基本信息",
+      "field": "医疗付款方式",
+      "check": "是否填写（城镇职工/城乡居民/商业保险/自费/其他），不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-10",
+      "group": "入出院信息",
+      "field": "入院时间",
+      "check": "是否填写完整（年月日时分），格式是否规范，不得为空",
+      "rule_ref": "规则0005",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-11",
+      "group": "入出院信息",
+      "field": "出院时间",
+      "check": "是否填写完整（年月日时分）。出院时间不得为空（患者已出院的情况下）。仅填年份或仅填日期缺少时间均属不规范。出院时间必须晚于入院时间。如原文中完全未见出院时间字段或其值为空白，应判 fail",
+      "rule_ref": "规则0038",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-12",
+      "group": "入出院信息",
+      "field": "入院科室",
+      "check": "是否填写，不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-13",
+      "group": "入出院信息",
+      "field": "出院科室",
+      "check": "是否填写（在院患者除外），不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-14",
+      "group": "入出院信息",
+      "field": "实际住院天数",
+      "check": "是否填写，天数应与入院时间和出院时间计算结果一致（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-15",
+      "group": "入出院信息",
+      "field": "离院方式",
+      "check": "是否填写（医嘱离院/医嘱转院/医嘱转社区/非医嘱离院/死亡），死亡患者离院方式应为'死亡'",
+      "rule_ref": "指标13",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-16",
+      "group": "入出院信息",
+      "field": "死亡患者出院时间与死亡时间一致性",
+      "check": "若离院方式为'死亡'，病案首页出院时间应与死亡记录中死亡时间一致",
+      "rule_ref": "规则0024",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-20",
+      "group": "诊断信息",
+      "field": "入院诊断-主要诊断",
+      "check": "是否填写，诊断名称是否规范（应使用ICD-10标准名称），主要诊断应排在首位",
+      "rule_ref": "规则0027",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-21",
+      "group": "诊断信息",
+      "field": "入院诊断-疾病编码",
+      "check": "是否填写ICD-10编码，编码应与诊断名称匹配（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-22",
+      "group": "诊断信息",
+      "field": "出院诊断-主要诊断",
+      "check": "是否填写，出院诊断应全面、书写规范，主要诊断应排在首位",
+      "rule_ref": "规则0027",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-23",
+      "group": "诊断信息",
+      "field": "出院诊断-疾病编码",
+      "check": "是否填写ICD-10编码，编码应与出院诊断名称匹配（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-24",
+      "group": "诊断信息",
+      "field": "其他诊断",
+      "check": "若有多个诊断，其他诊断是否逐一列出并填写编码；并发症、合并症应分别列出",
+      "rule_ref": "规则0027",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-25",
+      "group": "诊断信息",
+      "field": "病理诊断",
+      "check": "是否填写病理诊断及病理号。如有手术或内镜下活检，病理诊断不得为空。如本次未做活检（如胃镜报告明确记载\"本次检查不取病理\"），应在此字段注明\"未做病理\"或\"未取活检\"，而非留空。留空且无说明应判 fail",
+      "rule_ref": "规则0093",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-26",
+      "group": "诊断信息",
+      "field": "损伤/中毒外部原因",
+      "check": "若出院诊断含损伤/中毒，应填写外部原因及编码，不得为空（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-30",
+      "group": "手术信息",
+      "field": "手术/操作名称",
+      "check": "若有手术或操作，手术名称是否填写、是否与手术记录一致，应使用标准术语",
+      "rule_ref": "规则0063",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-31",
+      "group": "手术信息",
+      "field": "手术/操作编码",
+      "check": "若有手术或操作，ICD-9-CM-3编码是否填写，编码应与手术名称匹配",
+      "rule_ref": "规则0063",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-32",
+      "group": "手术信息",
+      "field": "手术日期",
+      "check": "若有手术，手术日期是否填写，日期应在入院日期之后、出院日期之前",
+      "rule_ref": "规则0037",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-33",
+      "group": "手术信息",
+      "field": "手术级别",
+      "check": "若有手术，手术级别是否填写（一级/二级/三级/四级），四级手术需核对是否有术前多学科讨论",
+      "rule_ref": "规则0081",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-34",
+      "group": "手术信息",
+      "field": "术者",
+      "check": "若有手术，术者姓名是否填写，应与手术记录中术者一致",
+      "rule_ref": "规则0062",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-35",
+      "group": "手术信息",
+      "field": "I助（第一助手）",
+      "check": "手术及操作栏中第一助手（I助）是否填写。如有手术或有创操作（含内镜检查），I助栏为空白应判 fail，无助手应填\"无\"而不是留空白",
+      "rule_ref": "规则0063",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-36",
+      "group": "手术信息",
+      "field": "手术切口等级",
+      "check": "手术及操作栏中切口愈合等级是否填写。注意：内镜检查等无体表切口的操作，切口等级通常标注为\"0类切口\"或不适用（na）。仅对有体表切口的手术要求必须填写 I/II/III 类",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-37",
+      "group": "手术信息",
+      "field": "切口愈合等级",
+      "check": "若有手术切口，愈合等级是否填写（甲/乙/丙/其他）（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-38",
+      "group": "手术信息",
+      "field": "麻醉方式",
+      "check": "若有手术或操作，麻醉方式是否填写，应与麻醉记录一致",
+      "rule_ref": "规则0082",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-39",
+      "group": "手术信息",
+      "field": "麻醉医师",
+      "check": "若有手术或操作，麻醉医师姓名是否填写，应与麻醉记录一致",
+      "rule_ref": "指标40",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-40",
+      "group": "过敏与血型",
+      "field": "过敏药物",
+      "check": "是否规范填写。填'-'、'/'、空白均不规范，应填'无'或具体药物名称；过敏药物不应出现在医嘱中",
+      "rule_ref": "规则0100",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-41",
+      "group": "过敏与血型",
+      "field": "ABO血型",
+      "check": "是否已检查填写（A/B/O/AB）。住院手术患者填'未查'属于缺陷，应在术前完成血型检测",
+      "rule_ref": "规则0085",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-42",
+      "group": "过敏与血型",
+      "field": "Rh血型",
+      "check": "是否已检查填写（阴性/阳性）。住院手术患者填'未查'属于缺陷，应在术前完成Rh血型检测",
+      "rule_ref": "规则0085",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-50",
+      "group": "护理与抢救",
+      "field": "护理等级天数",
+      "check": "各级护理天数（特级/一级/二级/三级）是否填写，不得全部为空；合计天数应与住院天数一致；出院时应为二级或三级护理",
+      "rule_ref": "指标13",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-51",
+      "group": "护理与抢救",
+      "field": "抢救次数与成功次数",
+      "check": "是否填写，无抢救应填'0'，不得为空；抢救成功次数不应大于抢救次数",
+      "rule_ref": "指标22",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-60",
+      "group": "医师签名",
+      "field": "科主任签名",
+      "check": "是否有科主任签名，签名应为本科科主任（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-61",
+      "group": "医师签名",
+      "field": "主任/副主任医师签名",
+      "check": "是否有主任医师或副主任医师签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-62",
+      "group": "医师签名",
+      "field": "主治医师签名",
+      "check": "是否有主治医师签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-63",
+      "group": "医师签名",
+      "field": "住院医师签名",
+      "check": "是否有住院医师（经治医师）签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-64",
+      "group": "医师签名",
+      "field": "编码员签名",
+      "check": "是否有病案编码员签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-65",
+      "group": "医师签名",
+      "field": "质控医师签名",
+      "check": "是否有质控医师签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "—",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "CF-70",
+      "group": "手术信息",
+      "field": "手术安全核查表完整性",
+      "check": "有手术或介入治疗的患者，应有手术安全核查表；核查表中手术医师和麻醉医师应与病案首页及手术记录一致",
+      "rule_ref": "规则0096",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}
