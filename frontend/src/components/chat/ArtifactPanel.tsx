@@ -27,6 +27,65 @@ import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
 
+/** Lightweight Markdown → HTML conversion for Word/PDF export.
+ *  Covers: headings, tables, bold, italic, lists, horizontal rules, paragraphs.
+ *  Not a full parser — just enough for structured reports. */
+function markdownToHtml(md: string): string {
+  let html = md
+    // Headings
+    .replace(/^######\s+(.+)$/gm, "<h6>$1</h6>")
+    .replace(/^#####\s+(.+)$/gm, "<h5>$1</h5>")
+    .replace(/^####\s+(.+)$/gm, "<h4>$1</h4>")
+    .replace(/^###\s+(.+)$/gm, "<h3>$1</h3>")
+    .replace(/^##\s+(.+)$/gm, "<h2>$1</h2>")
+    .replace(/^#\s+(.+)$/gm, "<h1>$1</h1>")
+    // Bold & italic
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    // Horizontal rules
+    .replace(/^---+$/gm, "<hr>")
+    // Unordered lists
+    .replace(/^[-*]\s+(.+)$/gm, "<li>$1</li>")
+    // Ordered lists
+    .replace(/^\d+\.\s+(.+)$/gm, "<li>$1</li>");
+
+  // Wrap consecutive <li> in <ul>
+  html = html.replace(/((?:<li>.*<\/li>\n?)+)/g, "<ul>$1</ul>");
+
+  // Tables: detect lines with |
+  const lines = html.split("\n");
+  const out: string[] = [];
+  let inTable = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+      // Skip separator rows like |------|------|
+      if (/^\|[\s-:|]+\|$/.test(trimmed)) continue;
+      const cells = trimmed.slice(1, -1).split("|").map((c) => c.trim());
+      if (!inTable) {
+        out.push("<table border='1' cellpadding='4' cellspacing='0' style='border-collapse:collapse;width:100%'>");
+        out.push("<tr>" + cells.map((c) => `<th>${c}</th>`).join("") + "</tr>");
+        inTable = true;
+      } else {
+        out.push("<tr>" + cells.map((c) => `<td>${c}</td>`).join("") + "</tr>");
+      }
+    } else {
+      if (inTable) {
+        out.push("</table>");
+        inTable = false;
+      }
+      // Wrap plain text lines in <p> (skip empty lines and already-tagged lines)
+      if (trimmed && !trimmed.startsWith("<")) {
+        out.push(`<p>${trimmed}</p>`);
+      } else {
+        out.push(line);
+      }
+    }
+  }
+  if (inTable) out.push("</table>");
+  return out.join("\n");
+}
+
 export type ArtifactPanelData = {
   id: string;
   type: "code" | "html" | "markdown";
@@ -140,12 +199,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
 
   // Word (.doc) export — HTML with Office XML namespaces
   const handleDownloadWord = useCallback(() => {
+    const bodyHtml = data.type === "markdown" ? markdownToHtml(editedCode) : editedCode;
     const fullHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
       xmlns="http://www.w3.org/TR/REC-html40">
       <head><meta charset="utf-8">
       <style>body { font-family: 仿宋, FangSong, serif; }</style>
-      </head><body>${editedCode}</body></html>`;
+      </head><body>${bodyHtml}</body></html>`;
     const blob = new Blob(["\ufeff" + fullHtml], { type: "application/msword" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -157,6 +217,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
 
   // PDF export — sandboxed iframe + print()
   const handleDownloadPDF = useCallback(() => {
+    const bodyHtml = data.type === "markdown" ? markdownToHtml(editedCode) : editedCode;
     const htmlDoc = `<!DOCTYPE html><html><head>
       <meta charset="utf-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
@@ -164,9 +225,12 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       <style>
         body { font-family: 仿宋, FangSong, serif; font-size: 16px; line-height: 2;
                max-width: 794px; margin: 0 auto; padding: 40px; }
+        table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+        th, td { border: 1px solid #333; padding: 4px 8px; text-align: left; font-size: 14px; }
+        th { background: #f0f0f0; }
         @media print { body { padding: 0; } }
       </style>
-      </head><body>${editedCode}</body></html>`;
+      </head><body>${bodyHtml}</body></html>`;
 
     const iframe = document.createElement("iframe");
     iframe.style.position = "fixed";
@@ -217,13 +281,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             icon={copied ? CheckIcon : Copy}
             onClick={handleCopy}
           />
-          {data.type === "html" ? (
-            data.interactive ? (
-              /* Interactive artifacts: only raw HTML download (Word/PDF won't work with JS) */
-              <Button className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground" size="sm" variant="ghost" onClick={handleDownloadRaw} title="下载 HTML">
-                <Download className="h-4 w-4" />
-              </Button>
-            ) : (
+          {(data.type === "html" || data.type === "markdown") && !data.interactive ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground" size="sm" variant="ghost">
@@ -242,7 +300,6 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            )
           ) : (
             <ArtifactAction tooltip="下载" icon={Download} onClick={handleDownloadRaw} />
           )}
