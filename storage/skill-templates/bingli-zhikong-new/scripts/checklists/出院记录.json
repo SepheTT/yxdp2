@@ -177,7 +177,7 @@
       "group": "签名",
       "field": "记录医师签名",
       "check": "出院记录/死亡记录是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0022",
       "result": null,
       "evidence": null,
       "detail": null
@@ -187,7 +187,7 @@
       "group": "签名",
       "field": "上级医师审签",
       "check": "出院记录/死亡记录是否有上级医师审阅签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0032",
       "result": null,
       "evidence": null,
       "detail": null

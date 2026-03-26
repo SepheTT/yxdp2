@@ -77,7 +77,7 @@
       "group": "签名",
       "field": "病程记录医师签名",
       "check": "每条病程记录是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0013",
       "result": null,
       "evidence": null,
       "detail": null

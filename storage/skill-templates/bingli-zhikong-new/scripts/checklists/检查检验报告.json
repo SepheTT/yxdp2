@@ -8,7 +8,7 @@
       "group": "患者信息",
       "field": "患者姓名",
       "check": "是否填写患者姓名，且与病案首页患者姓名一致（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null
@@ -18,7 +18,7 @@
       "group": "患者信息",
       "field": "住院号/门诊号",
       "check": "是否填写住院号或门诊号，应与病案首页一致（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null
@@ -28,7 +28,7 @@
       "group": "患者信息",
       "field": "性别/年龄",
       "check": "是否填写患者性别和年龄（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null
@@ -38,7 +38,7 @@
       "group": "患者信息",
       "field": "科室/床号",
       "check": "是否填写送检科室和床号（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null
@@ -128,7 +128,7 @@
       "group": "签名",
       "field": "检查/操作医师签名",
       "check": "是否有执行检查或操作的医师（技师）签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null
@@ -138,7 +138,7 @@
       "group": "签名",
       "field": "报告/审核医师签名",
       "check": "是否有报告医师或审核医师签名，影像/病理类报告应有诊断医师签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0088",
       "result": null,
       "evidence": null,
       "detail": null

@@ -227,7 +227,7 @@
       "group": "签名",
       "field": "记录医师签名",
       "check": "是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null

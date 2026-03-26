@@ -7,7 +7,7 @@
       "group": "基本信息",
       "field": "患者姓名",
       "check": "是否填写完整，不得为空、不得使用'-'或'/'代替",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -17,7 +17,7 @@
       "group": "基本信息",
       "field": "性别",
       "check": "是否填写，应为'男'或'女'，不得为空",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -27,7 +27,7 @@
       "group": "基本信息",
       "field": "年龄",
       "check": "是否填写，应为数字+单位（岁/月/天），不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -67,7 +67,7 @@
       "group": "基本信息",
       "field": "身份证号/证件号",
       "check": "是否填写，长度和格式是否合理（18位身份证号应校验校验码）（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -77,7 +77,7 @@
       "group": "基本信息",
       "field": "联系人及电话",
       "check": "是否填写联系人姓名、与患者关系和联系电话，三项不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -87,7 +87,7 @@
       "group": "基本信息",
       "field": "医疗付款方式",
       "check": "是否填写（城镇职工/城乡居民/商业保险/自费/其他），不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -117,7 +117,7 @@
       "group": "入出院信息",
       "field": "入院科室",
       "check": "是否填写，不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0005",
       "result": null,
       "evidence": null,
       "detail": null
@@ -127,7 +127,7 @@
       "group": "入出院信息",
       "field": "出院科室",
       "check": "是否填写（在院患者除外），不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0020",
       "result": null,
       "evidence": null,
       "detail": null
@@ -137,7 +137,7 @@
       "group": "入出院信息",
       "field": "实际住院天数",
       "check": "是否填写，天数应与入院时间和出院时间计算结果一致（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0022",
       "result": null,
       "evidence": null,
       "detail": null
@@ -177,7 +177,7 @@
       "group": "诊断信息",
       "field": "入院诊断-疾病编码",
       "check": "是否填写ICD-10编码，编码应与诊断名称匹配（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -197,7 +197,7 @@
       "group": "诊断信息",
       "field": "出院诊断-疾病编码",
       "check": "是否填写ICD-10编码，编码应与出院诊断名称匹配（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0027",
       "result": null,
       "evidence": null,
       "detail": null
@@ -227,7 +227,7 @@
       "group": "诊断信息",
       "field": "损伤/中毒外部原因",
       "check": "若出院诊断含损伤/中毒，应填写外部原因及编码，不得为空（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -297,7 +297,7 @@
       "group": "手术信息",
       "field": "手术切口等级",
       "check": "手术及操作栏中切口愈合等级是否填写。注意：内镜检查等无体表切口的操作，切口等级通常标注为\"0类切口\"或不适用（na）。仅对有体表切口的手术要求必须填写 I/II/III 类",
-      "rule_ref": "—",
+      "rule_ref": "规则0063",
       "result": null,
       "evidence": null,
       "detail": null
@@ -307,7 +307,7 @@
       "group": "手术信息",
       "field": "切口愈合等级",
       "check": "若有手术切口，愈合等级是否填写（甲/乙/丙/其他）（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0063",
       "result": null,
       "evidence": null,
       "detail": null
@@ -387,7 +387,7 @@
       "group": "医师签名",
       "field": "科主任签名",
       "check": "是否有科主任签名，签名应为本科科主任（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -397,7 +397,7 @@
       "group": "医师签名",
       "field": "主任/副主任医师签名",
       "check": "是否有主任医师或副主任医师签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -407,7 +407,7 @@
       "group": "医师签名",
       "field": "主治医师签名",
       "check": "是否有主治医师签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -417,7 +417,7 @@
       "group": "医师签名",
       "field": "住院医师签名",
       "check": "是否有住院医师（经治医师）签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -427,7 +427,7 @@
       "group": "医师签名",
       "field": "编码员签名",
       "check": "是否有病案编码员签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
@@ -437,7 +437,7 @@
       "group": "医师签名",
       "field": "质控医师签名",
       "check": "是否有质控医师签名（参考《病历书写基本规范》通用要求）",
-      "rule_ref": "—",
+      "rule_ref": "规则0001",
       "result": null,
       "evidence": null,
       "detail": null
