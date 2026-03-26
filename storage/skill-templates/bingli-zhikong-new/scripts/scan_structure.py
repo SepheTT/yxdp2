@@ -185,6 +185,7 @@ def identify_page(page_text: str) -> list[dict]:
                         "section_type": sdef["section_type"],
                         "checklist_category": sdef["checklist_category"],
                         "is_required": sdef["is_required"],
+                        "is_multi_instance": sdef.get("is_multi_instance", False),
                         "matched_keyword": kw,
                         "matched_context": context,
                     })
@@ -205,6 +206,9 @@ def group_sections(pages: list[dict]) -> list[dict]:
     - 连续的同类型页面合并为一个 section（如第 1-2 页都是病案首页）
     - 一个页面识别出多个文书 → 拆成多个 section（共享同一页文本）
     - 未识别到任何文书的页面 → 归入前一个 section（可能是续页）
+    - is_multi_instance=True 的类型（知情同意书、检查报告等）：
+      只在下一页没有新的标题匹配时才合并（续页）。
+      一旦下一页有新的标题匹配（即使类型相同），就拆成新 section。
     """
     # 先为每页生成 (page_no, page_text, identified_types) 三元组
     page_items = []
@@ -227,16 +231,24 @@ def group_sections(pages: list[dict]) -> list[dict]:
             continue
 
         for t in pi["types"]:
-            # 检查能否合并到上一个同类型 section
+            can_merge = False
             if (sections
                     and sections[-1]["section_type"] == t["section_type"]
                     and pi["page_no"] - sections[-1]["pages"][-1] <= 1):
-                # 连续同类型 → 合并
+                if t.get("is_multi_instance"):
+                    # multi_instance 类型：只有当本页没有新标题匹配时才合并
+                    # （即本页是上一份文书的续页，不是新的一份）
+                    # 判断依据：本页有标题匹配 → 是新的一份 → 不合并
+                    can_merge = False  # 本页有匹配（pi["types"]非空），所以是新实例
+                else:
+                    # 非 multi_instance 类型（病案首页、入院记录等）：连续同类型合并
+                    can_merge = True
+
+            if can_merge:
                 sections[-1]["pages"].append(pi["page_no"])
                 sections[-1]["text"] += "\n" + pi["text"]
                 sections[-1]["char_count"] = len(sections[-1]["text"])
             else:
-                # 新 section
                 sections.append({
                     "section_type": t["section_type"],
                     "checklist_category": t["checklist_category"],
