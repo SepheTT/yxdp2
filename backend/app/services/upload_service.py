@@ -251,25 +251,30 @@ def _find_existing_file(
     visibility_scope: str,
     owner_user_id: str,
 ) -> Optional[dict[str, Any]]:
-    """Check if an active file with same SHA256 exists in the same scope."""
-    if visibility_scope == "system":
-        row = fetch_one(
-            conn,
-            """SELECT file_id FROM files
-               WHERE file_sha256 = %s AND visibility_scope = 'system'
-                 AND lifecycle_status = 'active'
-               LIMIT 1""",
-            (sha256,),
-        )
-    else:
-        row = fetch_one(
-            conn,
-            """SELECT file_id FROM files
-               WHERE file_sha256 = %s AND visibility_scope = 'user'
-                 AND owner_user_id = %s AND lifecycle_status = 'active'
-               LIMIT 1""",
-            (sha256, owner_user_id),
-        )
+    """Check if an active file with same SHA256 exists in the same scope.
+
+    Prefers files that have a searchable KB document (best quality),
+    falling back to the most recently created file.
+    """
+    scope_filter = (
+        "f.visibility_scope = 'system'"
+        if visibility_scope == "system"
+        else "f.visibility_scope = 'user' AND f.owner_user_id = %s"
+    )
+    params: list = [sha256]
+    if visibility_scope != "system":
+        params.append(owner_user_id)
+
+    row = fetch_one(
+        conn,
+        f"""SELECT f.file_id FROM files f
+            LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
+            WHERE f.file_sha256 = %s AND {scope_filter}
+              AND f.lifecycle_status = 'active'
+            ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC
+            LIMIT 1""",
+        tuple(params),
+    )
     return dict(row) if row else None
 
 
