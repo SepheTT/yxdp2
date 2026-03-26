@@ -246,7 +246,7 @@ def split_sections(text: str, titles: list[dict], page_map: list[tuple[int, int]
     # 最小长度过滤：< 100 字符的 section 合并到前一个
     filtered = []
     for sec in sections:
-        if sec["char_count"] < 100 and filtered:
+        if sec["char_count"] < 200 and filtered:
             prev = filtered[-1]
             prev["text"] = prev["text"] + "\n" + sec["text"]
             prev["char_count"] = len(prev["text"])
