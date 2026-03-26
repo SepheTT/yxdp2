@@ -3,7 +3,7 @@
 质控报告拼装脚本
 
 流程：
-1. 读取 /work/scan_summary.json → 缺失文书、section 索引
+1. 读取 /work/scan_summary.json → 未识别文书、section 索引
 2. 读取 /work/section_*.json → checklist 模板（field/group/rule_ref 等元数据）
 3. 读取 /work/result_*.json → LLM 精简结果（id + result + evidence + detail）
 4. 合并模板 + 结果 → 完整数据
@@ -72,10 +72,11 @@ def load_llm_results() -> list[dict]:
 
 def merge_results(templates: dict, llm_results: list[dict]) -> list[dict]:
     """
-    合并 checklist 模板 + LLM 精简结果。
+    合并 checklist 模板 + LLM 结果。
 
-    兼容两种 LLM 输出格式：
-    - 精简格式：{"results": [{"id": "CF-01", "result": "pass", "evidence": "...", "detail": "..."}]}
+    兼容三种 LLM 输出格式：
+    - 极简格式（新）：{"total": N, "pass_ids": [...], "na_ids": [...], "fails": [...]}
+    - 精简格式：{"results": [{"id": "CF-01", "result": "pass", ...}]}
     - 完整格式：{"items": [{"id": "CF-01", "result": "pass", "field": "...", ...}]}
     """
     merged = []
@@ -94,28 +95,67 @@ def merge_results(templates: dict, llm_results: list[dict]) -> list[dict]:
         tmpl = templates.get(section_idx, {})
         items_map = tmpl.get("items_map", {})
 
-        # 兼容新旧格式
-        llm_items = r.get("results", r.get("items", []))
-        llm_map = {item.get("id", ""): item for item in llm_items if item.get("id")}
-
+        # 判断格式
+        is_ultra_compact = "fails" in r and "pass_ids" in r
         merged_items = []
 
-        if items_map:
-            # 有模板：按模板顺序合并，补充 field/group/rule_ref
-            for item_id in tmpl.get("items_order", []):
-                base = dict(items_map.get(item_id, {"id": item_id}))
-                if item_id in llm_map:
-                    base["result"] = llm_map[item_id].get("result")
-                    base["evidence"] = llm_map[item_id].get("evidence", "")
-                    base["detail"] = llm_map[item_id].get("detail", "")
-                else:
-                    base["result"] = None
-                    base["evidence"] = ""
-                    base["detail"] = ""
-                merged_items.append(base)
+        if is_ultra_compact:
+            # 极简格式：pass_ids + na_ids + fails
+            pass_ids = set(r.get("pass_ids", []))
+            na_ids = set(r.get("na_ids", []))
+            fail_map = {f["id"]: f for f in r.get("fails", []) if f.get("id")}
+
+            if items_map:
+                for item_id in tmpl.get("items_order", []):
+                    base = dict(items_map.get(item_id, {"id": item_id}))
+                    if item_id in fail_map:
+                        base["result"] = "fail"
+                        base["evidence"] = fail_map[item_id].get("evidence", "")
+                        base["detail"] = fail_map[item_id].get("detail", "")
+                    elif item_id in pass_ids:
+                        base["result"] = "pass"
+                        base["evidence"] = ""
+                        base["detail"] = ""
+                    elif item_id in na_ids:
+                        base["result"] = "na"
+                        base["evidence"] = ""
+                        base["detail"] = ""
+                    else:
+                        base["result"] = None  # 未覆盖的 item
+                        base["evidence"] = ""
+                        base["detail"] = ""
+                    merged_items.append(base)
+            else:
+                # 无模板：用 fail 列表
+                for f in r.get("fails", []):
+                    merged_items.append({
+                        "id": f.get("id", ""),
+                        "result": "fail",
+                        "evidence": f.get("evidence", ""),
+                        "detail": f.get("detail", ""),
+                        "field": f.get("id", ""),
+                        "group": "",
+                        "rule_ref": "",
+                    })
         else:
-            # 无模板：直接用 LLM 输出
-            merged_items = [dict(item) for item in llm_items]
+            # 精简/完整格式
+            llm_items = r.get("results", r.get("items", []))
+            llm_map = {item.get("id", ""): item for item in llm_items if item.get("id")}
+
+            if items_map:
+                for item_id in tmpl.get("items_order", []):
+                    base = dict(items_map.get(item_id, {"id": item_id}))
+                    if item_id in llm_map:
+                        base["result"] = llm_map[item_id].get("result")
+                        base["evidence"] = llm_map[item_id].get("evidence", "")
+                        base["detail"] = llm_map[item_id].get("detail", "")
+                    else:
+                        base["result"] = None
+                        base["evidence"] = ""
+                        base["detail"] = ""
+                    merged_items.append(base)
+            else:
+                merged_items = [dict(item) for item in llm_items]
 
         merged.append({
             "section_type": section_type,
@@ -126,8 +166,10 @@ def merge_results(templates: dict, llm_results: list[dict]) -> list[dict]:
     return merged
 
 
-def validate_completeness(merged: list[dict], templates: dict) -> list[dict]:
+def validate_completeness(merged: list[dict], templates: dict, llm_results: list[dict] = None) -> list[dict]:
     warnings = []
+
+    # 检查 merged 中 result=None 的 item
     for r in merged:
         section = r.get("section_instance", r.get("section_type", "未知"))
         for item in r.get("items", []):
@@ -138,6 +180,26 @@ def validate_completeness(merged: list[dict], templates: dict) -> list[dict]:
                     "field": item.get("field", "?"),
                     "warning": "LLM 未填写此项",
                 })
+
+    # 对极简格式做 total 校验
+    if llm_results:
+        for r in llm_results:
+            if "total" in r and "pass_ids" in r and "fails" in r:
+                declared_total = r.get("total", 0)
+                actual_count = (
+                    len(r.get("pass_ids", []))
+                    + len(r.get("na_ids", []))
+                    + len(r.get("fails", []))
+                )
+                if actual_count != declared_total:
+                    section = r.get("section_instance", r.get("section_type", "未知"))
+                    warnings.append({
+                        "section": section,
+                        "item_id": "—",
+                        "field": "—",
+                        "warning": f"total={declared_total} 但实际 pass+na+fail={actual_count}，可能有遗漏",
+                    })
+
     return warnings
 
 
@@ -201,9 +263,7 @@ def build_report(summary: dict, merged: list[dict], warnings: list[dict], patien
         lines.append("|------|---------|------|")
         for i, m in enumerate(missing, 1):
             note = m.get("note") or m.get("detail", "")
-            if "缺失" in note:
-                note = f"当前上传文件中未识别到「{m['section_type']}」。如本文件为完整归档病历，则构成文书缺失缺陷"
-            lines.append(f"| {i} | {m['section_type']} | {esc(note)} |")
+            lines.append(f"| {i} | {m['section_type']} | 当前上传文件中未识别到「{m['section_type']}」。如本文件为完整归档病历，则构成文书缺失缺陷 |")
         lines.append("")
 
     if fail_items:
@@ -268,7 +328,7 @@ def main():
     total = sum(len(r.get("items", [])) for r in merged)
     print(f"[assemble] {total} items after merge", file=sys.stderr)
 
-    warnings = validate_completeness(merged, templates)
+    warnings = validate_completeness(merged, templates, llm_results)
     if warnings:
         print(f"[assemble] WARNING: {len(warnings)} items incomplete", file=sys.stderr)
 
