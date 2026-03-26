@@ -29,6 +29,33 @@ from app.services.general_run_event_service import append_general_run_event, lis
 
 logger = logging.getLogger(__name__)
 
+
+def _clean_ocr_html(text: str) -> str:
+    """Strip HTML artifacts from OCR output for cleaner LLM consumption.
+
+    GLM-OCR returns Markdown mixed with HTML tables/divs. This converts
+    HTML tables to tab-separated text and strips remaining tags, making
+    the content much easier for LLMs to parse and identify structure.
+    """
+    if "<" not in text:
+        return text
+    # <div align="center">...</div> → inner text
+    text = _re.sub(r"<div[^>]*>\s*", "", text)
+    text = _re.sub(r"</div>", "", text)
+    # Table cells → tab-separated, rows → newlines
+    text = _re.sub(r"<td[^>]*>", "\t", text)
+    text = _re.sub(r"</td>", "", text)
+    text = _re.sub(r"<tr[^>]*>", "", text)
+    text = _re.sub(r"</tr>", "\n", text)
+    text = _re.sub(r"</?table[^>]*>", "", text)
+    # Strip any remaining HTML tags
+    text = _re.sub(r"<[^>]+>", "", text)
+    # Clean up whitespace
+    text = _re.sub(r"\t{2,}", "\t", text)
+    text = _re.sub(r"[ \t]+\n", "\n", text)
+    text = _re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
 # Module-level singleton executor (max_workers=4 for single-tenant)
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
 
@@ -1510,7 +1537,7 @@ def _build_skill_runtime_tools(
                 query += " ORDER BY chunk_order"
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
-                    text = "\n\n".join(c["chunk_text"] for c in chunks)
+                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
                     truncated = len(text) > _CONTENT_LIMIT
                     result_obj: dict = {
                         "file_id": fid,
