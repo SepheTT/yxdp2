@@ -1132,7 +1132,7 @@ def _semantic_rerank(top_k: list[dict], query: str, query_tokens: list[str]) -> 
 
 # ─── Execution dispatch ──────────────────────────────────────────────
 
-_DEFAULT_MAX_TOOL_ROUNDS = 5
+_DEFAULT_MAX_TOOL_ROUNDS = 30
 
 
 def _build_skill_runtime_tools(
