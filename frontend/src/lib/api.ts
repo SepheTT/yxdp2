@@ -712,7 +712,8 @@ export async function uploadLibraryFiles(payload: {
 
 /**
  * Upload files for chat use via the unified library pipeline.
- * Uploads one file at a time with skip_dedup=false for atomic semantics.
+ * Uses skip_dedup=true: if the same file (by SHA256) was uploaded before,
+ * reuses the existing file_id (no re-upload, no re-OCR).
  * Returns input-aligned array: file_id at success positions, null at failure positions.
  */
 export async function uploadChatFiles(files: File[]): Promise<(string | null)[]> {
@@ -721,10 +722,19 @@ export async function uploadChatFiles(files: File[]): Promise<(string | null)[]>
     try {
       const result = await uploadLibraryFiles({
         files: [file],
-        skip_dedup: false,
+        skip_dedup: true,
         upload_origin: "chat",
       });
-      results.push(result.files.length > 0 ? result.files[0].file_id : null);
+      // New upload → file_id from files[]
+      if (result.files.length > 0) {
+        results.push(result.files[0].file_id);
+      }
+      // Duplicate → reuse existing_file_id from skipped[]
+      else if (result.skipped.length > 0 && result.skipped[0].existing_file_id) {
+        results.push(result.skipped[0].existing_file_id);
+      } else {
+        results.push(null);
+      }
     } catch {
       results.push(null);
     }
