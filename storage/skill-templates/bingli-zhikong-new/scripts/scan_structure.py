@@ -30,42 +30,49 @@ SECTION_DEFS = [
         "checklist_category": "病案首页",
         "keywords": ["病案首页", "病历首页", "住院病案首页", "出院病案首页"],
         "is_required": True,
+        "is_multi_instance": False,
     },
     {
         "section_type": "入院记录",
         "checklist_category": "入院记录",
         "keywords": ["入院记录", "住院记录", "入院病历"],
         "is_required": True,
+        "is_multi_instance": False,
     },
     {
         "section_type": "首次病程记录",
         "checklist_category": "病程记录",
         "keywords": ["首次病程记录", "首次病程"],
         "is_required": True,
+        "is_multi_instance": False,
     },
     {
         "section_type": "日常病程记录",
         "checklist_category": "病程记录",
         "keywords": ["日常病程记录", "病程记录", "病程录"],
         "is_required": True,
+        "is_multi_instance": True,
     },
     {
         "section_type": "上级医师查房记录",
         "checklist_category": "病程记录",
         "keywords": ["上级医师查房", "主任医师查房", "副主任医师查房", "主治医师查房", "三级查房"],
         "is_required": True,
+        "is_multi_instance": True,
     },
     {
         "section_type": "出院记录",
         "checklist_category": "出院记录",
         "keywords": ["出院记录", "出院小结", "出院摘要"],
         "is_required": True,
+        "is_multi_instance": False,
     },
     {
         "section_type": "手术记录",
         "checklist_category": None,
         "keywords": ["手术记录", "手术操作记录"],
         "is_required": False,
+        "is_multi_instance": True,
     },
     {
         "section_type": "知情同意书",
@@ -81,6 +88,7 @@ SECTION_DEFS = [
             "陪护.*告知同意书", "陪护.*告知书",
         ],
         "is_required": True,
+        "is_multi_instance": True,
     },
     {
         "section_type": "检查检验报告",
@@ -95,24 +103,28 @@ SECTION_DEFS = [
             "检验结果", "化验报告",
         ],
         "is_required": False,
+        "is_multi_instance": True,
     },
     {
         "section_type": "住院个人信息确认单",
         "checklist_category": None,
         "keywords": ["个人信息确认", "住院信息确认", "患者信息确认"],
         "is_required": False,
+        "is_multi_instance": False,
     },
     {
         "section_type": "护理记录",
         "checklist_category": None,
         "keywords": ["护理记录", "护理单"],
         "is_required": False,
+        "is_multi_instance": True,
     },
     {
         "section_type": "医嘱单",
         "checklist_category": None,
         "keywords": ["医嘱单", "长期医嘱", "临时医嘱"],
         "is_required": False,
+        "is_multi_instance": True,
     },
 ]
 
@@ -255,6 +267,23 @@ def split_sections(text: str, titles: list[dict], page_map: list[tuple[int, int]
         else:
             filtered.append(sec)
     sections = filtered
+
+    # 合并连续同类型的 non-multi-instance section
+    type_multi = {}
+    for sd in SECTION_DEFS:
+        type_multi[sd["section_type"]] = sd.get("is_multi_instance", True)
+
+    merged = []
+    for sec in sections:
+        st = sec["section_type"]
+        if merged and merged[-1]["section_type"] == st and not type_multi.get(st, True):
+            prev = merged[-1]
+            prev["text"] = prev["text"] + "\n" + sec["text"]
+            prev["char_count"] = len(prev["text"])
+            prev["pages"] = sorted(set(prev["pages"] + sec["pages"]))
+        else:
+            merged.append(sec)
+    sections = merged
 
     return sections
 
