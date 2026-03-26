@@ -91,7 +91,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
         const targetVersion = nextVersionId
           ? versionList.find((v) => v.skill_version_id === nextVersionId)
-          : versionList[0];
+          : versionList.find((v) => v.is_published) ?? versionList[0];
 
         if (targetVersion) {
           setSelectedVersionId(targetVersion.skill_version_id);
