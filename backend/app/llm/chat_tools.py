@@ -437,6 +437,27 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                     "_source": "chat_tool",
                     "chat_session_id": chat_session_id,
                 }
+                # Carry over previous run's artifacts for incremental editing
+                if version and (version.get("runtime_mode") or "default") == "deep_agent":
+                    try:
+                        prev_run = fetch_one(conn, """
+                            SELECT run_id, output_artifacts_json
+                            FROM general_runs
+                            WHERE skill_id = %s AND status = 'success'
+                              AND options_json::text LIKE %s
+                            ORDER BY created_at DESC LIMIT 1
+                        """, (row["skill_id"], f'%"chat_session_id": "{chat_session_id}"%'))
+                        if prev_run and prev_run.get("output_artifacts_json"):
+                            import json as _json
+                            arts = _json.loads(prev_run["output_artifacts_json"]) if isinstance(prev_run["output_artifacts_json"], str) else prev_run["output_artifacts_json"]
+                            if arts:
+                                from app.core.config import get_settings as _gs
+                                from pathlib import Path as _Path
+                                candidate = _gs().storage_root / "artifacts" / prev_run["run_id"]
+                                if candidate.is_dir() and any(candidate.iterdir()):
+                                    options_override["_prev_artifact_dir"] = str(candidate)
+                    except Exception:
+                        pass  # best-effort, don't block execution
             result = run_skill_sync(
                 conn,
                 skill_id=row["skill_id"],

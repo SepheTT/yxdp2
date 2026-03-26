@@ -44,7 +44,7 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "legacy", "opendataloader", "vlm_ocr".
+        parse_strategy: Required. One of "legacy", "opendataloader", "vlm_ocr", "adaptive".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
             Controls VLM OCR behavior when PDF exceeds vlm_ocr_max_pages.
 
@@ -62,6 +62,12 @@ def parse_pdf_routed(
     """
     if path.suffix.lower() != ".pdf":
         return parse_document(path)
+
+    # adaptive is always honored (explicitly requested by Chat upload),
+    # regardless of the router-enabled flag.
+    if parse_strategy == "adaptive":
+        from app.parsing.adaptive_parser import parse_pdf_adaptive
+        return parse_pdf_adaptive(path)
 
     if not _is_router_enabled():
         result = parse_document(path)

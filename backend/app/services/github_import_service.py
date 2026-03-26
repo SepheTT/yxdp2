@@ -448,11 +448,17 @@ def _get_skill_dir_tree(
     return entries
 
 
+_EXECUTABLE_EXTS = {".py", ".sh", ".js", ".mjs", ".cjs"}
+_SKIP_ROOT_FILES = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
+
+
 def _detect_bundle(tree_entries: list[dict]) -> dict[str, Any]:
     """Detect bundle characteristics from tree entries."""
     has_scripts = False
     has_references = False
     has_assets = False
+    has_root_executables = False
+    has_extra_dirs = False
     file_count = 0
 
     for entry in tree_entries:
@@ -462,19 +468,30 @@ def _detect_bundle(tree_entries: list[dict]) -> dict[str, Any]:
         path = entry.get("path", "")
         parts = path.split("/")
         top_dir = parts[0] if len(parts) > 1 else ""
+        filename = parts[-1]
         if top_dir == "scripts":
             has_scripts = True
         elif top_dir == "references":
             has_references = True
         elif top_dir == "assets":
             has_assets = True
+        elif top_dir and top_dir not in ("scripts", "references", "assets"):
+            # Non-standard subdirectory with files (e.g. prompts/)
+            has_extra_dirs = True
+        elif not top_dir and filename not in _SKIP_ROOT_FILES and not filename.startswith("."):
+            # Root-level file that's not SKILL.md/README/LICENSE
+            ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
+            if ext.lower() in _EXECUTABLE_EXTS:
+                has_root_executables = True
 
-    is_bundle = has_scripts or has_references or has_assets
+    is_bundle = has_scripts or has_references or has_assets or has_root_executables or has_extra_dirs
     return {
         "is_bundle": is_bundle,
         "has_scripts": has_scripts,
         "has_references": has_references,
         "has_assets": has_assets,
+        "has_root_executables": has_root_executables,
+        "has_extra_dirs": has_extra_dirs,
         "file_count": file_count,
     }
 

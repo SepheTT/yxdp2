@@ -179,17 +179,25 @@ def scan_bundle(
     has_scripts = False
     has_references = False
     has_assets = False
+    has_root_executables = False
+    _EXEC_EXTS = {".py", ".sh", ".js", ".mjs", ".cjs"}
+    _SKIP_ROOT = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
 
     for entry in tree_entries:
         path = entry.get("path", "")
         parts = path.split("/")
         top_dir = parts[0] if len(parts) > 1 else ""
+        filename = parts[-1]
         if top_dir == "scripts":
             has_scripts = True
         elif top_dir == "references":
             has_references = True
         elif top_dir == "assets":
             has_assets = True
+        elif not top_dir and filename not in _SKIP_ROOT and not filename.startswith("."):
+            ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
+            if ext.lower() in _EXEC_EXTS:
+                has_root_executables = True
 
     report.script_manifest = _build_script_manifest(tree_entries)
     report.entrypoint_hints = _build_entrypoint_hints(report.script_manifest)
@@ -289,7 +297,7 @@ def scan_bundle(
         report.required_capabilities.append("node_runtime")
 
     # ── Runtime mode suggestion ──────────────────────────────────────
-    if has_scripts or has_execution_requirement:
+    if has_scripts or has_root_executables or has_execution_requirement:
         report.suggested_runtime_mode = "deep_agent"
         report.required_capabilities.append("code_execution")
     elif has_references or has_assets:
@@ -298,11 +306,13 @@ def scan_bundle(
     else:
         report.suggested_runtime_mode = "default"
 
-    is_bundle = has_scripts or has_references or has_assets
+    is_bundle = has_scripts or has_references or has_assets or has_root_executables
     if report.suggested_runtime_mode == "deep_agent" and is_bundle:
         if report.script_manifest:
             report.suggested_execution_protocol = "tool_runtime_v1"
         elif _frontmatter_has_tool_call_tools(frontmatter_text):
+            report.suggested_execution_protocol = "tool_runtime_v1"
+        elif _body_has_workflow_patterns(skill_md_content):
             report.suggested_execution_protocol = "tool_runtime_v1"
         else:
             report.suggested_execution_protocol = "code_block_v1"
@@ -441,6 +451,49 @@ def _frontmatter_has_tool_call_tools(frontmatter_text: str) -> bool:
     return bool(tools & _TOOL_CALL_TOOL_NAMES)
 
 
+_WORKFLOW_STEP_RE = re.compile(
+    r"(?:^|\n)#+\s*(?:step|步骤|phase|阶段|第[一二三四五六七八九十\d]+步)\s*",
+    re.IGNORECASE,
+)
+_OUTPUT_PATH_RE = re.compile(r"/output/\S+", re.IGNORECASE)
+_EXEC_COMMAND_RE = re.compile(
+    r"(?:^|\n)\s*(?:```(?:bash|sh|python|javascript|js)\b|(?:curl|python3?|node|bash|npm)\s+)",
+    re.IGNORECASE,
+)
+_WORKFLOW_ARROW_RE = re.compile(
+    r"(?:→|->)\s*\S+.*(?:→|->)",  # At least 2 arrows: "分析 → 初译 → 审校"
+)
+
+
+def _body_has_workflow_patterns(skill_md_content: str) -> bool:
+    """Check if SKILL.md body describes a multi-step workflow with file output or command execution.
+
+    Signals (need at least 2 to trigger):
+    - Numbered step headers (## Step 1, ### 步骤 2, etc.)
+    - /output/ path references
+    - Command execution patterns (```bash, curl, python3, node)
+
+    Returns True only when 2+ signals are present, to reduce false positives.
+    """
+    # Strip frontmatter to only scan body
+    body = skill_md_content
+    if body.startswith("---"):
+        end = body.find("---", 3)
+        if end != -1:
+            body = body[end + 3:]
+
+    has_steps = bool(_WORKFLOW_STEP_RE.search(body)) or bool(_WORKFLOW_ARROW_RE.search(body))
+    has_output = bool(_OUTPUT_PATH_RE.search(body))
+    has_exec = bool(_EXEC_COMMAND_RE.search(body))
+
+    # Must have file output or command execution — workflow steps alone are not enough
+    # (e.g. translate-polisher has step headers but outputs pure text, not files)
+    if not has_output and not has_exec:
+        return False
+    signals = int(has_steps) + int(has_output) + int(has_exec)
+    return signals >= 2
+
+
 def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:
     """Build a compact manifest of executable scripts in /scripts."""
     runtime_by_suffix = {
@@ -451,24 +504,21 @@ def _build_script_manifest(tree_entries: List[dict]) -> List[dict]:
         ".cjs": "node",
     }
     items: List[dict] = []
+    _skip_root = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
     for entry in tree_entries:
         if entry.get("type") != "blob":
             continue
         path = str(entry.get("path", ""))
-        if not path.startswith("scripts/"):
-            continue
         suffix = PurePosixPath(path).suffix.lower()
         runtime = runtime_by_suffix.get(suffix)
         if not runtime:
             continue
-        rel = path[len("scripts/"):]
-        items.append(
-            {
-                "path": path,
-                "runtime": runtime,
-                "top_level": "/" not in rel,
-            }
-        )
+        if path.startswith("scripts/"):
+            rel = path[len("scripts/"):]
+            items.append({"path": path, "runtime": runtime, "top_level": "/" not in rel})
+        elif "/" not in path and path not in _skip_root and not path.startswith("."):
+            # Root-level executable file
+            items.append({"path": path, "runtime": runtime, "top_level": True})
     items.sort(key=lambda item: (not bool(item.get("top_level")), str(item.get("path", ""))))
     return items
 

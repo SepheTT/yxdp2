@@ -569,10 +569,11 @@ function ChatView({
     try {
       await clearChatMessages(sessionId);
       setMessages([]);
+      closeArtifact();
     } catch {
       // silently ignore
     }
-  }, [sessionId, setMessages]);
+  }, [sessionId, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
     (prompt: string) => {
@@ -631,6 +632,13 @@ function ChatView({
                 <div className="space-y-6">
                   {messages.map((message, idx) => {
                     const isStreaming = status === "streaming" && message.role === "assistant" && idx === messages.length - 1;
+                    // Only pass progress for messages that have tool invocations, to avoid re-rendering all messages on progress update
+                    const msgToolCallIds = message.parts
+                      ?.filter((p: any) => p.type === "tool-invocation" && p.toolInvocation?.toolCallId)
+                      .map((p: any) => String(p.toolInvocation.toolCallId)) ?? [];
+                    const msgProgress = msgToolCallIds.length > 0
+                      ? Object.fromEntries(msgToolCallIds.filter((id: string) => runProgressByToolCall[id]).map((id: string) => [id, runProgressByToolCall[id]]))
+                      : undefined;
                     return (
                       <MessageBubble
                         key={message.id}
@@ -642,7 +650,7 @@ function ChatView({
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
-                        runProgressByToolCall={runProgressByToolCall}
+                        runProgressByToolCall={msgProgress}
                       />
                     );
                   })}
@@ -866,7 +874,17 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
-  if (prev.runProgressByToolCall !== next.runProgressByToolCall) return false;
+  // runProgressByToolCall: compare by event count to avoid deep equality check
+  const prevRP = prev.runProgressByToolCall;
+  const nextRP = next.runProgressByToolCall;
+  if (prevRP !== nextRP) {
+    const prevKeys = Object.keys(prevRP || {});
+    const nextKeys = Object.keys(nextRP || {});
+    if (prevKeys.length !== nextKeys.length) return false;
+    for (const k of prevKeys) {
+      if ((prevRP?.[k]?.events?.length ?? 0) !== (nextRP?.[k]?.events?.length ?? 0)) return false;
+    }
+  }
   // Other props are stable refs (useCallback / useRef), only compare message
   if (prev.message === next.message) return true;
   if (prev.message.id !== next.message.id) return false;

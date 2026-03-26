@@ -1132,7 +1132,7 @@ def _semantic_rerank(top_k: list[dict], query: str, query_tokens: list[str]) -> 
 
 # ─── Execution dispatch ──────────────────────────────────────────────
 
-_DEFAULT_MAX_TOOL_ROUNDS = 5
+_DEFAULT_MAX_TOOL_ROUNDS = 30
 
 
 def _build_skill_runtime_tools(
@@ -1215,7 +1215,7 @@ def _build_skill_runtime_tools(
                             "query": {"type": "string", "description": "检索查询词"},
                             "top_k": {
                                 "type": "integer",
-                                "description": "返回条数，默认 5，最大 10",
+                                "description": "返回条数，默认 5，最大 20",
                             },
                         },
                         "required": ["query"],
@@ -1231,7 +1231,7 @@ def _build_skill_runtime_tools(
             query = str(args.get("query", "")).strip()
             if not query:
                 return _json.dumps({"results": [], "total": 0}, ensure_ascii=False)
-            top_k = max(1, min(int(args.get("top_k", 5)), 10))
+            top_k = max(1, min(int(args.get("top_k", 5)), 20))
             try:
                 s = _gs()
                 general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
@@ -1524,16 +1524,29 @@ def _build_skill_runtime_tools(
                         result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。文件共{total_chunks}段，请使用 chunk_start/chunk_end 分批读取（如 chunk_start=30, chunk_end=60）。"
                     return _json.dumps(result_obj, ensure_ascii=False)
 
-            # Fallback: extract_inline_context
-            from app.services.ingest_service import extract_inline_context
+            # Fallback: for PDF use stored inline_context (no sync OCR);
+            # for non-PDF use extract_inline_context as before.
             for rf in runtime_files:
                 if rf["file_id"] == fid:
-                    text = extract_inline_context(rf["stored_path"], max_chars=_CONTENT_LIMIT)
-                    return _json.dumps({
-                        "file_id": fid,
-                        "source": "inline_extract",
-                        "content": text,
-                    }, ensure_ascii=False)
+                    _suffix = Path(rf["stored_path"]).suffix.lower()
+                    if _suffix == ".pdf":
+                        # PDF: only read stored inline_context, never re-trigger OCR
+                        _ic_row = fetch_one(conn,
+                            "SELECT inline_context FROM files WHERE file_id = %s", (fid,))
+                        _ic = (_ic_row.get("inline_context") or "") if _ic_row else ""
+                        return _json.dumps({
+                            "file_id": fid,
+                            "source": "inline_stored",
+                            "content": _ic,
+                        }, ensure_ascii=False)
+                    else:
+                        from app.services.ingest_service import extract_inline_context
+                        text = extract_inline_context(rf["stored_path"], max_chars=_CONTENT_LIMIT)
+                        return _json.dumps({
+                            "file_id": fid,
+                            "source": "inline_extract",
+                            "content": text,
+                        }, ensure_ascii=False)
 
             return _json.dumps({"error": "文件内容无法读取"}, ensure_ascii=False)
 
