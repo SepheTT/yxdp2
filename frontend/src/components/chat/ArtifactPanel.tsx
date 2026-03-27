@@ -23,68 +23,16 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { useArtifactMessaging } from "./useArtifactMessaging";
 import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
+import {
+  markdownToWordHtml,
+  wrapWordHtml,
+  wrapPrintHtml,
+  downloadBlob,
+  printHtmlInIframe,
+} from "@/lib/artifact-export";
 
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
-
-/** Lightweight Markdown → HTML conversion for Word/PDF export.
- *  Covers: headings, tables, bold, italic, lists, horizontal rules, paragraphs.
- *  Not a full parser — just enough for structured reports. */
-function markdownToHtml(md: string): string {
-  let html = md
-    // Headings
-    .replace(/^######\s+(.+)$/gm, "<h6>$1</h6>")
-    .replace(/^#####\s+(.+)$/gm, "<h5>$1</h5>")
-    .replace(/^####\s+(.+)$/gm, "<h4>$1</h4>")
-    .replace(/^###\s+(.+)$/gm, "<h3>$1</h3>")
-    .replace(/^##\s+(.+)$/gm, "<h2>$1</h2>")
-    .replace(/^#\s+(.+)$/gm, "<h1>$1</h1>")
-    // Bold & italic
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    // Horizontal rules
-    .replace(/^---+$/gm, "<hr>")
-    // Unordered lists
-    .replace(/^[-*]\s+(.+)$/gm, "<li>$1</li>")
-    // Ordered lists
-    .replace(/^\d+\.\s+(.+)$/gm, "<li>$1</li>");
-
-  // Wrap consecutive <li> in <ul>
-  html = html.replace(/((?:<li>.*<\/li>\n?)+)/g, "<ul>$1</ul>");
-
-  // Tables: detect lines with |
-  const lines = html.split("\n");
-  const out: string[] = [];
-  let inTable = false;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-      // Skip separator rows like |------|------|
-      if (/^\|[\s-:|]+\|$/.test(trimmed)) continue;
-      const cells = trimmed.slice(1, -1).split("|").map((c) => c.trim());
-      if (!inTable) {
-        out.push("<table border='1' cellpadding='4' cellspacing='0' style='border-collapse:collapse;width:100%'>");
-        out.push("<tr>" + cells.map((c) => `<th>${c}</th>`).join("") + "</tr>");
-        inTable = true;
-      } else {
-        out.push("<tr>" + cells.map((c) => `<td>${c}</td>`).join("") + "</tr>");
-      }
-    } else {
-      if (inTable) {
-        out.push("</table>");
-        inTable = false;
-      }
-      // Wrap plain text lines in <p> (skip empty lines and already-tagged lines)
-      if (trimmed && !trimmed.startsWith("<")) {
-        out.push(`<p>${trimmed}</p>`);
-      } else {
-        out.push(line);
-      }
-    }
-  }
-  if (inTable) out.push("</table>");
-  return out.join("\n");
-}
 
 export type ArtifactPanelData = {
   id: string;
@@ -109,21 +57,29 @@ type ArtifactPanelProps = {
 export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [editedCode, setEditedCode] = useState(data.code);
   const [isStoredLoading, setIsStoredLoading] = useState(false);
   const [storedLoadError, setStoredLoadError] = useState<string | null>(null);
   const [storedRetryToken, setStoredRetryToken] = useState(0);
   const panelIframeRef = useRef<HTMLIFrameElement>(null);
   const { height: panelHeight } = useArtifactMessaging(panelIframeRef, 520);
 
+  // ─── State model ────────────────────────────────────────────
+  // sourceContent: immutable original from backend (never overwritten by edits)
+  // editedContent: mutable copy for editing (starts as sourceContent)
+  const [sourceContent, setSourceContent] = useState(data.code);
+  const [editedContent, setEditedContent] = useState(data.code);
+  const isDirty = editedContent !== sourceContent;
+
   // Reset when data changes
   useEffect(() => {
-    setEditedCode(data.code);
+    setSourceContent(data.code);
+    setEditedContent(data.code);
     setIsEditing(false);
     setStoredLoadError(null);
     setStoredRetryToken(0);
   }, [data.id, data.code]);
 
+  // Load stored HTML artifact
   useEffect(() => {
     if (!data.storedArtifact || data.type !== "html") {
       setIsStoredLoading(false);
@@ -137,7 +93,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     fetchChatArtifactText(data.storedArtifact.runId, data.storedArtifact.filename)
       .then((html) => {
         if (cancelled) return;
-        setEditedCode(html);
+        setSourceContent(html);
+        setEditedContent(html);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -162,25 +119,27 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     };
   }, [data.id, data.storedArtifact, data.type, storedRetryToken]);
 
-  const isTruncated = editedCode.length > PANEL_MAX_CHARS;
-  const displayCode = isTruncated ? editedCode.slice(0, PANEL_MAX_CHARS) : editedCode;
-  const canCopy = editedCode.length > 0;
+  const isTruncated = editedContent.length > PANEL_MAX_CHARS;
+  const displayCode = isTruncated ? editedContent.slice(0, PANEL_MAX_CHARS) : editedContent;
+  const canCopy = editedContent.length > 0;
+
+  // ─── Actions ────────────────────────────────────────────────
 
   const handleCopy = useCallback(async () => {
-    if (!editedCode) return;
-    await navigator.clipboard.writeText(editedCode);
+    if (!editedContent) return;
+    await navigator.clipboard.writeText(editedContent);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  }, [editedCode]);
+  }, [editedContent]);
 
-  // Raw format download
-  const handleDownloadRaw = useCallback(async () => {
+  // Download original version (sourceContent)
+  const handleDownloadOriginal = useCallback(async () => {
     const extMap: Record<string, string> = { html: "html", markdown: "md" };
     const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title}.${ext}`
       : `artifact.${ext}`;
-    if (data.storedArtifact && !isEditing) {
+    if (data.storedArtifact) {
       await downloadChatArtifact(
         data.storedArtifact.runId,
         data.storedArtifact.filename,
@@ -188,76 +147,38 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       );
       return;
     }
-    const blob = new Blob([editedCode], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [data, editedCode, isEditing]);
+    downloadBlob(new Blob([sourceContent], { type: "text/plain" }), filename);
+  }, [data, sourceContent]);
 
-  // Word (.doc) export — HTML with Office XML namespaces
+  // Download current version (editedContent — may differ if user edited)
+  const handleDownloadCurrent = useCallback(() => {
+    const extMap: Record<string, string> = { html: "html", markdown: "md" };
+    const ext = extMap[data.type] || data.language || "txt";
+    const filename = data.title
+      ? `${data.title} (已编辑).${ext}`
+      : `artifact-edited.${ext}`;
+    downloadBlob(new Blob([editedContent], { type: "text/plain" }), filename);
+  }, [data, editedContent]);
+
+  // Word (.doc) export
   const handleDownloadWord = useCallback(() => {
-    const bodyHtml = data.type === "markdown" ? markdownToHtml(editedCode) : editedCode;
-    const fullHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
-      xmlns:w="urn:schemas-microsoft-com:office:word"
-      xmlns="http://www.w3.org/TR/REC-html40">
-      <head><meta charset="utf-8">
-      <style>body { font-family: 仿宋, FangSong, serif; }</style>
-      </head><body>${bodyHtml}</body></html>`;
-    const blob = new Blob(["\ufeff" + fullHtml], { type: "application/msword" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${data.title || "artifact"}.doc`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [data.title, editedCode]);
+    const bodyHtml = data.type === "markdown" ? markdownToWordHtml(editedContent) : editedContent;
+    const fullHtml = wrapWordHtml(bodyHtml, data.title);
+    downloadBlob(
+      new Blob(["\ufeff" + fullHtml], { type: "application/msword" }),
+      `${data.title || "artifact"}.doc`,
+    );
+  }, [data.title, data.type, editedContent]);
 
   // PDF export — sandboxed iframe + print()
   const handleDownloadPDF = useCallback(() => {
-    const bodyHtml = data.type === "markdown" ? markdownToHtml(editedCode) : editedCode;
-    const htmlDoc = `<!DOCTYPE html><html><head>
-      <meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
-      <title>${data.title || "Artifact"}</title>
-      <style>
-        body { font-family: 仿宋, FangSong, serif; font-size: 16px; line-height: 2;
-               max-width: 794px; margin: 0 auto; padding: 40px; }
-        table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-        th, td { border: 1px solid #333; padding: 4px 8px; text-align: left; font-size: 14px; }
-        th { background: #f0f0f0; }
-        @media print { body { padding: 0; } }
-      </style>
-      </head><body>${bodyHtml}</body></html>`;
-
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.left = "-9999px";
-    iframe.style.width = "794px";
-    iframe.style.height = "1123px";
-    // allow-same-origin: enables contentWindow.print()
-    // allow-modals: allows print() to show dialog
-    // No allow-scripts: blocks <script> and event handlers in content
-    iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
-    iframe.srcdoc = htmlDoc;
-
-    iframe.onload = () => {
-      const cleanup = () => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      };
-      // Clean up after print dialog closes
-      iframe.contentWindow?.addEventListener("afterprint", cleanup);
-      // Fallback: force cleanup after 60s
-      setTimeout(cleanup, 60_000);
-      iframe.contentWindow?.print();
-    };
-
-    document.body.appendChild(iframe);
-  }, [data.title, editedCode]);
+    const bodyHtml = data.type === "markdown" ? markdownToWordHtml(editedContent) : editedContent;
+    printHtmlInIframe(wrapPrintHtml(bodyHtml, data.title));
+  }, [data.title, data.type, editedContent]);
 
   const rawExt = data.type === "html" ? "html" : data.type === "markdown" ? "md" : (data.language || "txt");
+
+  // ─── Render ─────────────────────────────────────────────────
 
   return (
     <Artifact>
@@ -289,9 +210,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={handleDownloadRaw}>
-                  原格式 (.{rawExt})
+                <DropdownMenuItem onClick={handleDownloadOriginal}>
+                  原始版本 (.{rawExt})
                 </DropdownMenuItem>
+                {isDirty && (
+                  <DropdownMenuItem onClick={handleDownloadCurrent}>
+                    当前编辑版本 (.{rawExt})
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={handleDownloadWord}>
                   Word (.doc)
                 </DropdownMenuItem>
@@ -301,7 +227,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <ArtifactAction tooltip="下载" icon={Download} onClick={handleDownloadRaw} />
+            <ArtifactAction tooltip="下载" icon={Download} onClick={handleDownloadOriginal} />
           )}
           <ArtifactClose onClick={onClose} />
         </ArtifactActions>
@@ -346,8 +272,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           </div>
         ) : isEditing ? (
           <textarea
-            value={editedCode}
-            onChange={(e) => setEditedCode(e.target.value)}
+            value={editedContent}
+            onChange={(e) => setEditedContent(e.target.value)}
             className="w-full h-full min-h-[400px] p-4 font-mono text-sm resize-none border-0 focus:outline-none bg-card"
           />
         ) : data.type === "html" ? (
