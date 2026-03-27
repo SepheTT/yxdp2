@@ -31,9 +31,7 @@ const PlateMarkdownRenderer = dynamic(
   { ssr: false, loading: () => <div className="p-4 text-sm text-muted-foreground">加载编辑器...</div> },
 ) as React.ComponentType<{ markdown: string; readOnly?: boolean; enableAI?: boolean; apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null> }>;
 
-// TODO: switch to env var after testing
-// const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE === "true";
-const FEATURE_PLATE = true;
+const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE !== "false";
 /** Max markdown size for Plate readonly rendering (bytes) */
 const PLATE_READONLY_MAX = 200 * 1024;
 /** Max markdown size for Plate editing */
@@ -42,6 +40,7 @@ import { useArtifactMessaging } from "./useArtifactMessaging";
 import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
 import {
   markdownToWordHtml,
+  sanitizePlateHtmlForExport,
   wrapWordHtml,
   wrapPrintHtml,
   downloadBlob,
@@ -189,9 +188,10 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
 
   // Helper: get body HTML for export (Plate or legacy)
   const getExportHtml = useCallback(async (): Promise<string> => {
-    // Plate edit mode: use editor's HTML serialization
+    // Plate edit mode: use editor's HTML serialization + sanitize for export
     if (usePlateEdit && plateApiRef.current) {
-      return plateApiRef.current.serializeToHtml();
+      const raw = await plateApiRef.current.serializeToHtml();
+      return sanitizePlateHtmlForExport(raw);
     }
     // Legacy: markdown → simple HTML conversion
     if (data.type === "markdown") {

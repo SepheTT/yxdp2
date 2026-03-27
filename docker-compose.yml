@@ -301,6 +301,7 @@ services:
       - backend
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE: "true"
       API_INTERNAL_URL: http://backend:8000/api/v1
     restart: unless-stopped
 

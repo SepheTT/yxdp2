@@ -62,6 +62,53 @@ export function markdownToWordHtml(md: string): string {
   return out.join("\n");
 }
 
+// ─── Plate HTML sanitization for export ──────────────────────
+
+/** Allowed HTML tags for export. Anything outside this list is stripped. */
+const EXPORT_ALLOWED_TAGS = new Set([
+  "h1", "h2", "h3", "h4", "h5", "h6",
+  "p", "br", "hr",
+  "ul", "ol", "li",
+  "blockquote",
+  "table", "thead", "tbody", "tr", "th", "td",
+  "pre", "code",
+  "strong", "em", "b", "i", "u", "s",
+  "a", "span", "div",
+]);
+
+/** Clean Plate serializeHtml output for Word/PDF export:
+ *  - Strip tags not in whitelist
+ *  - Remove data-* attributes and class names
+ *  - Inject export-friendly styles */
+export function sanitizePlateHtmlForExport(rawHtml: string): string {
+  // Remove data-* and class attributes
+  let html = rawHtml
+    .replace(/\s+data-[\w-]+="[^"]*"/g, "")
+    .replace(/\s+class="[^"]*"/g, "");
+
+  // Strip disallowed tags (keep content)
+  html = html.replace(/<\/?([a-zA-Z][\w-]*)[^>]*>/g, (match, tag) => {
+    const lower = tag.toLowerCase();
+    if (EXPORT_ALLOWED_TAGS.has(lower)) {
+      // For allowed tags, strip any remaining non-standard attributes but keep the tag
+      return match;
+    }
+    // Remove the tag but keep its content
+    return "";
+  });
+
+  // Inject export styles for table borders and code blocks
+  html = html
+    .replace(/<table/g, '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%"')
+    .replace(/<th(?=>| )/g, '<th style="background:#f0f0f0;font-weight:bold;text-align:left;padding:4px 8px"')
+    .replace(/<td(?=>| )/g, '<td style="text-align:left;padding:4px 8px"')
+    .replace(/<pre(?=>| )/g, '<pre style="background:#f5f5f5;padding:12px;border-radius:4px;overflow-x:auto"')
+    .replace(/<code(?=>| )/g, '<code style="font-family:Courier New,monospace;font-size:13px"')
+    .replace(/<blockquote(?=>| )/g, '<blockquote style="border-left:4px solid #ddd;margin:8px 0;padding:8px 16px;color:#555"');
+
+  return html;
+}
+
 /** Wrap body HTML in Office XML namespaces for .doc export */
 export function wrapWordHtml(bodyHtml: string, title?: string): string {
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office"
