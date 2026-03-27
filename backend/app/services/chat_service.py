@@ -101,7 +101,7 @@ def list_sessions(
     type_filter = "AND (session_type IS NULL OR session_type IN ('chat', 'scheduled_notify'))"
     total_row = fetch_one(
         conn,
-        f"SELECT COUNT(*) AS cnt FROM chat_sessions WHERE user_id = %s AND status = 'active' {type_filter}",
+        f"SELECT COUNT(*) AS cnt FROM chat_sessions WHERE user_id = %s AND status IN ('active', 'idle') {type_filter}",
         (user_id,),
     )
     total = (total_row or {}).get("cnt", 0)
@@ -111,7 +111,7 @@ def list_sessions(
         SELECT session_id, title, user_id, model_name, session_type, status,
                message_count, last_message_at, created_at, updated_at
         FROM chat_sessions
-        WHERE user_id = %s AND status = 'active' {type_filter}
+        WHERE user_id = %s AND status IN ('active', 'idle') {type_filter}
         ORDER BY updated_at DESC
         LIMIT %s OFFSET %s
         """,
@@ -375,7 +375,7 @@ def resolve_pinned_session(
         """
         SELECT session_id FROM chat_sessions
         WHERE user_id = %s AND pinned_skill_id = %s
-          AND session_type = 'pinned_skill' AND status = 'active'
+          AND session_type = 'pinned_skill' AND status IN ('active', 'idle')
         ORDER BY updated_at DESC LIMIT 1
         """,
         (user_id, skill_id),
@@ -393,7 +393,7 @@ def resolve_pinned_session(
             """
             SELECT session_id FROM chat_sessions
             WHERE user_id = %s AND pinned_skill_id = %s
-              AND session_type = 'pinned_skill' AND status = 'active'
+              AND session_type = 'pinned_skill' AND status IN ('active', 'idle')
             ORDER BY updated_at DESC LIMIT 1
             """,
             (user_id, skill_id),
