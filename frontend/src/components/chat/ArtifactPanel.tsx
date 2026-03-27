@@ -18,9 +18,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
+import dynamic from "next/dynamic";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
+
+// Lazy-load Plate to avoid bundling it on first page load
+const PlateMarkdownRenderer = dynamic(
+  () => import("./PlateMarkdownRenderer").then((m) => ({ default: m.PlateMarkdownRenderer })),
+  { ssr: false, loading: () => <div className="p-4 text-sm text-muted-foreground">加载编辑器...</div> },
+);
+
+// TODO: switch to env var after testing
+// const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE === "true";
+const FEATURE_PLATE = true;
+/** Max markdown size for Plate readonly rendering (bytes) */
+const PLATE_READONLY_MAX = 200 * 1024;
+/** Max markdown size for Plate editing */
+const PLATE_EDIT_MAX = 100 * 1024;
 import { useArtifactMessaging } from "./useArtifactMessaging";
 import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
 import {
@@ -289,9 +304,15 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />
         ) : data.type === "markdown" ? (
-          <div className="p-4 overflow-auto h-full">
-            <MarkdownRenderer content={displayCode} />
-          </div>
+          FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
+            <div className="p-4 overflow-auto h-full">
+              <PlateMarkdownRenderer markdown={displayCode} readOnly />
+            </div>
+          ) : (
+            <div className="p-4 overflow-auto h-full">
+              <MarkdownRenderer content={displayCode} />
+            </div>
+          )
         ) : (
           <CodeArtifact
             code={displayCode}
