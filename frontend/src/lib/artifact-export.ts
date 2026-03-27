@@ -76,35 +76,52 @@ const EXPORT_ALLOWED_TAGS = new Set([
   "a", "span", "div",
 ]);
 
-/** Clean Plate serializeHtml output for Word/PDF export:
- *  - Strip tags not in whitelist
- *  - Remove data-* attributes and class names
- *  - Inject export-friendly styles */
-export function sanitizePlateHtmlForExport(rawHtml: string): string {
-  // Remove data-* and class attributes
-  let html = rawHtml
-    .replace(/\s+data-[\w-]+="[^"]*"/g, "")
-    .replace(/\s+class="[^"]*"/g, "");
+/** Allowed attributes per tag for export. Tags not listed get no attributes. */
+const EXPORT_ALLOWED_ATTRS: Record<string, Set<string>> = {
+  a: new Set(["href"]),
+  td: new Set(["colspan", "rowspan"]),
+  th: new Set(["colspan", "rowspan"]),
+};
 
-  // Strip disallowed tags (keep content)
-  html = html.replace(/<\/?([a-zA-Z][\w-]*)[^>]*>/g, (match, tag) => {
+/** Clean Plate serializeHtml output for Word/PDF export:
+ *  - Strip tags not in whitelist (keep content)
+ *  - Strip ALL attributes except explicitly allowed ones
+ *  - Inject export-friendly inline styles */
+export function sanitizePlateHtmlForExport(rawHtml: string): string {
+  // Pass 1: Strip disallowed tags and strip attributes from allowed tags
+  let html = rawHtml.replace(/<(\/?)([\w-]+)([^>]*)>/g, (_match, slash, tag, attrs) => {
     const lower = tag.toLowerCase();
-    if (EXPORT_ALLOWED_TAGS.has(lower)) {
-      // For allowed tags, strip any remaining non-standard attributes but keep the tag
-      return match;
+    if (!EXPORT_ALLOWED_TAGS.has(lower)) {
+      // Not whitelisted — remove tag, keep content
+      return "";
     }
-    // Remove the tag but keep its content
-    return "";
+    if (slash) {
+      // Closing tag — no attributes needed
+      return `</${lower}>`;
+    }
+    // Opening tag — only keep explicitly allowed attributes
+    const allowedSet = EXPORT_ALLOWED_ATTRS[lower];
+    let cleanAttrs = "";
+    if (allowedSet) {
+      const attrRegex = /\s([\w-]+)="([^"]*)"/g;
+      let m: RegExpExecArray | null;
+      while ((m = attrRegex.exec(attrs)) !== null) {
+        if (allowedSet.has(m[1].toLowerCase())) {
+          cleanAttrs += ` ${m[1]}="${m[2]}"`;
+        }
+      }
+    }
+    return `<${lower}${cleanAttrs}>`;
   });
 
-  // Inject export styles for table borders and code blocks
+  // Pass 2: Inject export-friendly inline styles
   html = html
-    .replace(/<table/g, '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%"')
+    .replace(/<table>/g, '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%">')
     .replace(/<th(?=>| )/g, '<th style="background:#f0f0f0;font-weight:bold;text-align:left;padding:4px 8px"')
     .replace(/<td(?=>| )/g, '<td style="text-align:left;padding:4px 8px"')
-    .replace(/<pre(?=>| )/g, '<pre style="background:#f5f5f5;padding:12px;border-radius:4px;overflow-x:auto"')
-    .replace(/<code(?=>| )/g, '<code style="font-family:Courier New,monospace;font-size:13px"')
-    .replace(/<blockquote(?=>| )/g, '<blockquote style="border-left:4px solid #ddd;margin:8px 0;padding:8px 16px;color:#555"');
+    .replace(/<pre>/g, '<pre style="background:#f5f5f5;padding:12px;border-radius:4px;overflow-x:auto">')
+    .replace(/<code>/g, '<code style="font-family:Courier New,monospace;font-size:13px">')
+    .replace(/<blockquote>/g, '<blockquote style="border-left:4px solid #ddd;margin:8px 0;padding:8px 16px;color:#555">');
 
   return html;
 }
