@@ -2017,11 +2017,17 @@ async def api_ai_edit(req: AIEditRequest, user_id: str = Depends(get_user_id)):
         },
     ]
 
+    _AI_EDIT_TIMEOUT = 30  # seconds
+
     async def generate():
         try:
-            async for event in stream_chat_completion(messages, max_tokens=4000):
-                if event.type == "text":
-                    yield event.data
+            async with asyncio.timeout(_AI_EDIT_TIMEOUT):
+                async for event in stream_chat_completion(messages, max_tokens=4000):
+                    if event.type == "text":
+                        yield event.data
+        except asyncio.TimeoutError:
+            logger.warning("ai-edit timeout for user=%s", user_id)
+            yield "\n[错误: 请求超时]"
         except Exception as exc:
             logger.exception("ai-edit stream error for user=%s", user_id)
             yield f"\n[错误: {type(exc).__name__}]"
