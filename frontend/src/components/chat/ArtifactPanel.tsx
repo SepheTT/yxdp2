@@ -29,7 +29,7 @@ import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
 const PlateMarkdownRenderer = dynamic(
   () => import("./PlateMarkdownRenderer").then((m) => ({ default: m.PlateMarkdownRenderer })),
   { ssr: false, loading: () => <div className="p-4 text-sm text-muted-foreground">加载编辑器...</div> },
-) as React.ComponentType<{ markdown: string; readOnly?: boolean; apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null> }>;
+) as React.ComponentType<{ markdown: string; readOnly?: boolean; enableAI?: boolean; apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null> }>;
 
 // TODO: switch to env var after testing
 // const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE === "true";
@@ -344,10 +344,10 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             <div className="overflow-auto h-full">
               <div className="flex items-center gap-2 px-4 py-1.5 bg-blue-50 border-b border-blue-200 text-xs text-blue-700">
                 <Pencil className="h-3 w-3" />
-                WYSIWYG 编辑模式 — 直接点击内容即可编辑
+                WYSIWYG 编辑模式 — 直接点击内容即可编辑，选中文字可触发 AI 编辑
               </div>
               <div className="p-4 ring-1 ring-inset ring-blue-200 rounded-b-md min-h-[400px]">
-                <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} />
+                <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} enableAI />
               </div>
             </div>
           ) : FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
