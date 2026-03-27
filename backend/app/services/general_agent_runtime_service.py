@@ -154,6 +154,10 @@ def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: li
     """Copy bound files and runtime-uploaded files to a host temp dir for Docker bind mount.
 
     Returns the host directory path (to mount as /input:ro).
+
+    For runtime PDF files that have been OCR'd into kb_chunks, an additional
+    `.parsed.txt` file is exported alongside the original PDF so that sandbox
+    scripts can read the text content directly (without needing pymupdf).
     """
     staged_dir = _get_staged_dir() / run_id / "input"
     staged_dir.mkdir(parents=True, exist_ok=True)
@@ -161,8 +165,66 @@ def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: li
     _stage_file_list(staged_dir, bound_files)
     if runtime_files:
         _stage_file_list(staged_dir, runtime_files)
+        _export_parsed_text_for_pdfs(staged_dir, runtime_files)
 
     return staged_dir
+
+
+def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) -> None:
+    """For PDF runtime files with KB-parsed chunks, export a .parsed.txt alongside."""
+    from app.core.database import fetch_all, fetch_one, get_conn
+
+    for rf in runtime_files:
+        stored = rf.get("stored_path", "")
+        if not stored.lower().endswith(".pdf"):
+            continue
+        file_id = rf.get("file_id")
+        if not file_id:
+            continue
+        staged_name = rf.get("_staged_name", "")
+        if not staged_name:
+            continue
+
+        try:
+            with get_conn() as conn:
+                doc_row = fetch_one(conn,
+                    "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
+                    (file_id,))
+                if not doc_row:
+                    continue
+                chunks = fetch_all(conn,
+                    "SELECT page_no, chunk_text FROM retrieval_chunks WHERE doc_id = %s ORDER BY paragraph_id",
+                    (doc_row["doc_id"],))
+                if not chunks:
+                    continue
+
+            # Clean HTML artifacts and group by page_no
+            from app.services.general_task_service import _clean_ocr_html
+
+            pages: dict[int, list[str]] = {}
+            last_page = 1
+            for c in chunks:
+                pg = c.get("page_no")
+                if pg is None:
+                    pg = last_page
+                else:
+                    pg = int(pg)
+                    last_page = pg
+                pages.setdefault(pg, []).append(_clean_ocr_html(c["chunk_text"]))
+
+            # Build page-structured text with <<<PAGE N>>> markers
+            parts: list[str] = []
+            for pg in sorted(pages.keys()):
+                parts.append(f"<<<PAGE {pg}>>>")
+                parts.append("\n".join(pages[pg]))
+            text = "\n".join(parts)
+
+            txt_name = Path(staged_name).stem + ".parsed.txt"
+            txt_path = staged_dir / txt_name
+            txt_path.write_text(text, encoding="utf-8")
+            logger.info("Exported parsed text for %s → %s (%d chars, %d pages)", staged_name, txt_name, len(text), len(pages))
+        except Exception:
+            logger.warning("Failed to export parsed text for %s", staged_name, exc_info=True)
 
 
 def cleanup_staged_dir(run_id: str) -> None:

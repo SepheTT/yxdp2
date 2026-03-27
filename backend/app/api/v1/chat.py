@@ -1380,6 +1380,13 @@ async def _handle_pinned_skill_turn(
         yield format_text_delta(error_text)
         yield format_finish(finish_reason="error")
 
+    # Mark session idle after pinned skill turn completes
+    try:
+        with get_conn() as conn:
+            update_session(conn, session_id, status="idle")
+    except Exception:
+        logger.debug("Failed to set pinned session %s to idle", session_id)
+
 
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
@@ -1460,6 +1467,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 all_snapshots, ensure_ascii=False
             )
         append_message(conn, session_id, "user", req.content, **meta_kwargs)
+        # Mark session active while processing
+        if session.get("status") != "active":
+            update_session(conn, session_id, status="active")
 
     # Auto-generate title on first user message (fire-and-forget)
     if session.get("message_count", 0) == 0 and req.content.strip():
@@ -1873,6 +1883,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 logger.debug("Failed to write generation metrics")
 
         yield format_finish(finish_reason="error" if stream_error else "stop")
+
+        # Mark session idle after streaming completes
+        try:
+            with get_conn() as conn:
+                update_session(conn, session_id, status="idle")
+        except Exception:
+            logger.debug("Failed to set session %s to idle", session_id)
 
     return StreamingResponse(generate(), headers=data_stream_headers())
 

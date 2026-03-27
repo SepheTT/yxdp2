@@ -1,0 +1,227 @@
+{
+  "section_type": "知情同意书",
+  "description": "知情同意书通用质控检查表，适用于手术同意书、麻醉同意书、输血同意书、特殊检查/治疗同意书等，基于规则0066-0074、0083-0084及卫健委指标7-9",
+  "note": "每份知情同意书独立检查，section_instance 字段由 scan_structure.py 填入具体名称（如'手术知情同意书'、'麻醉知情同意书'、'输血治疗知情同意书'等）",
+  "items": [
+    {
+      "id": "IC-01",
+      "group": "患者信息",
+      "field": "患者姓名",
+      "check": "是否填写患者姓名，且与病案首页患者姓名完全一致",
+      "rule_ref": "规则0069",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-02",
+      "group": "患者信息",
+      "field": "性别/年龄",
+      "check": "是否填写患者性别和年龄，应与病案首页一致",
+      "rule_ref": "规则0084",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-03",
+      "group": "患者信息",
+      "field": "住院号/科室/床号",
+      "check": "是否填写住院号、科室和床号，不得为空",
+      "rule_ref": "规则0084",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-04",
+      "group": "患者信息",
+      "field": "临床诊断",
+      "check": "是否填写术前诊断或临床诊断，诊断应与病历中的诊断一致",
+      "rule_ref": "规则0069",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-10",
+      "group": "告知内容",
+      "field": "拟行操作/治疗名称",
+      "check": "是否明确填写拟施手术/麻醉/检查/治疗/输血的名称，不得为空",
+      "rule_ref": "规则0069",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-11",
+      "group": "告知内容",
+      "field": "风险及并发症告知",
+      "check": "是否告知术中或术后可能出现的并发症及手术/操作/治疗风险，内容应具体、不得仅勾选而无说明",
+      "rule_ref": "规则0069",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-12",
+      "group": "告知内容",
+      "field": "替代医疗方案",
+      "check": "是否提及替代医疗方案或拒绝治疗的后果说明",
+      "rule_ref": "规则0069",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-13",
+      "group": "告知内容",
+      "field": "麻醉方式（麻醉同意书专项）",
+      "check": "若为麻醉知情同意书，应包含拟施麻醉方式、麻醉风险、可能发生的并发症及意外情况",
+      "rule_ref": "规则0073",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-14",
+      "group": "告知内容",
+      "field": "输血指征（输血同意书专项）",
+      "check": "若为输血治疗知情同意书，应包含输血指征、拟输血成分、输血风险及可能产生的不良后果",
+      "rule_ref": "规则0084",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-20",
+      "group": "签名",
+      "field": "患者/法定代理人签名",
+      "check": "是否有患者本人或其法定代理人（监护人、委托人、近亲属）签名。签名栏不得为空白。注意：陪护告知书、授权委托书等也需要患者或委托人签名，签名空白应判 fail",
+      "rule_ref": "规则0070",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-21",
+      "group": "签名",
+      "field": "患者签名与身份一致性",
+      "check": "签名人姓名是否与病案首页患者姓名一致；若为代理人签名，应注明与患者的关系和代签原因",
+      "rule_ref": "规则0070",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-22",
+      "group": "签名",
+      "field": "经治医师签名（手术同意书）",
+      "check": "若为手术知情同意书，应有经治医师签名",
+      "rule_ref": "规则0070",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-23",
+      "group": "签名",
+      "field": "术者签名（手术同意书）",
+      "check": "若为手术知情同意书，应有术者签名",
+      "rule_ref": "规则0070",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-24",
+      "group": "签名",
+      "field": "麻醉医师签名（麻醉同意书）",
+      "check": "若为麻醉知情同意书，应有麻醉医师签名",
+      "rule_ref": "规则0074",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-25",
+      "group": "签名",
+      "field": "医师签名（通用）",
+      "check": "是否有谈话医师或经治医师签名。签名栏不得为空白。签名应为清晰可辨的中文姓名——如签名内容明显异常（乱码、不可辨认、明显非正常姓名如\"问想\"等疑似OCR错误），应判 fail 并在 evidence 中记录原文",
+      "rule_ref": "规则0084",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-30",
+      "group": "日期",
+      "field": "患者签名日期",
+      "check": "是否有患者（或代理人）签名日期，日期格式是否规范（至少精确到日）",
+      "rule_ref": "规则0067",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-31",
+      "group": "日期",
+      "field": "医师签名日期",
+      "check": "是否有医师签名日期，医师签名日期应早于或等于患者签名日期（先告知后签署）",
+      "rule_ref": "指标9",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-32",
+      "group": "日期",
+      "field": "签署时间规范性",
+      "check": "知情同意书签署时间应在术前讨论完成之后、手术/操作开始之前；签署时间晚于手术开始时间为缺陷",
+      "rule_ref": "规则0067",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-33",
+      "group": "日期",
+      "field": "麻醉同意书签署时间",
+      "check": "若为麻醉知情同意书，签署时间应在麻醉术前访视之后、麻醉开始之前",
+      "rule_ref": "规则0072",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-40",
+      "group": "告知内容",
+      "field": "手术知情同意书签署完整性",
+      "check": "手术患者应签署手术知情同意书，有手术而无手术知情同意书为缺陷",
+      "rule_ref": "规则0066",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-41",
+      "group": "告知内容",
+      "field": "麻醉知情同意书签署完整性",
+      "check": "全身麻醉、神经阻滞麻醉、椎管内麻醉的手术应签署麻醉知情同意书，缺少为缺陷",
+      "rule_ref": "规则0071",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "IC-42",
+      "group": "告知内容",
+      "field": "输血治疗知情同意书完整性",
+      "check": "手术记录中有术中输血，或病程记录中有输血记录，或医嘱中有输血相关医嘱，则应有输血治疗知情同意书",
+      "rule_ref": "规则0083",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}

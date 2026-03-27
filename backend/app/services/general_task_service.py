@@ -29,6 +29,33 @@ from app.services.general_run_event_service import append_general_run_event, lis
 
 logger = logging.getLogger(__name__)
 
+
+def _clean_ocr_html(text: str) -> str:
+    """Strip HTML artifacts from OCR output for cleaner LLM consumption.
+
+    GLM-OCR returns Markdown mixed with HTML tables/divs. This converts
+    HTML tables to tab-separated text and strips remaining tags, making
+    the content much easier for LLMs to parse and identify structure.
+    """
+    if "<" not in text:
+        return text
+    # <div align="center">...</div> → inner text
+    text = _re.sub(r"<div[^>]*>\s*", "", text)
+    text = _re.sub(r"</div>", "", text)
+    # Table cells → tab-separated, rows → newlines
+    text = _re.sub(r"<td[^>]*>", "\t", text)
+    text = _re.sub(r"</td>", "", text)
+    text = _re.sub(r"<tr[^>]*>", "", text)
+    text = _re.sub(r"</tr>", "\n", text)
+    text = _re.sub(r"</?table[^>]*>", "", text)
+    # Strip any remaining HTML tags
+    text = _re.sub(r"<[^>]+>", "", text)
+    # Clean up whitespace
+    text = _re.sub(r"\t{2,}", "\t", text)
+    text = _re.sub(r"[ \t]+\n", "\n", text)
+    text = _re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
 # Module-level singleton executor (max_workers=4 for single-tenant)
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
 
@@ -1510,7 +1537,7 @@ def _build_skill_runtime_tools(
                 query += " ORDER BY chunk_order"
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
-                    text = "\n\n".join(c["chunk_text"] for c in chunks)
+                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
                     truncated = len(text) > _CONTENT_LIMIT
                     result_obj: dict = {
                         "file_id": fid,
@@ -1816,6 +1843,36 @@ def _execute_default(
     tool_trace: list[dict] = []  # Collect tool call trace for audit
     _TOOL_RESULT_HISTORY_LIMIT = 2000  # Truncate older tool results in message history
 
+    # ── Tool-name → human-readable label for progress events ──
+    _TOOL_LABELS: dict[str, str] = {
+        "read_uploaded_file": "正在读取上传文件",
+        "search_skill_kb": "正在检索知识库",
+        "query_data_table": "正在查询数据表",
+        "read_reference_file": "正在读取参考文件",
+        "run_script": "正在执行脚本",
+    }
+
+    def _emit_progress(label: str, detail: str = "") -> None:
+        """Write a progress event visible to the Chat SSE stream."""
+        if not run_id:
+            return
+        try:
+            from app.core.database import get_conn as _gc
+            from app.services.general_run_event_service import append_general_run_event
+            with _gc() as _c:
+                append_general_run_event(
+                    _c, run_id,
+                    event_type="tool_call",
+                    status="running",
+                    label=label,
+                    detail=detail,
+                )
+                _c.commit()
+        except Exception:
+            pass  # progress is best-effort, never block execution
+
+    _emit_progress("开始执行", "正在分析任务...")
+
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
         # Compress old tool results to keep context manageable.
         # Only the most recent tool results are kept in full; older ones are truncated.
@@ -1833,6 +1890,7 @@ def _execute_default(
         )
         tool_calls = response.get("tool_calls") or []
         if not tool_calls:
+            _emit_progress("正在生成结果", "")
             return _finalize_default_result(response.get("content", ""), linearrag_trace=linearrag_trace, tool_trace=tool_trace)
 
         messages.append(
@@ -1869,6 +1927,15 @@ def _execute_default(
                     ensure_ascii=False,
                 )
             else:
+                # Emit progress event before tool execution
+                _label = _TOOL_LABELS.get(tool_name, f"正在调用 {tool_name}")
+                _detail = ""
+                if tool_name == "search_skill_kb":
+                    _detail = tool_args.get("query", "")
+                elif tool_name == "read_uploaded_file":
+                    _detail = f"chunk {tool_args.get('chunk_start', 0)}-{tool_args.get('chunk_end', '...')}"
+                _emit_progress(_label, _detail)
+
                 try:
                     tool_result = executor(tool_args, _run_id=run_id)
                 except Exception as exc:  # noqa: BLE001

@@ -1,0 +1,526 @@
+{
+  "section_type": "日常病程记录",
+  "description": "日常病程记录检查表，检查病程记录频次、术后记录、抗菌药使用、会诊执行等",
+  "items": [
+    {
+      "id": "PR-01",
+      "group": "基本要素",
+      "field": "病程记录标题与时间",
+      "check": "每条病程记录是否有明确标题（如'首次病程记录'、'主治医师查房记录'、'日常病程记录'等）和记录时间（精确到分钟）",
+      "rule_ref": "规则0035",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-02",
+      "group": "基本要素",
+      "field": "病程记录频次",
+      "check": "病危患者是否每天至少1次病程记录；病重患者是否至少2天1次；病情稳定患者是否至少3天1次；术后连续3天是否均有病程记录",
+      "rule_ref": "规则0035",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-03",
+      "group": "基本要素",
+      "field": "病程记录拷贝问题",
+      "check": "是否存在两次及以上病程记录内容完全相同或高度雷同的情况，若存在即为缺陷",
+      "rule_ref": "规则0036",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-04",
+      "group": "基本要素",
+      "field": "值班期间诊疗记录",
+      "check": "午夜间值班期间若有诊疗处置医嘱，是否有对应的病程记录；值班期间的诊疗活动必须及时记入病程",
+      "rule_ref": "指标15",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-05",
+      "group": "基本要素",
+      "field": "危急值病程记录",
+      "check": "出现危急值时，是否在6小时内有病程记录记载危急值内容和处置措施；若经评估不需处置，应在本班下班前记录不处置的理由",
+      "rule_ref": "指标38",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-06",
+      "group": "基本要素",
+      "field": "出院前病程记录",
+      "check": "出院前一天或当天是否有病程记录，应记录出院前患者状况和出院评估（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0035",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-24",
+      "group": "日常病程/查房专项",
+      "field": "术前术者查房",
+      "check": "手术患者术前24小时内是否有术者亲自查房并书写的病程记录，记录中应体现术者身份",
+      "rule_ref": "规则0033",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-25",
+      "group": "日常病程/查房专项",
+      "field": "术后术者查房",
+      "check": "手术患者术后24小时内是否有术者亲自查房并书写的病程记录，记录中应体现术者身份",
+      "rule_ref": "规则0034",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-26",
+      "group": "日常病程/查房专项",
+      "field": "术后病程记录频次",
+      "check": "手术患者术后当日及术后连续3天是否均有病程记录",
+      "rule_ref": "规则0056",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-27",
+      "group": "日常病程/查房专项",
+      "field": "术后首次病程记录及时性",
+      "check": "术后首次病程记录应在手术当天完成，完成时间应晚于手术开始时间",
+      "rule_ref": "规则0058",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-28",
+      "group": "日常病程/查房专项",
+      "field": "术后首次病程记录书写人员",
+      "check": "术后首次病程记录应由参加手术的医师（术者或手术助手）书写完成",
+      "rule_ref": "规则0057",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-29",
+      "group": "日常病程/查房专项",
+      "field": "术后首次病程记录内容完整性",
+      "check": "术后首次病程记录应包含：手术时间、术中诊断、麻醉方式、手术方式、手术简要经过、术后处理措施、术后应当特别注意观察的事项、向患方告知手术情况，缺项为缺陷",
+      "rule_ref": "规则0059",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-30",
+      "group": "日常病程/查房专项",
+      "field": "术后输血记录完整性",
+      "check": "若手术记录中有术中输血，术后首次病程记录中应记录失血量、输血品种、输血量、有无输血反应，且数值应与手术记录一致",
+      "rule_ref": "规则0060",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-31",
+      "group": "日常病程/查房专项",
+      "field": "抗菌药物使用记录",
+      "check": "若医嘱中有抗菌药物，病程记录中应记录抗菌药物名称、用法、使用适应症和使用理由",
+      "rule_ref": "规则0039",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-32",
+      "group": "日常病程/查房专项",
+      "field": "抗菌药物病原学依据",
+      "check": "使用抗菌药物的患者，病程记录或检验报告中应有病原学检查依据（如药敏结果）；经验性用药应说明理由",
+      "rule_ref": "规则0045",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-33",
+      "group": "日常病程/查房专项",
+      "field": "抗菌药物医嘱与病程一致性",
+      "check": "病程记录中记录使用抗菌药物的，应有对应的抗菌药物医嘱；反之亦然",
+      "rule_ref": "规则0046",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-34",
+      "group": "日常病程/查房专项",
+      "field": "特殊使用级抗菌药物讨论/会诊",
+      "check": "使用特殊使用级抗菌药物时，应有特殊使用级抗菌药物讨论记录或医院特抗药专家会诊记录",
+      "rule_ref": "规则0047",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-35",
+      "group": "日常病程/查房专项",
+      "field": "会诊意见执行记录",
+      "check": "会诊完成后，病程记录中应记录会诊意见的执行情况，缺少执行情况记录为缺陷",
+      "rule_ref": "规则0052",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-36",
+      "group": "日常病程/查房专项",
+      "field": "抢救记录及时性",
+      "check": "抢救记录应在抢救完成后6小时内完成，记录时间应具体到分钟",
+      "rule_ref": "规则0040",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-37",
+      "group": "日常病程/查房专项",
+      "field": "抢救记录内容完整性",
+      "check": "抢救记录应记录：抢救时间（具体到分钟）、患者病情变化、抢救措施、参加抢救的医务人员姓名及专业技术职称，缺项为缺陷",
+      "rule_ref": "规则0041",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-38",
+      "group": "日常病程/查房专项",
+      "field": "抢救记录审核签字",
+      "check": "抢救记录应由主持抢救的医师审核并签字",
+      "rule_ref": "指标21",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-39",
+      "group": "日常病程/查房专项",
+      "field": "抢救医嘱匹配",
+      "check": "抢救记录的数量应与医嘱中抢救医嘱的数量一致",
+      "rule_ref": "规则0044",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-40",
+      "group": "日常病程/查房专项",
+      "field": "输血病程记录",
+      "check": "有输血的患者，病程记录中应记录输注成分、输血量、血型、输注过程观察情况、有无输血不良反应；术中输血应在术后24小时内完成记录",
+      "rule_ref": "规则0086",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-41",
+      "group": "日常病程/查房专项",
+      "field": "输血后评估记录",
+      "check": "输血完成后应有输血效果评估记录，记录输血后实验室检查结果和临床反应",
+      "rule_ref": "指标48",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-42",
+      "group": "日常病程/查房专项",
+      "field": "检查结果病程记录",
+      "check": "CT、MRI、病理、细菌培养等重要检查结果出具后，应在病程记录中记录结果并进行分析",
+      "rule_ref": "规则0089",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-43",
+      "group": "日常病程/查房专项",
+      "field": "术前小结/术前讨论完整性",
+      "check": "手术患者应有术前小结或术前讨论结论记录，且应在手术开始之前完成；应包含主持人姓名及职务、简要病情、术前诊断、手术指征、拟施手术名称和方式、拟施麻醉方式、术前准备、术中术后风险",
+      "rule_ref": "规则0075",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-44",
+      "group": "日常病程/查房专项",
+      "field": "术前讨论时间规范性",
+      "check": "术前讨论应在手术开始之前完成，术前讨论记录的时间应早于手术开始时间",
+      "rule_ref": "规则0076",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-45",
+      "group": "日常病程/查房专项",
+      "field": "术前讨论参与人员",
+      "check": "术者必须参加术前讨论并在记录中体现；术前讨论不得照搬复制现病史或检查结果",
+      "rule_ref": "规则0077",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-46",
+      "group": "日常病程/查房专项",
+      "field": "手术指征规范性",
+      "check": "手术指征应列出进行手术的具体理由和依据，不得简单以疾病名称代替手术指征",
+      "rule_ref": "规则0078",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-47",
+      "group": "日常病程/查房专项",
+      "field": "术前讨论拷贝问题",
+      "check": "术前讨论记录不得照搬复制现病史或检查结果，应有独立分析讨论内容",
+      "rule_ref": "规则0079",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-48",
+      "group": "日常病程/查房专项",
+      "field": "四级手术术前多学科讨论",
+      "check": "四级手术应在手术前有三个及以上学科参与的多学科讨论记录",
+      "rule_ref": "规则0081",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-50",
+      "group": "签名",
+      "field": "病程记录医师签名",
+      "check": "每条病程记录是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0013",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-60",
+      "group": "日常病程/查房专项",
+      "field": "疑难病例讨论参与人员",
+      "check": "疑难病例讨论应在全科范围内开展，参与人员中至少包括两位主治及以上专业技术职务医师",
+      "rule_ref": "规则0031",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-61",
+      "group": "日常病程/查房专项",
+      "field": "普通会诊及时率",
+      "check": "普通会诊应在会诊申请发出后24小时内完成，会诊记录单中应有会诊完成时间",
+      "rule_ref": "规则0048",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-62",
+      "group": "日常病程/查房专项",
+      "field": "急会诊及时率",
+      "check": "急会诊应在会诊申请发出后10分钟内到达患者床旁",
+      "rule_ref": "规则0049",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-63",
+      "group": "日常病程/查房专项",
+      "field": "会诊记录完整率",
+      "check": "有会诊医嘱时应有对应的会诊记录单，会诊医嘱数量应与会诊记录单数量一致",
+      "rule_ref": "规则0050",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-64",
+      "group": "日常病程/查房专项",
+      "field": "会诊医嘱完整性",
+      "check": "有会诊记录单时应有对应的会诊医嘱，不得有无医嘱的会诊记录",
+      "rule_ref": "规则0051",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-65",
+      "group": "日常病程/查房专项",
+      "field": "会诊记录单内容完整性",
+      "check": "会诊记录单应包含申请会诊记录和会诊意见记录，包括会诊意见、会诊医师、会诊完成时间、申请会诊时间、申请会诊的理由和目的",
+      "rule_ref": "规则0053",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-66",
+      "group": "日常病程/查房专项",
+      "field": "手术记录及时性",
+      "check": "手术记录应在手术结束后24小时内完成（记录时间-手术结束时间≤24小时）",
+      "rule_ref": "规则0061",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-67",
+      "group": "日常病程/查房专项",
+      "field": "手术记录内容完整性",
+      "check": "手术记录应包含：患者一般信息、手术日期、术前诊断、术中诊断、手术名称、手术者名称、麻醉方法、手术经过、术中出现的情况及处理，缺项为缺陷",
+      "rule_ref": "规则0063",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-68",
+      "group": "日常病程/查房专项",
+      "field": "手术记录逻辑性",
+      "check": "手术记录中的手术名称应与手术经过描述一致，不得出现手术名称与实际操作不符的情况",
+      "rule_ref": "规则0064",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-69",
+      "group": "日常病程/查房专项",
+      "field": "手术记录签名",
+      "check": "手术记录应由手术者书写并签名",
+      "rule_ref": "规则0062",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-70",
+      "group": "日常病程/查房专项",
+      "field": "手术记录漏写检查",
+      "check": "侵入性手术操作（涉及体腔或器官的开放性手术、全身麻醉/椎管内麻醉下完成的操作）均需有手术记录；非全麻侵入性操作（如穿刺、切开引流）应在病程记录中有有创诊疗操作记录",
+      "rule_ref": "规则0065",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-71",
+      "group": "日常病程/查房专项",
+      "field": "手术医嘱开具规范",
+      "check": "手术医嘱应在术前讨论完成之后、手术开始之前开具",
+      "rule_ref": "规则0068",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-72",
+      "group": "日常病程/查房专项",
+      "field": "麻醉记录单完整性",
+      "check": "全身麻醉或椎管内麻醉的手术，病历中应有麻醉记录单",
+      "rule_ref": "规则0082",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-73",
+      "group": "日常病程/查房专项",
+      "field": "麻醉术前访视记录完整性",
+      "check": "全身麻醉、椎管内麻醉、神经阻滞麻醉的手术，应在麻醉前完成麻醉术前访视记录",
+      "rule_ref": "规则0095",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-74",
+      "group": "日常病程/查房专项",
+      "field": "麻醉术后访视记录完整性",
+      "check": "全身麻醉、椎管内麻醉、神经阻滞麻醉的手术，应在麻醉完成后有麻醉术后访视记录",
+      "rule_ref": "规则0097",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-75",
+      "group": "日常病程/查房专项",
+      "field": "细菌培养结果记录",
+      "check": "细菌培养的结果应在病程记录中记录并进行分析",
+      "rule_ref": "规则0092",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-76",
+      "group": "日常病程/查房专项",
+      "field": "病理检查结果记录",
+      "check": "病理检查的结果应在病程记录中记录",
+      "rule_ref": "规则0094",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-77",
+      "group": "日常病程/查房专项",
+      "field": "抢救记录时间精确性",
+      "check": "抢救记录中应记录抢救开始时间和结束时间，并具体到分钟",
+      "rule_ref": "规则0042",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-78",
+      "group": "日常病程/查房专项",
+      "field": "抢救记录病情变化",
+      "check": "抢救记录中应详细记录患者在抢救过程中的病情变化",
+      "rule_ref": "规则0043",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-79",
+      "group": "日常病程/查房专项",
+      "field": "术前小结内容完整性",
+      "check": "术前小结及术前讨论结论记录应包含：主持人姓名及职务、简要病情、术前诊断、手术指征、拟施手术名称和方式、拟施麻醉方式、术前准备（尤其是特殊术前准备）、术中术后风险和注意事项，并记录手术者术前查看患者情况",
+      "rule_ref": "规则0080",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}

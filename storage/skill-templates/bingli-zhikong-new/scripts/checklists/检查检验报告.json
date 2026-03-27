@@ -1,0 +1,197 @@
+{
+  "section_type": "检查检验报告",
+  "description": "检查/检验报告通用质控检查表，适用于CT报告、MRI报告、超声报告、心电图报告、检验报告、病理报告、细菌培养报告等，基于规则0088-0099",
+  "note": "每份报告独立检查，section_instance 字段由 scan_structure.py 填入具体报告名称（如'CT报告单'、'MRI报告单'、'心电图报告单'等）",
+  "items": [
+    {
+      "id": "ER-01",
+      "group": "患者信息",
+      "field": "患者姓名",
+      "check": "是否填写患者姓名，且与病案首页患者姓名一致（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-02",
+      "group": "患者信息",
+      "field": "住院号/门诊号",
+      "check": "是否填写住院号或门诊号，应与病案首页一致（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-03",
+      "group": "患者信息",
+      "field": "性别/年龄",
+      "check": "是否填写患者性别和年龄（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-04",
+      "group": "患者信息",
+      "field": "科室/床号",
+      "check": "是否填写送检科室和床号（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-10",
+      "group": "报告要素",
+      "field": "检查/检验项目名称",
+      "check": "是否明确写出检查或检验项目名称，不得为空",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-11",
+      "group": "报告要素",
+      "field": "检查/采样日期",
+      "check": "是否填写检查日期或标本采集日期，应精确到日。如原文中完全未见检查日期信息，应判 fail。注意：心电图、超声等报告也必须有检查日期",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-12",
+      "group": "报告要素",
+      "field": "报告日期",
+      "check": "是否填写报告出具日期。报告日期不得为空。如原文中未见报告日期，应判 fail。报告日期应晚于或等于检查/采样日期",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-13",
+      "group": "报告要素",
+      "field": "检查所见/结果描述",
+      "check": "是否有检查所见或检验结果描述内容，不得为空；影像类报告应有所见描述，检验类应有各项指标数值",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-14",
+      "group": "报告要素",
+      "field": "诊断结论/印象",
+      "check": "影像类（CT/MRI/超声等）报告是否有诊断结论或检查印象；病理报告是否有病理诊断",
+      "rule_ref": "规则0093",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-15",
+      "group": "报告要素",
+      "field": "报告与医嘱匹配",
+      "check": "报告单数量应与医嘱中对应检查的数量一致（如CT报告数=CT检查医嘱数，心电图报告数=心电图医嘱数）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-16",
+      "group": "报告要素",
+      "field": "输血前检查完整性",
+      "check": "有输血的患者，输血前应有ABO血型、Rh血型、抗体筛查及感染筛查（肝功能、乙肝五项、HCV、HIV、梅毒抗体）的检测报告",
+      "rule_ref": "规则0085",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-17",
+      "group": "报告要素",
+      "field": "血糖测量记录单",
+      "check": "若医嘱中有葡萄糖测定或血糖谱测定，病历中应有血糖测量记录单",
+      "rule_ref": "规则0098",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-20",
+      "group": "签名",
+      "field": "检查/操作医师签名",
+      "check": "是否有执行检查或操作的医师（技师）签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-21",
+      "group": "签名",
+      "field": "报告/审核医师签名",
+      "check": "是否有报告医师或审核医师签名，影像/病理类报告应有诊断医师签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0088",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-30",
+      "group": "报告要素",
+      "field": "输血护理记录单完整性",
+      "check": "有输血的患者（手术记录有术中输血、或病程记录有输血记录、或医嘱有输血医嘱），应有输血护理记录单",
+      "rule_ref": "规则0087",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-31",
+      "group": "报告要素",
+      "field": "MRI报告单完整性",
+      "check": "MRI报告单数量应与医嘱中MRI检查的数量一致",
+      "rule_ref": "规则0090",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-32",
+      "group": "报告要素",
+      "field": "细菌培养报告单完整性",
+      "check": "细菌培养报告单数量应与医嘱中细菌培养的数量一致",
+      "rule_ref": "规则0091",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-33",
+      "group": "报告要素",
+      "field": "心电图报告单完整性",
+      "check": "医嘱中有心电图检查的，应有心电图报告单，且医嘱数量应与心电图报告单数量一致",
+      "rule_ref": "规则0099",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "ER-34",
+      "group": "报告要素",
+      "field": "病理诊断报告单完整性",
+      "check": "病理诊断报告单数量应与医嘱、手术记录中病理送检数量一致",
+      "rule_ref": "规则0093",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}
