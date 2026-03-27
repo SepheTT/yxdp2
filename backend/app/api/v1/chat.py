@@ -40,6 +40,7 @@ from app.llm.data_stream_format import (
     format_tool_result,
 )
 from app.schemas.chat import (
+    AIEditRequest,
     ChatSessionResponse,
     CreateSessionRequest,
     ResolvePinnedSessionRequest,
@@ -1959,4 +1960,90 @@ def download_artifact(
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
+    )
+
+
+# ─── AI Edit ──────────────────────────────────────────────────────
+
+# Simple per-user rate limit: max 10 requests per minute
+_ai_edit_timestamps: dict[str, list[float]] = {}
+_AI_EDIT_RATE_LIMIT = 10
+_AI_EDIT_RATE_WINDOW = 60.0  # seconds
+
+
+def _check_ai_edit_rate_limit(user_id: str) -> bool:
+    """Return True if request is allowed, False if rate-limited."""
+    now = time.time()
+    timestamps = _ai_edit_timestamps.setdefault(user_id, [])
+    # Prune old entries
+    _ai_edit_timestamps[user_id] = [t for t in timestamps if now - t < _AI_EDIT_RATE_WINDOW]
+    if len(_ai_edit_timestamps[user_id]) >= _AI_EDIT_RATE_LIMIT:
+        return False
+    _ai_edit_timestamps[user_id].append(now)
+    return True
+
+
+@router.post("/ai-edit")
+async def api_ai_edit(req: AIEditRequest, user_id: str = Depends(get_user_id)):
+    """AI-assisted text editing: receives selected text + instruction, streams replacement text."""
+    if not req.selected_text.strip():
+        raise HTTPException(status_code=400, detail="selected_text 不能为空")
+    if not req.instruction.strip():
+        raise HTTPException(status_code=400, detail="instruction 不能为空")
+
+    if not _check_ai_edit_rate_limit(user_id):
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+
+    # Build prompt
+    context_parts = []
+    if req.context_before:
+        context_parts.append(f"选中文本之前的内容：\n{req.context_before}\n")
+    context_parts.append(f"选中的文本：\n{req.selected_text}\n")
+    if req.context_after:
+        context_parts.append(f"选中文本之后的内容：\n{req.context_after}\n")
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是一个文本编辑助手。用户选中了一段文本，并给出了编辑指令。"
+                "请直接输出修改后的文本，不要包含任何解释、前缀或后缀。"
+                "保持原文的格式风格（如 Markdown 标记）。"
+            ),
+        },
+        {
+            "role": "user",
+            "content": "\n".join(context_parts) + f"\n编辑指令：{req.instruction}",
+        },
+    ]
+
+    async def generate():
+        try:
+            async for event in stream_chat_completion(messages, max_tokens=4000):
+                if event.type == "text":
+                    yield event.data
+        except Exception as exc:
+            logger.exception("ai-edit stream error for user=%s", user_id)
+            yield f"\n[错误: {type(exc).__name__}]"
+
+    # Audit log (best-effort)
+    try:
+        with get_conn() as conn:
+            execute(
+                conn,
+                """INSERT INTO mcp_audit_log (log_id, tool_name, user_id, input_json, created_at)
+                   VALUES (%s, 'ai_edit', %s, %s, %s)""",
+                (str(uuid.uuid4()), user_id, json.dumps({
+                    "instruction": req.instruction,
+                    "selected_text_len": len(req.selected_text),
+                    "session_id": req.session_id,
+                }, ensure_ascii=False), utc_now_iso()),
+            )
+            conn.commit()
+    except Exception:
+        pass  # don't block the request
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/plain; charset=utf-8",
     )

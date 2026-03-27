@@ -2983,3 +2983,29 @@ export async function startSkillRunStream(
     signal,
   });
 }
+
+// ─── AI Edit ──────────────────────────────────────────────────
+
+export interface AIEditParams {
+  selected_text: string;
+  instruction: string;
+  context_before?: string;
+  context_after?: string;
+  session_id?: string;
+}
+
+/**
+ * Stream AI edit result. Returns a ReadableStream of text chunks.
+ * Caller should use reader to consume and can abort via signal.
+ */
+export function streamAIEdit(
+  params: AIEditParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${API_BASE}/chat/ai-edit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify(params),
+    signal,
+  });
+}
