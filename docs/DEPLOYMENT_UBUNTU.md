@@ -191,6 +191,16 @@ NEXT_PUBLIC_API_BASE_URL=/api/v1
 API_INTERNAL_URL=http://backend:8000/api/v1
 ```
 
+离线 Linux 额外配置：
+
+```text
+OFFLINE_DEPLOY_MODE=true
+IMAGE_PULL_POLICY=never
+IMAGE_TAG=latest
+```
+
+其中 `IMAGE_TAG` 必须和你导入到服务器的业务镜像 tag 一致。
+
 ## 7. 检查 `.env.production` 是否还留有占位值
 
 ```bash
@@ -221,6 +231,8 @@ bash -n scripts/restore.sh
 ```bash
 ./scripts/deploy.sh deploy
 ```
+
+如果服务器没有外网，请不要在离线机重建镜像。离线模式会自动跳过 `build`，并在启动前校验本地镜像是否齐全。
 
 脚本会自动执行：
 

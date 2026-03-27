@@ -105,6 +105,7 @@ x-backend-env: &backend-env
 services:
   postgres:
     image: postgres:16-alpine
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -122,6 +123,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -137,6 +139,7 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.11.0
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     restart: unless-stopped
     volumes:
       - ./infra/qdrant:/qdrant/storage
@@ -149,6 +152,7 @@ services:
 
   backend:
     image: medai-backend:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -181,6 +185,7 @@ services:
 
   worker:
     image: medai-worker:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
@@ -200,6 +205,7 @@ services:
 
   kb-worker:
     image: medai-kb-worker:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
@@ -219,6 +225,7 @@ services:
 
   frontend:
     image: medai-frontend:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -234,6 +241,7 @@ services:
 
   scheduler:
     image: medai-scheduler:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
@@ -249,6 +257,7 @@ services:
 
   scheduled-worker:
     image: medai-scheduled-worker:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -269,6 +278,7 @@ services:
 
   sandbox-build-worker:
     image: medai-sandbox-build-worker:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -289,6 +299,7 @@ services:
 
   hmac-proxy:
     image: medai-hmac-proxy:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./infra/hmac-proxy
       dockerfile: Dockerfile
@@ -317,6 +328,7 @@ services:
 
   nanobot:
     image: medai-nanobot:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     build:
       context: ./infra/nanobot
       dockerfile: Dockerfile
@@ -352,6 +364,7 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
     restart: unless-stopped
     depends_on:
       backend:

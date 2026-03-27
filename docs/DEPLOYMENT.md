@@ -64,11 +64,32 @@ cp .env.production.template .env.production
 - `NEXT_PUBLIC_API_BASE_URL=/api/v1`
 - `API_INTERNAL_URL=http://backend:8000/api/v1`
 
+离线部署额外建议：
+
+- `OFFLINE_DEPLOY_MODE=true`
+- `IMAGE_PULL_POLICY=never`
+- `IMAGE_TAG` 要和导入到离线机的业务镜像 tag 一致
+
 3. 执行首发部署
 
 ```bash
 ./scripts/deploy.sh deploy
 ```
+
+离线 Linux 首发时：
+
+- 先在有网机器构建并导出所有必需镜像
+- 导入到离线机后，把 `.env.production` 额外设置成：
+  - `OFFLINE_DEPLOY_MODE=true`
+  - `IMAGE_PULL_POLICY=never`
+  - `IMAGE_TAG` 与导入镜像 tag 保持一致，默认 `latest`
+- 然后仍然执行 `./scripts/deploy.sh deploy`
+
+离线模式下脚本会：
+
+- 跳过业务镜像构建
+- 启动前检查本地镜像是否齐全
+- 自动使用一个去掉 `build` 段的临时 compose 文件，避免离线机误触发重新构建
 
 脚本会自动完成：
 

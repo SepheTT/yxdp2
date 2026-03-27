@@ -13,10 +13,9 @@ import time
 from datetime import timedelta
 from functools import partial
 
-from arq.connections import RedisSettings
-
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, get_conn, utc_now_iso
+from app.services.sandbox_arq_utils import get_arq_redis_settings
 
 logger = logging.getLogger(__name__)
 
@@ -314,11 +313,10 @@ class ScheduledWorkerSettings:
 
     functions = [execute_scheduled_task]
     queue_name = "scheduled"
+    # Reuse the shared REDIS_URL parser so prod URLs with password / db index
+    # match the behavior of other ARQ workers.
+    redis_settings = get_arq_redis_settings()
     max_jobs = 2
     job_timeout = 1800  # 30 minutes
     retry_jobs = False  # Business-level retry via re-enqueue
     health_check_interval = 30
-
-    @staticmethod
-    def redis_settings() -> RedisSettings:
-        return RedisSettings.from_dsn(get_settings().redis_url)

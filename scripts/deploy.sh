@@ -2,12 +2,14 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
+COMPOSE_FILE_BASE="$ROOT_DIR/docker-compose.prod.yml"
+COMPOSE_FILE="$COMPOSE_FILE_BASE"
 ENV_FILE="$ROOT_DIR/.env.production"
 STATE_DIR="$ROOT_DIR/.deploy"
 LAST_RELEASE_FILE="$STATE_DIR/last_successful_release.json"
 PREVIOUS_RELEASE_FILE="$STATE_DIR/previous_release.json"
 BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
+COMPOSE_FILE_TMP=""
 
 log() {
   printf '[deploy] %s\n' "$*"
@@ -21,6 +23,14 @@ die() {
   printf '[deploy][error] %s\n' "$*" >&2
   exit 1
 }
+
+cleanup() {
+  if [[ -n "${COMPOSE_FILE_TMP:-}" && -f "$COMPOSE_FILE_TMP" ]]; then
+    rm -f "$COMPOSE_FILE_TMP"
+  fi
+}
+
+trap cleanup EXIT
 
 compose() {
   (
@@ -48,9 +58,53 @@ load_env() {
   set +a
 
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
+  export OFFLINE_DEPLOY_MODE="${OFFLINE_DEPLOY_MODE:-false}"
+  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    export IMAGE_PULL_POLICY="${IMAGE_PULL_POLICY:-never}"
+  else
+    export IMAGE_PULL_POLICY="${IMAGE_PULL_POLICY:-missing}"
+  fi
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
     export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
   fi
+}
+
+prepare_compose_file() {
+  COMPOSE_FILE="$COMPOSE_FILE_BASE"
+  if ! env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    return 0
+  fi
+
+  COMPOSE_FILE_TMP="$(mktemp "${TMPDIR:-/tmp}/medai-compose-offline.XXXXXX.yml")"
+  python3 - "$COMPOSE_FILE_BASE" "$COMPOSE_FILE_TMP" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines(keepends=True)
+target = Path(sys.argv[2])
+out = []
+skipping = False
+
+for line in source:
+    if skipping:
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if stripped and indent <= 4:
+            skipping = False
+        else:
+            continue
+
+    if re.match(r"^ {4}build:\s*$", line):
+        skipping = True
+        continue
+
+    out.append(line)
+
+target.write_text("".join(out), encoding="utf-8")
+PY
+  COMPOSE_FILE="$COMPOSE_FILE_TMP"
+  log "离线模式启用，已跳过 build 段"
 }
 
 current_git_sha() {
@@ -271,11 +325,20 @@ ensure_skill_runtime_image() {
     return 0
   fi
 
+  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    die "离线模式缺少本地镜像 skill-runtime:latest，请先在有网机器构建并导入"
+  fi
+
   log "未找到 skill-runtime:latest，开始自动构建"
   "$ROOT_DIR/scripts/build-skill-runtime.sh"
 }
 
 build_active_services() {
+  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    log "离线模式：跳过业务镜像构建，直接使用本地现成镜像"
+    return 0
+  fi
+
   local services=()
   local service
   while IFS= read -r service; do
@@ -285,6 +348,40 @@ build_active_services() {
 
   log "构建镜像: ${services[*]}"
   compose build "${services[@]}"
+}
+
+required_image_refs() {
+  local service
+
+  printf '%s\n' \
+    "postgres:16-alpine" \
+    "redis:7-alpine" \
+    "qdrant/qdrant:v1.11.0" \
+    "nginx:1.27-alpine" \
+    "skill-runtime:latest"
+
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    if [[ "$service" == "nginx" ]]; then
+      continue
+    fi
+    image_ref_for_service "$service" "${IMAGE_TAG:-latest}"
+  done < <(application_layer_services)
+}
+
+ensure_required_images_available() {
+  local ref
+  local missing=()
+  while IFS= read -r ref; do
+    [[ -n "$ref" ]] || continue
+    if ! docker image inspect "$ref" >/dev/null 2>&1; then
+      missing+=("$ref")
+    fi
+  done < <(required_image_refs)
+
+  if ((${#missing[@]} > 0)); then
+    die "离线模式缺少本地镜像: ${missing[*]}"
+  fi
 }
 
 stop_optional_services_if_disabled() {
@@ -494,12 +591,17 @@ cmd_deploy() {
   check_prereqs
   load_env
   validate_required_env
+  prepare_compose_file
   ensure_directories
   ensure_skill_runtime_image
+  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    ensure_required_images_available
+  fi
 
-  export IMAGE_TAG=latest
   build_active_services
-  tag_active_images latest "$(current_git_sha)"
+  if images_exist_for_tag "${IMAGE_TAG:-latest}"; then
+    tag_active_images "${IMAGE_TAG:-latest}" "$(current_git_sha)"
+  fi
 
   stop_optional_services_if_disabled
   start_stack
@@ -512,6 +614,7 @@ cmd_update() {
   check_prereqs
   load_env
   validate_required_env
+  prepare_compose_file
   ensure_directories
 
   "$ROOT_DIR/scripts/backup.sh"
@@ -525,11 +628,16 @@ cmd_update() {
 
   load_env
   validate_required_env
+  prepare_compose_file
   ensure_skill_runtime_image
+  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+    ensure_required_images_available
+  fi
 
-  export IMAGE_TAG=latest
   build_active_services
-  tag_active_images latest "$(current_git_sha)"
+  if images_exist_for_tag "${IMAGE_TAG:-latest}"; then
+    tag_active_images "${IMAGE_TAG:-latest}" "$(current_git_sha)"
+  fi
 
   stop_application_layer
   stop_optional_services_if_disabled
@@ -544,6 +652,7 @@ cmd_rollback() {
   check_prereqs
   load_env
   validate_required_env
+  prepare_compose_file
   ensure_directories
 
   [[ -f "$PREVIOUS_RELEASE_FILE" ]] || die "未找到 $PREVIOUS_RELEASE_FILE，无法回滚"
@@ -567,6 +676,9 @@ PY
   if images_exist_for_tag "$previous_sha"; then
     export IMAGE_TAG="$previous_sha"
   else
+    if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
+      die "离线模式缺少 $previous_sha 对应镜像，无法自动重建，请先导入该 tag 镜像"
+    fi
     warn "本地缺少 $previous_sha 对应镜像，开始基于 git SHA 重建"
     git -C "$ROOT_DIR" fetch --all --tags --prune
     git -C "$ROOT_DIR" checkout --detach "$previous_sha"
@@ -586,6 +698,7 @@ cmd_status() {
   mkdir -p "$STATE_DIR"
   if [[ -f "$ENV_FILE" ]]; then
     load_env
+    prepare_compose_file
   fi
 
   printf 'current_git: %s\n' "$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo '-')"
@@ -596,6 +709,9 @@ cmd_status() {
   latest_backup="$(latest_backup_dir 2>/dev/null || true)"
   printf 'latest_backup: %s\n' "${latest_backup:--}"
   printf 'sandbox_backend: %s\n' "${SANDBOX_BACKEND:-docker}"
+  printf 'offline_deploy_mode: %s\n' "${OFFLINE_DEPLOY_MODE:-false}"
+  printf 'image_tag: %s\n' "${IMAGE_TAG:-latest}"
+  printf 'image_pull_policy: %s\n' "${IMAGE_PULL_POLICY:-missing}"
   printf 'feature_chat: %s\n' "${FEATURE_CHAT:-false}"
   printf 'feature_skill_studio: %s\n' "${FEATURE_SKILL_STUDIO:-false}"
   printf 'feature_mcp: %s\n' "${FEATURE_MCP:-false}"
