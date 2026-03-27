@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { type Value } from "@udecode/plate";
+import { type Value, serializeHtml } from "@udecode/plate";
 import { createPlateEditor, Plate, PlateContent } from "@udecode/plate/react";
 import { MarkdownPlugin, serializeMd } from "@udecode/plate-markdown";
 
@@ -9,6 +9,7 @@ const PLUGINS = [MarkdownPlugin];
 
 export interface PlateArtifactApi {
   serializeToMarkdown: () => string;
+  serializeToHtml: () => Promise<string>;
 }
 
 interface PlateMarkdownRendererProps {
@@ -34,6 +35,7 @@ export function PlateMarkdownRenderer({
   if (apiRef) {
     apiRef.current = {
       serializeToMarkdown: () => serializeMd(editor),
+      serializeToHtml: () => serializeHtml(editor, { stripDataAttributes: true, stripClassNames: true }),
     };
   }
 

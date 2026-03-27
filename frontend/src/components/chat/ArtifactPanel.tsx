@@ -187,21 +187,34 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     downloadBlob(new Blob([content], { type: "text/plain" }), filename);
   }, [data, editedContent, usePlateEdit]);
 
+  // Helper: get body HTML for export (Plate or legacy)
+  const getExportHtml = useCallback(async (): Promise<string> => {
+    // Plate edit mode: use editor's HTML serialization
+    if (usePlateEdit && plateApiRef.current) {
+      return plateApiRef.current.serializeToHtml();
+    }
+    // Legacy: markdown → simple HTML conversion
+    if (data.type === "markdown") {
+      return markdownToWordHtml(editedContent);
+    }
+    return editedContent;
+  }, [usePlateEdit, data.type, editedContent]);
+
   // Word (.doc) export
-  const handleDownloadWord = useCallback(() => {
-    const bodyHtml = data.type === "markdown" ? markdownToWordHtml(editedContent) : editedContent;
+  const handleDownloadWord = useCallback(async () => {
+    const bodyHtml = await getExportHtml();
     const fullHtml = wrapWordHtml(bodyHtml, data.title);
     downloadBlob(
       new Blob(["\ufeff" + fullHtml], { type: "application/msword" }),
       `${data.title || "artifact"}.doc`,
     );
-  }, [data.title, data.type, editedContent]);
+  }, [data.title, getExportHtml]);
 
   // PDF export — sandboxed iframe + print()
-  const handleDownloadPDF = useCallback(() => {
-    const bodyHtml = data.type === "markdown" ? markdownToWordHtml(editedContent) : editedContent;
+  const handleDownloadPDF = useCallback(async () => {
+    const bodyHtml = await getExportHtml();
     printHtmlInIframe(wrapPrintHtml(bodyHtml, data.title));
-  }, [data.title, data.type, editedContent]);
+  }, [data.title, getExportHtml]);
 
   const rawExt = data.type === "html" ? "html" : data.type === "markdown" ? "md" : (data.language || "txt");
 
@@ -243,6 +256,17 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 {isDirty && (
                   <DropdownMenuItem onClick={handleDownloadCurrent}>
                     当前编辑版本 (.{rawExt})
+                  </DropdownMenuItem>
+                )}
+                {isDirty && usePlateEdit && (
+                  <DropdownMenuItem onClick={async () => {
+                    const html = await getExportHtml();
+                    downloadBlob(
+                      new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`], { type: "text/html" }),
+                      `${data.title || "artifact"} (已编辑).html`,
+                    );
+                  }}>
+                    当前编辑版本 (.html)
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={handleDownloadWord}>
