@@ -77,12 +77,15 @@ export function buildRunSkillPanelData(
 
   if (!parsedResult.output) return null;
 
-  if (parsedResult.output_format === "html" || parsedResult.output_format === "markdown") {
+  // Only open artifact panel for inline HTML that looks like a real document/artifact,
+  // not for intermediate skill output that happens to contain markdown or small HTML.
+  // Stored HTML artifacts (files written to /output/) are already handled above.
+  if (parsedResult.output_format === "html" && parsedResult.output.includes("data-artifact-mode")) {
     return {
       id: `skill-${toolCallId}`,
-      type: parsedResult.output_format,
+      type: "html",
       code: parsedResult.output,
-      language: parsedResult.output_format,
+      language: "html",
       title: parsedResult.skill_name || "技能输出",
     };
   }
