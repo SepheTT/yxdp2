@@ -1,21 +1,26 @@
 "use client";
 
-import { useMemo } from "react";
-import { createSlateEditor, type Value } from "@udecode/plate";
-import { Plate, PlateContent } from "@udecode/plate/react";
-import { createPlateEditor } from "@udecode/plate/react";
-import { MarkdownPlugin } from "@udecode/plate-markdown";
+import { useCallback, useMemo, useRef } from "react";
+import { type Value } from "@udecode/plate";
+import { createPlateEditor, Plate, PlateContent } from "@udecode/plate/react";
+import { MarkdownPlugin, serializeMd } from "@udecode/plate-markdown";
 
 const PLUGINS = [MarkdownPlugin];
+
+export interface PlateArtifactApi {
+  serializeToMarkdown: () => string;
+}
 
 interface PlateMarkdownRendererProps {
   markdown: string;
   readOnly?: boolean;
+  apiRef?: React.MutableRefObject<PlateArtifactApi | null>;
 }
 
 export function PlateMarkdownRenderer({
   markdown,
   readOnly = true,
+  apiRef,
 }: PlateMarkdownRendererProps) {
   const editor = useMemo(() => {
     const e = createPlateEditor({ plugins: PLUGINS });
@@ -24,6 +29,13 @@ export function PlateMarkdownRenderer({
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown]);
+
+  // Expose API via mutable ref
+  if (apiRef) {
+    apiRef.current = {
+      serializeToMarkdown: () => serializeMd(editor),
+    };
+  }
 
   return (
     <Plate editor={editor} readOnly={readOnly}>

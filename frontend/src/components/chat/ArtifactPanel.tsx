@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Artifact,
   ArtifactHeader,
@@ -23,11 +23,13 @@ import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 
+import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
+
 // Lazy-load Plate to avoid bundling it on first page load
 const PlateMarkdownRenderer = dynamic(
   () => import("./PlateMarkdownRenderer").then((m) => ({ default: m.PlateMarkdownRenderer })),
   { ssr: false, loading: () => <div className="p-4 text-sm text-muted-foreground">加载编辑器...</div> },
-);
+) as React.ComponentType<{ markdown: string; readOnly?: boolean; apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null> }>;
 
 // TODO: switch to env var after testing
 // const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE === "true";
@@ -76,6 +78,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [storedLoadError, setStoredLoadError] = useState<string | null>(null);
   const [storedRetryToken, setStoredRetryToken] = useState(0);
   const panelIframeRef = useRef<HTMLIFrameElement>(null);
+  const plateApiRef = useRef<PlateArtifactApi>(null);
   const { height: panelHeight } = useArtifactMessaging(panelIframeRef, 520);
 
   // ─── State model ────────────────────────────────────────────
@@ -84,6 +87,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [sourceContent, setSourceContent] = useState(data.code);
   const [editedContent, setEditedContent] = useState(data.code);
   const isDirty = editedContent !== sourceContent;
+  // Use Plate WYSIWYG for markdown editing when feature is enabled and doc is within size limit
+  const usePlateEdit = FEATURE_PLATE && data.type === "markdown" && sourceContent.length <= PLATE_EDIT_MAX;
 
   // Reset when data changes
   useEffect(() => {
@@ -141,11 +146,15 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   // ─── Actions ────────────────────────────────────────────────
 
   const handleCopy = useCallback(async () => {
-    if (!editedContent) return;
-    await navigator.clipboard.writeText(editedContent);
+    // In Plate edit mode, serialize from editor; otherwise use editedContent
+    const text = (usePlateEdit && isEditing && plateApiRef.current)
+      ? plateApiRef.current.serializeToMarkdown()
+      : editedContent;
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  }, [editedContent]);
+  }, [editedContent, isEditing, usePlateEdit]);
 
   // Download original version (sourceContent)
   const handleDownloadOriginal = useCallback(async () => {
@@ -165,15 +174,18 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     downloadBlob(new Blob([sourceContent], { type: "text/plain" }), filename);
   }, [data, sourceContent]);
 
-  // Download current version (editedContent — may differ if user edited)
+  // Download current version (edited content)
   const handleDownloadCurrent = useCallback(() => {
+    const content = (usePlateEdit && plateApiRef.current)
+      ? plateApiRef.current.serializeToMarkdown()
+      : editedContent;
     const extMap: Record<string, string> = { html: "html", markdown: "md" };
     const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title} (已编辑).${ext}`
       : `artifact-edited.${ext}`;
-    downloadBlob(new Blob([editedContent], { type: "text/plain" }), filename);
-  }, [data, editedContent]);
+    downloadBlob(new Blob([content], { type: "text/plain" }), filename);
+  }, [data, editedContent, usePlateEdit]);
 
   // Word (.doc) export
   const handleDownloadWord = useCallback(() => {
@@ -285,7 +297,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               重试
             </Button>
           </div>
-        ) : isEditing ? (
+        ) : isEditing && !(usePlateEdit && data.type === "markdown") ? (
           <textarea
             value={editedContent}
             onChange={(e) => setEditedContent(e.target.value)}
@@ -304,7 +316,17 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
           />
         ) : data.type === "markdown" ? (
-          FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
+          usePlateEdit && isEditing ? (
+            <div className="overflow-auto h-full">
+              <div className="flex items-center gap-2 px-4 py-1.5 bg-blue-50 border-b border-blue-200 text-xs text-blue-700">
+                <Pencil className="h-3 w-3" />
+                WYSIWYG 编辑模式 — 直接点击内容即可编辑
+              </div>
+              <div className="p-4 ring-1 ring-inset ring-blue-200 rounded-b-md min-h-[400px]">
+                <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} />
+              </div>
+            </div>
+          ) : FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
             <div className="p-4 overflow-auto h-full">
               <PlateMarkdownRenderer markdown={displayCode} readOnly />
             </div>
