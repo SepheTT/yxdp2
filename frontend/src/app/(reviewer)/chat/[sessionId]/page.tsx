@@ -212,6 +212,8 @@ function ChatView({
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  // Track user-initiated stop to prevent polling from restoring pending tool calls
+  const userStoppedRef = useRef(false);
   // Hydration gate: hold live auto-open until history replay has been scanned once.
   const hydratedRef = useRef(false);
   const historyReplayHandledRef = useRef(false);
@@ -276,6 +278,10 @@ function ChatView({
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  // Track chat status via ref to avoid stale closure in polling
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   useEffect(() => {
     if (historyReplayHandledRef.current) return;
@@ -386,8 +392,10 @@ function ChatView({
     [messages],
   );
 
+  // Coarse boolean: should we poll? Avoids effect re-running on every progress object change.
+  const shouldPoll = !!activeRunProgress || hasPendingRunSkillToolCall;
   useEffect(() => {
-    if (!activeRunProgress && !hasPendingRunSkillToolCall) {
+    if (!shouldPoll) {
       return;
     }
 
@@ -404,7 +412,10 @@ function ChatView({
           return;
         }
         setRunProgressByToolCall(full.runProgressByToolCall ?? {});
-        if (status !== "submitted" && status !== "streaming") {
+        // Only sync messages from DB when NOT actively streaming and NOT user-stopped.
+        // Use statusRef to avoid stale closure values.
+        const s = statusRef.current;
+        if (s !== "submitted" && s !== "streaming" && !userStoppedRef.current) {
           setMessages(toInitialMessages(full.messages) as unknown as Message[]);
         }
       } catch {
@@ -423,7 +434,8 @@ function ChatView({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeRunProgress, hasPendingRunSkillToolCall, sessionId, setMessages, status]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldPoll, sessionId]);
 
   // ─── Handlers ──────────────────────────────────────────────────
 
@@ -434,6 +446,7 @@ function ChatView({
         return;
       }
       setStreamError(null);
+      userStoppedRef.current = false;
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
@@ -686,7 +699,7 @@ function ChatView({
             onInputChange={handleInputChange}
             onSubmit={wrappedHandleSubmit}
             onKeyDown={handleKeyDown}
-            onStop={stop}
+            onStop={() => { userStoppedRef.current = true; stop(); }}
             status={status}
             models={models}
             currentModel={currentModel}
