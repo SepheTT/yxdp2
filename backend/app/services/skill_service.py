@@ -489,10 +489,15 @@ def list_skills(
     *,
     user_id: str = "system",
     role: str = "viewer",  # safe default: only see shared/system skills
+    is_department_head: bool = False,
+    department: str | None = None,
     include_run_summary: bool = False,
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
-    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="")
+    vis_sql, vis_params = visibility_where(
+        user_id=user_id, role=role, table_alias="",
+        is_department_head=is_department_head, department=department,
+    )
     query = f"SELECT * FROM skills WHERE ({vis_sql})"
     params: list = list(vis_params)
 
@@ -502,6 +507,9 @@ def list_skills(
     if status:
         query += " AND status = %s"
         params.append(status)
+    elif role != "admin":
+        # Non-admin users don't see archived skills by default
+        query += " AND status != 'archived'"
     if keyword:
         query += (
             " AND (skill_name LIKE %s OR skill_code LIKE %s"
@@ -642,8 +650,8 @@ def create_skill(conn, payload: dict) -> str:
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -656,6 +664,7 @@ def create_skill(conn, payload: dict) -> str:
             payload.get("updated_by", "system"),
             payload.get("owner_user_id") or payload.get("updated_by", "system"),
             payload.get("visibility_scope", "user"),
+            payload.get("department_id"),
             now,
             now,
         ),
@@ -868,13 +877,18 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     skill_code = requested_code or _safe_skill_code("general_task", file_name)
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
-    skill_id, skill_code = _create_skill_with_retry(conn, {
+    create_payload = {
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
         "applicable_review_type": "general_task",
         "execution_profile": "general_flexible",
-    }, file_name, "general_task", user_provided_code=bool(requested_code))
+    }
+    # Pass through department_id, updated_by, owner_user_id, visibility_scope from overrides
+    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope"):
+        if overrides.get(_pass_key) is not None:
+            create_payload[_pass_key] = overrides[_pass_key]
+    skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
 
     # Auto-publish: general skills need no compilation/sandbox, mark both skill and version as published
     execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
@@ -1061,13 +1075,17 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
     }:
         applicable_review_type = detected_review_type
 
-    skill_id, skill_code = _create_skill_with_retry(conn, {
+    medical_create_payload = {
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
         "applicable_review_type": applicable_review_type,
         "execution_profile": execution_profile,
-    }, file_name, applicable_review_type, user_provided_code=bool(requested_code))
+    }
+    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope"):
+        if overrides.get(_pass_key) is not None:
+            medical_create_payload[_pass_key] = overrides[_pass_key]
+    skill_id, skill_code = _create_skill_with_retry(conn, medical_create_payload, file_name, applicable_review_type, user_provided_code=bool(requested_code))
 
     version_payload = {
         "version_label": str(overrides.get("version_label") or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"),

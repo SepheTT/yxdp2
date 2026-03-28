@@ -1084,6 +1084,22 @@ def api_resolve_pinned_session(
         if target["skill"] is None:
             raise HTTPException(status_code=404, detail="skill not found")
 
+        # Archived gate: don't create new session for archived skill
+        if target.get("block_reason") == "archived":
+            existing = fetch_one(
+                conn,
+                """SELECT session_id FROM chat_sessions
+                   WHERE user_id = %s AND pinned_skill_id = %s
+                     AND session_type = 'pinned_skill'
+                     AND status IN ('active', 'idle')
+                   ORDER BY updated_at DESC LIMIT 1""",
+                (user_id, req.skill_id),
+            )
+            if existing:
+                from app.services.chat_service import get_session
+                return get_session(conn, existing["session_id"])
+            raise HTTPException(status_code=409, detail="SKILL_ARCHIVED_NO_SESSION")
+
         session = resolve_pinned_session(conn, user_id, req.skill_id)
     return session
 

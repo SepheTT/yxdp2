@@ -52,7 +52,8 @@ import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
 import { toast } from "sonner";
 
 const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
-  skill_missing: { badge: "技能已下线", alert: "关联技能已下线，任务无法继续执行。请编辑任务更换技能或删除任务。" },
+  skill_missing: { badge: "技能不存在", alert: "关联技能不存在或已被删除，任务无法继续执行。请编辑任务更换技能或删除任务。" },
+  skill_archived: { badge: "技能已下线", alert: "关联技能已被管理员下线，任务已自动暂停。恢复上线后可重新启用任务。" },
   version_unavailable: { badge: "无可用版本", alert: "技能无已发布版本，任务无法执行。请联系技能发布者。" },
   runtime_not_ready: { badge: "运行时未就绪", alert: "技能运行时未就绪（deep_agent 模式）。请等待 preflight 完成或联系管理员。" },
 };

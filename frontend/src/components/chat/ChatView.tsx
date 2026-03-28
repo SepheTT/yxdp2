@@ -112,6 +112,8 @@ interface ChatViewProps {
   onSessionUpdate: (s: ChatSession) => void;
   pinnedInputs?: Record<string, string>;
   submitBlockedReason?: string | null;
+  readOnly?: boolean;
+  readOnlyNotice?: string;
   onRunHistoryOpen?: () => void;
   onArtifactOpen?: () => void;
 }
@@ -126,6 +128,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   onSessionUpdate,
   pinnedInputs,
   submitBlockedReason,
+  readOnly,
+  readOnlyNotice,
   onRunHistoryOpen,
   onArtifactOpen,
 }, ref) {
@@ -666,30 +670,36 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           )}
 
-          <ChatInputArea
-            input={input}
-            onInputChange={handleInputChange}
-            onSubmit={wrappedHandleSubmit}
-            onKeyDown={handleKeyDown}
-            onStop={() => { userStoppedRef.current = true; stop(); }}
-            status={status}
-            models={models}
-            currentModel={currentModel}
-            onModelChange={handleModelChange}
-            skills={skills}
-            onSkillSelect={handleSkillSelect}
-            attachedFiles={attachedFiles}
-            onFileSelect={handleFileSelect}
-            onRemoveFile={removeFile}
-            fileInputRef={fileInputRef}
-            referencedFiles={referencedFiles}
-            onOpenReferencePicker={() => setRefPickerOpen(true)}
-            onRemoveReference={handleRemoveReference}
-            onClearContext={handleClearContext}
-            messagesLength={messages.length}
-            canSubmit={canSubmit}
-            hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
-          />
+          {readOnly ? (
+            <div className="px-4 py-3 border-t border-border/70 bg-muted/30 text-sm text-muted-foreground text-center">
+              {readOnlyNotice || "当前为只读模式"}
+            </div>
+          ) : (
+            <ChatInputArea
+              input={input}
+              onInputChange={handleInputChange}
+              onSubmit={wrappedHandleSubmit}
+              onKeyDown={handleKeyDown}
+              onStop={() => { userStoppedRef.current = true; stop(); }}
+              status={status}
+              models={models}
+              currentModel={currentModel}
+              onModelChange={handleModelChange}
+              skills={skills}
+              onSkillSelect={handleSkillSelect}
+              attachedFiles={attachedFiles}
+              onFileSelect={handleFileSelect}
+              onRemoveFile={removeFile}
+              fileInputRef={fileInputRef}
+              referencedFiles={referencedFiles}
+              onOpenReferencePicker={() => setRefPickerOpen(true)}
+              onRemoveReference={handleRemoveReference}
+              onClearContext={handleClearContext}
+              messagesLength={messages.length}
+              canSubmit={canSubmit}
+              hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
+            />
+          )}
         </div>
 
         {artifactOpen && isLargeScreen && artifactData && (

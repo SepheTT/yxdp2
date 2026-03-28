@@ -822,6 +822,49 @@ export async function listSkills(filters?: { category?: string; status?: string;
   );
 }
 
+// ─── Skill Lifecycle ──────────────────────────────────────────
+
+export interface SkillLifecycleImpact {
+  skill_id: string;
+  status: string;
+  active_install_count: number;
+  archived_install_count: number;
+  historical_run_count: number;
+  pinned_session_count: number;
+  scheduled_task_count: number;
+  listing_count: number;
+  can_archive: boolean;
+  can_restore: boolean;
+  can_delete: boolean;
+  delete_block_reasons: string[];
+}
+
+export async function getSkillLifecycleImpact(skillId: string): Promise<SkillLifecycleImpact> {
+  return requestJson<SkillLifecycleImpact>(`/skills/${skillId}/lifecycle-impact`);
+}
+
+export async function archiveSkill(skillId: string, reason?: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}/archive`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify({ reason: reason || "" }),
+  });
+}
+
+export async function restoreSkill(skillId: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}/restore`, {
+    method: "PATCH",
+    headers: userHeaders(),
+  });
+}
+
+export async function deleteSkill(skillId: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}`, {
+    method: "DELETE",
+    headers: userHeaders(),
+  });
+}
+
 /** List analysis-only skills (published, for creating analysis tasks). */
 export async function listAnalysisSkills(): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>("/skills?analysis_only=true");
@@ -1294,6 +1337,7 @@ export type SkillInstall = {
   tags?: string[];
   skill_name?: string;
   skill_code?: string;
+  skill_status?: string;
   skill_category?: string;
   execution_profile?: string;
 };

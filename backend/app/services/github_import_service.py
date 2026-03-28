@@ -763,6 +763,7 @@ def import_skill_from_github(
     runtime_mode: Optional[str] = None,
     auto_publish: bool = True,
     user_id: str | None = None,
+    department_id: str | None = None,
 ) -> dict[str, Any]:
     """Full import pipeline with bundle support.
 
@@ -921,25 +922,31 @@ def import_skill_from_github(
         extra_meta["license"] = str(meta["license"])
     extra_meta = _merge_source_meta(extra_meta, cfg, skill_path)
 
+    # Pass department_id from caller into meta for INSERT
+    if department_id:
+        meta["department_id"] = department_id
+
     # ── Phase B: DB Write (short transaction, always draft) ─────────
     now = utc_now_iso()
 
     try:
-        # B1: INSERT skill
+        # B1: INSERT skill (with department_id from caller)
+        _dept_id = meta.get("department_id")
         execute(
             conn,
             """INSERT INTO skills
                (skill_id, skill_name, skill_code, skill_category,
                 applicable_review_type, status, execution_profile,
-                updated_by, owner_user_id, visibility_scope,
+                updated_by, owner_user_id, visibility_scope, department_id,
                 created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, 'system', %s, %s)""",
+               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, 'system', %s, %s, %s)""",
             (
                 skill_id, skill_name, skill_code,
                 str(meta.get("category", "general")),
                 str(meta.get("review_type", "general")),
                 user_id or "admin",
                 user_id or "admin",
+                _dept_id,
                 now, now,
             ),
         )

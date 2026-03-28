@@ -129,8 +129,23 @@ export default function SkillRunPage(): JSX.Element {
         for (const f of flds) defaults[f.key] = (f.defaultValue as string) || "";
         setFormValues(defaults);
 
-        // Don't resolve pinned session if blocked
+        // Don't resolve pinned session if blocked (non-flexible profiles)
         if (!cfg.can_run && cfg.execution_profile !== "general_flexible") {
+          setLoading(false);
+          return;
+        }
+
+        // Archived skill: try to get existing session, don't create new
+        if (cfg.block_reason === "archived") {
+          try {
+            const sess = await resolvePinnedSession(skillId);
+            setSession(sess);
+            const full = await getChatSession(sess.session_id);
+            setMessages(full.messages || []);
+            setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+          } catch {
+            // 409 = no existing session for archived skill — that's fine
+          }
           setLoading(false);
           return;
         }
@@ -423,7 +438,9 @@ export default function SkillRunPage(): JSX.Element {
     );
   }
 
-  if (!config.can_run) {
+  const isArchived = config.block_reason === "archived";
+
+  if (!config.can_run && !isArchived) {
     const reason = config.block_reason || "unknown";
     const message = config.block_message || BLOCK_REASON_LABELS[reason] || "无法运行";
     return (
@@ -535,14 +552,20 @@ export default function SkillRunPage(): JSX.Element {
 
             {/* Input panel */}
             <div className="mt-auto">
-              <PinnedSkillInputPanel
-                onSend={handleSend}
-                onStop={handleStop}
-                onNewChat={handleNewChat}
-                running={running}
-                disabled={!session}
-                sendBlockedReason={sendBlockedReason}
-              />
+              {isArchived ? (
+                <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700 text-center">
+                  该技能已下线，请联系管理员
+                </div>
+              ) : (
+                <PinnedSkillInputPanel
+                  onSend={handleSend}
+                  onStop={handleStop}
+                  onNewChat={handleNewChat}
+                  running={running}
+                  disabled={!session}
+                  sendBlockedReason={sendBlockedReason}
+                />
+              )}
             </div>
           </div>
 
