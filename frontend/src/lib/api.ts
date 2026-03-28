@@ -858,6 +858,13 @@ export async function restoreSkill(skillId: string): Promise<unknown> {
   });
 }
 
+export async function deleteSkill(skillId: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}`, {
+    method: "DELETE",
+    headers: userHeaders(),
+  });
+}
+
 /** List analysis-only skills (published, for creating analysis tasks). */
 export async function listAnalysisSkills(): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>("/skills?analysis_only=true");
