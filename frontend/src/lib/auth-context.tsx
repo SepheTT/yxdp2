@@ -119,8 +119,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 // Admin-only route prefixes — viewers/members are redirected to "/"
 const ADMIN_ROUTES = [
-  "/users", "/skills", "/kb", "/sandbox", "/releases",
-  "/admin-market", "/audits", "/nanobot-config",
+  "/users", "/departments", "/skills", "/sandbox", "/releases",
+  "/admin-market", "/admin-settings", "/audits", "/nanobot-config",
+];
+
+// Member+ routes — viewers are redirected, but members can access
+// /kb-submissions: submitter sees own submissions, dept head sees dept pending
+const MEMBER_ROUTES = [
+  "/kb-submissions",
 ];
 
 function isPublicSkillRunRoute(pathname: string): boolean {
@@ -131,14 +137,26 @@ function isAdminRoute(pathname: string): boolean {
   if (isPublicSkillRunRoute(pathname)) {
     return false;
   }
-  return ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix));
+  // /kb is admin-only, but /kb-submissions is member+ (must check before /kb prefix)
+  if (MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix))) {
+    return false;
+  }
+  return ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix))
+    || pathname.startsWith("/kb"); // /kb (admin KB management) is admin-only
 }
+
+function isMemberRoute(pathname: string): boolean {
+  return MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix));
+}
+
+const ROLE_LEVEL: Record<string, number> = { viewer: 0, member: 1, admin: 2 };
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const adminRoute = isAdminRoute(pathname);
+  const memberRoute = isMemberRoute(pathname);
 
   useEffect(() => {
     if (loading) return;
@@ -150,7 +168,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     if (adminRoute && (!user || user.role !== "admin")) {
       router.replace(user ? "/" : "/login");
     }
-  }, [adminRoute, loading, pathname, router, user]);
+    // Member+ route guard: viewer can't access member pages
+    if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
+      router.replace(user ? "/" : "/login");
+    }
+  }, [adminRoute, memberRoute, loading, pathname, router, user]);
 
   if (loading) {
     return (
@@ -161,6 +183,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   if (adminRoute && (!user || user.role !== "admin")) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

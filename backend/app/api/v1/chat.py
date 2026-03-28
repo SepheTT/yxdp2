@@ -779,8 +779,14 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
 
 
 def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin: bool = False) -> dict:
-    """Fetch library files with visibility check. Returns {file_id: row}."""
-    vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="f")
+    """Fetch library files with department-aware visibility check. Returns {file_id: row}."""
+    from app.services.object_access_policy import build_object_read_where, _lookup_user_department
+    role = "admin" if is_admin else "member"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+    vis_sql, vis_params = build_object_read_where(
+        user_id=user_id, role=role, department=department,
+        table_alias="f", owner_column="owner_user_id",
+    )
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
@@ -1917,16 +1923,16 @@ def download_artifact(
     """Download an artifact file produced by a skill run."""
     import mimetypes
 
+    # Phase 2: unified object access check on the owning general_run
+    from app.services.object_access_policy import check_object_read_access
     with get_conn() as conn:
-        run_row = fetch_one(
-            conn,
-            "SELECT user_id FROM general_runs WHERE run_id = %s",
-            (run_id,),
+        acl_error = check_object_read_access(
+            conn, table_name="general_runs", id_column="run_id", id_value=run_id,
+            user_id=current_user.user_id, role=current_user.role, owner_column="user_id",
         )
-    if not run_row:
+    if acl_error == "not_found":
         raise HTTPException(status_code=404, detail="artifact run not found")
-    owner_user_id = str(run_row.get("user_id") or "")
-    if current_user.role != "admin" and owner_user_id != current_user.user_id:
+    if acl_error:
         raise HTTPException(status_code=404, detail="artifact not found")
 
     settings = get_settings()

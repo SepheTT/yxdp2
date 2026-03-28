@@ -124,8 +124,8 @@ export default function FolderTree({
     try {
       const res = await listLibraryFolders();
       setFolders(res.folders);
-    } catch {
-      toast.error("加载文件夹失败");
+    } catch (err: any) {
+      toast.error(err?.status === 403 ? "没有权限查看文件夹" : "加载文件夹失败");
     } finally {
       setLoading(false);
     }

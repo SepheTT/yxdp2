@@ -1,4 +1,9 @@
-"""MCP object-level ACL for review_runs."""
+"""MCP object-level ACL for review_runs.
+
+DEPRECATED: Phase 1 unified permission migrated all callers to
+review_access_policy.check_review_read_access(). This module is kept
+for backward compatibility only. Do not add new callers.
+"""
 from __future__ import annotations
 
 from typing import Optional

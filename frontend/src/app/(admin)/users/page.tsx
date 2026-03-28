@@ -6,10 +6,12 @@ import {
   type UserListResponse,
   type CreateUserPayload,
   type UpdateUserPayload,
+  type DepartmentItem,
   listUsers,
   createUser,
   updateUser,
   resetUserPassword,
+  listDepartments,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -99,6 +101,7 @@ export default function UsersPage(): JSX.Element {
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 15;
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
 
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -126,6 +129,7 @@ export default function UsersPage(): JSX.Element {
 
   useEffect(() => {
     void load();
+    void listDepartments().then(setDepartments).catch(() => {});
   }, [page, roleFilter]);
 
   async function load(): Promise<void> {
@@ -173,6 +177,7 @@ export default function UsersPage(): JSX.Element {
       email: user.email || "",
       department: user.department || "",
       is_active: user.is_active,
+      is_department_head: user.is_department_head,
     });
     setEditOpen(true);
   }
@@ -333,6 +338,7 @@ export default function UsersPage(): JSX.Element {
                       <TableHead className="w-[160px]">显示名</TableHead>
                       <TableHead className="w-[100px]">角色</TableHead>
                       <TableHead className="w-[120px]">部门</TableHead>
+                      <TableHead className="w-[80px]">主管</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
                       <TableHead className="w-[180px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -349,6 +355,13 @@ export default function UsersPage(): JSX.Element {
                           </Badge>
                         </TableCell>
                         <TableCell>{user.department || "-"}</TableCell>
+                        <TableCell>
+                          {user.is_department_head ? (
+                            <Badge variant="default">是</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
+                        </TableCell>
                         <TableCell>
                           <Badge variant={user.is_active ? "success" : "secondary"}>
                             {user.is_active ? "正常" : "停用"}
@@ -475,6 +488,37 @@ export default function UsersPage(): JSX.Element {
                   placeholder="可选"
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="create-department">部门</Label>
+                <Select
+                  value={createForm.department || "__none__"}
+                  onValueChange={(v) =>
+                    setCreateForm((f) => ({ ...f, department: v === "__none__" ? "" : v }))
+                  }
+                >
+                  <SelectTrigger id="create-department">
+                    <SelectValue placeholder="未分配" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">未分配</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.department_id} value={d.department_id}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="create-dept-head">部门主管</Label>
+                <Switch
+                  id="create-dept-head"
+                  checked={createForm.is_department_head ?? false}
+                  onCheckedChange={(checked) =>
+                    setCreateForm((f) => ({ ...f, is_department_head: checked }))
+                  }
+                />
+              </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                   取消
@@ -539,11 +583,32 @@ export default function UsersPage(): JSX.Element {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-department">部门</Label>
-                <Input
-                  id="edit-department"
-                  value={editForm.department || ""}
-                  onChange={(e) =>
-                    setEditForm((f) => ({ ...f, department: e.target.value }))
+                <Select
+                  value={editForm.department || "__none__"}
+                  onValueChange={(v) =>
+                    setEditForm((f) => ({ ...f, department: v === "__none__" ? "" : v }))
+                  }
+                >
+                  <SelectTrigger id="edit-department">
+                    <SelectValue placeholder="未分配" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">未分配</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.department_id} value={d.department_id}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="edit-dept-head">部门主管</Label>
+                <Switch
+                  id="edit-dept-head"
+                  checked={editForm.is_department_head ?? false}
+                  onCheckedChange={(checked) =>
+                    setEditForm((f) => ({ ...f, is_department_head: checked }))
                   }
                 />
               </div>

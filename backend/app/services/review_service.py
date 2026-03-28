@@ -1151,6 +1151,34 @@ def _apply_engine_routing(conn: Any, selected_skill_ids: list[str], review_types
     return engine_profile
 
 
+def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_id: str) -> tuple[str, Optional[str]]:
+    """Determine initial approval_status and department_id for a new review run.
+
+    Returns (approval_status, department_id).
+    """
+    # Check if any selected skill requires approval before export
+    approval_status = "none"
+    if selected_skill_ids:
+        row = fetch_one(
+            conn,
+            "SELECT COUNT(*) AS cnt FROM skills "
+            "WHERE skill_id = ANY(%s) AND require_approval_before_export = true",
+            (selected_skill_ids,),
+        )
+        if row and row["cnt"] > 0:
+            approval_status = "pending"
+
+    # Snapshot user's current department
+    department_id = None
+    if user_id and user_id != "system":
+        from app.services.auth_service import get_user_by_id
+        u = get_user_by_id(conn, user_id)
+        if u:
+            department_id = u.get("department") or None
+
+    return approval_status, department_id
+
+
 def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
@@ -1174,11 +1202,14 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
 
+    # Phase 1: resolve approval status and department snapshot
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
+
     execute(
         conn,
         """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -1188,6 +1219,7 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
             payload.visit_date.isoformat() if payload.visit_date else None,
             dumps_json(payload.patient_context.model_dump()),
             user_id,
+            _dept_id,
             now,
         ),
     )
@@ -1203,8 +1235,10 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
+          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
+          department_id, approval_status, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1217,6 +1251,8 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
             engine_profile,
             user_id,
             "user",
+            _dept_id,
+            _approval_status,
             now,
         ),
     )
@@ -1321,11 +1357,14 @@ def create_review_with_progress(
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
 
+    # Phase 1: resolve approval status and department snapshot
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
+
     execute(
         conn,
         """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             case_id,
@@ -1335,6 +1374,7 @@ def create_review_with_progress(
             payload.visit_date.isoformat() if payload.visit_date else None,
             dumps_json(payload.patient_context.model_dump()),
             user_id,
+            _dept_id,
             now,
         ),
     )
@@ -1350,8 +1390,10 @@ def create_review_with_progress(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
+          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
+          department_id, approval_status, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -1364,6 +1406,8 @@ def create_review_with_progress(
             engine_profile,
             user_id,
             "user",
+            _dept_id,
+            _approval_status,
             now,
         ),
     )
@@ -1676,20 +1720,23 @@ def list_reviews(
     owner_im_subject: Optional[str] = None,
     user_id: str = "system",
     role: str = "admin",
+    department: Optional[str] = None,
+    is_department_head: bool = False,
 ) -> dict:
     where_clauses: list[str] = []
     params: list = []
 
-    # ── Visibility filtering (union with legacy owner_im_subject for MCP compat) ──
-    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="rr")
-    if owner_im_subject:
-        # OR: match by new visibility model OR legacy IM ownership
-        where_clauses.append(f"({vis_sql} OR rr.owner_im_subject = %s)")
-        params.extend(vis_params)
-        params.append(owner_im_subject)
-    else:
-        where_clauses.append(vis_sql)
-        params.extend(vis_params)
+    # ── Visibility filtering via unified review access helper ──
+    from app.services.review_access_policy import build_review_read_where
+    vis_sql, vis_params = build_review_read_where(
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+        im_subject=owner_im_subject,
+    )
+    where_clauses.append(vis_sql)
+    params.extend(vis_params)
     if status:
         where_clauses.append("rr.status = %s")
         params.append(status)
@@ -1766,17 +1813,27 @@ def get_review_detail(
     *,
     current_user_id: str = "system",
     current_user_role: str = "admin",
+    current_user_department: Optional[str] = None,
+    current_user_is_department_head: bool = False,
+    im_subject: Optional[str] = None,
 ) -> Optional[dict]:
+    # ── Access control via unified helper ──
+    from app.services.review_access_policy import check_review_read_access
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user_id,
+        role=current_user_role,
+        department=current_user_department,
+        is_department_head=current_user_is_department_head,
+        im_subject=im_subject,
+    )
+    if acl_error:
+        return None
+
     run = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not run:
         return None
-
-    # ── Access control ──
-    owner = run.get("owner_user_id") or "system"
-    scope = run.get("visibility_scope") or "user"
-    if current_user_role != "admin" and owner != current_user_id:
-        if scope not in ("shared", "system"):
-            return None  # no access to another user's private run
 
     case = fetch_one(conn, "SELECT * FROM review_cases WHERE case_id = %s", (run["case_id"],))
     blocked_run = str(run.get("status") or "").lower() == "blocked"
@@ -1853,12 +1910,38 @@ def get_review_detail(
         "case_record_citation_count": citation_mix["case_record_citation_count"],
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
         "findings": findings,
+        # Phase 1: approval fields
+        "approval_status": run.get("approval_status") or "none",
+        "approved_by": run.get("approved_by"),
+        "approved_at": run.get("approved_at"),
+        "department_id": run.get("department_id"),
     }
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
 
+    # ── can_* capability flags ──
+    _owner = run.get("owner_user_id") or "system"
+    _is_owner = (_owner == current_user_id)
+    _approval = detail["approval_status"]
+    _run_success = (run.get("status") == "success")
+    _same_dept = bool(
+        current_user_department and run.get("department_id")
+        and current_user_department == run.get("department_id")
+    )
+    detail["can_export"] = _run_success and _approval in ("none", "approved")
+    detail["can_approve"] = (
+        _run_success
+        and _approval == "pending"
+        and current_user_is_department_head
+        and _same_dept
+        and not _is_owner
+        and current_user_role != "viewer"
+    )
+    detail["can_retry"] = _is_owner or current_user_role == "admin"
+    detail["can_share"] = _is_owner or current_user_role == "admin"
+
     # ── Shared-safe masking for non-owner, non-admin access ──
-    if current_user_role != "admin" and owner != current_user_id:
+    if current_user_role != "admin" and not _is_owner:
         detail = to_shared_safe_detail(detail)
 
     return detail

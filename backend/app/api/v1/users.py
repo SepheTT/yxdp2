@@ -30,6 +30,7 @@ class CreateUserRequest(BaseModel):
     display_name: Optional[str] = None
     email: Optional[str] = None
     department: Optional[str] = None
+    is_department_head: Optional[bool] = None
 
 
 class UpdateUserRequest(BaseModel):
@@ -38,6 +39,7 @@ class UpdateUserRequest(BaseModel):
     email: Optional[str] = None
     department: Optional[str] = None
     is_active: Optional[bool] = None
+    is_department_head: Optional[bool] = None
 
 
 class ResetPasswordRequest(BaseModel):
@@ -58,6 +60,7 @@ def _user_row_to_dict(row: dict) -> dict:
         "email": row.get("email"),
         "role": row["role"],
         "department": row.get("department"),
+        "is_department_head": bool(row.get("is_department_head")),
         "is_active": row["is_active"],
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }
@@ -98,7 +101,7 @@ def list_users(
     offset = (page - 1) * page_size
     rows = fetch_all(
         conn,
-        f"SELECT user_id, username, display_name, email, role, department, is_active, created_at "
+        f"SELECT user_id, username, display_name, email, role, department, is_department_head, is_active, created_at "
         f"FROM users{where_sql} ORDER BY created_at DESC LIMIT %s OFFSET %s",
         tuple(params) + (page_size, offset),
     )
@@ -140,12 +143,21 @@ def create_user_endpoint(
             raise HTTPException(status_code=409, detail="email already in use")
         raise
 
-    # Set department if provided (create_user doesn't support it directly)
+    # Set department / is_department_head if provided (create_user doesn't support them directly)
+    _extra_updates: list[str] = []
+    _extra_params: list = []
     if payload.department:
+        _extra_updates.append("department = %s")
+        _extra_params.append(payload.department)
+    if payload.is_department_head is not None:
+        _extra_updates.append("is_department_head = %s")
+        _extra_params.append(payload.is_department_head)
+    if _extra_updates:
+        _extra_params.append(user_id)
         execute(
             conn,
-            "UPDATE users SET department = %s WHERE user_id = %s",
-            (payload.department, user_id),
+            f"UPDATE users SET {', '.join(_extra_updates)} WHERE user_id = %s",
+            tuple(_extra_params),
         )
 
     user = get_user_by_id(conn, user_id)
@@ -193,6 +205,9 @@ def update_user_endpoint(
     if payload.is_active is not None:
         updates.append("is_active = %s")
         params.append(payload.is_active)
+    if payload.is_department_head is not None:
+        updates.append("is_department_head = %s")
+        params.append(payload.is_department_head)
 
     if not updates:
         return ok(_user_row_to_dict(user))

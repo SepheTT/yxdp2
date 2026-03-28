@@ -6,6 +6,7 @@ import {
   type DoctorReportItem,
   type FindingItem,
   type ReviewDetail,
+  approveReview,
   downloadReviewReport,
   getReviewDetail,
   retryReview,
@@ -825,7 +826,18 @@ export default function ReviewDetailPage(): JSX.Element {
                     </div>
 
                     <div className="flex flex-wrap gap-2 xl:max-w-[420px] xl:justify-end">
-                      {isOwnerOrAdmin ? (
+                      {/* Approval status banner */}
+                      {detail.approval_status === "pending" ? (
+                        <Badge variant="default" className="mr-auto self-center">
+                          待审批 — 需部门主管确认后才能导出
+                        </Badge>
+                      ) : detail.approval_status === "approved" ? (
+                        <Badge variant="success" className="mr-auto self-center">
+                          已审批{detail.approved_by ? ` (${detail.approved_by})` : ""}
+                        </Badge>
+                      ) : null}
+
+                      {(detail.can_share ?? isOwnerOrAdmin) ? (
                         <Button
                           variant="outline"
                           onClick={() => void onToggleShare()}
@@ -835,18 +847,42 @@ export default function ReviewDetailPage(): JSX.Element {
                           {shared ? "取消分享" : "分享"}
                         </Button>
                       ) : null}
-                      <Button variant="outline" onClick={() => void onDownload("markdown")}>
+                      <Button
+                        variant="outline"
+                        onClick={() => void onDownload("markdown")}
+                        disabled={detail.can_export === false}
+                        title={detail.can_export === false ? "需审批通过后才能导出" : undefined}
+                      >
                         <FileDown className="size-4" />
                         导出 Markdown
                       </Button>
-                      <Button variant="outline" onClick={() => void onDownload("doctor_markdown")}>
+                      <Button
+                        variant="outline"
+                        onClick={() => void onDownload("doctor_markdown")}
+                        disabled={detail.can_export === false}
+                        title={detail.can_export === false ? "需审批通过后才能导出" : undefined}
+                      >
                         <BookText className="size-4" />
                         导出完整报告
                       </Button>
-                      <Button variant="outline" disabled title="PDF 导出暂未实现">
-                        导出 PDF
-                      </Button>
-                      {isOwnerOrAdmin ? (
+                      {detail.can_approve ? (
+                        <Button
+                          variant="default"
+                          onClick={async () => {
+                            try {
+                              await approveReview(runId);
+                              toast.success("已审批通过，报告可以导出了");
+                              void load();
+                            } catch (error) {
+                              toast.error(error instanceof Error ? error.message : "审批失败");
+                            }
+                          }}
+                        >
+                          <CheckCircle2 className="size-4" />
+                          确认放行
+                        </Button>
+                      ) : null}
+                      {(detail.can_retry ?? isOwnerOrAdmin) ? (
                         <Button variant="outline" onClick={() => void onRetry()}>
                           <RotateCcw className="size-4" />
                           重跑

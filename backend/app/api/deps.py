@@ -12,6 +12,18 @@ from app.core.database import get_pool
 from app.schemas.auth import CurrentUser
 
 
+def _user_to_current(user: dict, auth_method: str) -> CurrentUser:
+    """Build CurrentUser from a DB user row, including department fields."""
+    return CurrentUser(
+        user_id=user["user_id"],
+        role=user["role"],
+        display_name=user.get("display_name") or user["username"],
+        auth_method=auth_method,
+        department=user.get("department") or None,
+        is_department_head=bool(user.get("is_department_head")),
+    )
+
+
 def require_admin(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ) -> str:
@@ -93,12 +105,7 @@ def get_current_user(
         if payload and payload.get("sub"):
             user = get_user_by_id(conn, payload["sub"])
             if user and user["is_active"]:
-                return CurrentUser(
-                    user_id=user["user_id"],
-                    role=user["role"],
-                    display_name=user.get("display_name") or user["username"],
-                    auth_method="jwt",
-                )
+                return _user_to_current(user, "jwt")
             raise HTTPException(401, "user not found or inactive")
 
         # 2. Try API Key (JWT decode failed → maybe it's an API key)
@@ -106,12 +113,7 @@ def get_current_user(
         if api_key_user_id:
             user = get_user_by_id(conn, api_key_user_id)
             if user and user["is_active"]:
-                return CurrentUser(
-                    user_id=user["user_id"],
-                    role=user["role"],
-                    display_name=user.get("display_name") or user["username"],
-                    auth_method="api_key",
-                )
+                return _user_to_current(user, "api_key")
             raise HTTPException(401, "user not found or inactive")
 
         # 3. Legacy static token fallback (deprecated, for transition)
@@ -124,12 +126,7 @@ def get_current_user(
                 if user:
                     if not user["is_active"]:
                         raise HTTPException(401, "account is disabled")
-                    return CurrentUser(
-                        user_id=user["user_id"],
-                        role=user["role"],
-                        display_name=user.get("display_name") or user["username"],
-                        auth_method="api_key",
-                    )
+                    return _user_to_current(user, "api_key")
                 # User not in DB by user_id → auto-provision with uid as user_id.
                 # Use uid as username, but if it conflicts (e.g. seeded admin already
                 # has username="admin"), append suffix to avoid unique constraint violation.
@@ -164,12 +161,7 @@ def get_current_user(
         uid = (x_user_id or "").strip() or "default"
         user = get_user_by_id(conn, uid)
         if user:
-            return CurrentUser(
-                user_id=user["user_id"],
-                role=user["role"],
-                display_name=user.get("display_name") or user["username"],
-                auth_method="debug",
-            )
+            return _user_to_current(user, "debug")
         # User not in DB → return synthetic CurrentUser without persisting.
         # Debug mode is for local dev only; creating permanent admin rows
         # from arbitrary headers would be a security regression.

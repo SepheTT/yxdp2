@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.auth import router as auth_router
 from app.api.v1.audits import router as audits_router
 from app.api.v1.users import router as users_router
+from app.api.v1.departments import router as departments_router
+from app.api.v1.kb_submissions import router as kb_submissions_router
 from app.api.v1.general_tasks import router as general_tasks_router
 from app.api.v1.scheduled_tasks import router as scheduled_tasks_router
 from app.api.v1.market import router as market_router
@@ -152,10 +154,12 @@ def health() -> dict[str, str]:
 
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
+app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
+app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router

@@ -323,6 +323,14 @@ async def stream_skill_run(
         "skill_version_id": version.get("skill_version_id"),
         "clinical_intent": version.get("clinical_intent"),
     }
+    # Phase 2: snapshot user department
+    _run_dept = None
+    if user_id and user_id != "system":
+        from app.services.auth_service import get_user_by_id as _get_u
+        _u_row = _get_u(conn, user_id)
+        if _u_row:
+            _run_dept = _u_row.get("department") or None
+
     execute(
         conn,
         """INSERT INTO general_runs
@@ -330,9 +338,9 @@ async def stream_skill_run(
             input_text, input_files_json, options_json,
             skill_snapshot_json, status, runtime_mode,
             bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, created_at)
+            file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, '[]', %s, %s, 'running', %s, %s, %s, %s, %s)""",
+                   %s, '[]', %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -345,6 +353,8 @@ async def stream_skill_run(
             bound_files_snapshot,
             1 if is_admin else 0,
             file_role_context_snapshot,
+            _run_dept,
+            "user",
             now,
         ),
     )

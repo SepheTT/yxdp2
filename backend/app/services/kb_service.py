@@ -460,6 +460,8 @@ def create_kb_document_async(
     doc_type: str,
     version_label: Optional[str],
     effective_date: Optional[str],
+    kb_tier: Optional[str] = None,
+    department_id: Optional[str] = None,
 ) -> tuple[str, str]:
     """Create a KB document record and enqueue parse+index to ARQ.
 
@@ -484,6 +486,12 @@ def create_kb_document_async(
     doc_id = str(uuid.uuid4())
     job_id = _generate_job_id(doc_id, "parse")
 
+    # Phase 1: service-layer kb_tier fallback from visibility_scope
+    _vis = file_row.get("visibility_scope") or "user"
+    _effective_kb_tier = kb_tier
+    if _effective_kb_tier is None:
+        _effective_kb_tier = "system" if _vis in ("system", "shared") else "personal"
+
     execute(
         conn,
         """
@@ -492,18 +500,20 @@ def create_kb_document_async(
           source_file_id, upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
           visibility_scope, owner_user_id, source_channel, is_searchable,
-          parse_strategy, active_job_id, status_updated_at
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
+          parse_strategy, active_job_id, status_updated_at,
+          kb_tier, department_id
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),%s,%s)
         """,
         (
             doc_id, doc_title, doc_type, version_label, effective_date,
             file_id, "uploaded", "pending", "queued",
             0, 0, 0, 0.0, utc_now_iso(),
-            file_row.get("visibility_scope") or "user",
+            _vis,
             file_row.get("owner_user_id"),
             file_row.get("source_channel") or "legacy",
             False,
             parse_strategy, job_id,
+            _effective_kb_tier, department_id,
         ),
     )
     conn.commit()  # Must commit before enqueue so worker can see the row

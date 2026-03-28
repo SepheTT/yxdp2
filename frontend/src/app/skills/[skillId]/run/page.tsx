@@ -704,7 +704,9 @@ function ToolResultCard({
                 onClick={() => {
                   if (!resultRunId) return;
                   const filePath = artifact.path || artifact.name;
-                  void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                  downloadChatArtifact(resultRunId, filePath, artifact.name).catch(
+                    (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+                  );
                 }}
               >
                 <FileText className="mr-1.5 h-3.5 w-3.5" />

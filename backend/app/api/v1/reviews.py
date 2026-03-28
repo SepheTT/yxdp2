@@ -166,6 +166,8 @@ def get_review_jobs(
         page_size=page_size,
         user_id=current_user.user_id,
         role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
     )
     return ok(result)
 
@@ -180,6 +182,8 @@ def get_review_job_detail(
         conn, run_id,
         current_user_id=current_user.user_id,
         current_user_role=current_user.role,
+        current_user_department=current_user.department,
+        current_user_is_department_head=current_user.is_department_head,
     )
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
@@ -193,16 +197,29 @@ def export_review(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
-    # Pre-check access AND get shared-safe detail for export
-    detail = get_review_detail(
-        conn, run_id,
-        current_user_id=current_user.user_id,
-        current_user_role=current_user.role,
+    # ── Complete report release gate ──
+    from app.services.review_access_policy import check_review_read_access
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
     )
-    if not detail:
-        raise HTTPException(status_code=404, detail="run not found")
+    if acl_error == "run_not_found":
+        raise HTTPException(status_code=404, detail="run_not_found")
+    if acl_error:
+        raise HTTPException(status_code=403, detail="access_denied")
+
+    # Check approval status + run status for export eligibility
+    run = fetch_one(conn, "SELECT status, approval_status FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run or run.get("status") != "success":
+        raise HTTPException(status_code=409, detail="run_not_exportable")
+    if run.get("approval_status") == "pending":
+        raise HTTPException(status_code=409, detail="pending_approval")
+
     try:
-        # Pass current_user context so export uses shared-safe data when applicable
         text, content_type = export_report(
             conn, run_id, format,
             current_user_id=current_user.user_id,
@@ -213,6 +230,58 @@ def export_review(
         raise HTTPException(status_code=status, detail=str(exc)) from exc
 
     return Response(content=text.encode("utf-8"), media_type=content_type)
+
+
+@router.post("/{run_id}/approve")
+def approve_review(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """POST /reviews/{run_id}/approve — department head approves a pending review."""
+    from app.services.review_access_policy import check_review_read_access
+
+    # Read access check
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
+    )
+    if acl_error == "run_not_found":
+        raise HTTPException(status_code=404, detail="run_not_found")
+    if acl_error:
+        raise HTTPException(status_code=403, detail="access_denied")
+
+    run = fetch_one(
+        conn,
+        "SELECT run_id, owner_user_id, department_id, status, approval_status "
+        "FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not run:
+        raise HTTPException(status_code=404, detail="run_not_found")
+
+    # Approval-specific checks
+    if not current_user.is_department_head:
+        raise HTTPException(status_code=403, detail="not_department_head")
+    if run.get("owner_user_id") == current_user.user_id:
+        raise HTTPException(status_code=403, detail="cannot_approve_own_run")
+    if not current_user.department or current_user.department != run.get("department_id"):
+        raise HTTPException(status_code=403, detail="access_denied")
+    if run.get("status") != "success":
+        raise HTTPException(status_code=409, detail="run_not_success")
+    if run.get("approval_status") != "pending":
+        raise HTTPException(status_code=409, detail="not_pending_approval")
+
+    execute(
+        conn,
+        "UPDATE review_runs SET approval_status = 'approved', approved_by = %s, approved_at = %s WHERE run_id = %s",
+        (current_user.user_id, utc_now_iso(), run_id),
+    )
+    return ok({"run_id": run_id, "approval_status": "approved"})
 
 
 @router.post("/{run_id}/retry")

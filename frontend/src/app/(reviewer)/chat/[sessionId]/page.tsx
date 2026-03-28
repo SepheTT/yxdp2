@@ -25,6 +25,7 @@ import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import { downloadChatArtifact, userHeaders } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
+import { toast } from "sonner";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
 import {
@@ -1048,7 +1049,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   className="text-xs"
                   onClick={() => {
                     const filePath = artifact.path || artifact.name;
-                    void downloadChatArtifact(resultRunId, filePath, artifact.name);
+                    downloadChatArtifact(resultRunId, filePath, artifact.name).catch(
+                      (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+                    );
                   }}
                 >
                   <FileText className="mr-1.5 h-3.5 w-3.5" />

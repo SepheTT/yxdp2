@@ -36,8 +36,10 @@ import { toast } from "sonner";
 import {
   KbDocument,
   PdfParseEngineInfo,
+  DepartmentItem,
   getPdfParseEngine,
   listKbDocuments,
+  listDepartments,
   reindexKbDocument,
   reparseKbDocument,
   updatePdfParseEngine,
@@ -95,6 +97,9 @@ export default function KbPage(): JSX.Element {
   const [uploadVersionLabel, setUploadVersionLabel] = useState("");
   const [uploadEffectiveDate, setUploadEffectiveDate] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [uploadKbTier, setUploadKbTier] = useState<"system" | "department" | "personal">("system");
+  const [uploadDeptId, setUploadDeptId] = useState("");
+  const [deptList, setDeptList] = useState<DepartmentItem[]>([]);
 
   const [documents, setDocuments] = useState<KbDocument[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
@@ -111,6 +116,7 @@ export default function KbPage(): JSX.Element {
 
   useEffect(() => {
     void loadAll();
+    void listDepartments().then(setDeptList).catch(() => {});
   }, []);
 
   function sleep(ms: number): Promise<void> {
@@ -189,6 +195,8 @@ export default function KbPage(): JSX.Element {
         doc_type: uploadDocType,
         version_label: uploadVersionLabel.trim() || undefined,
         effective_date: uploadEffectiveDate || undefined,
+        kb_tier: uploadKbTier,
+        department_id: uploadKbTier === "department" ? uploadDeptId : undefined,
       });
       if ((result as any).partial_success) {
         const failedCount = ((result as any).failed || []).length;
@@ -337,6 +345,32 @@ export default function KbPage(): JSX.Element {
           >
             <div className="space-y-5 px-6 py-5">
               <form onSubmit={(e) => void handleUpload(e)} className="space-y-5">
+                <div className="grid gap-4 md:grid-cols-2 mb-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">知识库层级</label>
+                    <Select value={uploadKbTier} onValueChange={(v) => { setUploadKbTier(v as "system" | "department" | "personal"); if (v !== "department") setUploadDeptId(""); }}>
+                      <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="system">全局（所有用户可读）</SelectItem>
+                        <SelectItem value="department">部门级（仅同部门可读）</SelectItem>
+                        <SelectItem value="personal">个人（仅上传者可读）</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {uploadKbTier === "department" ? (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-muted-foreground">目标部门</label>
+                      <Select value={uploadDeptId} onValueChange={setUploadDeptId}>
+                        <SelectTrigger className="h-10"><SelectValue placeholder="选择部门" /></SelectTrigger>
+                        <SelectContent>
+                          {deptList.map((d) => (
+                            <SelectItem key={d.department_id} value={d.department_id}>{d.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+                </div>
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-muted-foreground">文档类型</label>

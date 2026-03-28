@@ -50,12 +50,25 @@ def upload_kb_documents(
     doc_type: str = Form(default="guideline"),
     version_label: Optional[str] = Form(default=None),
     effective_date: Optional[date] = Form(default=None),
+    kb_tier: Optional[str] = Form(default=None),
+    department_id: Optional[str] = Form(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
+
+    # Phase 1: validate kb_tier + department_id consistency
+    if kb_tier and kb_tier not in ("system", "department", "personal"):
+        raise HTTPException(status_code=400, detail="kb_tier must be system/department/personal")
+    if kb_tier == "department" and not department_id:
+        raise HTTPException(status_code=400, detail="department_id required when kb_tier=department")
+    if kb_tier in ("system", "personal") and department_id:
+        department_id = None  # ignore department_id for non-department tiers
+
+    # Admin upload default: system (service layer fallback handles None)
+    effective_kb_tier = kb_tier or "system"
 
     upload_result = save_uploaded_files(
         conn,
@@ -78,6 +91,8 @@ def upload_kb_documents(
                 doc_type=doc_type,
                 version_label=version_label,
                 effective_date=effective_date.isoformat() if effective_date else None,
+                kb_tier=effective_kb_tier,
+                department_id=department_id,
             )
             doc_ids.append(doc_id)
             index_statuses.append(index_status)
@@ -98,7 +113,7 @@ def upload_kb_documents(
 @router.get("/kb/documents")
 def get_kb_documents(
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("viewer")),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
     return ok(list_kb_documents(conn, user_id=current_user.user_id, role=current_user.role))
 
