@@ -3041,9 +3041,10 @@ export type DepartmentItem = {
 };
 
 export async function listDepartments(opts?: { include_inactive?: boolean }): Promise<DepartmentItem[]> {
-  return requestJson<DepartmentItem[]>(
+  const resp = await requestJson<{ items: DepartmentItem[] }>(
     withQuery("/departments", { include_inactive: opts?.include_inactive ? "true" : undefined })
   );
+  return resp.items;
 }
 
 export async function createDepartment(payload: { department_id: string; name: string }): Promise<DepartmentItem> {
