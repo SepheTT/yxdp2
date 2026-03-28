@@ -903,7 +903,8 @@ def run_tool_runtime_agent(
                             _public_payload["max_chars"] = tool_args["max_chars"]
                     elif tool_name == "write_file":
                         _public_payload["path"] = str(tool_args.get("path", ""))[:160]
-                        _public_payload["mode"] = "append" if tool_args.get("mode") == "append" else "overwrite"
+                        _public_payload["append"] = bool(tool_args.get("append"))
+                        _public_payload["mode"] = "append" if tool_args.get("append") else "overwrite"
                     elif tool_name == "list_files":
                         _public_payload["path"] = str(tool_args.get("path", ""))[:160]
                         _public_payload["recursive"] = bool(tool_args.get("recursive"))
@@ -1051,7 +1052,8 @@ def run_tool_runtime_agent(
                     if tool_name in ("read_file", "write_file", "list_files"):
                         _finish_payload["path"] = str(tool_args.get("path", ""))[:160]
                     if tool_name == "write_file":
-                        _finish_payload["mode"] = "append" if tool_args.get("mode") == "append" else "overwrite"
+                        _finish_payload["append"] = bool(tool_args.get("append"))
+                        _finish_payload["mode"] = "append" if tool_args.get("append") else "overwrite"
                     if tool_name == "execute_command":
                         _finish_payload["command_preview"] = str(tool_args.get("command", ""))[:160]
                         _finish_payload["exit_code"] = tool_payload.get("exit_code", "")

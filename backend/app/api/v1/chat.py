@@ -271,7 +271,7 @@ def _match_session_tool_calls_to_runs(tool_calls: list[dict], runs_for_session: 
     return matches
 
 
-def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, dict]:
+def _build_session_run_progress_by_tool_call(conn, session: dict, *, detailed: bool = False) -> dict[str, dict]:
     session_id = str(session.get("session_id") or "").strip()
     user_id = str(session.get("user_id") or "").strip()
     if not session_id or not user_id:
@@ -304,7 +304,8 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
             continue
 
         if run_id not in events_by_run_id:
-            events_by_run_id[run_id] = list_general_run_events(conn, run_id)
+            raw_events = list_general_run_events(conn, run_id)
+            events_by_run_id[run_id] = _filter_progress_events(raw_events, detailed=detailed)
 
         entry = {
             "runId": run_id,
@@ -1022,12 +1023,13 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 
 @router.get("/sessions/{session_id}")
-def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
+def api_get_session(session_id: str, user_id: str = Depends(get_user_id), current_user: CurrentUser = Depends(get_current_user)):
+    _is_admin = current_user.role == "admin"
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
         _recover_pinned_skill_pending_tool_results(conn, session)
         core_msgs = get_session_messages_core(conn, session_id, limit=200)
-        run_progress = _build_session_run_progress_by_tool_call(conn, session)
+        run_progress = _build_session_run_progress_by_tool_call(conn, session, detailed=_is_admin)
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
     ui_msgs = core_to_ui_messages(core_msgs, artifacts_enabled=artifacts_on)
@@ -1353,7 +1355,7 @@ async def _handle_pinned_skill_turn(
                         )
                     if progress_events:
                         last_progress_seq = progress_events[-1]["seq"]
-                        filtered = _filter_progress_events(progress_events)
+                        filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
                         if filtered:
                             yield format_run_progress(tool_call_id, run_id_override, filtered)
                 except Exception:
@@ -1369,7 +1371,7 @@ async def _handle_pinned_skill_turn(
                 )
             if progress_events:
                 last_progress_seq = progress_events[-1]["seq"]
-                filtered = _filter_progress_events(progress_events)
+                filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
                 if filtered:
                     yield format_run_progress(tool_call_id, run_id_override, filtered)
         except Exception:
@@ -1424,7 +1426,7 @@ async def _handle_pinned_skill_turn(
 
 
 @router.post("/sessions/{session_id}/messages")
-async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
+async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id), current_user: CurrentUser = Depends(get_current_user)):
     settings = get_settings()
 
     # Resolve user role early (needed for file visibility + tool gate)
@@ -1815,7 +1817,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                         )
                                     if progress_events:
                                         last_progress_seq = progress_events[-1]["seq"]
-                                        filtered = _filter_progress_events(progress_events)
+                                        filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
                                         if filtered:
                                             yield format_run_progress(tc["id"], run_id_override, filtered)
                                 except Exception:
@@ -1839,7 +1841,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                     )
                                 if progress_events:
                                     last_progress_seq = progress_events[-1]["seq"]
-                                    filtered = _filter_progress_events(progress_events)
+                                    filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
                                     if filtered:
                                         yield format_run_progress(tc["id"], run_id_override, filtered)
                             except Exception:
