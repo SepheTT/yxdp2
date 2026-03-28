@@ -116,7 +116,6 @@ interface ChatViewProps {
   readOnlyNotice?: string;
   onRunHistoryOpen?: () => void;
   onArtifactOpen?: () => void;
-  progressDetailMode?: string;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -133,7 +132,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   readOnlyNotice,
   onRunHistoryOpen,
   onArtifactOpen,
-  progressDetailMode,
 }, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -223,10 +221,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       // Attach pinned inputs for skill workbench
       if (pinnedInputs && Object.keys(pinnedInputs).length > 0) {
         body.pinned_inputs = pinnedInputs;
-      }
-      // Progress detail mode (admin toggle)
-      if (progressDetailMode) {
-        body.progress_detail_mode = progressDetailMode;
       }
       return body;
     },
@@ -371,7 +365,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       inFlight = true;
       try {
-        const full = await getChatSession(sessionId, { progressDetailMode });
+        const full = await getChatSession(sessionId);
         if (cancelled) {
           return;
         }

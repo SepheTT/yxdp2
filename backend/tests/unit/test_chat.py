@@ -687,7 +687,7 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
                  [{"seq": 20, "label": "最近失败"}],
                  [{"seq": 30, "label": "执行中"}],
              ]):
-            progress = _build_session_run_progress_by_tool_call(conn, session, detailed=True)
+            progress = _build_session_run_progress_by_tool_call(conn, session)
 
         self.assertEqual(set(progress.keys()), {"tc-latest-terminal", "tc-pending"})
         self.assertEqual(progress["tc-latest-terminal"]["runId"], "run-latest-terminal")
@@ -723,8 +723,7 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
              }), \
              patch("app.api.v1.chat.get_settings", return_value=MagicMock(feature_chat_artifacts=False, chat_orchestration_v2=False)), \
              patch("app.api.v1.chat.core_to_ui_messages", return_value=[]):
-            from app.schemas.auth import CurrentUser
-            result = api_get_session("s1", user_id="u1", current_user=CurrentUser(user_id="u1", role="member", display_name="U1", auth_method="test"))
+            result = api_get_session("s1", user_id="u1")
 
         self.assertEqual(result["runProgressByToolCall"]["tc-1"]["runId"], "run-1")
         self.assertEqual(result["runProgressByToolCall"]["tc-1"]["status"], "running")

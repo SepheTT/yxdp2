@@ -11,7 +11,6 @@ import {
   type ChatSession,
   type SkillItem,
 } from "@/lib/api";
-import { useAuth } from "@/lib/auth-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
@@ -20,9 +19,6 @@ import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 export default function ChatSessionPage() {
   const params = useParams();
   const sessionId = params.sessionId as string;
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
-  const [progressDetailMode, setProgressDetailMode] = useState<string>("rounds");
   const [loadingSession, setLoadingSession] = useState(true);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [initialMessages, setInitialMessages] = useState<
@@ -41,7 +37,7 @@ export default function ChatSessionPage() {
     setLoadError(null);
 
     Promise.all([
-      getChatSession(sessionId, { progressDetailMode }),
+      getChatSession(sessionId),
       listChatModels(),
       listSkills({ status: "published" }).catch(() => [] as SkillItem[]),
     ])
@@ -71,7 +67,7 @@ export default function ChatSessionPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, progressDetailMode]);
+  }, [sessionId]);
 
   // RunHistoryDrawer handlers — close artifact when opening drawer, vice versa
   const handleOpenRunHistory = useCallback(() => {
@@ -108,29 +104,9 @@ export default function ChatSessionPage() {
 
   return (
     <>
-      {/* Admin progress detail mode toggle */}
-      {isAdmin ? (
-        <div className="fixed top-2 right-2 z-50 flex items-center gap-1.5 rounded-md border bg-background/80 backdrop-blur px-2 py-1 text-[11px] text-muted-foreground">
-          <span>进度</span>
-          <button
-            type="button"
-            className={`rounded px-1.5 py-0.5 ${progressDetailMode === "rounds" ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
-            onClick={() => setProgressDetailMode("rounds")}
-          >
-            轮次
-          </button>
-          <button
-            type="button"
-            className={`rounded px-1.5 py-0.5 ${progressDetailMode === "detailed" ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
-            onClick={() => setProgressDetailMode("detailed")}
-          >
-            详细
-          </button>
-        </div>
-      ) : null}
       <ChatView
         ref={chatViewRef}
-        key={`${sessionId}-${progressDetailMode}`}
+        key={sessionId}
         sessionId={sessionId}
         session={session!}
         initialMessages={initialMessages}
@@ -140,7 +116,6 @@ export default function ChatSessionPage() {
         onSessionUpdate={setSession}
         onRunHistoryOpen={handleOpenRunHistory}
         onArtifactOpen={() => setRunHistoryOpen(false)}
-        progressDetailMode={progressDetailMode}
       />
       <RunHistoryDrawer
         sessionId={sessionId}
