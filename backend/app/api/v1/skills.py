@@ -69,6 +69,8 @@ def get_skills(
         conn, category=category, status=status, keyword=keyword,
         analysis_only=analysis_only,
         user_id=current_user.user_id, role=current_user.role,
+        is_department_head=current_user.is_department_head,
+        department=current_user.department,
         include_run_summary=include_run_summary,
     ))
 
@@ -78,6 +80,9 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current
     try:
         data = payload.model_dump()
         data["updated_by"] = current_user.user_id
+        # Write creator's department for lifecycle management
+        if current_user.department:
+            data["department_id"] = current_user.department
         skill_id = create_skill(conn, data)
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -130,6 +135,7 @@ async def import_markdown_to_skill(
                 "version_label": version_label,
                 "updated_by": user_id,
                 "owner_user_id": user_id,
+                "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
         )
     except ValueError as exc:
