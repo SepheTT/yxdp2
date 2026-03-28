@@ -3047,7 +3047,7 @@ export async function listDepartments(opts?: { include_inactive?: boolean }): Pr
   return resp.items;
 }
 
-export async function createDepartment(payload: { department_id: string; name: string }): Promise<DepartmentItem> {
+export async function createDepartment(payload: { name: string }): Promise<DepartmentItem> {
   return requestJson<DepartmentItem>("/departments", {
     method: "POST",
     body: JSON.stringify(payload),

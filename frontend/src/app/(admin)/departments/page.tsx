@@ -40,7 +40,6 @@ export default function DepartmentsPage(): JSX.Element {
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [createId, setCreateId] = useState("");
   const [createName, setCreateName] = useState("");
 
   // Edit dialog
@@ -67,16 +66,15 @@ export default function DepartmentsPage(): JSX.Element {
 
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault();
-    if (!createId.trim() || !createName.trim()) {
-      toast.error("部门 ID 和名称为必填项");
+    if (!createName.trim()) {
+      toast.error("部门名称为必填项");
       return;
     }
     setCreating(true);
     try {
-      await createDepartment({ department_id: createId.trim(), name: createName.trim() });
+      await createDepartment({ name: createName.trim() });
       toast.success("部门创建成功");
       setCreateOpen(false);
-      setCreateId("");
       setCreateName("");
       await load();
     } catch (error) {
@@ -141,7 +139,6 @@ export default function DepartmentsPage(): JSX.Element {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[160px]">部门 ID</TableHead>
                     <TableHead className="w-[200px]">部门名称</TableHead>
                     <TableHead className="w-[100px]">状态</TableHead>
                     <TableHead className="w-[140px]">操作</TableHead>
@@ -150,7 +147,6 @@ export default function DepartmentsPage(): JSX.Element {
                 <TableBody>
                   {items.map((dept) => (
                     <TableRow key={dept.department_id}>
-                      <TableCell className="font-mono text-sm">{dept.department_id}</TableCell>
                       <TableCell className="font-medium">{dept.name}</TableCell>
                       <TableCell>
                         <Badge variant={dept.is_active ? "success" : "secondary"}>
@@ -185,19 +181,9 @@ export default function DepartmentsPage(): JSX.Element {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>新建部门</DialogTitle>
-              <DialogDescription>创建新的部门。部门 ID 创建后不可修改。</DialogDescription>
+              <DialogDescription>创建新的部门</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="dept-id">部门 ID *</Label>
-                <Input
-                  id="dept-id"
-                  value={createId}
-                  onChange={(e) => setCreateId(e.target.value)}
-                  placeholder="如 pharmacy, icu"
-                  required
-                />
-              </div>
               <div className="space-y-2">
                 <Label htmlFor="dept-name">部门名称 *</Label>
                 <Input

@@ -1,6 +1,7 @@
 """Department management API — Phase 1 unified permission."""
 from __future__ import annotations
 
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,7 +19,6 @@ router = APIRouter(prefix="/departments", tags=["departments"])
 
 
 class CreateDepartmentRequest(BaseModel):
-    department_id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=128)
 
 
@@ -58,24 +58,17 @@ def create_department(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    """POST /departments — create department (admin only)."""
-    existing = fetch_one(
-        conn,
-        "SELECT department_id FROM departments WHERE department_id = %s",
-        (payload.department_id,),
-    )
-    if existing:
-        raise HTTPException(status_code=409, detail="department_id already exists")
-
+    """POST /departments — create department (admin only). ID auto-generated."""
+    dept_id = str(uuid.uuid4())
     now = utc_now_iso()
     execute(
         conn,
         "INSERT INTO departments (department_id, name, is_active, created_at, updated_at) "
         "VALUES (%s, %s, true, %s, %s)",
-        (payload.department_id, payload.name, now, now),
+        (dept_id, payload.name, now, now),
     )
     return ok({
-        "department_id": payload.department_id,
+        "department_id": dept_id,
         "name": payload.name,
         "is_active": True,
     })
