@@ -22,7 +22,6 @@ class SendMessageRequest(BaseModel):
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
     pinned_inputs: Optional[Dict[str, str]] = None
-    progress_detail_mode: Optional[str] = None  # "rounds" | "detailed"; backend enforces permission
 
 
 class ResolvePinnedSessionRequest(BaseModel):

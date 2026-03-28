@@ -1973,11 +1973,9 @@ export async function listChatSessions(
 }
 
 export async function getChatSession(
-  sessionId: string,
-  opts?: { progressDetailMode?: string },
+  sessionId: string
 ): Promise<ChatSessionDetail> {
-  const params = opts?.progressDetailMode ? `?progress_detail_mode=${opts.progressDetailMode}` : "";
-  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}${params}`, {
+  const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     headers: userHeaders(),
   });
   if (!resp.ok) throw new Error("Failed to get session");

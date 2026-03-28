@@ -731,21 +731,14 @@ def run_skill_sync(
     conn.commit()
 
     def _progress_callback(event: dict[str, Any]) -> None:
-        # Sanitize and format via display helper (best-effort)
-        try:
-            from app.services.run_progress_display_service import sanitize_progress_event
-            pub = sanitize_progress_event(event)
-        except Exception:
-            _logger.debug("progress display helper failed, using raw event", exc_info=True)
-            pub = event
         append_general_run_event(
             conn,
             run_id,
-            event_type=str(pub.get("event_type") or "progress"),
-            status=str(pub.get("status") or "running"),
-            label=str(pub.get("label") or ""),
-            detail=str(pub.get("detail") or ""),
-            payload=pub.get("payload") if isinstance(pub.get("payload"), dict) else {},
+            event_type=str(event.get("event_type") or "progress"),
+            status=str(event.get("status") or "running"),
+            label=str(event.get("label") or ""),
+            detail=str(event.get("detail") or ""),
+            payload=event.get("payload") if isinstance(event.get("payload"), dict) else {},
         )
         conn.commit()
 
@@ -2178,21 +2171,14 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             start_ts = time.monotonic()
 
             def _progress_callback(event: dict[str, Any]) -> None:
-                # Sanitize and format via display helper (best-effort)
-                try:
-                    from app.services.run_progress_display_service import sanitize_progress_event
-                    pub = sanitize_progress_event(event)
-                except Exception:
-                    _logger.debug("progress display helper failed, using raw event", exc_info=True)
-                    pub = event
                 append_general_run_event(
                     conn,
                     run_id,
-                    event_type=str(pub.get("event_type") or "progress"),
-                    status=str(pub.get("status") or "running"),
-                    label=str(pub.get("label") or ""),
-                    detail=str(pub.get("detail") or ""),
-                    payload=pub.get("payload") if isinstance(pub.get("payload"), dict) else {},
+                    event_type=str(event.get("event_type") or "progress"),
+                    status=str(event.get("status") or "running"),
+                    label=str(event.get("label") or ""),
+                    detail=str(event.get("detail") or ""),
+                    payload=event.get("payload") if isinstance(event.get("payload"), dict) else {},
                 )
                 conn.commit()
 
