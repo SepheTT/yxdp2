@@ -19,10 +19,10 @@ logger = logging.getLogger(__name__)
 # ── Payload allowlist per tool ───────────────────────────────────
 
 _TOOL_PAYLOAD_ALLOWLIST: dict[str, set[str]] = {
-    "read_file": {"tool", "path", "offset", "max_chars"},
-    "write_file": {"tool", "path", "mode", "append", "overwrite"},
-    "list_files": {"tool", "path", "recursive", "max_entries"},
-    "execute_command": {"tool", "cwd", "command_preview", "timeout_seconds"},
+    "read_file": {"tool", "path", "offset", "max_chars", "chars_read"},
+    "write_file": {"tool", "path", "mode", "append", "overwrite", "chars_written"},
+    "list_files": {"tool", "path", "recursive", "max_entries", "entries_count"},
+    "execute_command": {"tool", "cwd", "command_preview", "timeout_seconds", "exit_code"},
 }
 
 # Fields always allowed in payload (non-tool events)
@@ -48,22 +48,41 @@ _SENSITIVE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# ── Rounds-visible event types ───────────────────────────────────
+# ── Rounds-visible event types (strictly round-level / terminal) ──
 
 _ROUNDS_VISIBLE = {
-    "sandbox_ready",
+    "queued",
+    "started",
     "llm_round_started",
     "llm_wait",
     "completed",
+    "failed",
     "final_answer",
-    "execute_failed",  # errors always visible
-    "tool_call_failed",
 }
 
 
 def is_rounds_visible(event_type: str) -> bool:
-    """Check if an event should be visible in rounds (summary) mode."""
+    """Check if an event should be visible in rounds (summary) mode.
+
+    Rounds mode only shows round-level and terminal events.
+    No file/command-level detail events (tool_call_*, execute_*, sandbox_ready, artifact_collected).
+    """
     return event_type in _ROUNDS_VISIBLE
+
+
+def resolve_effective_mode(*, requested_mode: str, is_admin: bool) -> str:
+    """Resolve the effective progress detail mode.
+
+    Rules:
+    - non-admin → always 'rounds'
+    - admin + requested 'detailed' → 'detailed'
+    - admin + anything else (including empty/missing) → 'rounds'
+    """
+    if not is_admin:
+        return "rounds"
+    if requested_mode == "detailed":
+        return "detailed"
+    return "rounds"
 
 
 # ── Truncation helpers ───────────────────────────────────────────
@@ -221,9 +240,13 @@ def _format_tool_event(
 
     elif event_type == "tool_call_failed":
         label = labels[2] if labels else f"{tool} 失败"
-        path = _truncate_path(str(raw_payload.get("path", raw_payload.get("command_preview", ""))))
+        # execute_command uses command_preview (must sanitize), others use path
+        if tool == "execute_command":
+            target = _sanitize_command(str(raw_payload.get("command_preview", "")))
+        else:
+            target = _truncate_path(str(raw_payload.get("path", "")))
         error = _truncate(raw_detail, 80) if raw_detail else ""
-        detail = f"{path}：{error}" if path and error else (error or path)
+        detail = f"{target}：{error}" if target and error else (error or target)
         return label, _truncate(detail, _DETAIL_MAX)
 
     return raw_payload.get("tool", ""), raw_detail

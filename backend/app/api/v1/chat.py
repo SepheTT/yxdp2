@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user, get_db, get_user_id
+from app.schemas.auth import CurrentUser
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
@@ -62,15 +63,14 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
-from app.services.run_progress_display_service import is_rounds_visible
+from app.services.run_progress_display_service import is_rounds_visible, resolve_effective_mode
 
 
 def _filter_progress_events(events: list[dict], *, detailed: bool = False) -> list[dict]:
-    """Filter events for SSE delivery. Default rounds mode shows only key milestones."""
+    """Filter events by mode. rounds = only round-level/terminal events."""
     if detailed:
         return events
     return [e for e in events if is_rounds_visible(e.get("event_type", ""))]
-from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
 
@@ -1023,13 +1023,18 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 
 @router.get("/sessions/{session_id}")
-def api_get_session(session_id: str, user_id: str = Depends(get_user_id), current_user: CurrentUser = Depends(get_current_user)):
-    _is_admin = current_user.role == "admin"
+def api_get_session(
+    session_id: str,
+    progress_detail_mode: str = Query(default="rounds"),
+    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    effective_mode = resolve_effective_mode(requested_mode=progress_detail_mode, is_admin=current_user.is_admin)
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
         _recover_pinned_skill_pending_tool_results(conn, session)
         core_msgs = get_session_messages_core(conn, session_id, limit=200)
-        run_progress = _build_session_run_progress_by_tool_call(conn, session, detailed=_is_admin)
+        run_progress = _build_session_run_progress_by_tool_call(conn, session, detailed=(effective_mode == "detailed"))
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
     ui_msgs = core_to_ui_messages(core_msgs, artifacts_enabled=artifacts_on)
@@ -1355,7 +1360,7 @@ async def _handle_pinned_skill_turn(
                         )
                     if progress_events:
                         last_progress_seq = progress_events[-1]["seq"]
-                        filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
+                        filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
                         if filtered:
                             yield format_run_progress(tool_call_id, run_id_override, filtered)
                 except Exception:
@@ -1371,7 +1376,7 @@ async def _handle_pinned_skill_turn(
                 )
             if progress_events:
                 last_progress_seq = progress_events[-1]["seq"]
-                filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
+                filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
                 if filtered:
                     yield format_run_progress(tool_call_id, run_id_override, filtered)
         except Exception:
@@ -1427,6 +1432,8 @@ async def _handle_pinned_skill_turn(
 
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id), current_user: CurrentUser = Depends(get_current_user)):
+    _eff_mode = resolve_effective_mode(requested_mode=req.progress_detail_mode or "rounds", is_admin=current_user.is_admin)
+    _sse_detailed = (_eff_mode == "detailed")
     settings = get_settings()
 
     # Resolve user role early (needed for file visibility + tool gate)
@@ -1817,7 +1824,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                         )
                                     if progress_events:
                                         last_progress_seq = progress_events[-1]["seq"]
-                                        filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
+                                        filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
                                         if filtered:
                                             yield format_run_progress(tc["id"], run_id_override, filtered)
                                 except Exception:
@@ -1841,7 +1848,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                     )
                                 if progress_events:
                                     last_progress_seq = progress_events[-1]["seq"]
-                                    filtered = _filter_progress_events(progress_events, detailed=(current_user.role == "admin"))
+                                    filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
                                     if filtered:
                                         yield format_run_progress(tc["id"], run_id_override, filtered)
                             except Exception:
