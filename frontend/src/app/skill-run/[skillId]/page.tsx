@@ -69,8 +69,19 @@ export default function SkillRunWorkspacePage() {
       const defaults = buildDefaults(flds);
       setFormValues(defaults);
 
-      // Resolve pinned session
-      const sess = await resolvePinnedSession(skillId);
+      // Resolve pinned session (may fail 409 for archived skill with no session)
+      let sess: ChatSession | null = null;
+      try {
+        sess = await resolvePinnedSession(skillId);
+      } catch (resolveErr: any) {
+        // Archived skill with no existing session — show read-only without messages
+        if (resolveErr?.status === 409 || cfg.block_reason === "archived") {
+          setSession(null);
+          setLoading(false);
+          return;
+        }
+        throw resolveErr;
+      }
       setSession(sess);
 
       // Restore form from pinned_inputs_json
@@ -156,10 +167,38 @@ export default function SkillRunWorkspacePage() {
     );
   }
 
-  if (error || !config || !session) {
+  if (error || !config) {
     return (
       <div className="flex items-center justify-center h-full text-destructive">
         {error || "加载失败"}
+      </div>
+    );
+  }
+
+  const isArchived = config.block_reason === "archived" || config.status === "archived";
+
+  // Archived skill with no existing session — show notice without ChatView
+  if (!session && isArchived) {
+    return (
+      <div className="flex flex-col h-full overflow-hidden">
+        <SkillRunBar
+          skillName={config.skill_name}
+          clinicalIntent={config.clinical_intent}
+          runtimeMode={config.runtime_mode}
+          onOpenRunHistory={() => {}}
+          onNewChat={() => {}}
+        />
+        <div className="flex-1 flex items-center justify-center text-muted-foreground">
+          该技能已下线，没有历史对话记录
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="flex items-center justify-center h-full text-destructive">
+        加载失败
       </div>
     );
   }
@@ -191,8 +230,10 @@ export default function SkillRunWorkspacePage() {
           models={[]}
           skills={[]}
           onSessionUpdate={setSession}
-          pinnedInputs={fields.length > 0 ? formValues : undefined}
-          submitBlockedReason={submitBlockedReason}
+          pinnedInputs={!isArchived && fields.length > 0 ? formValues : undefined}
+          submitBlockedReason={!isArchived ? submitBlockedReason : undefined}
+          readOnly={isArchived}
+          readOnlyNotice={isArchived ? "该技能已下线，请联系管理员" : undefined}
           onRunHistoryOpen={handleOpenRunHistory}
           onArtifactOpen={() => setRunHistoryOpen(false)}
         />
