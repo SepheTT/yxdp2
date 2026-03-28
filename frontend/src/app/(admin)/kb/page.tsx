@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  Eye,
   FileClock,
   FileSearch,
   Info,
@@ -46,6 +47,7 @@ import {
   uploadKbDocuments,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
+import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
@@ -109,6 +111,10 @@ export default function KbPage(): JSX.Element {
   // PDF parse engine settings
   const [engineInfo, setEngineInfo] = useState<PdfParseEngineInfo | null>(null);
   const [savingEngine, setSavingEngine] = useState(false);
+
+  // Preview drawer state
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   // Pagination state for doc table
   const [docPage, setDocPage] = useState(1);
@@ -658,6 +664,17 @@ export default function KbPage(): JSX.Element {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                onClick={() => {
+                                  setPreviewDocId(record.doc_id);
+                                  setPreviewOpen(true);
+                                }}
+                              >
+                                <Eye className="mr-1 h-3 w-3" />
+                                预览
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 disabled={isDocLocked(record) || !!docActionLoading[record.doc_id]}
                                 onClick={() => void onDocumentAction(record.doc_id, "reparse")}
                               >
@@ -704,6 +721,12 @@ export default function KbPage(): JSX.Element {
           )}
         </PageSectionCard>
       </Main>
+
+      <KbPreviewDrawer
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        docId={previewDocId}
+      />
     </>
   );
 }
