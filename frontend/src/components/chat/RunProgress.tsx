@@ -50,9 +50,9 @@ export function RunProgressList({
   return (
     <div className={cn("rounded-md border border-border/70 bg-muted/30 p-2 text-[11px] text-muted-foreground", className)}>
       {events.map((event) => (
-        <div key={event.seq}>
+        <div key={event.seq} className="truncate">
           {event.status === "error" ? "!" : event.status === "done" ? "✓" : "·"} {event.label || event.event_type}
-          {event.detail ? ` - ${event.detail}` : ""}
+          {event.detail ? <span className="font-mono opacity-80"> - {event.detail}</span> : ""}
         </div>
       ))}
     </div>

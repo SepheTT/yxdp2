@@ -344,15 +344,18 @@ def run_deep_agent(
     ) -> None:
         if progress_callback is None:
             return
-        progress_callback(
-            {
-                "event_type": event_type,
-                "status": status,
-                "label": label,
-                "detail": detail,
-                "payload": payload or {},
-            }
-        )
+        try:
+            progress_callback(
+                {
+                    "event_type": event_type,
+                    "status": status,
+                    "label": label,
+                    "detail": detail,
+                    "payload": payload or {},
+                }
+            )
+        except Exception:
+            logger.debug("code_block progress callback failed", exc_info=True)
 
     def _build_partial_trace() -> dict:
         return {

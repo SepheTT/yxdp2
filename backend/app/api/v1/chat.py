@@ -62,6 +62,14 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
+from app.services.run_progress_display_service import is_rounds_visible
+
+
+def _filter_progress_events(events: list[dict], *, detailed: bool = False) -> list[dict]:
+    """Filter events for SSE delivery. Default rounds mode shows only key milestones."""
+    if detailed:
+        return events
+    return [e for e in events if is_rounds_visible(e.get("event_type", ""))]
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -1345,7 +1353,9 @@ async def _handle_pinned_skill_turn(
                         )
                     if progress_events:
                         last_progress_seq = progress_events[-1]["seq"]
-                        yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                        filtered = _filter_progress_events(progress_events)
+                        if filtered:
+                            yield format_run_progress(tool_call_id, run_id_override, filtered)
                 except Exception:
                     logger.exception("failed to stream pinned skill progress for run_id=%s", run_id_override)
                 yield format_keepalive()
@@ -1359,7 +1369,9 @@ async def _handle_pinned_skill_turn(
                 )
             if progress_events:
                 last_progress_seq = progress_events[-1]["seq"]
-                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                filtered = _filter_progress_events(progress_events)
+                if filtered:
+                    yield format_run_progress(tool_call_id, run_id_override, filtered)
         except Exception:
             logger.exception("failed to flush pinned skill progress for run_id=%s", run_id_override)
 
@@ -1803,7 +1815,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                         )
                                     if progress_events:
                                         last_progress_seq = progress_events[-1]["seq"]
-                                        yield format_run_progress(tc["id"], run_id_override, progress_events)
+                                        filtered = _filter_progress_events(progress_events)
+                                        if filtered:
+                                            yield format_run_progress(tc["id"], run_id_override, filtered)
                                 except Exception:
                                     logger.exception("Failed to stream run progress for run_id=%s", run_id_override)
                             if not done:
@@ -1825,7 +1839,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                     )
                                 if progress_events:
                                     last_progress_seq = progress_events[-1]["seq"]
-                                    yield format_run_progress(tc["id"], run_id_override, progress_events)
+                                    filtered = _filter_progress_events(progress_events)
+                                    if filtered:
+                                        yield format_run_progress(tc["id"], run_id_override, filtered)
                             except Exception:
                                 logger.exception("Failed to flush final run progress for run_id=%s", run_id_override)
 
