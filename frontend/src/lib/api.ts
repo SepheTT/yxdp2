@@ -1330,6 +1330,7 @@ export type SkillInstall = {
   tags?: string[];
   skill_name?: string;
   skill_code?: string;
+  skill_status?: string;
   skill_category?: string;
   execution_profile?: string;
 };

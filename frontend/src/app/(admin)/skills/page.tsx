@@ -11,6 +11,9 @@ import {
   listGitHubSources,
   listSkills,
   parseImportUrl,
+  archiveSkill,
+  restoreSkill,
+  getSkillLifecycleImpact,
 } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
@@ -368,9 +371,48 @@ export default function SkillsPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell className="align-top text-right">
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link href={`/skills/${record.skill_id}/edit`}>编辑</Link>
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="ghost" size="sm" asChild>
+                              <Link href={`/skills/${record.skill_id}/edit`}>编辑</Link>
+                            </Button>
+                            {record.status === "published" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-orange-600 hover:text-orange-700"
+                                onClick={async () => {
+                                  if (!confirm(`确定要下线【${record.skill_name}】？\n下线后普通用户将无法使用此技能。`)) return;
+                                  try {
+                                    await archiveSkill(record.skill_id, "管理员手动下线");
+                                    toast.success("技能已下线");
+                                    void load();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "下线失败");
+                                  }
+                                }}
+                              >
+                                下线
+                              </Button>
+                            )}
+                            {record.status === "archived" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-green-600 hover:text-green-700"
+                                onClick={async () => {
+                                  try {
+                                    await restoreSkill(record.skill_id);
+                                    toast.success("技能已恢复上线");
+                                    void load();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "恢复失败");
+                                  }
+                                }}
+                              >
+                                恢复
+                              </Button>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
