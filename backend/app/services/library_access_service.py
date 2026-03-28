@@ -1,25 +1,34 @@
 """Readable document resolver for the unified file library.
 
-Provides a reusable service that answers: "which doc_ids can this user read?"
+Phase 1: kb_tier-based access control with visibility_scope fallback.
 
-Visibility rules (based on kb_documents.visibility_scope + owner_user_id):
+When kb_tier is set:
 - system: visible to all authenticated users
-- user + owner_user_id=<uid>: visible only to the owning user
-- user + owner_user_id='legacy_default': visible only to administrators
+- department: visible only to same-department users
+- personal: visible only to the owner (and admin)
+
+When kb_tier is NULL (legacy): falls back to visibility_scope rules.
 
 Additional filters applied:
 - backing file lifecycle_status = 'active' when source_file_id is present
 - is_searchable = true (only fully indexed docs)
+
+Department is resolved internally from user_id — callers don't need to pass it.
 """
 from __future__ import annotations
 
-from app.core.database import fetch_all
+from typing import Optional
+
+from app.core.database import fetch_all, fetch_one
 from app.services.visibility_policy import visibility_where_for_files
 
 
-def _build_visibility_clause(*, user_id: str, is_admin: bool, table_alias: str = "d") -> tuple[str, list]:
-    """Build the document visibility clause and its SQL params."""
-    return visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias=table_alias)
+def _lookup_user_department(conn, user_id: str) -> Optional[str]:
+    """Get user's department from DB. Returns None if not found or unassigned."""
+    row = fetch_one(conn, "SELECT department FROM users WHERE user_id = %s", (user_id,))
+    if not row:
+        return None
+    return row.get("department") or None
 
 
 def _build_active_backing_file_clause(*, doc_alias: str = "d", file_alias: str = "f") -> str:
@@ -30,6 +39,48 @@ def _build_active_backing_file_clause(*, doc_alias: str = "d", file_alias: str =
     )
 
 
+def _build_kb_tier_visibility(
+    *,
+    user_id: str,
+    is_admin: bool,
+    department: Optional[str],
+    table_alias: str = "d",
+) -> tuple[str, list]:
+    """Build visibility SQL for kb_tier-based access with legacy fallback.
+
+    Returns (sql_fragment, params).
+    """
+    prefix = f"{table_alias}."
+
+    if is_admin:
+        return "TRUE", []
+
+    # Non-admin: build OR conditions
+    parts: list[str] = []
+    params: list = []
+
+    # kb_tier = 'system' → all users
+    parts.append(f"{prefix}kb_tier = 'system'")
+
+    # kb_tier = 'department' → same department only
+    if department:
+        parts.append(f"({prefix}kb_tier = 'department' AND {prefix}department_id = %s)")
+        params.append(department)
+
+    # kb_tier = 'personal' → owner only
+    parts.append(f"({prefix}kb_tier = 'personal' AND {prefix}owner_user_id = %s)")
+    params.append(user_id)
+
+    # kb_tier IS NULL → fallback to old visibility_scope rules
+    legacy_sql, legacy_params = visibility_where_for_files(
+        user_id=user_id, is_admin=False, table_alias=table_alias
+    )
+    parts.append(f"({prefix}kb_tier IS NULL AND {legacy_sql})")
+    params.extend(legacy_params)
+
+    return f"({' OR '.join(parts)})", params
+
+
 def resolve_readable_doc_ids(
     conn,
     *,
@@ -38,16 +89,13 @@ def resolve_readable_doc_ids(
 ) -> list[str]:
     """Return doc_ids the given user is allowed to read.
 
-    Args:
-        conn: psycopg connection (dict_row).
-        user_id: authenticated user identity.
-        is_admin: whether the caller has admin privileges.
-
-    Returns:
-        List of readable doc_id strings.
+    Internally looks up user's department for kb_tier filtering.
+    Callers don't need to pass department.
     """
-    visibility_sql, params = _build_visibility_clause(
-        user_id=user_id, is_admin=is_admin, table_alias="d"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+
+    visibility_sql, params = _build_kb_tier_visibility(
+        user_id=user_id, is_admin=is_admin, department=department, table_alias="d"
     )
     clauses = [
         _build_active_backing_file_clause(doc_alias="d", file_alias="f"),
@@ -101,8 +149,10 @@ def check_user_can_read_doc(
     doc_id: str,
 ) -> bool:
     """Check whether a specific doc is readable by the user."""
-    visibility_sql, visibility_params = _build_visibility_clause(
-        user_id=user_id, is_admin=is_admin, table_alias="d"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+
+    visibility_sql, visibility_params = _build_kb_tier_visibility(
+        user_id=user_id, is_admin=is_admin, department=department, table_alias="d"
     )
     clauses = [
         "d.doc_id = %s",

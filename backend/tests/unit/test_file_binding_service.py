@@ -146,10 +146,11 @@ class TestResolveFileDoc(unittest.TestCase):
             _mock_conn(), file_id="f1", user_id="regular_user"
         )
         self.assertEqual(result["doc_id"], "d1")
-        # Verify the SQL uses the visibility model
+        # Verify the SQL uses the unified policy (owner + system-owned global)
         call_args = mock_fetch.call_args
         sql = call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_SVC}.fetch_one")
     def test_visibility_sql_includes_user_filter(self, mock_fetch):
@@ -306,8 +307,9 @@ class TestListFileBindings(unittest.TestCase):
         mock_fetch.return_value = []
         list_file_bindings(_mock_conn(), skill_id="s1", user_id="u1")
         sql = mock_fetch.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
-        self.assertIn("owner_user_id", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_SVC}.fetch_all")
     def test_user_id_passed_as_param(self, mock_fetch):

@@ -82,21 +82,22 @@ class TestRouterImport(unittest.TestCase):
 
 class TestVisibilityWhere(unittest.TestCase):
     def test_regular_user(self):
-        sql, params = _visibility_where(user_id="u1")
-        self.assertIn("visibility_scope = 'system'", sql)
+        with patch("app.services.library_file_service._lookup_user_department", return_value=None):
+            sql, params = _visibility_where(MagicMock(), user_id="u1")
+        # Phase 2: unified policy — owner + global objects
         self.assertIn("owner_user_id = %s", sql)
-        # Regular user: legacy_default appears only in exclusion, not as a separate OR branch
-        self.assertNotIn("owner_user_id = 'legacy_default')", sql)
-        self.assertEqual(params, ["u1"])
+        self.assertIn("u1", params)
 
     def test_admin_includes_legacy(self):
-        sql, params = _visibility_where(user_id="admin1", is_admin=True)
-        self.assertIn("legacy_default", sql)
-        self.assertEqual(params, ["admin1"])
+        sql, params = _visibility_where(MagicMock(), user_id="admin1", is_admin=True)
+        # Admin gets TRUE
+        self.assertEqual(sql, "TRUE")
+        self.assertEqual(params, [])
 
     def test_custom_alias(self):
-        sql, _ = _visibility_where(user_id="u1", table_alias="x")
-        self.assertIn("x.visibility_scope", sql)
+        with patch("app.services.library_file_service._lookup_user_department", return_value=None):
+            sql, _ = _visibility_where(MagicMock(), user_id="u1", table_alias="x")
+        self.assertIn("x.", sql)
 
 
 # ─── File listing ────────────────────────────────────────────────────
@@ -573,8 +574,9 @@ class TestVisibilityEnforcement(unittest.TestCase):
         mock_all.return_value = []
         list_library_files(_mock_conn(), user_id="u1")
         sql = mock_one.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects + department
         self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_get_file_has_visibility(self, mock_one):
@@ -584,14 +586,18 @@ class TestVisibilityEnforcement(unittest.TestCase):
         except ValueError:
             pass
         sql = mock_one.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_FOLDER_SVC}.fetch_all")
     def test_list_folders_has_visibility(self, mock_all):
         mock_all.return_value = []
         list_folders(_mock_conn(), user_id="u1")
         sql = mock_all.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
 
 # ─── Write authorization ─────────────────────────────────────────────
@@ -624,12 +630,11 @@ class TestFileWritePermission(unittest.TestCase):
             _system_file(), user_id="admin1", is_admin=True,
         )  # no exception
 
-    def test_admin_cannot_write_other_user_file(self):
-        with self.assertRaises(ValueError) as ctx:
-            _check_write_permission(
-                _user_file(user_id="u1"), user_id="admin1", is_admin=True,
-            )
-        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+    def test_admin_can_write_other_user_file(self):
+        # Phase 2: admin is global superadmin, can write any file
+        _check_write_permission(
+            _user_file(user_id="u1"), user_id="admin1", is_admin=True,
+        )  # no exception
 
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_patch_system_file_blocked_for_non_admin(self, mock_one):

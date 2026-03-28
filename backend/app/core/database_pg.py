@@ -151,6 +151,33 @@ system_settings = Table(
     Column("updated_by", String),
 )
 
+# ─── KB Upload Requests (Phase 1 approval flow) ─────────────────
+
+kb_upload_requests = Table(
+    "kb_upload_requests",
+    metadata,
+    Column("request_id", String, primary_key=True),
+    Column("source_file_id", String, nullable=False),
+    Column("submitter_user_id", String, nullable=False),
+    Column("submitter_department_id", String),
+    Column("requested_kb_tier", String, nullable=False),
+    Column("requested_department_id", String),
+    Column("doc_title", String, nullable=False),
+    Column("doc_type", String, nullable=False),
+    Column("version_label", String),
+    Column("effective_date", String),
+    Column("approval_mode_snapshot", String, nullable=False),
+    Column("approval_status", String, nullable=False),
+    Column("approved_by", String),
+    Column("approved_at", String),
+    Column("rejected_by", String),
+    Column("rejected_at", String),
+    Column("rejection_reason", String),
+    Column("created_doc_id", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
 sandbox_build_jobs = Table(
     "sandbox_build_jobs",
     metadata,
@@ -342,6 +369,9 @@ general_runs = Table(
     Column("ended_at", String),
     Column("duration_ms", Integer),
     Column("created_at", String, nullable=False),
+    # Phase 2: department access control
+    Column("department_id", String),
+    Column("visibility_scope", String, server_default="user"),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
 )
@@ -466,6 +496,18 @@ trigraph_edges = Table(
     Column("weight", Float, server_default="1.0"),
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_edges_doc", "doc_id"),
+)
+
+# ─── Departments ──────────────────────────────────────────────────
+
+departments = Table(
+    "departments",
+    metadata,
+    Column("department_id", String, primary_key=True),
+    Column("name", String, nullable=False),
+    Column("is_active", Boolean, server_default="true"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
 )
 
 # ─── User & Auth Tables ────────────────────────────────────────────
@@ -1398,6 +1440,137 @@ def init_pg_tables() -> None:
             "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_desired)})
+
+        # ── Phase 1: Unified permission — departments + review approval ──
+        # users: is_department_head
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_department_head BOOLEAN DEFAULT false"
+        ))
+        # review_cases: department_id snapshot
+        conn.execute(text(
+            "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS department_id VARCHAR"
+        ))
+        # review_runs: department_id + approval fields
+        for _col_sql in [
+            "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS department_id VARCHAR",
+            "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS approval_status VARCHAR DEFAULT 'none'",
+            "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS approved_by VARCHAR",
+            "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS approved_at VARCHAR",
+        ]:
+            conn.execute(text(_col_sql))
+        # skills: require_approval_before_export
+        conn.execute(text(
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS require_approval_before_export BOOLEAN DEFAULT false"
+        ))
+
+        # departments: backfill from existing users.department (idempotent)
+        conn.execute(text("""
+            INSERT INTO departments (department_id, name, is_active, created_at, updated_at)
+            SELECT DISTINCT department, department, true, NOW()::text, NOW()::text
+            FROM users
+            WHERE department IS NOT NULL AND department != ''
+            ON CONFLICT (department_id) DO NOTHING
+        """))
+
+        # review_cases / review_runs: backfill department_id from owner's current department
+        conn.execute(text("""
+            UPDATE review_cases rc
+            SET department_id = u.department
+            FROM users u
+            WHERE rc.owner_user_id = u.user_id
+              AND rc.department_id IS NULL
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
+        conn.execute(text("""
+            UPDATE review_runs rr
+            SET department_id = u.department
+            FROM users u
+            WHERE rr.owner_user_id = u.user_id
+              AND rr.department_id IS NULL
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
+
+        # ── Phase 1 Batch B: KB tier + upload approval ──
+        # kb_documents: kb_tier (NULL = legacy fallback) + department_id
+        conn.execute(text(
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS kb_tier VARCHAR"
+        ))
+        conn.execute(text(
+            "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS department_id VARCHAR"
+        ))
+
+        # kb_documents: backfill kb_tier from visibility_scope (idempotent)
+        conn.execute(text("""
+            UPDATE kb_documents
+            SET kb_tier = 'personal'
+            WHERE kb_tier IS NULL
+              AND visibility_scope = 'user'
+              AND owner_user_id NOT IN ('system', 'default', 'legacy_default')
+              AND owner_user_id IS NOT NULL
+        """))
+        conn.execute(text("""
+            UPDATE kb_documents
+            SET kb_tier = 'system'
+            WHERE kb_tier IS NULL
+              AND visibility_scope IN ('system', 'shared')
+        """))
+
+        # system_settings: seed kb_upload_approval_mode (default: disabled)
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
+            "VALUES ('kb_upload_approval_mode', '\"disabled\"', NOW()::text) "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ))
+
+        # ── Phase 2: department_id on files / library_folders / general_runs ──
+        conn.execute(text(
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS department_id VARCHAR"
+        ))
+        conn.execute(text(
+            "ALTER TABLE library_folders ADD COLUMN IF NOT EXISTS department_id VARCHAR"
+        ))
+        conn.execute(text(
+            "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS department_id VARCHAR"
+        ))
+        # general_runs: add visibility_scope (historically absent; backfill as 'user')
+        conn.execute(text(
+            "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'"
+        ))
+
+        # Phase 2 backfill: files — owner with department gets department_id snapshot
+        # System-owned files (owner_user_id IN ('system','default','legacy_default')) stay NULL (global)
+        # NULL-owner files also stay NULL — treated as admin-only, not global
+        conn.execute(text("""
+            UPDATE files f
+            SET department_id = u.department
+            FROM users u
+            WHERE f.owner_user_id = u.user_id
+              AND f.department_id IS NULL
+              AND f.owner_user_id NOT IN ('system', 'default', 'legacy_default')
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
+
+        # Phase 2 backfill: library_folders
+        conn.execute(text("""
+            UPDATE library_folders lf
+            SET department_id = u.department
+            FROM users u
+            WHERE lf.owner_user_id = u.user_id
+              AND lf.department_id IS NULL
+              AND lf.owner_user_id NOT IN ('system', 'default', 'legacy_default')
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
+
+        # Phase 2 backfill: general_runs
+        conn.execute(text("""
+            UPDATE general_runs gr
+            SET department_id = u.department
+            FROM users u
+            WHERE gr.user_id = u.user_id
+              AND gr.department_id IS NULL
+              AND gr.user_id NOT IN ('system', 'default')
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
 
         conn.commit()
 

@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from mcp.server.fastmcp import Context, FastMCP
 
-from app.mcp.acl import check_review_access
+from app.mcp.acl import check_review_access  # legacy — kept for backward compat, will be deprecated
 from app.mcp.audit import write_audit_log_safe
 from app.mcp.identity import McpIdentity, resolve_identity
 from app.mcp.tool_gate import check_tool_gate
@@ -258,23 +258,59 @@ def _strict_mode_summary(detail: dict) -> dict:
     }
 
 
+def _mcp_user_dept(conn, identity: McpIdentity) -> tuple[str | None, bool]:
+    """Look up MCP user's department and is_department_head from DB."""
+    from app.core.database import fetch_one
+    row = fetch_one(
+        conn,
+        "SELECT department, is_department_head FROM users WHERE user_id = %s",
+        (identity.platform_user_id,),
+    )
+    if not row:
+        return None, False
+    return row.get("department") or None, bool(row.get("is_department_head"))
+
+
 def get_review_report_core(conn, identity: McpIdentity, run_id: str) -> dict:
     """Core logic of get_review_report — extracted for testability.
 
-    Used by both the MCP tool and integration tests so the branching logic
-    is tested through the real code path, not hand-written if/else.
+    Uses unified review access helper + complete report release gate.
     """
     from app.services.review_service import get_review_detail
+    from app.services.review_access_policy import check_review_read_access
     from app.core.config import get_settings
+    from app.core.database import fetch_one
 
-    acl_error = check_review_access(conn, run_id=run_id, identity=identity)
+    dept, is_head = _mcp_user_dept(conn, identity)
+
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=identity.platform_user_id,
+        role=identity.role,
+        department=dept,
+        is_department_head=is_head,
+        im_subject=identity.im_subject,
+    )
+    if acl_error == "run_not_found":
+        raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
     if acl_error:
         raise McpToolError("forbidden", acl_error)
+
+    # Complete report release gate (shared with Web export)
+    run = fetch_one(conn, "SELECT status, approval_status FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run or run.get("status") != "success":
+        raise McpToolError("error", "RUN_NOT_EXPORTABLE", "run is not in success status")
+    if run.get("approval_status") == "pending":
+        raise McpToolError("error", "PENDING_APPROVAL", "report is pending approval")
 
     detail = get_review_detail(
         conn, run_id,
         current_user_id=identity.platform_user_id,
         current_user_role=identity.role,
+        current_user_department=dept,
+        current_user_is_department_head=is_head,
+        im_subject=identity.im_subject,
     )
     if detail is None:
         raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
@@ -333,16 +369,27 @@ def register_tools(mcp: FastMCP) -> None:
     @mcp_tool_wrapper("get_review_status")
     def get_review_status(conn, identity: McpIdentity, run_id: str) -> dict:
         from app.core.database import fetch_one
+        from app.services.review_access_policy import check_review_read_access
 
-        # ACL check
-        acl_error = check_review_access(conn, run_id=run_id, identity=identity)
+        dept, is_head = _mcp_user_dept(conn, identity)
+        acl_error = check_review_read_access(
+            conn,
+            run_id=run_id,
+            user_id=identity.platform_user_id,
+            role=identity.role,
+            department=dept,
+            is_department_head=is_head,
+            im_subject=identity.im_subject,
+        )
+        if acl_error == "run_not_found":
+            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
         if acl_error:
             raise McpToolError("forbidden", acl_error)
 
         row = fetch_one(
             conn,
             "SELECT run_id, status, final_outcome, overall_risk_level, "
-            "created_at, started_at, ended_at, duration_ms "
+            "approval_status, created_at, started_at, ended_at, duration_ms "
             "FROM review_runs WHERE run_id = %s",
             (run_id,),
         )
@@ -366,6 +413,7 @@ def register_tools(mcp: FastMCP) -> None:
     ) -> dict:
         from app.services.review_service import list_reviews as svc_list_reviews
 
+        dept, is_head = _mcp_user_dept(conn, identity)
         return svc_list_reviews(
             conn,
             status=status,
@@ -374,7 +422,8 @@ def register_tools(mcp: FastMCP) -> None:
             page_size=page_size,
             user_id=identity.platform_user_id,
             role=identity.role,
-            # Legacy: also match runs owned by IM subject (pre-RBAC data)
+            department=dept,
+            is_department_head=is_head,
             owner_im_subject=identity.im_subject if identity.role != "admin" else None,
         )
 
@@ -551,17 +600,20 @@ def register_tools(mcp: FastMCP) -> None:
     @mcp_tool_wrapper("get_general_task_status")
     def get_general_task_status(conn, identity: McpIdentity, run_id: str) -> dict:
         from app.services.general_task_service import get_general_task
+        from app.services.object_access_policy import check_object_read_access
+
+        acl_error = check_object_read_access(
+            conn, table_name="general_runs", id_column="run_id", id_value=run_id,
+            user_id=identity.platform_user_id, role=identity.role, owner_column="user_id",
+        )
+        if acl_error == "not_found":
+            raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
+        if acl_error:
+            raise McpToolError("forbidden", "FORBIDDEN", "You can only view your own tasks")
 
         task = get_general_task(conn, run_id)
         if task is None:
             raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
-
-        # ACL: non-admin can only see own tasks
-        if identity.role != "admin":
-            task_user = task.get("user_id", "")
-            caller = identity.platform_user_id or identity.im_user_id or ""
-            if task_user != caller:
-                raise McpToolError("forbidden", "FORBIDDEN", "You can only view your own tasks")
 
         return task
 

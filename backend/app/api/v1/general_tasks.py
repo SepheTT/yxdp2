@@ -74,14 +74,20 @@ def get_task_endpoint(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    # Phase 2: unified object access check
+    from app.services.object_access_policy import check_object_read_access
+    acl_error = check_object_read_access(
+        conn, table_name="general_runs", id_column="run_id", id_value=run_id,
+        user_id=current_user.user_id, role=current_user.role, owner_column="user_id",
+    )
+    if acl_error == "not_found":
+        raise HTTPException(status_code=404, detail="general task not found")
+    if acl_error:
+        raise HTTPException(status_code=403, detail="access denied")
+
     result = get_general_task(conn, run_id)
     if not result:
         raise HTTPException(status_code=404, detail="general task not found")
-    # Owner check: only the run creator or admin can view results
-    is_admin = current_user.role == "admin"
-    run_owner = result.get("user_id", "system")
-    if not is_admin and run_owner != current_user.user_id:
-        raise HTTPException(status_code=403, detail="access denied")
     return ok(result)
 
 
@@ -92,11 +98,13 @@ def get_task_events_endpoint(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
-    run = get_general_task(conn, run_id)
-    if not run:
+    from app.services.object_access_policy import check_object_read_access
+    acl_error = check_object_read_access(
+        conn, table_name="general_runs", id_column="run_id", id_value=run_id,
+        user_id=current_user.user_id, role=current_user.role, owner_column="user_id",
+    )
+    if acl_error == "not_found":
         raise HTTPException(status_code=404, detail="general task not found")
-    is_admin = current_user.role == "admin"
-    run_owner = run.get("user_id", "system")
-    if not is_admin and run_owner != current_user.user_id:
+    if acl_error:
         raise HTTPException(status_code=403, detail="access denied")
     return ok({"items": list_general_run_events(conn, run_id, after_seq=after_seq)})

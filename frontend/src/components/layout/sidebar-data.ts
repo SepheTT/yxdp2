@@ -16,6 +16,8 @@ import {
   Users,
   Clock,
   Container,
+  Building2,
+  ClipboardCheck,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -88,6 +90,11 @@ export const ADMIN_ITEMS = [
     icon: Users,
   },
   {
+    title: '部门管理',
+    url: '/departments',
+    icon: Building2,
+  },
+  {
     title: 'Skill 管理',
     url: '/skills',
     icon: BarChart3,
@@ -97,7 +104,7 @@ export const ADMIN_ITEMS = [
     url: '/kb',
     icon: BookOpen,
   },
-{
+  {
     title: '市场管理',
     url: '/admin-market',
     icon: Briefcase,
@@ -121,6 +128,16 @@ export const ADMIN_ITEMS = [
     title: 'IM 助手',
     url: '/nanobot-config',
     icon: Bot,
+  },
+]
+
+// ─── Member+ management items (visible to member and admin, not viewer) ──
+
+export const MEMBER_MGMT_ITEMS = [
+  {
+    title: 'KB 审批',
+    url: '/kb-submissions',
+    icon: ClipboardCheck,
   },
 ]
 
@@ -179,6 +196,14 @@ export function buildSidebarData(flags: {
       items: workspaceItems,
     },
   ]
+
+  // Member+ management items (visible to member and admin)
+  if (isMember && MEMBER_MGMT_ITEMS.length > 0) {
+    groups.push({
+      title: '审批',
+      items: [...MEMBER_MGMT_ITEMS],
+    })
+  }
 
   // Admin management group (admin only)
   if (isAdmin) {

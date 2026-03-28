@@ -92,8 +92,8 @@ export default function FileTable({
       const res = await listLibraryFiles(query);
       setFiles(res.items);
       setTotal(res.total);
-    } catch {
-      toast.error("加载文件列表失败");
+    } catch (err: any) {
+      toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
     } finally {
       setLoading(false);
     }

@@ -1,8 +1,6 @@
 """Library folder CRUD service.
 
-Visibility model mirrors file visibility:
-- system folders visible to all authenticated users
-- user folders visible only to owner
+Phase 2: visibility enforced via object_access_policy (department-aware).
 """
 from __future__ import annotations
 
@@ -10,25 +8,23 @@ import uuid
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services.object_access_policy import build_object_read_where, _lookup_user_department
 
 
 def _folder_visibility_where(
+    conn,
     *,
     user_id: str,
     is_admin: bool = False,
     table_alias: str = "lf",
 ) -> tuple[str, list]:
-    parts = [
-        f"{table_alias}.visibility_scope = 'system'",
-        f"({table_alias}.visibility_scope = 'user' AND {table_alias}.owner_user_id = %s)",
-    ]
-    params: list = [user_id]
-    if is_admin:
-        parts.append(
-            f"({table_alias}.visibility_scope = 'user'"
-            f" AND {table_alias}.owner_user_id = 'legacy_default')"
-        )
-    return f"({' OR '.join(parts)})", params
+    """Build folder visibility via unified policy."""
+    role = "admin" if is_admin else "member"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+    return build_object_read_where(
+        user_id=user_id, role=role, department=department,
+        table_alias=table_alias, owner_column="owner_user_id",
+    )
 
 
 def list_folders(
@@ -38,7 +34,7 @@ def list_folders(
     is_admin: bool = False,
     scope: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    vis_sql, vis_params = _folder_visibility_where(user_id=user_id, is_admin=is_admin)
+    vis_sql, vis_params = _folder_visibility_where(conn, user_id=user_id, is_admin=is_admin)
     where_clauses = [vis_sql, "lf.deleted_at IS NULL"]
     params: list = list(vis_params)
 
@@ -71,15 +67,14 @@ def _check_folder_write_permission(
     user_id: str,
     is_admin: bool = False,
 ) -> None:
+    if is_admin:
+        return  # admin has full write access (global superadmin per plan)
     scope = folder.get("visibility_scope", "user")
     owner = folder.get("owner_user_id", "")
     if scope == "system":
-        if not is_admin:
-            raise ValueError("PERMISSION_DENIED")
-    else:
-        # No admin bypass — user folders are writable only by their owner
-        if owner != user_id:
-            raise ValueError("PERMISSION_DENIED")
+        raise ValueError("PERMISSION_DENIED")
+    elif owner != user_id:
+        raise ValueError("PERMISSION_DENIED")
 
 
 def create_folder(
@@ -108,13 +103,18 @@ def create_folder(
             raise ValueError("PARENT_FOLDER_NOT_FOUND")
         if parent["visibility_scope"] != visibility_scope:
             raise ValueError("PARENT_FOLDER_SCOPE_MISMATCH")
-        # Write access: system requires admin (already checked above), user requires ownership
-        # No admin bypass for user folders — subfolders stay in the operator's own tree
-        if parent["visibility_scope"] == "user" and parent["owner_user_id"] != user_id:
-            raise ValueError("PERMISSION_DENIED")
+        # Write access: admin can create subfolders anywhere (global superadmin)
+        if not is_admin:
+            if parent["visibility_scope"] == "user" and parent["owner_user_id"] != user_id:
+                raise ValueError("PERMISSION_DENIED")
 
-    # System scope folders use fixed owner to avoid admin-identity variance
-    effective_owner = "system" if visibility_scope == "system" else user_id
+    # Determine owner: system scope → "system"; admin creating in another user's folder → inherit parent owner
+    if visibility_scope == "system":
+        effective_owner = "system"
+    elif parent_folder_id and is_admin and parent and parent["owner_user_id"] != user_id:
+        effective_owner = parent["owner_user_id"]
+    else:
+        effective_owner = user_id
 
     folder_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -157,8 +157,19 @@ def get_or_create_folder(
         raise ValueError("PERMISSION_DENIED")
 
     name = folder_name.strip()
-    effective_owner = "system" if visibility_scope == "system" else user_id
     parent_key = parent_folder_id or ""
+
+    # Determine owner: admin creating in another user's tree inherits parent owner
+    if visibility_scope == "system":
+        effective_owner = "system"
+    elif parent_folder_id and is_admin:
+        _parent_row = fetch_one(conn, "SELECT owner_user_id FROM library_folders WHERE folder_id = %s", (parent_folder_id,))
+        if _parent_row and _parent_row["owner_user_id"] != user_id:
+            effective_owner = _parent_row["owner_user_id"]
+        else:
+            effective_owner = user_id
+    else:
+        effective_owner = user_id
 
     # Try to find existing active folder first
     if visibility_scope == "system":
@@ -299,7 +310,7 @@ def _get_folder_or_raise(
     user_id: str,
     is_admin: bool = False,
 ) -> dict[str, Any]:
-    vis_sql, vis_params = _folder_visibility_where(user_id=user_id, is_admin=is_admin, table_alias="library_folders")
+    vis_sql, vis_params = _folder_visibility_where(conn, user_id=user_id, is_admin=is_admin, table_alias="library_folders")
     row = fetch_one(conn, f"""
         SELECT * FROM library_folders
         WHERE folder_id = %s AND deleted_at IS NULL AND {vis_sql}

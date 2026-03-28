@@ -172,6 +172,15 @@ export type ReviewDetail = {
   clinical_outcome?: string | null;
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
+  // Phase 1: approval fields
+  approval_status?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  department_id?: string | null;
+  can_export?: boolean;
+  can_approve?: boolean;
+  can_retry?: boolean;
+  can_share?: boolean;
 };
 
 export type CreateReviewPayload = {
@@ -970,6 +979,8 @@ export async function uploadKbDocuments(payload: {
   doc_type: string;
   version_label?: string;
   effective_date?: string;
+  kb_tier?: string;
+  department_id?: string;
 }): Promise<{ doc_ids: string[] }> {
   const formData = new FormData();
   for (const file of payload.files) {
@@ -981,6 +992,12 @@ export async function uploadKbDocuments(payload: {
   }
   if (payload.effective_date) {
     formData.append("effective_date", payload.effective_date);
+  }
+  if (payload.kb_tier) {
+    formData.append("kb_tier", payload.kb_tier);
+  }
+  if (payload.department_id) {
+    formData.append("department_id", payload.department_id);
   }
   return requestFormData<{ doc_ids: string[] }>("/kb/documents", formData);
 }
@@ -2608,6 +2625,7 @@ export type UserItem = {
   email: string | null;
   role: string;
   department: string | null;
+  is_department_head: boolean;
   is_active: boolean;
   created_at: string | null;
 };
@@ -2626,6 +2644,7 @@ export type CreateUserPayload = {
   display_name?: string;
   email?: string;
   department?: string;
+  is_department_head?: boolean;
 };
 
 export type UpdateUserPayload = {
@@ -2634,6 +2653,7 @@ export type UpdateUserPayload = {
   email?: string;
   department?: string;
   is_active?: boolean;
+  is_department_head?: boolean;
 };
 
 export async function listUsers(query?: {
@@ -3007,5 +3027,130 @@ export function streamAIEdit(
     headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify(params),
     signal,
+  });
+}
+
+// ── Phase 1: Departments ─────────────────────────────────────────
+
+export type DepartmentItem = {
+  department_id: string;
+  name: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export async function listDepartments(opts?: { include_inactive?: boolean }): Promise<DepartmentItem[]> {
+  return requestJson<DepartmentItem[]>(
+    withQuery("/departments", { include_inactive: opts?.include_inactive ? "true" : undefined })
+  );
+}
+
+export async function createDepartment(payload: { department_id: string; name: string }): Promise<DepartmentItem> {
+  return requestJson<DepartmentItem>("/departments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateDepartment(
+  departmentId: string,
+  payload: { name?: string; is_active?: boolean },
+): Promise<DepartmentItem> {
+  return requestJson<DepartmentItem>(`/departments/${departmentId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ── Phase 1: Review Approve ──────────────────────────────────────
+
+export async function approveReview(runId: string): Promise<{ run_id: string; approval_status: string }> {
+  return requestJson<{ run_id: string; approval_status: string }>(`/reviews/${runId}/approve`, {
+    method: "POST",
+  });
+}
+
+// ── Phase 1: KB Upload Approval Settings ─────────────────────────
+
+export type KbUploadApprovalMode = "admin_review" | "department_head_review" | "personal_direct" | "disabled";
+
+export async function getKbUploadApprovalMode(): Promise<{ mode: KbUploadApprovalMode }> {
+  return requestJson<{ mode: KbUploadApprovalMode }>("/settings/kb-upload-approval");
+}
+
+export async function setKbUploadApprovalMode(mode: KbUploadApprovalMode): Promise<{ mode: KbUploadApprovalMode }> {
+  return requestJson<{ mode: KbUploadApprovalMode }>("/settings/kb-upload-approval", {
+    method: "PATCH",
+    body: JSON.stringify({ mode }),
+  });
+}
+
+// ── Phase 1: KB Submissions ──────────────────────────────────────
+
+export type KbSubmissionItem = {
+  request_id: string;
+  source_file_id: string;
+  submitter_user_id: string;
+  submitter_department_id: string | null;
+  requested_kb_tier: string;
+  requested_department_id: string | null;
+  doc_title: string;
+  doc_type: string;
+  version_label: string | null;
+  effective_date: string | null;
+  approval_mode_snapshot: string;
+  approval_status: "pending" | "approved" | "rejected";
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
+  created_doc_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KbSubmissionListResponse = {
+  items: KbSubmissionItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export async function listKbSubmissions(query?: {
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<KbSubmissionListResponse> {
+  return requestJson<KbSubmissionListResponse>(
+    withQuery("/kb/submissions", {
+      status: query?.status,
+      page: query?.page,
+      page_size: query?.page_size,
+    })
+  );
+}
+
+export async function getKbSubmission(requestId: string): Promise<KbSubmissionItem> {
+  return requestJson<KbSubmissionItem>(`/kb/submissions/${requestId}`);
+}
+
+export async function approveKbSubmission(requestId: string): Promise<{
+  request_id: string;
+  approval_status: string;
+  created_doc_id: string;
+  index_status: string;
+}> {
+  return requestJson(`/kb/submissions/${requestId}/approve`, { method: "POST" });
+}
+
+export async function rejectKbSubmission(requestId: string, reason?: string): Promise<{
+  request_id: string;
+  approval_status: string;
+}> {
+  return requestJson(`/kb/submissions/${requestId}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason || "" }),
   });
 }

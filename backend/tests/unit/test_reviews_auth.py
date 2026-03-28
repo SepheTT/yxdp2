@@ -91,8 +91,9 @@ class TestReviewsRequireRole(unittest.TestCase):
         self.assertEqual(resp.status_code, 401)
 
     @patch("app.api.v1.reviews.export_report", return_value=("# Report", "text/markdown"))
-    @patch("app.api.v1.reviews.get_review_detail", return_value={"run_id": "run-123", "status": "success"})
-    def test_export_with_admin_returns_200(self, _mock_detail, _mock_export):
+    @patch("app.api.v1.reviews.fetch_one", return_value={"status": "success", "approval_status": "none"})
+    @patch("app.services.review_access_policy.check_review_read_access", return_value=None)
+    def test_export_with_admin_returns_200(self, _mock_acl, _mock_run, _mock_export):
         client = _make_client(user=_ADMIN_USER)
         resp = client.get(
             "/reviews/run-123/export?format=markdown",

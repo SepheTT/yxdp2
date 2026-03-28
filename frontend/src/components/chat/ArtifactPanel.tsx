@@ -38,6 +38,7 @@ const PLATE_READONLY_MAX = 200 * 1024;
 const PLATE_EDIT_MAX = 100 * 1024;
 import { useArtifactMessaging } from "./useArtifactMessaging";
 import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
+import { toast } from "sonner";
 import {
   markdownToWordHtml,
   sanitizePlateHtmlForExport,
@@ -163,11 +164,15 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       ? `${data.title}.${ext}`
       : `artifact.${ext}`;
     if (data.storedArtifact) {
-      await downloadChatArtifact(
-        data.storedArtifact.runId,
-        data.storedArtifact.filename,
-        filename,
-      );
+      try {
+        await downloadChatArtifact(
+          data.storedArtifact.runId,
+          data.storedArtifact.filename,
+          filename,
+        );
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "下载失败，您可能没有权限访问此文件");
+      }
       return;
     }
     downloadBlob(new Blob([sourceContent], { type: "text/plain" }), filename);

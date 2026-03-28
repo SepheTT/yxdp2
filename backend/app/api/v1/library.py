@@ -200,16 +200,22 @@ def upload_library_files(
             raise HTTPException(status_code=404, detail="FOLDER_NOT_FOUND")
         if folder_row["visibility_scope"] != effective_scope:
             raise HTTPException(status_code=400, detail="FOLDER_SCOPE_MISMATCH")
-        # Write-access check: system folders require admin, user folders require ownership
-        # (admin bypass intentionally NOT applied for user folders — uploads stay in operator's own library)
-        folder_scope = folder_row["visibility_scope"]
-        if folder_scope == "system" and not is_admin:
-            raise HTTPException(status_code=403, detail="PERMISSION_DENIED")
-        if folder_scope == "user" and folder_row["owner_user_id"] != user_id:
-            raise HTTPException(status_code=403, detail="PERMISSION_DENIED")
+        # Write-access check: admin can write to any folder (global superadmin)
+        # system folders require admin, user folders require ownership (non-admin)
+        if not is_admin:
+            folder_scope = folder_row["visibility_scope"]
+            if folder_scope == "system":
+                raise HTTPException(status_code=403, detail="PERMISSION_DENIED")
+            if folder_row["owner_user_id"] != user_id:
+                raise HTTPException(status_code=403, detail="PERMISSION_DENIED")
 
-    # Determine owner
-    effective_owner = "system" if effective_scope == "system" else user_id
+    # Determine owner: admin writing to another user's folder inherits that folder's owner
+    if effective_scope == "system":
+        effective_owner = "system"
+    elif folder_id and is_admin and folder_row and folder_row["owner_user_id"] != user_id:
+        effective_owner = folder_row["owner_user_id"]
+    else:
+        effective_owner = user_id
 
     # Process files — handle relative_paths to create folder hierarchy
     if relative_paths and not effective_skip_dedup:

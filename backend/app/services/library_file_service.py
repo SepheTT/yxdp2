@@ -1,32 +1,32 @@
 """Library file management service — list, patch, delete, references, reprocess.
 
-All queries enforce the visibility model:
-- system: visible to all authenticated users
-- user + owner_user_id=<uid>: visible only to owner
-- user + owner_user_id='legacy_default': visible only to admins
+Phase 2: visibility enforced via object_access_policy (department-aware).
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
-from app.services.visibility_policy import visibility_where_for_files
+from app.services.object_access_policy import build_object_read_where, _lookup_user_department
 
 
 # ─── Visibility SQL builder ─────────────────────────────────────────
 
 
 def _visibility_where(
+    conn,
     *,
     user_id: str,
     is_admin: bool = False,
     table_alias: str = "f",
 ) -> tuple[str, list]:
-    """Build a WHERE clause fragment enforcing file visibility rules.
-
-    Returns (sql_fragment, params).
-    """
-    return visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias=table_alias)
+    """Build a WHERE clause fragment enforcing file visibility via unified policy."""
+    role = "admin" if is_admin else "member"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+    return build_object_read_where(
+        user_id=user_id, role=role, department=department,
+        table_alias=table_alias, owner_column="owner_user_id",
+    )
 
 
 # ─── List files ──────────────────────────────────────────────────────
@@ -48,7 +48,7 @@ def list_library_files(
     page_size: int = 20,
 ) -> dict[str, Any]:
     """List library files with filters, pagination, and visibility enforcement."""
-    vis_sql, vis_params = _visibility_where(user_id=user_id, is_admin=is_admin)
+    vis_sql, vis_params = _visibility_where(conn, user_id=user_id, is_admin=is_admin)
 
     where_clauses = [vis_sql]
     params: list = list(vis_params)
@@ -167,7 +167,7 @@ def get_file_or_raise(
     is_admin: bool = False,
 ) -> dict[str, Any]:
     """Load a file by id, enforcing visibility. Raises ValueError if not found/visible."""
-    vis_sql, vis_params = _visibility_where(user_id=user_id, is_admin=is_admin)
+    vis_sql, vis_params = _visibility_where(conn, user_id=user_id, is_admin=is_admin)
     row = fetch_one(
         conn,
         f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
@@ -193,23 +193,21 @@ def _check_write_permission(
 ) -> None:
     """Enforce write authorization on a file.
 
+    - admin: can mutate all files (global superadmin per plan)
     - system files: only admins can mutate
     - shared 'default'/'legacy_default' files: only admins can mutate
     - user files: only the owner can mutate
     """
+    if is_admin:
+        return  # admin has full write access
     scope = row.get("visibility_scope", "user")
     owner = row.get("owner_user_id", "")
     if scope == "system":
-        if not is_admin:
-            raise ValueError("PERMISSION_DENIED")
+        raise ValueError("PERMISSION_DENIED")
     elif owner in ("default", "legacy_default"):
-        # Shared pseudo-owners — admin-only write access
-        if not is_admin:
-            raise ValueError("PERMISSION_DENIED")
-    else:
-        # No admin bypass — user files are writable only by their owner
-        if owner != user_id:
-            raise ValueError("PERMISSION_DENIED")
+        raise ValueError("PERMISSION_DENIED")
+    elif owner != user_id:
+        raise ValueError("PERMISSION_DENIED")
 
 
 # ─── Patch file ──────────────────────────────────────────────────────
@@ -255,12 +253,11 @@ def patch_library_file(
             file_scope = row.get("visibility_scope", "user")
             if target_folder["visibility_scope"] != file_scope:
                 raise ValueError("FOLDER_SCOPE_MISMATCH")
-            if target_folder["visibility_scope"] == "system" and not is_admin:
-                raise ValueError("PERMISSION_DENIED")
-            # No admin bypass for user folders — files stay in the operator's own tree
-            if (target_folder["visibility_scope"] == "user"
-                    and target_folder["owner_user_id"] != user_id):
-                raise ValueError("PERMISSION_DENIED")
+            if not is_admin:
+                if target_folder["visibility_scope"] == "system":
+                    raise ValueError("PERMISSION_DENIED")
+                if target_folder["owner_user_id"] != user_id:
+                    raise ValueError("PERMISSION_DENIED")
         sets.append("folder_id = %s")
         params.append(folder_id)
 
