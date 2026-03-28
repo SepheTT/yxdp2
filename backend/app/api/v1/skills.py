@@ -195,7 +195,7 @@ def get_skill_lifecycle_impact(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
         raise HTTPException(status_code=403, detail="无权查看该技能的生命周期信息")
     try:
         return ok(get_lifecycle_impact(conn, skill_id))
@@ -214,7 +214,7 @@ def archive_skill_item(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
     try:
         result = archive_skill(
@@ -237,7 +237,7 @@ def restore_skill_item(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
     try:
         restored = restore_skill(conn, skill_id)
@@ -252,7 +252,7 @@ def delete_skill_item(skill_id: str, conn=Depends(get_db), current_user: Current
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
     result = guarded_delete_skill(conn, skill_id)
     if not result.get("deleted"):
