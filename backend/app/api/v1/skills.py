@@ -182,11 +182,18 @@ def get_skill_item(
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
     skill_vis = item.get("visibility_scope", "system")
     if current_user.role != "admin" and skill_owner != current_user.user_id:
-        if skill_vis not in ("shared", "system"):
+        # Department head can see same-department skills
+        is_dept_visible = (
+            current_user.is_department_head
+            and current_user.department
+            and item.get("department_id")
+            and current_user.department == item["department_id"]
+        )
+        if not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     return ok(item)
 
@@ -275,11 +282,17 @@ def get_skill_versions(
     skill = get_skill_detail(conn, skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
     skill_vis = skill.get("visibility_scope", "system")
     if current_user.role != "admin" and skill_owner != current_user.user_id:
-        if skill_vis not in ("shared", "system"):
+        is_dept_visible = (
+            current_user.is_department_head
+            and current_user.department
+            and skill.get("department_id")
+            and current_user.department == skill["department_id"]
+        )
+        if not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     try:
         items = list_skill_versions(conn, skill_id)
@@ -498,6 +511,7 @@ async def import_skill_from_url(
                 pin_ref=pin_ref,
                 auto_publish=True,
                 user_id=user_id,
+                department_id=current_user.department if hasattr(current_user, "department") else None,
             )
         except ValueError as exc:
             _raise_for_value_error(exc)
@@ -519,6 +533,7 @@ async def import_skill_from_url(
                 skill_path=f"skills/{owner}/{skill}",
                 auto_publish=True,
                 user_id=user_id,
+                department_id=current_user.department if hasattr(current_user, "department") else None,
             )
         except ValueError as exc:
             _raise_for_value_error(exc)
@@ -561,6 +576,7 @@ async def import_skill_from_url(
             overrides={
                 "updated_by": user_id,
                 "owner_user_id": user_id,
+                "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
         )
     except ValueError as exc:
