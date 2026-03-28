@@ -101,7 +101,7 @@ function SkillCard({
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
             {allowRun && skill.can_run && (
-              <Link href={`/skills/${skill.skill_id}/run`}>
+              <Link href={`/skill-run/${skill.skill_id}`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行
@@ -189,7 +189,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
 
         {allowRun && install.execution_profile === "general_flexible" && (
           <div className="flex justify-end border-t border-border/50 pt-3">
-            <Link href={`/skills/${install.installed_skill_id}/run`}>
+            <Link href={`/skill-run/${install.installed_skill_id}`}>
               <Button size="sm">
                 <Play className="mr-1 h-3.5 w-3.5" />
                 运行

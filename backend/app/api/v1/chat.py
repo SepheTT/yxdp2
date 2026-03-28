@@ -1969,6 +1969,164 @@ def download_artifact(
     )
 
 
+# ─── Session Runs (execution history) ─────────────────────────────
+
+
+def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
+    """Fetch general_runs whose options_json contains this session_id."""
+    pattern = f'%"chat_session_id": "{session_id}"%'
+    return fetch_all(
+        conn,
+        """SELECT run_id, skill_id, status, duration_ms,
+                  output_artifacts_json, error_text, created_at,
+                  skill_snapshot_json
+           FROM general_runs
+           WHERE options_json LIKE %s
+           ORDER BY created_at DESC""",
+        (pattern,),
+    )
+
+
+def _get_skill_name_from_run(run: dict, skills_cache: dict[str, str]) -> str:
+    """Extract skill name: prefer snapshot, fallback to skills table cache."""
+    snapshot = run.get("skill_snapshot_json")
+    if snapshot:
+        try:
+            snap = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
+            name = snap.get("skill_name") or snap.get("name")
+            if name:
+                return str(name)
+        except Exception:
+            pass
+    skill_id = str(run.get("skill_id") or "")
+    return skills_cache.get(skill_id, skill_id or "未知技能")
+
+
+def _parse_run_artifacts(run: dict) -> list[dict]:
+    """Parse output_artifacts_json and check disk for downloadable."""
+    raw = run.get("output_artifacts_json")
+    if not raw:
+        return []
+    try:
+        arts = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return []
+    if not isinstance(arts, list):
+        return []
+    settings = get_settings()
+    run_id = str(run.get("run_id") or "")
+    result = []
+    for art in arts:
+        if not isinstance(art, dict):
+            continue
+        filename = art.get("filename") or art.get("name") or ""
+        if not filename:
+            continue
+        artifact_path = settings.storage_root / "artifacts" / run_id / filename
+        result.append({
+            "filename": filename,
+            "size_bytes": art.get("size_bytes"),
+            "downloadable": artifact_path.is_file(),
+        })
+    return result
+
+
+@router.get("/sessions/{session_id}/runs")
+def api_get_session_runs(
+    session_id: str,
+    scope: str = Query(default="session"),
+    limit: int = Query(default=50, ge=1, le=200),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+):
+    """List skill execution runs for a session, with best-effort tool_call_id mapping."""
+    # Verify session ownership
+    session = fetch_one(conn, "SELECT * FROM chat_sessions WHERE session_id = %s", (session_id,))
+    if not session:
+        raise HTTPException(status_code=404, detail="session not found")
+    session_user = session.get("user_id") or ""
+    if session_user != user_id and session_user != "default":
+        raise HTTPException(status_code=403, detail="无权访问该会话")
+
+    # Determine scope
+    effective_scope = "session"
+    sessions_truncated = False
+    if scope == "skill" and session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):
+        effective_scope = "skill"
+
+    # Collect session_ids
+    if effective_scope == "skill":
+        skill_id = session["pinned_skill_id"]
+        all_sids = [
+            r["session_id"] for r in fetch_all(
+                conn,
+                """SELECT session_id FROM chat_sessions
+                   WHERE pinned_skill_id = %s AND user_id = %s
+                     AND session_type = 'pinned_skill'
+                   ORDER BY updated_at DESC LIMIT %s""",
+                (skill_id, user_id, 21),
+            )
+        ]
+        sessions_truncated = len(all_sids) > 20
+        session_ids = all_sids[:20]
+    else:
+        session_ids = [session_id]
+
+    # Build skills name cache for fallback
+    skill_ids_in_runs: set[str] = set()
+    all_runs: list[dict] = []
+    for sid in session_ids:
+        runs = _fetch_runs_for_session(conn, sid)
+        for r in runs:
+            r["_session_id"] = sid  # tag which session this run belongs to
+            sid_val = r.get("skill_id")
+            if sid_val:
+                skill_ids_in_runs.add(str(sid_val))
+        all_runs.extend(runs)
+
+    skills_cache: dict[str, str] = {}
+    if skill_ids_in_runs:
+        placeholders = ",".join(["%s"] * len(skill_ids_in_runs))
+        for row in fetch_all(conn, f"SELECT skill_id, skill_name FROM skills WHERE skill_id IN ({placeholders})", tuple(skill_ids_in_runs)):
+            skills_cache[row["skill_id"]] = row["skill_name"]
+
+    # Best-effort build run_id → tool_call_id mapping
+    run_to_tcid: dict[str, str] = {}
+    for sid in session_ids:
+        try:
+            sid_runs = [r for r in all_runs if r.get("_session_id") == sid]
+            if not sid_runs:
+                continue
+            tool_calls = _list_session_run_skill_tool_calls(conn, sid)
+            matches = _match_session_tool_calls_to_runs(tool_calls, sid_runs)
+            for tc, matched_run in matches:
+                if matched_run and tc.get("tool_call_id"):
+                    run_to_tcid[matched_run["run_id"]] = tc["tool_call_id"]
+        except Exception:
+            pass  # mapping failure doesn't block run list
+
+    # Assemble results — run-first, all runs included
+    results = []
+    for run in all_runs:
+        results.append({
+            "run_id": run["run_id"],
+            "skill_name": _get_skill_name_from_run(run, skills_cache),
+            "status": run.get("status", "unknown"),
+            "duration_ms": run.get("duration_ms"),
+            "error_text": run.get("error_text"),
+            "created_at": run.get("created_at"),
+            "session_id": run.get("_session_id"),
+            "tool_call_id": run_to_tcid.get(run["run_id"]),
+            "artifacts": _parse_run_artifacts(run),
+        })
+
+    results.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    limit_truncated = len(results) > limit
+    truncated = sessions_truncated or limit_truncated
+
+    return {"runs": results[:limit], "truncated": truncated}
+
+
 # ─── AI Edit ──────────────────────────────────────────────────────
 
 # Simple per-user rate limit: max 10 requests per minute

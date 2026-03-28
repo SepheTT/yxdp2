@@ -1,0 +1,244 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import {
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Download,
+  Eye,
+  MapPin,
+  X,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  type SessionRun,
+  type SessionRunsResponse,
+  getSessionRuns,
+  downloadChatArtifact,
+} from "@/lib/api";
+import type { ArtifactPanelData } from "./ArtifactPanel";
+import { fetchChatArtifactText } from "@/lib/api";
+
+interface RunHistoryDrawerProps {
+  sessionId: string;
+  /** The currently active session_id on the page (for [定位] visibility) */
+  activeSessionId?: string;
+  scope: "session" | "skill";
+  open: boolean;
+  onClose: () => void;
+  onOpenArtifact?: (data: ArtifactPanelData) => void;
+  onScrollToToolCall?: (toolCallId: string) => void;
+}
+
+function formatTime(value?: string | null): string {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function formatDuration(ms?: number | null): string {
+  if (ms == null) return "";
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(0)}s`;
+}
+
+const STATUS_CONFIG: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
+  success: { icon: CheckCircle2, color: "text-green-600", label: "成功" },
+  error: { icon: XCircle, color: "text-red-500", label: "失败" },
+  running: { icon: Loader2, color: "text-blue-500", label: "执行中" },
+};
+
+export function RunHistoryDrawer({
+  sessionId,
+  activeSessionId,
+  scope,
+  open,
+  onClose,
+  onOpenArtifact,
+  onScrollToToolCall,
+}: RunHistoryDrawerProps) {
+  // For scope=session, activeSessionId defaults to sessionId
+  const locatableSessionId = activeSessionId ?? sessionId;
+  const [data, setData] = useState<SessionRunsResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLoading(true);
+    setError(null);
+    getSessionRuns(sessionId, scope)
+      .then(setData)
+      .catch((err) => setError(err?.message || "加载失败"))
+      .finally(() => setLoading(false));
+  }, [open, sessionId, scope]);
+
+  const handleDownload = useCallback(async (runId: string, filename: string) => {
+    try {
+      await downloadChatArtifact(runId, filename, filename);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleView = useCallback(async (runId: string, filename: string, skillName: string) => {
+    if (!onOpenArtifact) return;
+    try {
+      const html = await fetchChatArtifactText(runId, filename);
+      onOpenArtifact({
+        id: `run-${runId}-${filename}`,
+        type: filename.endsWith(".md") ? "markdown" : "html",
+        code: html,
+        language: filename.endsWith(".md") ? "markdown" : "html",
+        title: `${skillName} — ${filename}`,
+      });
+      onClose(); // close drawer when opening artifact
+    } catch {
+      // ignore
+    }
+  }, [onOpenArtifact, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-border bg-card shadow-xl flex flex-col">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
+        <h2 className="text-sm font-semibold">执行记录</h2>
+        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onClose}>
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center py-12 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin mr-2" />
+            加载中...
+          </div>
+        ) : error ? (
+          <div className="p-4 text-sm text-destructive">{error}</div>
+        ) : !data || data.runs.length === 0 ? (
+          <div className="p-4 text-sm text-muted-foreground text-center py-12">
+            暂无执行记录
+          </div>
+        ) : (
+          <div className="divide-y divide-border/50">
+            {data.runs.map((run) => (
+              <RunItem
+                key={run.run_id}
+                run={run}
+                onDownload={handleDownload}
+                onView={(filename) => handleView(run.run_id, filename, run.skill_name)}
+                onLocate={onScrollToToolCall && run.tool_call_id && run.session_id === locatableSessionId ? () => {
+                  onScrollToToolCall(run.tool_call_id!);
+                  onClose();
+                } : undefined}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Truncation notice */}
+        {data?.truncated && (
+          <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground bg-muted/30 border-t border-border/50">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            仅展示最近历史，更早的记录未加载
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Run item ───────────────────────────────────────────────────
+
+function RunItem({
+  run,
+  onDownload,
+  onView,
+  onLocate,
+}: {
+  run: SessionRun;
+  onDownload: (runId: string, filename: string) => void;
+  onView: (filename: string) => void;
+  onLocate?: () => void;
+}) {
+  const statusCfg = STATUS_CONFIG[run.status] || STATUS_CONFIG.error;
+  const StatusIcon = statusCfg.icon;
+
+  return (
+    <div className="px-4 py-3 space-y-2">
+      {/* Header row */}
+      <div className="flex items-center gap-2">
+        <StatusIcon className={`h-4 w-4 shrink-0 ${statusCfg.color} ${run.status === "running" ? "animate-spin" : ""}`} />
+        <span className="text-sm font-medium truncate flex-1">{run.skill_name}</span>
+        <span className="text-[11px] text-muted-foreground shrink-0">{formatTime(run.created_at)}</span>
+      </div>
+
+      {/* Status line */}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground pl-6">
+        <Badge variant={run.status === "success" ? "success" : run.status === "error" ? "destructive" : "secondary"} className="text-[10px]">
+          {statusCfg.label}
+        </Badge>
+        {run.duration_ms != null && (
+          <span>{formatDuration(run.duration_ms)}</span>
+        )}
+        {run.error_text && (
+          <span className="text-destructive truncate">{run.error_text}</span>
+        )}
+        {onLocate && (
+          <button type="button" className="ml-auto text-muted-foreground hover:text-foreground" onClick={onLocate} title="定位到消息">
+            <MapPin className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+
+      {/* Artifacts */}
+      {run.artifacts.length > 0 && (
+        <div className="pl-6 space-y-1">
+          {run.artifacts.map((art) => (
+            <div key={art.filename} className="flex items-center gap-1.5 text-xs">
+              <span className="truncate flex-1 text-muted-foreground">📄 {art.filename}</span>
+              {(art.filename.endsWith(".html") || art.filename.endsWith(".md")) && (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => onView(art.filename)}
+                  title="查看"
+                >
+                  <Eye className="h-3 w-3" />
+                </button>
+              )}
+              {art.downloadable && (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => onDownload(run.run_id, art.filename)}
+                  title="下载"
+                >
+                  <Download className="h-3 w-3" />
+                </button>
+              )}
+              {!art.downloadable && (
+                <span className="text-muted-foreground/50 text-[10px]">不可用</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
