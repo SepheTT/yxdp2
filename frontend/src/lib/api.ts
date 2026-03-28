@@ -3004,6 +3004,44 @@ export async function startSkillRunStream(
   });
 }
 
+// ─── Session Runs (execution history) ─────────────────────────
+
+export interface SessionRunArtifact {
+  filename: string;
+  size_bytes: number | null;
+  downloadable: boolean;
+}
+
+export interface SessionRun {
+  run_id: string;
+  skill_name: string;
+  status: string;
+  duration_ms: number | null;
+  error_text: string | null;
+  created_at: string;
+  session_id: string;
+  tool_call_id: string | null;
+  artifacts: SessionRunArtifact[];
+}
+
+export interface SessionRunsResponse {
+  runs: SessionRun[];
+  truncated: boolean;
+}
+
+export async function getSessionRuns(
+  sessionId: string,
+  scope?: "session" | "skill",
+  limit?: number,
+): Promise<SessionRunsResponse> {
+  return requestJson<SessionRunsResponse>(
+    withQuery(`/chat/sessions/${sessionId}/runs`, {
+      scope: scope || undefined,
+      limit: limit ? String(limit) : undefined,
+    }),
+  );
+}
+
 // ─── AI Edit ──────────────────────────────────────────────────
 
 export interface AIEditParams {

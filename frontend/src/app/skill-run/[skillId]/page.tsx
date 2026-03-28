@@ -18,6 +18,7 @@ import { ChatView } from "@/components/chat/ChatView";
 import { SkillRunBar } from "@/components/skill-run/SkillRunBar";
 import { StructuredInputBar } from "@/components/skill-run/StructuredInputBar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 
 // ─── Helpers ────────────────────────────────────────────────────
 
@@ -179,7 +180,12 @@ export default function SkillRunWorkspacePage() {
         />
       </div>
 
-      {/* Phase 3: RunHistoryDrawer will be inserted here */}
+      <RunHistoryDrawer
+        sessionId={session.session_id}
+        scope="skill"
+        open={runHistoryOpen}
+        onClose={() => setRunHistoryOpen(false)}
+      />
     </div>
   );
 }

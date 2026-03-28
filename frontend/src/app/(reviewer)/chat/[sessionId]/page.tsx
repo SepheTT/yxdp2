@@ -14,6 +14,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { ChatView } from "@/components/chat/ChatView";
+import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -27,6 +28,7 @@ export default function ChatSessionPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [models, setModels] = useState<ChatModel[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [runHistoryOpen, setRunHistoryOpen] = useState(false);
 
   // Load session + history + models + skills
   useEffect(() => {
@@ -87,15 +89,24 @@ export default function ChatSessionPage() {
   }
 
   return (
-    <ChatView
-      key={sessionId}
-      sessionId={sessionId}
-      session={session!}
-      initialMessages={initialMessages}
-      initialRunProgressByToolCall={initialRunProgressByToolCall}
-      models={models}
-      skills={skills}
-      onSessionUpdate={setSession}
-    />
+    <>
+      <ChatView
+        key={sessionId}
+        sessionId={sessionId}
+        session={session!}
+        initialMessages={initialMessages}
+        initialRunProgressByToolCall={initialRunProgressByToolCall}
+        models={models}
+        skills={skills}
+        onSessionUpdate={setSession}
+        onRunHistoryOpen={() => setRunHistoryOpen(true)}
+      />
+      <RunHistoryDrawer
+        sessionId={sessionId}
+        scope="session"
+        open={runHistoryOpen}
+        onClose={() => setRunHistoryOpen(false)}
+      />
+    </>
   );
 }
