@@ -893,7 +893,25 @@ def run_tool_runtime_agent(
                         continue
 
                     step_start = time.monotonic()
-                    emit("tool_call_started", "running", tool_name, payload={"tool": tool_name, "args": tool_args})
+                    # Public-ready payload: allowlist fields only, no args.content or raw command
+                    _public_payload: dict[str, Any] = {"tool": tool_name}
+                    if tool_name == "read_file":
+                        _public_payload["path"] = str(tool_args.get("path", ""))[:160]
+                        if tool_args.get("offset"):
+                            _public_payload["offset"] = tool_args["offset"]
+                        if tool_args.get("max_chars"):
+                            _public_payload["max_chars"] = tool_args["max_chars"]
+                    elif tool_name == "write_file":
+                        _public_payload["path"] = str(tool_args.get("path", ""))[:160]
+                        _public_payload["append"] = bool(tool_args.get("append"))
+                        _public_payload["mode"] = "append" if tool_args.get("append") else "overwrite"
+                    elif tool_name == "list_files":
+                        _public_payload["path"] = str(tool_args.get("path", ""))[:160]
+                        _public_payload["recursive"] = bool(tool_args.get("recursive"))
+                    elif tool_name == "execute_command":
+                        _public_payload["cwd"] = str(tool_args.get("cwd", "/work"))[:160]
+                        _public_payload["command_preview"] = str(tool_args.get("command", ""))[:160]
+                    emit("tool_call_started", "running", tool_name, payload=_public_payload)
 
                     try:
                         if tool_name == "read_file":
@@ -1024,16 +1042,37 @@ def run_tool_runtime_agent(
                                 prewrite_rounds_since_extraction = 0
                                 if not strategy.get("expected_output_path"):
                                     strategy["expected_output_path"] = path
+                    # Build public-ready finished/failed payload with stats
+                    _finish_payload: dict[str, Any] = {
+                        "tool": tool_name,
+                        "duration_ms": duration_ms,
+                        "ok": bool(tool_payload.get("ok")),
+                    }
+                    # Carry forward path/command for display context
+                    if tool_name in ("read_file", "write_file", "list_files"):
+                        _finish_payload["path"] = str(tool_args.get("path", ""))[:160]
+                    if tool_name == "write_file":
+                        _finish_payload["append"] = bool(tool_args.get("append"))
+                        _finish_payload["mode"] = "append" if tool_args.get("append") else "overwrite"
+                    if tool_name == "execute_command":
+                        _finish_payload["command_preview"] = str(tool_args.get("command", ""))[:160]
+                        _finish_payload["exit_code"] = tool_payload.get("exit_code", "")
+                    # Stats from result
+                    if tool_name == "read_file" and tool_payload.get("ok"):
+                        content = tool_payload.get("content", "")
+                        _finish_payload["chars_read"] = len(content) if isinstance(content, str) else 0
+                    elif tool_name == "write_file" and tool_payload.get("ok"):
+                        _finish_payload["chars_written"] = len(str(tool_args.get("content", "")))
+                    elif tool_name == "list_files" and tool_payload.get("ok"):
+                        entries = tool_payload.get("entries", [])
+                        _finish_payload["entries_count"] = len(entries) if isinstance(entries, list) else 0
+
                     emit(
                         "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
                         "done" if tool_payload.get("ok") else "error",
                         tool_name,
                         detail=(tool_payload.get("error") or "")[:200],
-                        payload={
-                            "tool": tool_name,
-                            "duration_ms": duration_ms,
-                            "ok": bool(tool_payload.get("ok")),
-                        },
+                        payload=_finish_payload,
                     )
 
                 if blocked_after_bootstrap:

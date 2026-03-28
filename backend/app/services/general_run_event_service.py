@@ -6,6 +6,20 @@ from typing import Any, Optional
 
 from app.core.database import dumps_json, fetch_all, utc_now_iso
 
+_PAYLOAD_HARD_LIMIT = 4096
+
+
+def _guard_payload_size(payload: dict[str, Any]) -> dict[str, Any]:
+    """Storage-level safety net: ensure payload_json won't exceed hard limit."""
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False, default=str)
+        if len(serialized) <= _PAYLOAD_HARD_LIMIT:
+            return payload
+    except (TypeError, ValueError):
+        return {}
+    # Emergency: strip to bare minimum
+    return {"trimmed": True, "tool": str(payload.get("tool", ""))}
+
 
 def append_general_run_event(
     conn: Any,
@@ -25,7 +39,7 @@ def append_general_run_event(
         "status": status,
         "label": label,
         "detail": detail[:1000] if detail else "",
-        "payload": payload or {},
+        "payload": _guard_payload_size(payload or {}),
         "created_at": utc_now_iso(),
     }
     insert_sql = """

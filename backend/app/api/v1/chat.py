@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user, get_db, get_user_id
+from app.schemas.auth import CurrentUser
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
@@ -62,7 +63,14 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
-from app.schemas.auth import CurrentUser
+from app.services.run_progress_display_service import is_rounds_visible, resolve_effective_mode
+
+
+def _filter_progress_events(events: list[dict], *, detailed: bool = False) -> list[dict]:
+    """Filter events by mode. rounds = only round-level/terminal events."""
+    if detailed:
+        return events
+    return [e for e in events if is_rounds_visible(e.get("event_type", ""))]
 
 logger = logging.getLogger(__name__)
 
@@ -263,7 +271,7 @@ def _match_session_tool_calls_to_runs(tool_calls: list[dict], runs_for_session: 
     return matches
 
 
-def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, dict]:
+def _build_session_run_progress_by_tool_call(conn, session: dict, *, detailed: bool = False) -> dict[str, dict]:
     session_id = str(session.get("session_id") or "").strip()
     user_id = str(session.get("user_id") or "").strip()
     if not session_id or not user_id:
@@ -296,7 +304,8 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
             continue
 
         if run_id not in events_by_run_id:
-            events_by_run_id[run_id] = list_general_run_events(conn, run_id)
+            raw_events = list_general_run_events(conn, run_id)
+            events_by_run_id[run_id] = _filter_progress_events(raw_events, detailed=detailed)
 
         entry = {
             "runId": run_id,
@@ -1014,12 +1023,18 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 
 @router.get("/sessions/{session_id}")
-def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
+def api_get_session(
+    session_id: str,
+    progress_detail_mode: str = Query(default="rounds"),
+    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    effective_mode = resolve_effective_mode(requested_mode=progress_detail_mode, is_admin=current_user.is_admin)
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
         _recover_pinned_skill_pending_tool_results(conn, session)
         core_msgs = get_session_messages_core(conn, session_id, limit=200)
-        run_progress = _build_session_run_progress_by_tool_call(conn, session)
+        run_progress = _build_session_run_progress_by_tool_call(conn, session, detailed=(effective_mode == "detailed"))
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
     ui_msgs = core_to_ui_messages(core_msgs, artifacts_enabled=artifacts_on)
@@ -1160,6 +1175,7 @@ async def _handle_pinned_skill_turn(
     pinned_inputs: dict[str, str] | None,
     user_id: str,
     is_admin: bool,
+    detailed: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
 
@@ -1345,7 +1361,9 @@ async def _handle_pinned_skill_turn(
                         )
                     if progress_events:
                         last_progress_seq = progress_events[-1]["seq"]
-                        yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                        filtered = _filter_progress_events(progress_events, detailed=detailed)
+                        if filtered:
+                            yield format_run_progress(tool_call_id, run_id_override, filtered)
                 except Exception:
                     logger.exception("failed to stream pinned skill progress for run_id=%s", run_id_override)
                 yield format_keepalive()
@@ -1359,7 +1377,9 @@ async def _handle_pinned_skill_turn(
                 )
             if progress_events:
                 last_progress_seq = progress_events[-1]["seq"]
-                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                filtered = _filter_progress_events(progress_events, detailed=detailed)
+                if filtered:
+                    yield format_run_progress(tool_call_id, run_id_override, filtered)
         except Exception:
             logger.exception("failed to flush pinned skill progress for run_id=%s", run_id_override)
 
@@ -1412,7 +1432,9 @@ async def _handle_pinned_skill_turn(
 
 
 @router.post("/sessions/{session_id}/messages")
-async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
+async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id), current_user: CurrentUser = Depends(get_current_user)):
+    _eff_mode = resolve_effective_mode(requested_mode=req.progress_detail_mode or "rounds", is_admin=current_user.is_admin)
+    _sse_detailed = (_eff_mode == "detailed")
     settings = get_settings()
 
     # Resolve user role early (needed for file visibility + tool gate)
@@ -1511,6 +1533,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 pinned_inputs=req.pinned_inputs,
                 user_id=user_id,
                 is_admin=(_user_role == "admin"),
+                detailed=_sse_detailed,
             ),
             headers=data_stream_headers(),
         )
@@ -1803,7 +1826,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                         )
                                     if progress_events:
                                         last_progress_seq = progress_events[-1]["seq"]
-                                        yield format_run_progress(tc["id"], run_id_override, progress_events)
+                                        filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
+                                        if filtered:
+                                            yield format_run_progress(tc["id"], run_id_override, filtered)
                                 except Exception:
                                     logger.exception("Failed to stream run progress for run_id=%s", run_id_override)
                             if not done:
@@ -1825,7 +1850,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                     )
                                 if progress_events:
                                     last_progress_seq = progress_events[-1]["seq"]
-                                    yield format_run_progress(tc["id"], run_id_override, progress_events)
+                                    filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
+                                    if filtered:
+                                        yield format_run_progress(tc["id"], run_id_override, filtered)
                             except Exception:
                                 logger.exception("Failed to flush final run progress for run_id=%s", run_id_override)
 
