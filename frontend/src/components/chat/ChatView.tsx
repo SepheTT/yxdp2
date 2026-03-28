@@ -104,6 +104,9 @@ export function ChatView({
   models,
   skills,
   onSessionUpdate,
+  pinnedInputs,
+  submitBlockedReason,
+  onRunHistoryOpen,
 }: {
   sessionId: string;
   session: ChatSession;
@@ -112,6 +115,9 @@ export function ChatView({
   models: ChatModel[];
   skills: SkillItem[];
   onSessionUpdate: (s: ChatSession) => void;
+  pinnedInputs?: Record<string, string>;
+  submitBlockedReason?: string | null;
+  onRunHistoryOpen?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -176,6 +182,10 @@ export function ChatView({
         .filter((id) => !uploadSet.has(id));
       if (refIds.length > 0) {
         body.referenced_file_ids = refIds;
+      }
+      // Attach pinned inputs for skill workbench
+      if (pinnedInputs && Object.keys(pinnedInputs).length > 0) {
+        body.pinned_inputs = pinnedInputs;
       }
       return body;
     },
@@ -280,7 +290,7 @@ export function ChatView({
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
-  const canSubmit = !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const canSubmit = !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -354,6 +364,11 @@ export function ChatView({
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
+      if (submitBlockedReason) {
+        e.preventDefault();
+        toast.error(submitBlockedReason);
+        return;
+      }
       if (hasUploadingFiles || hasParsingFiles) {
         e.preventDefault();
         return;
@@ -366,13 +381,17 @@ export function ChatView({
       const hasReferences = referencedFiles.length > 0;
       handleSubmit(e, { allowEmptySubmit: hasAttachments || hasReferences });
     },
-    [attachedFiles, handleSubmit, hasParsingFiles, hasUploadingFiles, referencedFiles]
+    [attachedFiles, handleSubmit, hasParsingFiles, hasUploadingFiles, referencedFiles, submitBlockedReason]
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
+        if (submitBlockedReason) {
+          toast.error(submitBlockedReason);
+          return;
+        }
         if (hasUploadingFiles || hasParsingFiles) {
           return;
         }
@@ -381,7 +400,7 @@ export function ChatView({
         }
       }
     },
-    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles]
+    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles, submitBlockedReason]
   );
 
   const handleFileSelect = useCallback(
@@ -606,6 +625,15 @@ export function ChatView({
               )}
             </div>
           </div>
+
+          {onRunHistoryOpen && (
+            <div className="flex items-center justify-end px-4 py-1">
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={onRunHistoryOpen}>
+                <FileText className="h-3.5 w-3.5 mr-1" />
+                执行记录
+              </Button>
+            </div>
+          )}
 
           <ChatInputArea
             input={input}
