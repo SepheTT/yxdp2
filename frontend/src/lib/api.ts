@@ -1072,6 +1072,75 @@ export async function reindexKbDocument(docId: string): Promise<{
   });
 }
 
+// ─── KB Document Preview ──────────────────────────────────────────
+
+export interface KbChunkItem {
+  chunk_order: number;
+  page_no: number | null;
+  chunk_text: string;
+}
+
+export interface KbChunksResponse {
+  doc_id: string;
+  doc_title: string;
+  parse_status: string;
+  parse_strategy: string | null;
+  index_status: string;
+  last_parse_error_text: string | null;
+  total_chunks: number;
+  chunk_pages: number | null;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  stale: boolean;
+  chunks: KbChunkItem[];
+}
+
+export async function getKbDocumentChunks(
+  docId: string,
+  page?: number,
+  pageSize?: number,
+): Promise<KbChunksResponse> {
+  return requestJson<KbChunksResponse>(
+    withQuery(`/kb/documents/${docId}/chunks`, {
+      page: page ? String(page) : undefined,
+      page_size: pageSize ? String(pageSize) : undefined,
+    }),
+  );
+}
+
+export async function downloadKbDocument(docId: string): Promise<void> {
+  const resp = await fetch(
+    `${API_BASE}/kb/documents/${docId}/download`,
+    { headers: userHeaders() },
+  );
+  if (!resp.ok) {
+    let detail = "下载失败";
+    try {
+      const body = await resp.json();
+      detail = body?.data?.detail || body?.detail || detail;
+    } catch { /* ignore */ }
+    throw new ApiRequestError(resp.status, detail);
+  }
+  const blob = await resp.blob();
+  const disposition = resp.headers.get("Content-Disposition") || "";
+  // RFC 5987: 优先解析 filename*=UTF-8''..., 再 fallback 到 filename=
+  let filename = "document";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    filename = decodeURIComponent(starMatch[1]);
+  } else {
+    const basicMatch = disposition.match(/filename="?([^";]+)"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ─── PDF Parse Engine Settings ──────────────────────────────────────
 
 export type PdfParseEngineInfo = {

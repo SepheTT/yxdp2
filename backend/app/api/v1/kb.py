@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import math
+import mimetypes
+import urllib.parse
 from datetime import date
+from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.deps import get_db, get_user_id, require_role
+from app.core.config import normalize_stored_path
+from app.core.database import fetch_all, fetch_one
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.schemas.common import fail, ok
@@ -175,6 +181,133 @@ def reindex_all_kb(
 ):
     result = batch_enqueue_failed_reindex(conn)
     return ok(result)
+
+
+# ─── Document preview & download endpoints ──────────────────────────
+
+
+@router.get("/kb/documents/{doc_id}/chunks")
+def get_kb_document_chunks(
+    doc_id: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Return paginated chunks for a KB document. Always 200 with status fields."""
+    doc = fetch_one(
+        conn,
+        """SELECT doc_id, doc_title, parse_status, parse_strategy,
+                  index_status, last_parse_error_text
+           FROM kb_documents WHERE doc_id = %s""",
+        (doc_id,),
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    # Total chunk count (document-level, not page-level)
+    count_row = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
+        (doc_id,),
+    )
+    total_chunks = (count_row or {}).get("cnt", 0)
+
+    # Stale: parse_status != 'success' AND total_chunks > 0
+    stale = doc["parse_status"] != "success" and total_chunks > 0
+
+    # Paginated chunks ordered by chunk_order ASC
+    offset = (page - 1) * page_size
+    chunks = fetch_all(
+        conn,
+        """SELECT chunk_order, page_no, chunk_text
+           FROM kb_chunks
+           WHERE doc_id = %s
+           ORDER BY chunk_order ASC
+           LIMIT %s OFFSET %s""",
+        (doc_id, page_size, offset),
+    )
+
+    chunk_pages = math.ceil(total_chunks / page_size) if total_chunks > 0 else 0
+    has_more = page < chunk_pages
+
+    return ok({
+        "doc_id": doc["doc_id"],
+        "doc_title": doc["doc_title"],
+        "parse_status": doc["parse_status"],
+        "parse_strategy": doc.get("parse_strategy"),
+        "index_status": doc["index_status"],
+        "last_parse_error_text": doc.get("last_parse_error_text"),
+        "total_chunks": total_chunks,
+        "chunk_pages": chunk_pages if chunk_pages > 0 else None,
+        "page": page,
+        "page_size": page_size,
+        "has_more": has_more,
+        "stale": stale,
+        "chunks": [
+            {
+                "chunk_order": c["chunk_order"],
+                "page_no": c.get("page_no"),
+                "chunk_text": c["chunk_text"],
+            }
+            for c in chunks
+        ],
+    })
+
+
+@router.get("/kb/documents/{doc_id}/download")
+def download_kb_document(
+    doc_id: str,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Download the original file associated with a KB document."""
+    doc = fetch_one(
+        conn,
+        "SELECT doc_id, source_file_id FROM kb_documents WHERE doc_id = %s",
+        (doc_id,),
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    if not doc.get("source_file_id"):
+        raise HTTPException(status_code=404, detail="原始文件未关联")
+
+    file_row = fetch_one(
+        conn,
+        "SELECT stored_path, original_name FROM files WHERE file_id = %s",
+        (doc["source_file_id"],),
+    )
+    if not file_row:
+        raise HTTPException(status_code=404, detail="文件记录不存在")
+
+    stored_path = normalize_stored_path(file_row["stored_path"])
+    file_path = Path(stored_path)
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="原始文件已丢失")
+
+    original_name = file_row.get("original_name") or "document"
+    content_type = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+
+    # ASCII-safe fallback + RFC 5987 filename*
+    # Use original name as-is if it's pure ASCII, otherwise fall back to generic name
+    suffix = Path(original_name).suffix or ""
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        ascii_fallback = f"document{suffix}"
+    encoded_name = urllib.parse.quote(original_name)
+
+    return FileResponse(
+        path=stored_path,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{ascii_fallback}"; '
+                f"filename*=UTF-8''{encoded_name}"
+            ),
+        },
+    )
 
 
 # ─── Admin maintenance endpoints ─────────────────────────────────────
