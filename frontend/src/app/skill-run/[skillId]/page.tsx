@@ -194,11 +194,13 @@ export default function SkillRunWorkspacePage() {
           pinnedInputs={fields.length > 0 ? formValues : undefined}
           submitBlockedReason={submitBlockedReason}
           onRunHistoryOpen={handleOpenRunHistory}
+          onArtifactOpen={() => setRunHistoryOpen(false)}
         />
       </div>
 
       <RunHistoryDrawer
         sessionId={session.session_id}
+        activeSessionId={session.session_id}
         scope="skill"
         open={runHistoryOpen}
         onClose={() => setRunHistoryOpen(false)}

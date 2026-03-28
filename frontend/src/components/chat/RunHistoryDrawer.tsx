@@ -25,6 +25,8 @@ import { fetchChatArtifactText } from "@/lib/api";
 
 interface RunHistoryDrawerProps {
   sessionId: string;
+  /** The currently active session_id on the page (for [定位] visibility) */
+  activeSessionId?: string;
   scope: "session" | "skill";
   open: boolean;
   onClose: () => void;
@@ -59,12 +61,15 @@ const STATUS_CONFIG: Record<string, { icon: typeof CheckCircle2; color: string; 
 
 export function RunHistoryDrawer({
   sessionId,
+  activeSessionId,
   scope,
   open,
   onClose,
   onOpenArtifact,
   onScrollToToolCall,
 }: RunHistoryDrawerProps) {
+  // For scope=session, activeSessionId defaults to sessionId
+  const locatableSessionId = activeSessionId ?? sessionId;
   const [data, setData] = useState<SessionRunsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +142,7 @@ export function RunHistoryDrawer({
                 run={run}
                 onDownload={handleDownload}
                 onView={(filename) => handleView(run.run_id, filename, run.skill_name)}
-                onLocate={onScrollToToolCall && run.tool_call_id ? () => {
+                onLocate={onScrollToToolCall && run.tool_call_id && run.session_id === locatableSessionId ? () => {
                   onScrollToToolCall(run.tool_call_id!);
                   onClose();
                 } : undefined}

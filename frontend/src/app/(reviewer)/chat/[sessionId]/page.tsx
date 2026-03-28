@@ -115,6 +115,7 @@ export default function ChatSessionPage() {
         skills={skills}
         onSessionUpdate={setSession}
         onRunHistoryOpen={handleOpenRunHistory}
+        onArtifactOpen={() => setRunHistoryOpen(false)}
       />
       <RunHistoryDrawer
         sessionId={sessionId}

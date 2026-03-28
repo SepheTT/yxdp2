@@ -113,6 +113,7 @@ interface ChatViewProps {
   pinnedInputs?: Record<string, string>;
   submitBlockedReason?: string | null;
   onRunHistoryOpen?: () => void;
+  onArtifactOpen?: () => void;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -126,6 +127,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   pinnedInputs,
   submitBlockedReason,
   onRunHistoryOpen,
+  onArtifactOpen,
 }, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -134,7 +136,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
-  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
+  const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact: _rawOpenArtifact, closeArtifact } = useArtifactPanel();
+  // Wrap openArtifact to notify parent (so it can close RunHistoryDrawer)
+  const openArtifact = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
+    _rawOpenArtifact(data);
+    onArtifactOpen?.();
+  }, [_rawOpenArtifact, onArtifactOpen]);
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
