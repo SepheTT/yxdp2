@@ -175,7 +175,7 @@ export default function SkillRunWorkspacePage() {
     );
   }
 
-  const isArchived = config.block_reason === "archived" || config.status === "archived";
+  const isArchived = config.block_reason === "archived";
 
   // Archived skill with no existing session — show notice without ChatView
   if (!session && isArchived) {
