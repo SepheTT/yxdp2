@@ -185,13 +185,73 @@ def get_skill_item(
     return ok(item)
 
 
-@router.delete("/{skill_id}", dependencies=[Depends(require_role("admin"))])
-def delete_skill_item(skill_id: str, conn=Depends(get_db)):
+@router.get("/{skill_id}/lifecycle-impact")
+def get_skill_lifecycle_impact(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    from app.services.skill_lifecycle_service import get_lifecycle_impact
     try:
-        delete_skill(conn, skill_id)
+        return ok(get_lifecycle_impact(conn, skill_id))
     except ValueError as exc:
         _raise_for_value_error(exc)
-    conn.commit()
+
+
+@router.patch("/{skill_id}/archive")
+def archive_skill_item(
+    skill_id: str,
+    payload: dict = None,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_lifecycle_service import archive_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    try:
+        result = archive_skill(
+            conn, skill_id,
+            archived_by=current_user.user_id,
+            reason=(payload or {}).get("reason", ""),
+        )
+        return ok(result)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+
+
+@router.patch("/{skill_id}/restore")
+def restore_skill_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_lifecycle_service import restore_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    try:
+        restored = restore_skill(conn, skill_id)
+        return ok(restored)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+
+
+@router.delete("/{skill_id}", dependencies=[Depends(require_role("admin"))])
+def delete_skill_item(skill_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.skill_lifecycle_service import guarded_delete_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(current_user.model_dump(), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    result = guarded_delete_skill(conn, skill_id)
+    if not result.get("deleted"):
+        raise HTTPException(status_code=409, detail=result)
     return ok({"skill_id": skill_id})
 
 

@@ -1572,6 +1572,28 @@ def init_pg_tables() -> None:
               AND u.department IS NOT NULL AND u.department != ''
         """))
 
+        # ── Skill lifecycle: archive / department_id ──
+        for _col_sql in [
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS department_id VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_at VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_by VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_reason TEXT",
+        ]:
+            conn.execute(text(_col_sql))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_skills_department_status ON skills(department_id, status)"
+        ))
+
+        # skills.department_id backfill: use updated_by -> users.department
+        conn.execute(text("""
+            UPDATE skills s
+            SET department_id = u.department
+            FROM users u
+            WHERE s.updated_by = u.user_id
+              AND s.department_id IS NULL
+              AND u.department IS NOT NULL AND u.department != ''
+        """))
+
         conn.commit()
 
 

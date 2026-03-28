@@ -1,0 +1,244 @@
+"""Skill lifecycle management: archive, restore, guarded delete, impact analysis."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Optional
+
+from app.core.database import execute, fetch_all, fetch_one
+
+logger = logging.getLogger(__name__)
+
+
+# ─── Permission ──────────────────────────────────────────────────
+
+
+def can_manage_skill_lifecycle(current_user: dict, skill: dict) -> bool:
+    """Check if user can archive/restore/delete this skill."""
+    if current_user.get("role") == "admin":
+        return True
+    if (
+        current_user.get("is_department_head")
+        and current_user.get("department")
+        and skill.get("department_id")
+        and current_user["department"] == skill["department_id"]
+    ):
+        return True
+    return False
+
+
+# ─── Impact ──────────────────────────────────────────────────────
+
+
+def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
+    """Compute impact summary for a skill (archive/delete decision support)."""
+    active_installs = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM skill_installs WHERE installed_skill_id = %s AND status = 'active'",
+        (skill_id,),
+    )
+    archived_installs = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM skill_installs WHERE installed_skill_id = %s AND status = 'archived'",
+        (skill_id,),
+    )
+    historical_runs = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM general_runs WHERE skill_id = %s",
+        (skill_id,),
+    )
+    pinned_sessions = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM chat_sessions WHERE pinned_skill_id = %s AND session_type = 'pinned_skill'",
+        (skill_id,),
+    )
+    scheduled_tasks = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE skill_id = %s",
+        (skill_id,),
+    )
+    listings = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM skill_market_listings WHERE skill_id = %s",
+        (skill_id,),
+    )
+
+    return {
+        "active_install_count": (active_installs or {}).get("cnt", 0),
+        "archived_install_count": (archived_installs or {}).get("cnt", 0),
+        "historical_run_count": (historical_runs or {}).get("cnt", 0),
+        "pinned_session_count": (pinned_sessions or {}).get("cnt", 0),
+        "scheduled_task_count": (scheduled_tasks or {}).get("cnt", 0),
+        "listing_count": (listings or {}).get("cnt", 0),
+    }
+
+
+def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
+    """Full lifecycle impact including can_archive/restore/delete."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+
+    impact = compute_lifecycle_impact(conn, skill_id)
+    status = skill.get("status", "draft")
+
+    # can_archive: only published skills
+    can_archive = status == "published"
+    # can_restore: only archived skills
+    can_restore = status == "archived"
+    # can_delete: draft or archived, and no dependencies
+    can_delete, block_reasons = _can_delete(status, impact)
+
+    return {
+        "skill_id": skill_id,
+        "status": status,
+        **impact,
+        "can_archive": can_archive,
+        "can_restore": can_restore,
+        "can_delete": can_delete,
+        "delete_block_reasons": block_reasons,
+    }
+
+
+def _can_delete(status: str, impact: dict) -> tuple[bool, list[str]]:
+    """Check if skill can be deleted. Returns (can_delete, block_reasons)."""
+    reasons: list[str] = []
+    if status not in ("draft", "archived"):
+        reasons.append("must_archive_first")
+    if impact.get("active_install_count", 0) > 0:
+        reasons.append("active_install_exists")
+    if impact.get("archived_install_count", 0) > 0:
+        reasons.append("archived_install_exists")
+    if impact.get("historical_run_count", 0) > 0:
+        reasons.append("historical_run_exists")
+    if impact.get("pinned_session_count", 0) > 0:
+        reasons.append("pinned_session_exists")
+    if impact.get("scheduled_task_count", 0) > 0:
+        reasons.append("scheduled_task_exists")
+    return len(reasons) == 0, reasons
+
+
+# ─── Archive ─────────────────────────────────────────────────────
+
+
+def archive_skill(
+    conn: Any,
+    skill_id: str,
+    *,
+    archived_by: str,
+    reason: str = "",
+) -> dict:
+    """Archive a published skill. Returns skill + impact summary."""
+    from app.services.chat_service import utc_now_iso
+
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+    if skill.get("status") != "published":
+        raise ValueError("only published skills can be archived")
+
+    now = utc_now_iso()
+
+    # 1. Update skill status
+    execute(
+        conn,
+        """UPDATE skills
+           SET status = 'archived', archived_at = %s, archived_by = %s, archived_reason = %s, updated_at = %s
+           WHERE skill_id = %s""",
+        (now, archived_by, reason, now, skill_id),
+    )
+
+    # 2. Archive market listings
+    listings_archived = execute(
+        conn,
+        """UPDATE skill_market_listings
+           SET status = 'archived', updated_at = %s
+           WHERE skill_id = %s AND status = 'published'""",
+        (now, skill_id),
+    )
+
+    # 3. Pause scheduled tasks
+    tasks_paused = execute(
+        conn,
+        """UPDATE scheduled_tasks
+           SET is_active = false, next_run_at = NULL, updated_at = %s
+           WHERE skill_id = %s AND is_active = true""",
+        (now, skill_id),
+    )
+
+    conn.commit()
+
+    impact = compute_lifecycle_impact(conn, skill_id)
+    updated_skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+
+    return {
+        "skill": dict(updated_skill) if updated_skill else {},
+        "impact": {
+            **impact,
+            "scheduled_tasks_paused": getattr(tasks_paused, "rowcount", 0) if hasattr(tasks_paused, "rowcount") else 0,
+            "market_listings_archived": getattr(listings_archived, "rowcount", 0) if hasattr(listings_archived, "rowcount") else 0,
+        },
+    }
+
+
+# ─── Restore ─────────────────────────────────────────────────────
+
+
+def restore_skill(conn: Any, skill_id: str) -> dict:
+    """Restore an archived skill to published."""
+    from app.services.chat_service import utc_now_iso
+
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+    if skill.get("status") != "archived":
+        raise ValueError("only archived skills can be restored")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """UPDATE skills
+           SET status = 'published', archived_at = NULL, archived_by = NULL, archived_reason = NULL, updated_at = %s
+           WHERE skill_id = %s""",
+        (now, skill_id),
+    )
+    conn.commit()
+
+    return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
+
+
+# ─── Guarded Delete ──────────────────────────────────────────────
+
+
+def guarded_delete_skill(conn: Any, skill_id: str) -> dict:
+    """Delete a skill only if it has no dependencies. Returns impact on failure."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+
+    impact = compute_lifecycle_impact(conn, skill_id)
+    can_delete, block_reasons = _can_delete(skill.get("status", "draft"), impact)
+
+    if not can_delete:
+        return {
+            "deleted": False,
+            "error": "SKILL_DELETE_BLOCKED",
+            "delete_block_reasons": block_reasons,
+            "impact": impact,
+        }
+
+    # Defensive check: scheduled_tasks
+    task_count = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if (task_count or {}).get("cnt", 0) > 0:
+        raise RuntimeError(f"defensive check failed: scheduled_tasks still exist for skill {skill_id}")
+
+    from app.services.skill_service import delete_skill
+    delete_skill(conn, skill_id)
+    conn.commit()
+
+    return {"deleted": True}

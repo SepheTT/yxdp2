@@ -502,6 +502,9 @@ def list_skills(
     if status:
         query += " AND status = %s"
         params.append(status)
+    elif role != "admin":
+        # Non-admin users don't see archived skills by default
+        query += " AND status != 'archived'"
     if keyword:
         query += (
             " AND (skill_name LIKE %s OR skill_code LIKE %s"

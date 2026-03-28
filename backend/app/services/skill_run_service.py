@@ -82,7 +82,11 @@ def resolve_public_run_target(
         result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
         return result
 
-    # Gate 3: published
+    # Gate 3: lifecycle status
+    if skill.get("status") == "archived":
+        result["block_reason"] = "archived"
+        result["block_message"] = "该技能已下线，请联系管理员"
+        return result
     if skill.get("status") != "published":
         result["block_reason"] = "not_published"
         result["block_message"] = "该技能尚未发布"

@@ -390,6 +390,22 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
             row = fetch_one(conn, "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s",
                             (skill_id,)) if skill_id else None
 
+        if not row and skill_name:
+            # Two-stage check: if not found as published, check if archived
+            escaped2 = _escape_like(skill_name)
+            archived_row = fetch_one(conn, """
+                SELECT s.skill_id, s.skill_name FROM skills s
+                WHERE s.execution_profile = 'general_flexible'
+                  AND s.status = 'archived'
+                  AND s.skill_name ILIKE %s ESCAPE '\\'
+                LIMIT 1
+            """, (f"%{escaped2}%",))
+            if archived_row:
+                return json.dumps(
+                    {"error": "该技能已下线，请联系管理员", "block_reason": "archived"},
+                    ensure_ascii=False,
+                )
+
         if not row:
             return json.dumps(
                 {"error": f"未找到匹配的技能（关键词: {skill_name or '自动'}）"},
