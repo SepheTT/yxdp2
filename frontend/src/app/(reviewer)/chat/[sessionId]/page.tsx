@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   getChatSession,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
-import { ChatView } from "@/components/chat/ChatView";
+import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 
 export default function ChatSessionPage() {
@@ -29,8 +29,8 @@ export default function ChatSessionPage() {
   const [models, setModels] = useState<ChatModel[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
+  const chatViewRef = useRef<ChatViewHandle>(null);
 
-  // Load session + history + models + skills
   useEffect(() => {
     let cancelled = false;
     setLoadingSession(true);
@@ -47,7 +47,6 @@ export default function ChatSessionPage() {
         setInitialMessages(toInitialMessages(data.messages));
         setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
         setModels(modelList);
-        // Deduplicate skills by skill_name, keep the latest (first in desc-order list)
         const seen = new Set<string>();
         const uniqueSkills = skillList.filter((s) => {
           if (seen.has(s.skill_name)) return false;
@@ -70,6 +69,21 @@ export default function ChatSessionPage() {
     };
   }, [sessionId]);
 
+  // RunHistoryDrawer handlers — close artifact when opening drawer, vice versa
+  const handleOpenRunHistory = useCallback(() => {
+    chatViewRef.current?.closeArtifact();
+    setRunHistoryOpen(true);
+  }, []);
+
+  const handleOpenArtifactFromHistory = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
+    setRunHistoryOpen(false);
+    chatViewRef.current?.openArtifact(data);
+  }, []);
+
+  const handleScrollToToolCall = useCallback((toolCallId: string) => {
+    chatViewRef.current?.scrollToToolCall(toolCallId);
+  }, []);
+
   if (loadingSession) {
     return (
       <div className="p-8 flex flex-col gap-4">
@@ -91,6 +105,7 @@ export default function ChatSessionPage() {
   return (
     <>
       <ChatView
+        ref={chatViewRef}
         key={sessionId}
         sessionId={sessionId}
         session={session!}
@@ -99,13 +114,15 @@ export default function ChatSessionPage() {
         models={models}
         skills={skills}
         onSessionUpdate={setSession}
-        onRunHistoryOpen={() => setRunHistoryOpen(true)}
+        onRunHistoryOpen={handleOpenRunHistory}
       />
       <RunHistoryDrawer
         sessionId={sessionId}
         scope="session"
         open={runHistoryOpen}
         onClose={() => setRunHistoryOpen(false)}
+        onOpenArtifact={handleOpenArtifactFromHistory}
+        onScrollToToolCall={handleScrollToToolCall}
       />
     </>
   );

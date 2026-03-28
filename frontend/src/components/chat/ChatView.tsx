@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
@@ -96,18 +96,13 @@ function nextBatchId() {
 
 // ─── ChatView ───────────────────────────────────────────────────────
 
-export function ChatView({
-  sessionId,
-  session,
-  initialMessages,
-  initialRunProgressByToolCall,
-  models,
-  skills,
-  onSessionUpdate,
-  pinnedInputs,
-  submitBlockedReason,
-  onRunHistoryOpen,
-}: {
+export interface ChatViewHandle {
+  openArtifact: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  closeArtifact: () => void;
+  scrollToToolCall: (toolCallId: string) => void;
+}
+
+interface ChatViewProps {
   sessionId: string;
   session: ChatSession;
   initialMessages: ReturnType<typeof toInitialMessages>;
@@ -118,7 +113,20 @@ export function ChatView({
   pinnedInputs?: Record<string, string>;
   submitBlockedReason?: string | null;
   onRunHistoryOpen?: () => void;
-}) {
+}
+
+export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
+  sessionId,
+  session,
+  initialMessages,
+  initialRunProgressByToolCall,
+  models,
+  skills,
+  onSessionUpdate,
+  pinnedInputs,
+  submitBlockedReason,
+  onRunHistoryOpen,
+}, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -131,6 +139,22 @@ export function ChatView({
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+
+  // Expose imperative handle for external panels (RunHistoryDrawer)
+  useImperativeHandle(ref, () => ({
+    openArtifact,
+    closeArtifact,
+    scrollToToolCall: (toolCallId: string) => {
+      const el = scrollRef.current?.querySelector(`[data-tool-call-id="${toolCallId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        // Brief highlight
+        el.classList.add("ring-2", "ring-primary/50");
+        setTimeout(() => el.classList.remove("ring-2", "ring-primary/50"), 2000);
+      }
+    },
+  }), [openArtifact, closeArtifact]);
+
   // Track user-initiated stop to prevent polling from restoring pending tool calls
   const userStoppedRef = useRef(false);
   // Hydration gate: hold live auto-open until history replay has been scanned once.
@@ -685,7 +709,7 @@ export function ChatView({
       />
     </TooltipProvider>
   );
-}
+});
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
@@ -950,7 +974,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-3 overflow-hidden rounded-2xl border border-border/70 bg-background/70">
+      <div className="mt-3 overflow-hidden rounded-2xl border border-border/70 bg-background/70" data-tool-call-id={inv.toolCallId}>
         <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40">
           {isComplete ? (
             <span className="text-green-600">&#10003;</span>

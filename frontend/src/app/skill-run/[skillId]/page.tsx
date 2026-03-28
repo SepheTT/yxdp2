@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
 import type { RunProgressState } from "@/lib/run-progress";
-import { ChatView } from "@/components/chat/ChatView";
+import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { SkillRunBar } from "@/components/skill-run/SkillRunBar";
 import { StructuredInputBar } from "@/components/skill-run/StructuredInputBar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -51,8 +51,8 @@ export default function SkillRunWorkspacePage() {
   const [initialRunProgress, setInitialRunProgress] = useState<Record<string, RunProgressState>>({});
   const [formValues, setFormValues] = useState<Record<string, string>>({});
 
-  // Run history drawer state (Phase 3 placeholder)
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
+  const chatViewRef = useRef<ChatViewHandle>(null);
 
   const fields = useMemo(() => (config ? parseInputFields(config) : []), [config]);
 
@@ -123,6 +123,22 @@ export default function SkillRunWorkspacePage() {
     }
   }, [session, config]);
 
+  // ── RunHistoryDrawer handlers ──
+
+  const handleOpenRunHistory = useCallback(() => {
+    chatViewRef.current?.closeArtifact();
+    setRunHistoryOpen(true);
+  }, []);
+
+  const handleOpenArtifactFromHistory = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
+    setRunHistoryOpen(false);
+    chatViewRef.current?.openArtifact(data);
+  }, []);
+
+  const handleScrollToToolCall = useCallback((toolCallId: string) => {
+    chatViewRef.current?.scrollToToolCall(toolCallId);
+  }, []);
+
   // ── Render ──
 
   if (loading) {
@@ -154,7 +170,7 @@ export default function SkillRunWorkspacePage() {
         skillName={config.skill_name}
         clinicalIntent={config.clinical_intent}
         runtimeMode={config.runtime_mode}
-        onOpenRunHistory={() => setRunHistoryOpen(true)}
+        onOpenRunHistory={handleOpenRunHistory}
         onNewChat={handleNewChat}
       />
 
@@ -166,6 +182,7 @@ export default function SkillRunWorkspacePage() {
 
       <div className="flex-1 overflow-hidden">
         <ChatView
+          ref={chatViewRef}
           key={session.session_id}
           sessionId={session.session_id}
           session={session}
@@ -176,7 +193,7 @@ export default function SkillRunWorkspacePage() {
           onSessionUpdate={setSession}
           pinnedInputs={fields.length > 0 ? formValues : undefined}
           submitBlockedReason={submitBlockedReason}
-          onRunHistoryOpen={() => setRunHistoryOpen(true)}
+          onRunHistoryOpen={handleOpenRunHistory}
         />
       </div>
 
@@ -185,6 +202,8 @@ export default function SkillRunWorkspacePage() {
         scope="skill"
         open={runHistoryOpen}
         onClose={() => setRunHistoryOpen(false)}
+        onOpenArtifact={handleOpenArtifactFromHistory}
+        onScrollToToolCall={handleScrollToToolCall}
       />
     </div>
   );
