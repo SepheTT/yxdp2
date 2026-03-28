@@ -371,7 +371,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       inFlight = true;
       try {
-        const full = await getChatSession(sessionId);
+        const full = await getChatSession(sessionId, { progressDetailMode });
         if (cancelled) {
           return;
         }
