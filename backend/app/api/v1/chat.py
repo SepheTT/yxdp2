@@ -1175,6 +1175,7 @@ async def _handle_pinned_skill_turn(
     pinned_inputs: dict[str, str] | None,
     user_id: str,
     is_admin: bool,
+    detailed: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
 
@@ -1360,7 +1361,7 @@ async def _handle_pinned_skill_turn(
                         )
                     if progress_events:
                         last_progress_seq = progress_events[-1]["seq"]
-                        filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
+                        filtered = _filter_progress_events(progress_events, detailed=detailed)
                         if filtered:
                             yield format_run_progress(tool_call_id, run_id_override, filtered)
                 except Exception:
@@ -1376,7 +1377,7 @@ async def _handle_pinned_skill_turn(
                 )
             if progress_events:
                 last_progress_seq = progress_events[-1]["seq"]
-                filtered = _filter_progress_events(progress_events, detailed=_sse_detailed)
+                filtered = _filter_progress_events(progress_events, detailed=detailed)
                 if filtered:
                     yield format_run_progress(tool_call_id, run_id_override, filtered)
         except Exception:
@@ -1532,6 +1533,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                 pinned_inputs=req.pinned_inputs,
                 user_id=user_id,
                 is_admin=(_user_role == "admin"),
+                detailed=_sse_detailed,
             ),
             headers=data_stream_headers(),
         )
