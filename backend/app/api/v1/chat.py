@@ -16,7 +16,7 @@ from typing import AsyncGenerator, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_current_user, get_user_id
+from app.api.deps import get_current_user, get_db, get_user_id
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
