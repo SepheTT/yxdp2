@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Sheet,
   SheetContent,
@@ -16,13 +17,17 @@ import FolderTree from "@/components/library/FolderTree";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
 import UploadDialog from "@/components/library/UploadDialog";
-import type { LibraryFile } from "@/lib/api";
+import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import { getUserId } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import "./library.css";
 
 export default function LibraryPage() {
+  const { user } = useAuth();
+  const canManage = user?.role === "admin" || user?.role === "member";
+  const [activeCategory, setActiveCategory] = useState<LibraryFileCategory>("my_files");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [selectedScope, setSelectedScope] = useState<string | null>(null);
+  const [selectedScope, setSelectedScope] = useState<string | null>("user");
   const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
   const [selectedFile, setSelectedFile] = useState<LibraryFile | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -59,24 +64,27 @@ export default function LibraryPage() {
   // Upload is enabled when a scope or folder is selected,
   // but not for foreign personal folders (user scope where owner != current user)
   const currentUserId = getUserId();
+  const isMyFilesTab = activeCategory === "my_files";
   const isForeignUserFolder = !!selectedFolderId
     && selectedScope === "user"
     && selectedFolderOwner !== undefined
     && selectedFolderOwner !== currentUserId;
-  const canUpload = (selectedScope === "system" || selectedScope === "user" || !!selectedFolderId)
-    && !isForeignUserFolder;
-  const uploadScope: "system" | "user" =
-    selectedScope === "system" ? "system" : "user";
-  const scopeLabel = selectedScope === "system"
-    ? "系统文件"
-    : selectedScope === "user"
-      ? "个人文件"
-      : "请选择目录";
-  const scopeHint = isForeignUserFolder
-    ? "当前选中的是他人个人目录，只读浏览，不允许上传。"
-    : canUpload
-      ? "可以直接上传文件到当前目录或当前作用域。"
-      : "先在左侧选择系统或个人目录，再开始上传。";
+  const canUpload = canManage && isMyFilesTab && (selectedScope === "user" || !!selectedFolderId) && !isForeignUserFolder;
+  const uploadScope: "system" | "user" = "user";
+  const scopeLabel = activeCategory === "my_files"
+    ? "我的文件"
+    : activeCategory === "chat_attachments"
+      ? "对话附件"
+      : "AI 生成";
+  const scopeHint = !isMyFilesTab
+    ? "当前为扁平列表视图，不使用文件夹目录。"
+    : isForeignUserFolder
+      ? "当前选中的是他人个人目录，只读浏览，不允许上传。"
+      : canUpload
+        ? "可以直接上传文件到当前个人目录。"
+        : canManage
+          ? "先在左侧选择个人目录，再开始上传。"
+          : "当前账号为只读模式，可浏览但不能上传或修改。";
 
   const detailPanel = selectedFile ? (
     <FileDetailPanel
@@ -100,9 +108,26 @@ export default function LibraryPage() {
             <div className="space-y-2">
               <h1 className="library-hero-title">文件库</h1>
               <p className="library-hero-description">
-                统一浏览系统与个人资料目录，在三栏工作区里切换目录、文件列表和详情内容。
+                以个人文件工作区的方式管理资料库上传、对话附件和 AI 生成产物。
               </p>
             </div>
+            <Tabs
+              value={activeCategory}
+              onValueChange={(value) => {
+                setActiveCategory(value as LibraryFileCategory);
+                setSelectedFile(null);
+                if (value === "my_files") {
+                  setSelectedScope("user");
+                }
+              }}
+              className="w-full"
+            >
+              <TabsList className="w-full justify-start">
+                <TabsTrigger value="my_files">我的文件</TabsTrigger>
+                <TabsTrigger value="chat_attachments">对话附件</TabsTrigger>
+                <TabsTrigger value="ai_generated">AI 生成</TabsTrigger>
+              </TabsList>
+            </Tabs>
             <div className="library-chip-grid">
               <div className="library-chip">
                 <FolderKanban className="h-4 w-4" />
@@ -119,32 +144,37 @@ export default function LibraryPage() {
             </div>
           </div>
           <div className="library-hero-actions">
-            <Button
-              disabled={!canUpload}
-              onClick={() => setUploadOpen(true)}
-              title={canUpload ? "上传文件" : "请先选择系统文件或个人文件"}
-            >
-              <UploadIcon className="mr-2 h-4 w-4" />
-              上传文件
-            </Button>
+            {canManage ? (
+              <Button
+                disabled={!canUpload}
+                onClick={() => setUploadOpen(true)}
+                title={canUpload ? "上传文件" : "请先选择个人文件夹"}
+              >
+                <UploadIcon className="mr-2 h-4 w-4" />
+                上传文件
+              </Button>
+            ) : null}
           </div>
         </section>
 
         <div className="library-page">
-          <aside className="library-sidebar">
-            <div className="library-pane-header">
-              <div>
-                <div className="library-pane-title">目录导航</div>
-                <p className="library-pane-description">从系统目录或个人目录进入具体文件夹。</p>
+          {isMyFilesTab ? (
+            <aside className="library-sidebar">
+              <div className="library-pane-header">
+                <div>
+                  <div className="library-pane-title">目录导航</div>
+                  <p className="library-pane-description">管理你自己的资料库目录结构。</p>
+                </div>
               </div>
-            </div>
-            <FolderTree
-              selectedFolderId={selectedFolderId}
-              selectedScope={selectedScope}
-              onSelect={handleFolderSelect}
-              refreshKey={refreshKey}
-            />
-          </aside>
+              <FolderTree
+                selectedFolderId={selectedFolderId}
+                selectedScope={selectedScope}
+                onSelect={handleFolderSelect}
+                refreshKey={refreshKey}
+                mode="user_only"
+              />
+            </aside>
+          ) : null}
 
           <main className="library-main">
             <div className="library-pane-header library-main-header">
@@ -152,18 +182,21 @@ export default function LibraryPage() {
                 <div className="library-pane-title">文件列表</div>
                 <p className="library-pane-description">{scopeHint}</p>
               </div>
-              <Button
-                disabled={!canUpload}
-                onClick={() => setUploadOpen(true)}
-                title={canUpload ? "上传文件" : "请先选择系统文件或个人文件"}
-              >
-                <UploadIcon className="mr-2 h-4 w-4" />
-                上传
-              </Button>
+              {canManage && isMyFilesTab ? (
+                <Button
+                  disabled={!canUpload}
+                  onClick={() => setUploadOpen(true)}
+                  title={canUpload ? "上传文件" : "请先选择个人文件夹"}
+                >
+                  <UploadIcon className="mr-2 h-4 w-4" />
+                  上传
+                </Button>
+              ) : null}
             </div>
             <FileTable
+              category={activeCategory}
               folderId={selectedFolderId}
-              scope={selectedScope}
+              scope={isMyFilesTab ? selectedScope : null}
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
               refreshKey={refreshKey}
@@ -200,15 +233,17 @@ export default function LibraryPage() {
           )}
         </div>
 
-        <UploadDialog
-          open={uploadOpen}
-          onClose={() => setUploadOpen(false)}
-          onUploadComplete={() => {
-            setRefreshKey((k) => k + 1);
-          }}
-          targetScope={uploadScope}
-          targetFolderId={selectedFolderId}
-        />
+        {canManage ? (
+          <UploadDialog
+            open={uploadOpen}
+            onClose={() => setUploadOpen(false)}
+            onUploadComplete={() => {
+              setRefreshKey((k) => k + 1);
+            }}
+            targetScope={uploadScope}
+            targetFolderId={selectedFolderId}
+          />
+        ) : null}
       </Main>
     </>
   );

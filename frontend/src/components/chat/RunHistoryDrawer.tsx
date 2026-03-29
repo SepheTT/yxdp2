@@ -5,11 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
+  Check,
   CheckCircle2,
   XCircle,
   Loader2,
   Download,
   Eye,
+  FolderPlus,
   MapPin,
   X,
   AlertTriangle,
@@ -22,6 +24,9 @@ import {
 } from "@/lib/api";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { fetchChatArtifactText } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { useSavedArtifacts } from "./useSavedArtifacts";
+import { toast } from "sonner";
 
 interface RunHistoryDrawerProps {
   sessionId: string;
@@ -176,6 +181,11 @@ function RunItem({
   onView: (filename: string) => void;
   onLocate?: () => void;
 }) {
+  const { user } = useAuth();
+  const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
+  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(
+    canSaveArtifacts && run.artifacts.length > 0 ? run.run_id : null,
+  );
   const statusCfg = STATUS_CONFIG[run.status] || STATUS_CONFIG.error;
   const StatusIcon = statusCfg.icon;
 
@@ -231,6 +241,33 @@ function RunItem({
                 >
                   <Download className="h-3 w-3" />
                 </button>
+              )}
+              {canSaveArtifacts && art.downloadable && (
+                <Button
+                  type="button"
+                  variant={isSaved(art.filename) ? "secondary" : "ghost"}
+                  size="sm"
+                  className="h-5 px-1.5 text-[11px]"
+                  disabled={isSaving(art.filename)}
+                  onClick={() => {
+                    void saveArtifact(art.filename, art.filename.split("/").pop() || art.filename)
+                      .then((result) => {
+                        toast.success(result.already_saved ? "已在资料库中" : "已保存到资料库");
+                      })
+                      .catch((err: unknown) => {
+                        toast.error(err instanceof Error ? err.message : "保存失败");
+                      });
+                  }}
+                >
+                  {isSaving(art.filename) ? (
+                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                  ) : isSaved(art.filename) ? (
+                    <Check className="mr-1 h-3 w-3" />
+                  ) : (
+                    <FolderPlus className="mr-1 h-3 w-3" />
+                  )}
+                  {isSaved(art.filename) ? "已保存" : "保存"}
+                </Button>
               )}
               {!art.downloadable && (
                 <span className="text-muted-foreground/50 text-[10px]">不可用</span>

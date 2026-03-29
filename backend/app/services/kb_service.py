@@ -819,9 +819,13 @@ def list_kb_documents(
     from app.services.visibility_policy import visibility_where
 
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role)
+    kb_scope_sql = (
+        "((kb_tier IN ('system', 'department')) "
+        "OR (kb_tier IS NULL AND visibility_scope IN ('system', 'shared')))"
+    )
     docs = fetch_all(
         conn,
-        f"SELECT * FROM kb_documents WHERE {vis_sql} ORDER BY created_at DESC",
+        f"SELECT * FROM kb_documents WHERE ({vis_sql}) AND {kb_scope_sql} ORDER BY created_at DESC",
         tuple(vis_params),
     )
     bindings = fetch_all(

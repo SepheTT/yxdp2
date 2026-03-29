@@ -25,6 +25,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 import type {
   FileReferences,
   LibraryFile,
@@ -56,6 +57,7 @@ export default function FileDetailPanel({
   onClose,
   onFileChanged,
 }: FileDetailPanelProps) {
+  const { user } = useAuth();
   const [refs, setRefs] = useState<FileReferences | null>(null);
   const [loadingRefs, setLoadingRefs] = useState(false);
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
@@ -181,6 +183,10 @@ export default function FileDetailPanel({
         return { label: parts.join(" / "), value: f.folder_id };
       }),
   ];
+  const canManage = user?.role === "admin" || user?.role === "member";
+  const canWriteFile = canManage && (file.visibility_scope === "system" || file.owner_user_id === getUserId());
+  const supportsArchive = file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
+  const supportsReprocess = file.source_channel !== "chat_artifact";
 
   return (
     <div className="file-detail-panel">
@@ -279,7 +285,7 @@ export default function FileDetailPanel({
       </div>
 
       {/* Actions — only shown for writable files (system=admin, user=owner) */}
-      {(file.visibility_scope === "system" || file.owner_user_id === getUserId()) && (
+      {canWriteFile && (
         <div className="file-detail-section">
           <div className="file-detail-section-title">操作</div>
           <div className="flex flex-col gap-2 w-full">
@@ -360,7 +366,7 @@ export default function FileDetailPanel({
             )}
 
             {/* Archive / Restore */}
-            {file.lifecycle_status === "active" && (
+            {supportsArchive && file.lifecycle_status === "active" && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button
@@ -385,7 +391,7 @@ export default function FileDetailPanel({
                 </AlertDialogContent>
               </AlertDialog>
             )}
-            {file.lifecycle_status === "archived" && (
+            {supportsArchive && file.lifecycle_status === "archived" && (
               <Button
                 variant="outline"
                 size="sm"
@@ -399,29 +405,31 @@ export default function FileDetailPanel({
             )}
 
             {/* Reprocess */}
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  disabled={actionLoading === "reprocess"}
-                >
-                  {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                  重新处理
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>确定重新处理此文件？</AlertDialogTitle>
-                  <AlertDialogDescription>将重新触发解析和索引</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            {supportsReprocess ? (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "reprocess"}
+                  >
+                    {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    重新处理
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>确定重新处理此文件？</AlertDialogTitle>
+                    <AlertDialogDescription>将重新触发解析和索引</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : null}
 
             {/* Delete */}
             {file.lifecycle_status !== "deleted" && (

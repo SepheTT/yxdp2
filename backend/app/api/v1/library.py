@@ -66,6 +66,10 @@ from app.services.file_binding_service import (
     delete_file_binding,
     list_file_bindings,
 )
+from app.services.library_saved_artifact_service import (
+    list_saved_artifacts,
+    save_artifact_to_library,
+)
 from app.services.upload_service import (
     build_upload_response,
     create_pending_kb_document,
@@ -176,6 +180,10 @@ def upload_library_files(
     if effective_doc_type not in ("other", "paper"):
         raise HTTPException(status_code=400, detail="doc_type must be 'other' or 'paper'")
 
+    is_chat_upload = (upload_origin == "chat")
+    effective_source_channel = "chat_upload" if is_chat_upload else "library_upload"
+    effective_kb_tier = "system" if effective_scope == "system" else "personal"
+
     # Validate relative_paths
     if relative_paths is not None:
         if len(relative_paths) != len(files):
@@ -233,7 +241,7 @@ def upload_library_files(
                     )
                 batch = save_uploaded_files(
                     conn, files=[file], user_id=user_id,
-                    source_channel="library_upload",
+                    source_channel=effective_source_channel,
                     visibility_scope=effective_scope,
                     owner_user_id=effective_owner,
                     folder_id=target_folder,
@@ -261,7 +269,7 @@ def upload_library_files(
                 # Upload to base folder first (dedup/extension checks happen here)
                 batch = save_uploaded_files(
                     conn, files=[file], user_id=user_id,
-                    source_channel="library_upload",
+                    source_channel=effective_source_channel,
                     visibility_scope=effective_scope,
                     owner_user_id=effective_owner,
                     folder_id=folder_id,
@@ -293,7 +301,7 @@ def upload_library_files(
         try:
             result = save_uploaded_files(
                 conn, files=files, user_id=user_id,
-                source_channel="library_upload",
+                source_channel=effective_source_channel,
                 visibility_scope=effective_scope,
                 owner_user_id=effective_owner,
                 folder_id=folder_id,
@@ -309,7 +317,6 @@ def upload_library_files(
     # Fast path: extract inline context immediately.
     # Chat PDF uses text_layer_only (pymupdf, <1s); Library uses full adaptive (may OCR).
     # Commit after each file so results survive even if client disconnects.
-    is_chat_upload = (upload_origin == "chat")
     for rec in result.uploaded:
         is_pdf = rec["stored_path"].lower().endswith(".pdf")
         pdf_mode = "text_layer_only" if (is_chat_upload and is_pdf) else "legacy"
@@ -329,6 +336,7 @@ def upload_library_files(
         doc_meta = create_pending_kb_document(
             conn, file_record=rec, doc_type=effective_doc_type,
             parse_strategy_override=strategy_override,
+            kb_tier=effective_kb_tier,
         )
         try:
             enqueue_library_ingest(
@@ -396,6 +404,7 @@ def _parse_bool_form(value: Optional[str], *, default: bool) -> bool:
 
 @router.get("/files")
 def list_files(
+    category: Optional[str] = Query(default=None),
     scope: Optional[str] = Query(default=None),
     folder_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
@@ -413,6 +422,7 @@ def list_files(
         conn,
         user_id=user_id,
         is_admin=is_admin,
+        category=category,
         scope=scope,
         folder_id=folder_id,
         q=q,
@@ -447,6 +457,62 @@ class FilePatchBody(BaseModel):
     display_name: Optional[str] = None
     folder_id: Optional[str] = ...  # type: ignore[assignment]
     lifecycle_action: Optional[str] = None
+
+
+class SaveArtifactBody(BaseModel):
+    run_id: str
+    artifact_path: str
+    artifact_name: Optional[str] = None
+
+
+def _raise_artifact_http_error(msg: str) -> None:
+    if msg == "INVALID_ARTIFACT_PATH":
+        raise HTTPException(status_code=400, detail="invalid_artifact_path")
+    if msg == "ARTIFACT_ACCESS_DENIED":
+        raise HTTPException(status_code=403, detail="artifact_access_denied")
+    if msg == "ARTIFACT_RUN_NOT_FOUND":
+        raise HTTPException(status_code=404, detail="artifact_run_not_found")
+    if msg == "ARTIFACT_NOT_FOUND":
+        raise HTTPException(status_code=404, detail="artifact_not_found")
+    raise HTTPException(status_code=400, detail=msg)
+
+
+@router.post("/files/save-artifact")
+def save_artifact(
+    body: SaveArtifactBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = save_artifact_to_library(
+            conn,
+            run_id=body.run_id,
+            artifact_path=body.artifact_path,
+            artifact_name=body.artifact_name,
+            user_id=current_user.user_id,
+            role=current_user.role,
+        )
+    except ValueError as e:
+        _raise_artifact_http_error(str(e))
+    return ok(result)
+
+
+@router.get("/files/saved-artifacts")
+def get_saved_artifacts(
+    run_id: str = Query(...),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    try:
+        result = list_saved_artifacts(
+            conn,
+            run_id=run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+        )
+    except ValueError as e:
+        _raise_artifact_http_error(str(e))
+    return ok(result)
 
 
 @router.patch("/files/{file_id}")

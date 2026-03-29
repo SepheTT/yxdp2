@@ -37,6 +37,7 @@ def list_library_files(
     *,
     user_id: str,
     is_admin: bool = False,
+    category: Optional[str] = None,
     scope: Optional[str] = None,
     folder_id: Optional[str] = None,
     q: Optional[str] = None,
@@ -56,6 +57,26 @@ def list_library_files(
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")
         params.append(scope)
+
+    if category == "my_files":
+        where_clauses.append("f.owner_user_id = %s")
+        params.append(user_id)
+        where_clauses.append(
+            "("
+            "f.source_channel IN ('library_upload', 'kb_submission') "
+            "OR (f.source_channel = 'legacy' AND f.owner_user_id = %s) "
+            "OR (f.source_channel = 'kb_upload' AND f.owner_user_id = %s)"
+            ")"
+        )
+        params.extend([user_id, user_id])
+    elif category == "chat_attachments":
+        where_clauses.append("f.owner_user_id = %s")
+        where_clauses.append("f.source_channel = 'chat_upload'")
+        params.append(user_id)
+    elif category == "ai_generated":
+        where_clauses.append("f.owner_user_id = %s")
+        where_clauses.append("f.source_channel = 'chat_artifact'")
+        params.append(user_id)
 
     if folder_id is not None:
         if folder_id == "":
@@ -210,6 +231,19 @@ def _check_write_permission(
         raise ValueError("PERMISSION_DENIED")
 
 
+def _delete_remote_doc_indexes(doc_id: str) -> None:
+    """Delete retrieval backends for a KB document before local row cleanup."""
+    from app.retrieval.pg_fts import delete_retrieval_chunks_by_doc
+    try:
+        from app.retrieval.vector_qdrant import delete_qdrant_by_doc
+    except ImportError:  # pragma: no cover - optional vector backend dependency
+        delete_qdrant_by_doc = None
+
+    delete_retrieval_chunks_by_doc(doc_id)
+    if delete_qdrant_by_doc:
+        delete_qdrant_by_doc(doc_id)
+
+
 # ─── Patch file ──────────────────────────────────────────────────────
 
 
@@ -299,6 +333,19 @@ def soft_delete_file(
         raise ValueError("ALREADY_DELETED")
 
     now = utc_now_iso()
+    if row.get("source_channel") == "chat_upload":
+        doc_rows = fetch_all(
+            conn,
+            "SELECT doc_id FROM kb_documents WHERE source_file_id = %s",
+            (file_id,),
+        )
+        for doc in doc_rows:
+            doc_id = doc.get("doc_id")
+            if not doc_id:
+                continue
+            _delete_remote_doc_indexes(str(doc_id))
+            execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
+        execute(conn, "DELETE FROM kb_documents WHERE source_file_id = %s", (file_id,))
     execute(
         conn,
         "UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s",
@@ -374,6 +421,8 @@ def reprocess_file(
     """
     row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     _check_write_permission(row, user_id=user_id, is_admin=is_admin)
+    if row.get("source_channel") == "chat_artifact":
+        raise ValueError("REPROCESS_UNSUPPORTED_FOR_CHAT_ARTIFACT")
     stored_path = row["stored_path"]
 
     doc = fetch_one(
