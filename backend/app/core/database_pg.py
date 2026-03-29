@@ -605,6 +605,20 @@ scheduled_tasks = Table(
     Index("idx_scheduled_tasks_active", "is_active"),
 )
 
+# ─── AI Writing ─────────────────────────────────────────────────────
+
+writing_drafts = Table(
+    "writing_drafts",
+    metadata,
+    Column("user_id", String, primary_key=True),
+    Column("title", String, nullable=False, server_default="无标题草稿"),
+    Column("content", Text, nullable=False, server_default=""),
+    Column("character_count", Integer, nullable=False, server_default="0"),
+    Column("generation", Integer, nullable=False, server_default="0"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
 # ─── MCP Tables ─────────────────────────────────────────────────────
 
 im_user_bindings = Table(
@@ -806,6 +820,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS is_cross_domain BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",

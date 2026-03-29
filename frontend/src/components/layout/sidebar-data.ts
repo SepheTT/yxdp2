@@ -18,6 +18,7 @@ import {
   Container,
   Building2,
   ClipboardCheck,
+  PenLine,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -73,6 +74,12 @@ export const CHAT_ITEM = {
   title: 'AI 对话',
   url: '/chat',
   icon: MessageSquare,
+}
+
+export const WRITING_ITEM = {
+  title: 'AI 创作',
+  url: '/writing',
+  icon: PenLine,
 }
 
 export const SKILL_STUDIO_ITEM = {
@@ -184,6 +191,7 @@ export function buildSidebarData(flags: {
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
   const workspaceItems = [
     ...(flags.chatEnabled ? [CHAT_ITEM] : []),
+    ...(isMember ? [WRITING_ITEM] : []),
     ...workspaceBase,
     ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
     ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),

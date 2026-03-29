@@ -172,6 +172,9 @@ if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)
 
+from app.api.v1.writing import router as writing_router
+app.include_router(writing_router, prefix=settings.api_prefix)
+
 from app.api.v1.skill_run import router as skill_run_router
 app.include_router(skill_run_router, prefix=settings.api_prefix)
 
