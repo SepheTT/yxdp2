@@ -13,18 +13,25 @@
 
 ### 导出步骤
 
+在项目根目录执行：
+
 ```bash
-# 1. 进入项目根目录
 cd /path/to/yxdp2
 
-# 2. 激活 Python 环境
-cd backend && source .venv/bin/activate
+# 1. 复制导出脚本到 backend 容器并运行
+docker cp scripts/export_seed.py yxdp2-backend-1:/app/export_seed.py && \
+docker exec yxdp2-backend-1 python /app/export_seed.py
 
-# 3. 运行导出脚本
-python ../scripts/export_seed.py
+# 2. 查看输出的包文件名（注意日期时间）
+docker exec yxdp2-backend-1 ls /deploy-seed/
+
+# 3. 把包从容器复制到本地
+mkdir -p deploy-seed
+docker cp yxdp2-backend-1:/deploy-seed/seed-package-XXXX.tar.gz ./deploy-seed/
+#                                       ^^^^^^^^^^^^ 替换为实际文件名
 ```
 
-脚本会输出一个 tar.gz 包到 `deploy-seed/` 目录，例如：
+输出示例：
 ```
 deploy-seed/seed-package-20260329-1430.tar.gz
 ```
