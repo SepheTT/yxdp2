@@ -450,12 +450,12 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
                sv.runtime_status AS version_runtime_status,
                sv.compatibility_status AS version_compatibility_status,
                sv.pack_format AS version_pack_format
+        , s.status AS skill_status
         FROM skill_installs i
         JOIN skill_market_listings l ON l.listing_id = i.listing_id
         JOIN skills s ON s.skill_id = i.installed_skill_id
         LEFT JOIN skill_versions sv ON sv.skill_version_id = i.installed_version_id
         WHERE i.user_id = %s
-          AND s.status = 'published'
     """
     params: list = [user_id]
 

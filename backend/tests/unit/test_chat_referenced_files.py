@@ -76,14 +76,16 @@ class TestLoadReferencedFileContents(unittest.TestCase):
         result = _load_referenced_file_contents(MagicMock(), ["private"], "other")
         self.assertEqual(result, [])
 
+    @patch("app.services.object_access_policy._lookup_user_department", return_value=None)
     @patch("app.api.v1.chat.fetch_all")
-    def test_sql_includes_visibility_filter(self, mock_fetch):
+    def test_sql_includes_visibility_filter(self, mock_fetch, _mock_dept):
         from app.api.v1.chat import _load_referenced_file_contents
         mock_fetch.return_value = []
         _load_referenced_file_contents(MagicMock(), ["f1"], "user1")
         sql = mock_fetch.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
-        self.assertIn("visibility_scope = 'user'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
         self.assertIn("lifecycle_status = 'active'", sql)
 
     @patch("app.api.v1.chat.fetch_all")

@@ -172,6 +172,15 @@ export type ReviewDetail = {
   clinical_outcome?: string | null;
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
+  // Phase 1: approval fields
+  approval_status?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  department_id?: string | null;
+  can_export?: boolean;
+  can_approve?: boolean;
+  can_retry?: boolean;
+  can_share?: boolean;
 };
 
 export type CreateReviewPayload = {
@@ -432,6 +441,7 @@ const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_U
   ? process.env.API_INTERNAL_URL.replace(/\/$/, "")
   : _publicBase;
 const API_BASE = _publicBase;
+export { API_BASE };
 
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
@@ -813,6 +823,49 @@ export async function listSkills(filters?: { category?: string; status?: string;
   );
 }
 
+// ─── Skill Lifecycle ──────────────────────────────────────────
+
+export interface SkillLifecycleImpact {
+  skill_id: string;
+  status: string;
+  active_install_count: number;
+  archived_install_count: number;
+  historical_run_count: number;
+  pinned_session_count: number;
+  scheduled_task_count: number;
+  listing_count: number;
+  can_archive: boolean;
+  can_restore: boolean;
+  can_delete: boolean;
+  delete_block_reasons: string[];
+}
+
+export async function getSkillLifecycleImpact(skillId: string): Promise<SkillLifecycleImpact> {
+  return requestJson<SkillLifecycleImpact>(`/skills/${skillId}/lifecycle-impact`);
+}
+
+export async function archiveSkill(skillId: string, reason?: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}/archive`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify({ reason: reason || "" }),
+  });
+}
+
+export async function restoreSkill(skillId: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}/restore`, {
+    method: "PATCH",
+    headers: userHeaders(),
+  });
+}
+
+export async function deleteSkill(skillId: string): Promise<unknown> {
+  return requestJson(`/skills/${skillId}`, {
+    method: "DELETE",
+    headers: userHeaders(),
+  });
+}
+
 /** List analysis-only skills (published, for creating analysis tasks). */
 export async function listAnalysisSkills(): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>("/skills?analysis_only=true");
@@ -970,6 +1023,8 @@ export async function uploadKbDocuments(payload: {
   doc_type: string;
   version_label?: string;
   effective_date?: string;
+  kb_tier?: string;
+  department_id?: string;
 }): Promise<{ doc_ids: string[] }> {
   const formData = new FormData();
   for (const file of payload.files) {
@@ -981,6 +1036,12 @@ export async function uploadKbDocuments(payload: {
   }
   if (payload.effective_date) {
     formData.append("effective_date", payload.effective_date);
+  }
+  if (payload.kb_tier) {
+    formData.append("kb_tier", payload.kb_tier);
+  }
+  if (payload.department_id) {
+    formData.append("department_id", payload.department_id);
   }
   return requestFormData<{ doc_ids: string[] }>("/kb/documents", formData);
 }
@@ -1010,6 +1071,75 @@ export async function reindexKbDocument(docId: string): Promise<{
     method: "POST",
     body: JSON.stringify({})
   });
+}
+
+// ─── KB Document Preview ──────────────────────────────────────────
+
+export interface KbChunkItem {
+  chunk_order: number;
+  page_no: number | null;
+  chunk_text: string;
+}
+
+export interface KbChunksResponse {
+  doc_id: string;
+  doc_title: string;
+  parse_status: string;
+  parse_strategy: string | null;
+  index_status: string;
+  last_parse_error_text: string | null;
+  total_chunks: number;
+  chunk_pages: number | null;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  stale: boolean;
+  chunks: KbChunkItem[];
+}
+
+export async function getKbDocumentChunks(
+  docId: string,
+  page?: number,
+  pageSize?: number,
+): Promise<KbChunksResponse> {
+  return requestJson<KbChunksResponse>(
+    withQuery(`/kb/documents/${docId}/chunks`, {
+      page: page ? String(page) : undefined,
+      page_size: pageSize ? String(pageSize) : undefined,
+    }),
+  );
+}
+
+export async function downloadKbDocument(docId: string): Promise<void> {
+  const resp = await fetch(
+    `${API_BASE}/kb/documents/${docId}/download`,
+    { headers: userHeaders() },
+  );
+  if (!resp.ok) {
+    let detail = "下载失败";
+    try {
+      const body = await resp.json();
+      detail = body?.data?.detail || body?.detail || detail;
+    } catch { /* ignore */ }
+    throw new ApiRequestError(resp.status, detail);
+  }
+  const blob = await resp.blob();
+  const disposition = resp.headers.get("Content-Disposition") || "";
+  // RFC 5987: 优先解析 filename*=UTF-8''..., 再 fallback 到 filename=
+  let filename = "document";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    filename = decodeURIComponent(starMatch[1]);
+  } else {
+    const basicMatch = disposition.match(/filename="?([^";]+)"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // ─── PDF Parse Engine Settings ──────────────────────────────────────
@@ -1277,6 +1407,7 @@ export type SkillInstall = {
   tags?: string[];
   skill_name?: string;
   skill_code?: string;
+  skill_status?: string;
   skill_category?: string;
   execution_profile?: string;
 };
@@ -2074,7 +2205,10 @@ export type LibraryFileListResponse = {
   page_size: number;
 };
 
+export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated";
+
 export type LibraryFileQuery = {
+  category?: LibraryFileCategory;
   scope?: "system" | "user";
   folder_id?: string;
   q?: string;
@@ -2110,6 +2244,7 @@ export async function listLibraryFiles(
 ): Promise<LibraryFileListResponse> {
   return requestJson<LibraryFileListResponse>(
     withQuery("/library/files", {
+      category: query?.category,
       scope: query?.scope,
       folder_id: query?.folder_id,
       q: query?.q,
@@ -2186,6 +2321,36 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
     method: "POST",
     headers: libraryHeaders(),
     body: JSON.stringify({}),
+  });
+}
+
+export type SavedArtifactItem = {
+  artifact_path: string;
+  file_id: string;
+  original_name: string;
+};
+
+export async function getSavedArtifacts(runId: string): Promise<{ items: SavedArtifactItem[] }> {
+  return requestJson<{ items: SavedArtifactItem[] }>(
+    withQuery("/library/files/saved-artifacts", { run_id: runId }),
+    { headers: libraryHeaders() },
+  );
+}
+
+export async function saveArtifactToLibrary(payload: {
+  run_id: string;
+  artifact_path: string;
+  artifact_name?: string;
+}): Promise<{
+  file_id: string;
+  original_name: string;
+  saved_to_library: boolean;
+  already_saved: boolean;
+}> {
+  return requestJson("/library/files/save-artifact", {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -2608,6 +2773,7 @@ export type UserItem = {
   email: string | null;
   role: string;
   department: string | null;
+  is_department_head: boolean;
   is_active: boolean;
   created_at: string | null;
 };
@@ -2626,6 +2792,7 @@ export type CreateUserPayload = {
   display_name?: string;
   email?: string;
   department?: string;
+  is_department_head?: boolean;
 };
 
 export type UpdateUserPayload = {
@@ -2634,6 +2801,7 @@ export type UpdateUserPayload = {
   email?: string;
   department?: string;
   is_active?: boolean;
+  is_department_head?: boolean;
 };
 
 export async function listUsers(query?: {
@@ -2980,6 +3148,250 @@ export async function startSkillRunStream(
     method: "POST",
     headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify({ inputs }),
+    signal,
+  });
+}
+
+// ─── Session Runs (execution history) ─────────────────────────
+
+export interface SessionRunArtifact {
+  filename: string;
+  size_bytes: number | null;
+  downloadable: boolean;
+}
+
+export interface SessionRun {
+  run_id: string;
+  skill_name: string;
+  status: string;
+  duration_ms: number | null;
+  error_text: string | null;
+  created_at: string;
+  session_id: string;
+  tool_call_id: string | null;
+  artifacts: SessionRunArtifact[];
+}
+
+export interface SessionRunsResponse {
+  runs: SessionRun[];
+  truncated: boolean;
+}
+
+export async function getSessionRuns(
+  sessionId: string,
+  scope?: "session" | "skill",
+  limit?: number,
+): Promise<SessionRunsResponse> {
+  return requestJson<SessionRunsResponse>(
+    withQuery(`/chat/sessions/${sessionId}/runs`, {
+      scope: scope || undefined,
+      limit: limit ? String(limit) : undefined,
+    }),
+  );
+}
+
+// ─── AI Edit ──────────────────────────────────────────────────
+
+export interface AIEditParams {
+  selected_text: string;
+  instruction: string;
+  context_before?: string;
+  context_after?: string;
+  session_id?: string;
+}
+
+/**
+ * Stream AI edit result. Returns a ReadableStream of text chunks.
+ * Caller should use reader to consume and can abort via signal.
+ */
+export function streamAIEdit(
+  params: AIEditParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${API_BASE}/chat/ai-edit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify(params),
+    signal,
+  });
+}
+
+// ── Phase 1: Departments ─────────────────────────────────────────
+
+export type DepartmentItem = {
+  department_id: string;
+  name: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export async function listDepartments(opts?: { include_inactive?: boolean }): Promise<DepartmentItem[]> {
+  const resp = await requestJson<{ items: DepartmentItem[] }>(
+    withQuery("/departments", { include_inactive: opts?.include_inactive ? "true" : undefined })
+  );
+  return resp.items;
+}
+
+export async function createDepartment(payload: { name: string }): Promise<DepartmentItem> {
+  return requestJson<DepartmentItem>("/departments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateDepartment(
+  departmentId: string,
+  payload: { name?: string; is_active?: boolean },
+): Promise<DepartmentItem> {
+  return requestJson<DepartmentItem>(`/departments/${departmentId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ── Phase 1: Review Approve ──────────────────────────────────────
+
+export async function approveReview(runId: string): Promise<{ run_id: string; approval_status: string }> {
+  return requestJson<{ run_id: string; approval_status: string }>(`/reviews/${runId}/approve`, {
+    method: "POST",
+  });
+}
+
+// ── Phase 1: KB Upload Approval Settings ─────────────────────────
+
+export type KbUploadApprovalMode = "admin_review" | "department_head_review" | "personal_direct" | "disabled";
+
+export async function getKbUploadApprovalMode(): Promise<{ mode: KbUploadApprovalMode }> {
+  return requestJson<{ mode: KbUploadApprovalMode }>("/settings/kb-upload-approval");
+}
+
+export async function setKbUploadApprovalMode(mode: KbUploadApprovalMode): Promise<{ mode: KbUploadApprovalMode }> {
+  return requestJson<{ mode: KbUploadApprovalMode }>("/settings/kb-upload-approval", {
+    method: "PATCH",
+    body: JSON.stringify({ mode }),
+  });
+}
+
+// ── Phase 1: KB Submissions ──────────────────────────────────────
+
+export type KbSubmissionItem = {
+  request_id: string;
+  source_file_id: string;
+  submitter_user_id: string;
+  submitter_department_id: string | null;
+  requested_kb_tier: string;
+  requested_department_id: string | null;
+  doc_title: string;
+  doc_type: string;
+  version_label: string | null;
+  effective_date: string | null;
+  approval_mode_snapshot: string;
+  approval_status: "pending" | "approved" | "rejected";
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
+  created_doc_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KbSubmissionListResponse = {
+  items: KbSubmissionItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export async function listKbSubmissions(query?: {
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<KbSubmissionListResponse> {
+  return requestJson<KbSubmissionListResponse>(
+    withQuery("/kb/submissions", {
+      status: query?.status,
+      page: query?.page,
+      page_size: query?.page_size,
+    })
+  );
+}
+
+export async function getKbSubmission(requestId: string): Promise<KbSubmissionItem> {
+  return requestJson<KbSubmissionItem>(`/kb/submissions/${requestId}`);
+}
+
+export async function approveKbSubmission(requestId: string): Promise<{
+  request_id: string;
+  approval_status: string;
+  created_doc_id: string;
+  index_status: string;
+}> {
+  return requestJson(`/kb/submissions/${requestId}/approve`, { method: "POST" });
+}
+
+export async function rejectKbSubmission(requestId: string, reason?: string): Promise<{
+  request_id: string;
+  approval_status: string;
+}> {
+  return requestJson(`/kb/submissions/${requestId}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason || "" }),
+  });
+}
+
+// ── AI Writing ──────────────────────────────────────────────────────
+
+export type WritingDraft = {
+  user_id: string;
+  title: string;
+  content: string;
+  character_count: number;
+  generation: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UpdateWritingDraftBody = {
+  title?: string;
+  content?: string;
+  expected_generation?: number;
+};
+
+export type WritingComposeParams = {
+  prompt: string;
+  current_content?: string;
+  title?: string;
+  mode: "generate" | "continue";
+};
+
+export async function getWritingDraft(): Promise<WritingDraft> {
+  return requestJson("/writing/draft");
+}
+
+export async function updateWritingDraft(
+  data: UpdateWritingDraftBody,
+): Promise<WritingDraft> {
+  return requestJson("/writing/draft", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteWritingDraft(): Promise<{ ok: boolean }> {
+  return requestJson("/writing/draft", { method: "DELETE" });
+}
+
+export function streamWritingCompose(
+  params: WritingComposeParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${API_BASE}/writing/ai-compose`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify(params),
     signal,
   });
 }

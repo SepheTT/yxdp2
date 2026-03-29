@@ -395,6 +395,14 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     task_options = dict(payload.get("options") or {})
     task_options["_match_method"] = skill_match_method
 
+    # Phase 2: snapshot user department for access control
+    _dept_id = None
+    if user_id and user_id != "system":
+        from app.services.auth_service import get_user_by_id as _get_user
+        _u = _get_user(conn, user_id)
+        if _u:
+            _dept_id = _u.get("department") or None
+
     execute(
         conn,
         """INSERT INTO general_runs
@@ -402,9 +410,9 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             input_text, input_files_json, options_json,
             skill_snapshot_json, status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, created_at)
+            file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -419,6 +427,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             bound_files_snapshot,
             1 if is_admin else 0,
             file_role_context_snapshot,
+            _dept_id,
+            "user",
             now,
         ),
     )
@@ -582,6 +592,15 @@ def run_skill_sync(
     # Extract carry-over artifact dir before serializing options
     prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
     options_json = dumps_json(options_override) if options_override else None
+
+    # Phase 2: snapshot user department for access control
+    _run_dept_id = None
+    if user_id and user_id != "system":
+        from app.services.auth_service import get_user_by_id as _get_user_dept
+        _u_dept = _get_user_dept(conn, user_id)
+        if _u_dept:
+            _run_dept_id = _u_dept.get("department") or None
+
     existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
     if existing:
         execute(
@@ -607,6 +626,8 @@ def run_skill_sync(
                    output_artifacts_json = NULL,
                    warnings_json = NULL,
                    error_stage = NULL,
+                   department_id = %s,
+                   visibility_scope = 'user',
                    started_at = %s,
                    ended_at = NULL,
                    duration_ms = NULL
@@ -623,6 +644,7 @@ def run_skill_sync(
                 execution_protocol,
                 bound_files_snapshot,
                 1 if is_admin else 0,
+                _run_dept_id,
                 now,
                 run_id,
             ),
@@ -641,10 +663,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                scheduled_task_id, started_at, created_at)
+                scheduled_task_id, department_id, visibility_scope, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -659,6 +681,8 @@ def run_skill_sync(
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 scheduled_task_id,
+                _run_dept_id,
+                "user",
                 now,
                 now,
             ),
@@ -671,10 +695,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                started_at, created_at)
+                department_id, visibility_scope, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -688,6 +712,8 @@ def run_skill_sync(
                 execution_protocol,
                 bound_files_snapshot,
                 1 if is_admin else 0,
+                _run_dept_id,
+                "user",
                 now,
                 now,
             ),
@@ -2423,7 +2449,7 @@ def _build_file_role_context(
     from app.services.library_file_service import _visibility_where
 
     vis_sql, vis_params = _visibility_where(
-        user_id=user_id, is_admin=is_admin, table_alias="f"
+        conn, user_id=user_id, is_admin=is_admin, table_alias="f"
     )
 
     # KB bindings (reference + sample) — only files visible to caller

@@ -18,6 +18,12 @@ class CurrentUser:
     role: str  # admin / member / viewer
     display_name: str
     auth_method: str  # jwt / api_key / mcp / debug
+    department: Optional[str] = None
+    is_department_head: bool = False
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
 # ── Login ──
@@ -46,6 +52,7 @@ class MeResponse(BaseModel):
     email: Optional[str] = None
     role: str
     department: Optional[str] = None
+    is_department_head: bool = False
     created_at: str
 
 

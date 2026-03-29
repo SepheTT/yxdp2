@@ -16,14 +16,15 @@ class TestListReviewsACL(unittest.TestCase):
     @patch("app.services.review_service.fetch_all")
     @patch("app.services.review_service.fetch_one")
     def test_ac10_normal_user_filtered(self, mock_fetch_one, mock_fetch_all):
-        """list_reviews with owner_im_subject includes WHERE clause."""
+        """list_reviews with owner_im_subject includes WHERE clause for non-admin."""
         from app.services.review_service import list_reviews
 
         conn = MagicMock()
         mock_fetch_one.return_value = {"total": 0}
         mock_fetch_all.return_value = []
 
-        list_reviews(conn, owner_im_subject="feishu:user1")
+        # Must pass role="member" — admin bypasses all filters
+        list_reviews(conn, owner_im_subject="feishu:user1", user_id="user1", role="member")
 
         # Verify count query includes owner_im_subject
         count_call = mock_fetch_one.call_args

@@ -175,8 +175,10 @@ class TestGetReviewReportBranch(unittest.TestCase):
             im_subject="test:user1",
         )
 
-        with patch("app.mcp.tools.check_review_access", return_value=None), \
+        with patch("app.mcp.tools._mcp_user_dept", return_value=(None, False)), \
+             patch("app.services.review_access_policy.check_review_read_access", return_value=None), \
              patch("app.services.review_service.get_review_detail", return_value=detail), \
+             patch("app.core.database.fetch_one", return_value={"status": "success", "approval_status": "none"}), \
              patch("app.core.config.get_settings", return_value=mock_settings):
             return get_review_report_core(
                 conn=MagicMock(), identity=mock_identity, run_id="run-abc-123",

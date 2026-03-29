@@ -31,7 +31,7 @@ def _resolve_file_doc(
     For sample bindings, only requires doc_id to exist (not is_searchable).
     """
     vis_sql, vis_params = _visibility_where(
-        user_id=user_id, is_admin=is_admin, table_alias="f"
+        conn, user_id=user_id, is_admin=is_admin, table_alias="f"
     )
 
     row = fetch_one(
@@ -78,7 +78,7 @@ def list_file_bindings(
     visible only to admins).
     """
     vis_sql, vis_params = _visibility_where(
-        user_id=user_id, is_admin=is_admin, table_alias="f"
+        conn, user_id=user_id, is_admin=is_admin, table_alias="f"
     )
 
     rows = fetch_all(

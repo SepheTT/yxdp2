@@ -125,8 +125,9 @@ class TestGetTask(_GeneralTestBase):
     """T-G7, T-G8: GET endpoint tests."""
 
     @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.services.object_access_policy.check_object_read_access", return_value="not_found")
     @patch("app.api.v1.general_tasks.get_general_task")
-    def test_get_task_not_found(self, mock_get, mock_settings):
+    def test_get_task_not_found(self, mock_get, mock_acl, mock_settings):
         """T-G7: nonexistent run_id -> 404."""
         mock_settings.return_value.feature_general_engine = True
         mock_get.return_value = None
@@ -135,8 +136,9 @@ class TestGetTask(_GeneralTestBase):
         self.assertEqual(resp.status_code, 404)
 
     @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.services.object_access_policy.check_object_read_access", return_value=None)
     @patch("app.api.v1.general_tasks.get_general_task")
-    def test_get_task_success(self, mock_get, mock_settings):
+    def test_get_task_success(self, mock_get, mock_acl, mock_settings):
         """T-G8: existing run_id -> full detail response."""
         mock_settings.return_value.feature_general_engine = True
         mock_get.return_value = {

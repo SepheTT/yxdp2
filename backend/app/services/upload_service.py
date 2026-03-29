@@ -293,12 +293,106 @@ def _cleanup_finalized(paths: list[Path]) -> None:
         _cleanup_file(p)
 
 
+def register_copied_file(
+    conn,
+    *,
+    source_path: str | Path,
+    original_name: str,
+    user_id: str,
+    source_channel: str,
+    visibility_scope: str = "user",
+    owner_user_id: Optional[str] = None,
+    folder_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Copy an existing local file into uploads storage and register it in `files`."""
+    source = Path(source_path)
+    if not source.is_file():
+        raise ValueError("SOURCE_FILE_NOT_FOUND")
+
+    effective_owner = owner_user_id or user_id
+    suffix = source.suffix.lower() or Path(original_name).suffix.lower() or ".bin"
+    settings = get_settings()
+    file_id = str(uuid.uuid4())
+    part_name = f".upload_{file_id}{suffix}.part"
+    part_path = settings.uploads_dir / part_name
+    final_name = f"{file_id}{suffix}"
+    final_path = settings.uploads_dir / final_name
+    sha256_hash = hashlib.sha256()
+    total_size = 0
+
+    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with source.open("rb") as src, part_path.open("wb") as dst:
+            while True:
+                chunk = src.read(UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                total_size += len(chunk)
+                if total_size > MAX_FILE_SIZE_BYTES:
+                    raise ValueError(f"FILE_TOO_LARGE:{original_name}")
+                sha256_hash.update(chunk)
+                dst.write(chunk)
+        if total_size == 0:
+            raise ValueError(f"EMPTY_FILE:{original_name}")
+        os.replace(str(part_path), str(final_path))
+    except Exception:
+        _cleanup_file(part_path)
+        _cleanup_file(final_path)
+        raise
+
+    now = utc_now_iso()
+    sha256 = sha256_hash.hexdigest()
+    try:
+        execute(
+            conn,
+            """
+            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
+                              uploaded_by, created_at,
+                              visibility_scope, owner_user_id, folder_id,
+                              source_channel, lifecycle_status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                file_id,
+                original_name,
+                str(final_path),
+                sha256,
+                total_size,
+                user_id,
+                now,
+                visibility_scope,
+                effective_owner,
+                folder_id,
+                source_channel,
+                "active",
+            ),
+        )
+    except Exception:
+        _cleanup_file(final_path)
+        raise
+
+    return {
+        "file_id": file_id,
+        "original_name": original_name,
+        "stored_path": str(final_path),
+        "file_sha256": sha256,
+        "file_size_bytes": total_size,
+        "visibility_scope": visibility_scope,
+        "owner_user_id": effective_owner,
+        "folder_id": folder_id,
+        "source_channel": source_channel,
+        "lifecycle_status": "active",
+    }
+
+
 def create_pending_kb_document(
     conn,
     *,
     file_record: dict[str, Any],
     doc_type: str = "other",
     parse_strategy_override: str | None = None,
+    kb_tier: str | None = None,
+    department_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a placeholder kb_documents row for a newly uploaded file.
 
@@ -331,8 +425,9 @@ def create_pending_kb_document(
           upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
           visibility_scope, owner_user_id, source_channel, is_searchable,
-          parse_strategy, status_updated_at
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
+          parse_strategy, status_updated_at,
+          kb_tier, department_id
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),%s,%s)
         """,
         (
             doc_id,
@@ -352,6 +447,8 @@ def create_pending_kb_document(
             file_record["source_channel"],
             False,
             parse_strategy,
+            kb_tier,
+            department_id,
         ),
     )
 
@@ -361,6 +458,7 @@ def create_pending_kb_document(
         "parse_status": "pending",
         "index_status": "pending",
         "is_searchable": False,
+        "kb_tier": kb_tier,
     }
 
 

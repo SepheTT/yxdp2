@@ -167,8 +167,12 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             artifact_dir.mkdir(parents=True, exist_ok=True)
             (artifact_dir / "output.html").write_text("<html>secret</html>", encoding="utf-8")
             settings = MagicMock(storage_root=tmpdir)
+            mock_conn = MagicMock()
+            mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+            mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
-                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-1"}):
+                 patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.object_access_policy.check_object_read_access", return_value="access_denied"):
                 from app.api.v1.chat import download_artifact
 
                 with self.assertRaises(HTTPException) as ctx:
@@ -182,8 +186,12 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             artifact_dir.mkdir(parents=True, exist_ok=True)
             (artifact_dir / "slides.html").write_text("<html>ok</html>", encoding="utf-8")
             settings = MagicMock(storage_root=tmpdir)
+            mock_conn = MagicMock()
+            mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+            mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
-                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-2"}):
+                 patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 
                 inline_resp = download_artifact("run-5", "slides.html", download=0, current_user=self._make_user("owner-2"))
@@ -199,8 +207,12 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             (artifact_dir / "nested").mkdir(parents=True, exist_ok=True)
             (artifact_dir / "nested" / "slides.html").write_text("<html>ok</html>", encoding="utf-8")
             settings = MagicMock(storage_root=tmpdir)
+            mock_conn = MagicMock()
+            mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+            mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
-                 patch("app.api.v1.chat.fetch_one", return_value={"user_id": "owner-3"}):
+                 patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 
                 resp = download_artifact("run-6", "nested/slides.html", download=0, current_user=self._make_user("admin-1", role="admin"))

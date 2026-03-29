@@ -69,6 +69,8 @@ def get_skills(
         conn, category=category, status=status, keyword=keyword,
         analysis_only=analysis_only,
         user_id=current_user.user_id, role=current_user.role,
+        is_department_head=current_user.is_department_head,
+        department=current_user.department,
         include_run_summary=include_run_summary,
     ))
 
@@ -78,6 +80,9 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current
     try:
         data = payload.model_dump()
         data["updated_by"] = current_user.user_id
+        # Write creator's department for lifecycle management
+        if current_user.department:
+            data["department_id"] = current_user.department
         skill_id = create_skill(conn, data)
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -130,6 +135,7 @@ async def import_markdown_to_skill(
                 "version_label": version_label,
                 "updated_by": user_id,
                 "owner_user_id": user_id,
+                "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
         )
     except ValueError as exc:
@@ -176,22 +182,94 @@ def get_skill_item(
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
     skill_vis = item.get("visibility_scope", "system")
     if current_user.role != "admin" and skill_owner != current_user.user_id:
-        if skill_vis not in ("shared", "system"):
+        # Department head can see same-department skills
+        is_dept_visible = (
+            current_user.is_department_head
+            and current_user.department
+            and item.get("department_id")
+            and current_user.department == item["department_id"]
+        )
+        if not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     return ok(item)
 
 
-@router.delete("/{skill_id}", dependencies=[Depends(require_role("admin"))])
-def delete_skill_item(skill_id: str, conn=Depends(get_db)):
+@router.get("/{skill_id}/lifecycle-impact")
+def get_skill_lifecycle_impact(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_lifecycle_service import get_lifecycle_impact, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
+        raise HTTPException(status_code=403, detail="无权查看该技能的生命周期信息")
     try:
-        delete_skill(conn, skill_id)
+        return ok(get_lifecycle_impact(conn, skill_id))
     except ValueError as exc:
         _raise_for_value_error(exc)
-    conn.commit()
+
+
+@router.patch("/{skill_id}/archive")
+def archive_skill_item(
+    skill_id: str,
+    payload: dict = None,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_lifecycle_service import archive_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    try:
+        result = archive_skill(
+            conn, skill_id,
+            archived_by=current_user.user_id,
+            reason=(payload or {}).get("reason", ""),
+        )
+        return ok(result)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+
+
+@router.patch("/{skill_id}/restore")
+def restore_skill_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_lifecycle_service import restore_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    try:
+        restored = restore_skill(conn, skill_id)
+        return ok(restored)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+
+
+@router.delete("/{skill_id}")
+def delete_skill_item(skill_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.skill_lifecycle_service import guarded_delete_skill, can_manage_skill_lifecycle
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not can_manage_skill_lifecycle(vars(current_user), skill):
+        raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
+    result = guarded_delete_skill(conn, skill_id)
+    if not result.get("deleted"):
+        raise HTTPException(status_code=409, detail=result)
     return ok({"skill_id": skill_id})
 
 
@@ -204,11 +282,17 @@ def get_skill_versions(
     skill = get_skill_detail(conn, skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system skills
+    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
     skill_vis = skill.get("visibility_scope", "system")
     if current_user.role != "admin" and skill_owner != current_user.user_id:
-        if skill_vis not in ("shared", "system"):
+        is_dept_visible = (
+            current_user.is_department_head
+            and current_user.department
+            and skill.get("department_id")
+            and current_user.department == skill["department_id"]
+        )
+        if not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     try:
         items = list_skill_versions(conn, skill_id)
@@ -427,6 +511,7 @@ async def import_skill_from_url(
                 pin_ref=pin_ref,
                 auto_publish=True,
                 user_id=user_id,
+                department_id=current_user.department if hasattr(current_user, "department") else None,
             )
         except ValueError as exc:
             _raise_for_value_error(exc)
@@ -448,6 +533,7 @@ async def import_skill_from_url(
                 skill_path=f"skills/{owner}/{skill}",
                 auto_publish=True,
                 user_id=user_id,
+                department_id=current_user.department if hasattr(current_user, "department") else None,
             )
         except ValueError as exc:
             _raise_for_value_error(exc)
@@ -490,6 +576,7 @@ async def import_skill_from_url(
             overrides={
                 "updated_by": user_id,
                 "owner_user_id": user_id,
+                "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
         )
     except ValueError as exc:

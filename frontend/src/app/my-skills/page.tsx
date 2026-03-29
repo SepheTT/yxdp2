@@ -101,7 +101,7 @@ function SkillCard({
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
             {allowRun && skill.can_run && (
-              <Link href={`/skills/${skill.skill_id}/run`}>
+              <Link href={`/skill-run/${skill.skill_id}`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行
@@ -143,7 +143,9 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
           <CardTitle className="text-base font-semibold leading-snug truncate">
             {install.display_name || install.skill_name}
           </CardTitle>
-          {install.trust_level && (
+          {install.skill_status === "archived" ? (
+            <Badge variant="warning" className="shrink-0">已下线</Badge>
+          ) : install.trust_level ? (
             <Badge
               variant={
                 install.trust_level === "official"
@@ -156,7 +158,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
             >
               {install.trust_level}
             </Badge>
-          )}
+          ) : null}
         </div>
         <p className="text-xs text-muted-foreground truncate">
           {install.skill_code || install.skill_name}
@@ -189,12 +191,19 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
 
         {allowRun && install.execution_profile === "general_flexible" && (
           <div className="flex justify-end border-t border-border/50 pt-3">
-            <Link href={`/skills/${install.installed_skill_id}/run`}>
-              <Button size="sm">
+            {install.skill_status === "archived" ? (
+              <Button size="sm" disabled variant="outline">
                 <Play className="mr-1 h-3.5 w-3.5" />
-                运行
+                已下线
               </Button>
-            </Link>
+            ) : (
+              <Link href={`/skill-run/${install.installed_skill_id}`}>
+                <Button size="sm">
+                  <Play className="mr-1 h-3.5 w-3.5" />
+                  运行
+                </Button>
+              </Link>
+            )}
           </div>
         )}
       </CardContent>

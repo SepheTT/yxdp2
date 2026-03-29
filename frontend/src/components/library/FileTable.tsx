@@ -24,10 +24,11 @@ import {
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
-import type { LibraryFile, LibraryFileQuery } from "@/lib/api";
+import type { LibraryFile, LibraryFileCategory, LibraryFileQuery } from "@/lib/api";
 import { listLibraryFiles } from "@/lib/api";
 
 type FileTableProps = {
+  category?: LibraryFileCategory;
   folderId: string | null;
   scope: string | null;
   selectedFileId: string | null;
@@ -48,6 +49,7 @@ function formatDate(iso: string): string {
 }
 
 export default function FileTable({
+  category,
   folderId,
   scope,
   selectedFileId,
@@ -68,13 +70,14 @@ export default function FileTable({
     setLoading(true);
     try {
       const query: LibraryFileQuery = {
+        category,
         page,
         page_size: pageSize,
       };
-      if (folderId !== null) {
+      if (category === "my_files" && folderId !== null) {
         query.folder_id = folderId;
       }
-      if (scope) {
+      if (category === "my_files" && scope) {
         query.scope = scope as "system" | "user";
       }
       if (searchText.trim()) {
@@ -92,12 +95,12 @@ export default function FileTable({
       const res = await listLibraryFiles(query);
       setFiles(res.items);
       setTotal(res.total);
-    } catch {
-      toast.error("加载文件列表失败");
+    } catch (err: any) {
+      toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -106,7 +109,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter]);
+  }, [category, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter]);
 
   return (
     <div className="file-table-container">

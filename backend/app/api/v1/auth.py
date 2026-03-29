@@ -79,7 +79,8 @@ def me(
                 "display_name": current_user.display_name,
                 "email": None,
                 "role": current_user.role,
-                "department": None,
+                "department": current_user.department,
+                "is_department_head": current_user.is_department_head,
                 "created_at": "",
             }
         )
@@ -91,6 +92,7 @@ def me(
             "email": user.get("email"),
             "role": user["role"],
             "department": user.get("department"),
+            "is_department_head": bool(user.get("is_department_head")),
             "created_at": user["created_at"],
         }
     )

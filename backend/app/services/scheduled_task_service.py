@@ -451,7 +451,11 @@ def _check_task_config(conn: Any, task: dict) -> Optional[str]:
         "SELECT skill_id, status FROM skills WHERE skill_id = %s",
         (task["skill_id"],),
     )
-    if not skill or skill["status"] != "published":
+    if not skill:
+        return "skill_missing"
+    if skill["status"] == "archived":
+        return "skill_archived"
+    if skill["status"] != "published":
         return "skill_missing"
 
     # Resolve installed version (same logic as worker execution)

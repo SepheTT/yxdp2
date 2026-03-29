@@ -10,12 +10,24 @@ Tests:
 from __future__ import annotations
 
 import io
+import hashlib
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+for mod_name in ("arq", "arq.constants", "qdrant_client", "qdrant_client.models"):
+    if mod_name not in sys.modules:
+        sys.modules[mod_name] = types.ModuleType(mod_name)
+_arq_consts = sys.modules["arq.constants"]
+if not hasattr(_arq_consts, "default_queue_name"):
+    _arq_consts.default_queue_name = "arq:queue"  # type: ignore[attr-defined]
+if not hasattr(_arq_consts, "health_check_key_suffix"):
+    _arq_consts.health_check_key_suffix = "health-check"  # type: ignore[attr-defined]
 
 from fastapi import UploadFile
 
@@ -205,6 +217,46 @@ class TestSaveUploadedFiles(unittest.TestCase):
             )
 
 
+class TestRegisterCopiedFile(unittest.TestCase):
+    def test_copies_file_and_records_metadata(self):
+        from app.services.upload_service import register_copied_file
+
+        execute_calls = []
+        source_bytes = b"artifact output"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_root = Path(tmpdir)
+            uploads_dir = temp_root / "uploads"
+            source_path = temp_root / "report.html"
+            source_path.write_bytes(source_bytes)
+
+            with patch(
+                "app.services.upload_service.execute",
+                side_effect=lambda conn, sql, params: execute_calls.append((sql, params)),
+            ), patch(
+                "app.services.upload_service.get_settings",
+                return_value=MagicMock(uploads_dir=uploads_dir),
+            ):
+                result = register_copied_file(
+                    MagicMock(),
+                    source_path=source_path,
+                    original_name="saved-report.html",
+                    user_id="alice",
+                    owner_user_id="alice",
+                    visibility_scope="user",
+                    source_channel="chat_artifact",
+                )
+
+            stored_path = Path(result["stored_path"])
+            self.assertTrue(stored_path.is_file())
+            self.assertEqual(stored_path.read_bytes(), source_bytes)
+            self.assertEqual(result["original_name"], "saved-report.html")
+            self.assertEqual(result["file_size_bytes"], len(source_bytes))
+            self.assertEqual(result["file_sha256"], hashlib.sha256(source_bytes).hexdigest())
+            self.assertEqual(result["source_channel"], "chat_artifact")
+            self.assertEqual(len(execute_calls), 1)
+
+
 class TestBuildUploadResponse(unittest.TestCase):
     """Test upload_service.build_upload_response contract."""
 
@@ -344,12 +396,17 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.patcher_store = patch(
             "app.api.v1.library.store_inline_context",
         )
+        self.patcher_worker = patch(
+            "app.services.ingest_service._is_worker_alive",
+            return_value=True,
+        )
         self.mock_save = self.patcher_save.start()
         self.mock_pending = self.patcher_pending.start()
         self.mock_response = self.patcher_response.start()
         self.mock_ingest = self.patcher_ingest.start()
         self.mock_extract = self.patcher_extract.start()
         self.mock_store = self.patcher_store.start()
+        self.mock_worker = self.patcher_worker.start()
 
     def tearDown(self):
         self.patcher_save.stop()
@@ -358,6 +415,7 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.patcher_ingest.stop()
         self.patcher_extract.stop()
         self.patcher_store.stop()
+        self.patcher_worker.stop()
 
     def test_endpoint_returns_files_array(self):
         from fastapi.testclient import TestClient
@@ -393,6 +451,7 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         entry = body["data"]["files"][0]
         self.assertEqual(entry["file_id"], "f-new")
         self.assertEqual(entry["source_channel"], "library_upload")
+        self.assertEqual(self.mock_pending.call_args.kwargs.get("kb_tier"), "personal")
 
     def test_endpoint_rejects_empty_files(self):
         from fastapi.testclient import TestClient
@@ -434,6 +493,31 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
             data={"visibility_scope": "system"},
         )
         self.assertEqual(resp.status_code, 403)
+
+    def test_chat_upload_uses_chat_source_channel(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "chat"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.mock_save.call_args.kwargs.get("source_channel"), "chat_upload")
+        self.assertEqual(self.mock_pending.call_args.kwargs.get("kb_tier"), "personal")
 
 
 class TestLegacyFilesEndpoint(unittest.TestCase):
@@ -714,6 +798,28 @@ class TestCreatePendingKbDocument(unittest.TestCase):
         # visibility_scope and owner_user_id should be system
         self.assertIn("system", params)
 
+    def test_kb_tier_and_department_passthrough(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-1",
+            "original_name": "test.pdf",
+            "visibility_scope": "user",
+            "owner_user_id": "alice",
+            "source_channel": "library_upload",
+        }
+        result = create_pending_kb_document(
+            MagicMock(),
+            file_record=rec,
+            kb_tier="personal",
+            department_id="dept-1",
+        )
+
+        params = self.execute_calls[0][1]
+        self.assertIn("personal", params)
+        self.assertIn("dept-1", params)
+        self.assertEqual(result["kb_tier"], "personal")
+
 
 class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
     """Library upload should return real initial statuses, not nulls."""
@@ -767,12 +873,17 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
         self.patcher_store = patch(
             "app.api.v1.library.store_inline_context",
         )
+        self.patcher_worker = patch(
+            "app.services.ingest_service._is_worker_alive",
+            return_value=True,
+        )
         self.mock_save = self.patcher_save.start()
         self.mock_pending = self.patcher_pending.start()
         self.mock_response = self.patcher_response.start()
         self.mock_ingest = self.patcher_ingest.start()
         self.mock_extract = self.patcher_extract.start()
         self.mock_store = self.patcher_store.start()
+        self.mock_worker = self.patcher_worker.start()
 
     def tearDown(self):
         self.patcher_save.stop()
@@ -781,6 +892,7 @@ class TestLibraryUploadReturnsRealStatuses(unittest.TestCase):
         self.patcher_ingest.stop()
         self.patcher_extract.stop()
         self.patcher_store.stop()
+        self.patcher_worker.stop()
 
     def test_response_has_real_statuses_not_null(self):
         from fastapi.testclient import TestClient

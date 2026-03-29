@@ -28,6 +28,14 @@ class ResolvePinnedSessionRequest(BaseModel):
     skill_id: str
 
 
+class AIEditRequest(BaseModel):
+    selected_text: str = Field(..., max_length=4000)
+    instruction: str = Field(..., max_length=200)
+    context_before: str = Field("", max_length=2000)
+    context_after: str = Field("", max_length=2000)
+    session_id: Optional[str] = None  # for audit
+
+
 class ChatSessionResponse(BaseModel):
     session_id: str
     title: str

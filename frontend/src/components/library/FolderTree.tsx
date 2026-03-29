@@ -17,6 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 import {
   LibraryFolder,
   createLibraryFolder,
@@ -31,6 +32,7 @@ type FolderTreeProps = {
   selectedScope: string | null;
   onSelect: (folderId: string | null, scope: string | null, ownerUserId?: string) => void;
   refreshKey?: number;
+  mode?: "all" | "user_only";
 };
 
 type TreeNodeData = {
@@ -107,7 +109,9 @@ export default function FolderTree({
   selectedScope,
   onSelect,
   refreshKey,
+  mode = "all",
 }: FolderTreeProps) {
+  const { user } = useAuth();
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -117,15 +121,15 @@ export default function FolderTree({
 
   useEffect(() => {
     void loadFolders();
-  }, [refreshKey]);
+  }, [refreshKey, mode]);
 
   async function loadFolders() {
     setLoading(true);
     try {
-      const res = await listLibraryFolders();
+      const res = await listLibraryFolders(mode === "user_only" ? "user" : undefined);
       setFolders(res.folders);
-    } catch {
-      toast.error("加载文件夹失败");
+    } catch (err: any) {
+      toast.error(err?.status === 403 ? "没有权限查看文件夹" : "加载文件夹失败");
     } finally {
       setLoading(false);
     }
@@ -133,11 +137,13 @@ export default function FolderTree({
 
   // Folder creation requires a writable scope context
   const currentUserId = getUserId();
+  const canManage = user?.role === "admin" || user?.role === "member";
   const selectedFolder = selectedFolderId ? folders.find((f) => f.folder_id === selectedFolderId) : null;
   const isForeignUserFolder = selectedFolder?.visibility_scope === "user"
     && selectedFolder.owner_user_id !== currentUserId;
   const canCreateFolder = (selectedScope === "system" || selectedScope === "user" || !!selectedFolderId)
-    && !isForeignUserFolder;
+    && !isForeignUserFolder
+    && !!canManage;
 
   async function handleCreate() {
     const name = newFolderName.trim();
@@ -209,6 +215,8 @@ export default function FolderTree({
     selectedKeys.push("scope:system");
   } else if (selectedScope === "user") {
     selectedKeys.push("scope:user");
+  } else if (mode === "user_only") {
+    selectedKeys.push("scope:user");
   } else {
     selectedKeys.push("all");
   }
@@ -218,8 +226,10 @@ export default function FolderTree({
       .filter((f) => f.parent_folder_id === parentId)
       .filter((f) => !scopeFilter || f.visibility_scope === scopeFilter)
       .map((f) => {
-        // Folder is writable if system (admin page) or user-owned by current user
-        const isWritable = f.visibility_scope === "system" || f.owner_user_id === currentUserId;
+        const isWritable = !!canManage && (
+          (f.visibility_scope === "system" && user?.role === "admin")
+          || (f.visibility_scope === "user" && f.owner_user_id === currentUserId)
+        );
         return {
           key: `folder:${f.folder_id}`,
           title: editingId === f.folder_id ? (
@@ -285,11 +295,15 @@ export default function FolderTree({
   const systemChildren = buildFolderNodes(null, "system");
   const userChildren = buildFolderNodes(null, "user");
 
-  const treeData: TreeNodeData[] = [
-    { key: "all", title: "全部文件", isLeaf: true },
-    { key: "scope:system", title: "系统文件", children: systemChildren, isLeaf: systemChildren.length === 0 },
-    { key: "scope:user", title: "个人文件", children: userChildren, isLeaf: userChildren.length === 0 },
-  ];
+  const treeData: TreeNodeData[] = mode === "user_only"
+    ? [
+        { key: "scope:user", title: "我的文件夹", children: userChildren, isLeaf: userChildren.length === 0 },
+      ]
+    : [
+        { key: "all", title: "全部文件", isLeaf: true },
+        { key: "scope:system", title: "系统文件", children: systemChildren, isLeaf: systemChildren.length === 0 },
+        { key: "scope:user", title: "个人文件", children: userChildren, isLeaf: userChildren.length === 0 },
+      ];
 
   function handleTreeSelect(keys: string[]) {
     const key = keys[0];
@@ -339,28 +353,30 @@ export default function FolderTree({
         </div>
       )}
 
-      <div className="folder-tree-create">
-        <div className="flex">
-          <Input
-            className="h-7 text-xs rounded-r-none"
-            placeholder={canCreateFolder ? "新文件夹" : "先选择范围"}
-            disabled={!canCreateFolder}
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void handleCreate();
-            }}
-          />
-          <Button
-            size="sm"
-            className="h-7 rounded-l-none px-2"
-            disabled={creating || !canCreateFolder}
-            onClick={() => void handleCreate()}
-          >
-            {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : "+"}
-          </Button>
+      {canManage ? (
+        <div className="folder-tree-create">
+          <div className="flex">
+            <Input
+              className="h-7 text-xs rounded-r-none"
+              placeholder={canCreateFolder ? "新文件夹" : "先选择范围"}
+              disabled={!canCreateFolder}
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleCreate();
+              }}
+            />
+            <Button
+              size="sm"
+              className="h-7 rounded-l-none px-2"
+              disabled={creating || !canCreateFolder}
+              onClick={() => void handleCreate()}
+            >
+              {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : "+"}
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

@@ -16,7 +16,7 @@ from typing import AsyncGenerator, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_current_user, get_user_id
+from app.api.deps import get_current_user, get_db, get_user_id
 
 from app.core.config import get_settings
 from app.services.visibility_policy import visibility_where_for_files
@@ -40,6 +40,7 @@ from app.llm.data_stream_format import (
     format_tool_result,
 )
 from app.schemas.chat import (
+    AIEditRequest,
     ChatSessionResponse,
     CreateSessionRequest,
     ResolvePinnedSessionRequest,
@@ -778,8 +779,14 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
 
 
 def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin: bool = False) -> dict:
-    """Fetch library files with visibility check. Returns {file_id: row}."""
-    vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="f")
+    """Fetch library files with department-aware visibility check. Returns {file_id: row}."""
+    from app.services.object_access_policy import build_object_read_where, _lookup_user_department
+    role = "admin" if is_admin else "member"
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+    vis_sql, vis_params = build_object_read_where(
+        user_id=user_id, role=role, department=department,
+        table_alias="f", owner_column="owner_user_id",
+    )
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
@@ -1076,6 +1083,22 @@ def api_resolve_pinned_session(
         target = resolve_public_run_target(conn, req.skill_id, user_id=user_id, is_admin=True)
         if target["skill"] is None:
             raise HTTPException(status_code=404, detail="skill not found")
+
+        # Archived gate: don't create new session for archived skill
+        if target.get("block_reason") == "archived":
+            existing = fetch_one(
+                conn,
+                """SELECT session_id FROM chat_sessions
+                   WHERE user_id = %s AND pinned_skill_id = %s
+                     AND session_type = 'pinned_skill'
+                     AND status IN ('active', 'idle')
+                   ORDER BY updated_at DESC LIMIT 1""",
+                (user_id, req.skill_id),
+            )
+            if existing:
+                from app.services.chat_service import get_session
+                return get_session(conn, existing["session_id"])
+            raise HTTPException(status_code=409, detail="SKILL_ARCHIVED_NO_SESSION")
 
         session = resolve_pinned_session(conn, user_id, req.skill_id)
     return session
@@ -1915,35 +1938,26 @@ def download_artifact(
 ):
     """Download an artifact file produced by a skill run."""
     import mimetypes
-
-    with get_conn() as conn:
-        run_row = fetch_one(
-            conn,
-            "SELECT user_id FROM general_runs WHERE run_id = %s",
-            (run_id,),
-        )
-    if not run_row:
-        raise HTTPException(status_code=404, detail="artifact run not found")
-    owner_user_id = str(run_row.get("user_id") or "")
-    if current_user.role != "admin" and owner_user_id != current_user.user_id:
-        raise HTTPException(status_code=404, detail="artifact not found")
-
-    settings = get_settings()
-    artifacts_dir = Path(settings.storage_root) / "artifacts" / run_id
-
-    requested_rel = Path(filename)
-    if (
-        not filename
-        or requested_rel.is_absolute()
-        or any(part in {"", ".", ".."} for part in requested_rel.parts)
-    ):
-        raise HTTPException(status_code=400, detail="invalid filename")
-
-    file_path = (artifacts_dir / requested_rel).resolve()
-    artifacts_root = artifacts_dir.resolve()
-    if file_path != artifacts_root and not str(file_path).startswith(str(artifacts_root) + os.sep):
-        raise HTTPException(status_code=400, detail="path traversal blocked")
-    if not file_path.is_file():
+    from app.services.run_artifact_service import resolve_accessible_artifact_path
+    try:
+        with get_conn() as conn:
+            file_path = resolve_accessible_artifact_path(
+                conn,
+                run_id=run_id,
+                artifact_path=filename,
+                user_id=current_user.user_id,
+                role=current_user.role,
+            )
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "INVALID_ARTIFACT_PATH":
+            raise HTTPException(status_code=400, detail="invalid filename")
+        if msg == "ARTIFACT_RUN_NOT_FOUND":
+            raise HTTPException(status_code=404, detail="artifact run not found")
+        if msg == "ARTIFACT_ACCESS_DENIED":
+            # Deliberately mask authorization failures as 404 to avoid leaking
+            # whether a run/artifact exists to unauthorized callers.
+            raise HTTPException(status_code=404, detail="artifact not found")
         raise HTTPException(status_code=404, detail="artifact not found")
 
     content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
@@ -1959,4 +1973,254 @@ def download_artifact(
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
+    )
+
+
+# ─── Session Runs (execution history) ─────────────────────────────
+
+
+def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
+    """Fetch general_runs whose options_json contains this session_id."""
+    pattern = f'%"chat_session_id": "{session_id}"%'
+    return fetch_all(
+        conn,
+        """SELECT run_id, skill_id, status, duration_ms,
+                  output_artifacts_json, error_text, created_at,
+                  skill_snapshot_json
+           FROM general_runs
+           WHERE options_json LIKE %s
+           ORDER BY created_at DESC""",
+        (pattern,),
+    )
+
+
+def _get_skill_name_from_run(run: dict, skills_cache: dict[str, str]) -> str:
+    """Extract skill name: prefer snapshot, fallback to skills table cache."""
+    snapshot = run.get("skill_snapshot_json")
+    if snapshot:
+        try:
+            snap = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
+            name = snap.get("skill_name") or snap.get("name")
+            if name:
+                return str(name)
+        except Exception:
+            pass
+    skill_id = str(run.get("skill_id") or "")
+    return skills_cache.get(skill_id, skill_id or "未知技能")
+
+
+def _parse_run_artifacts(run: dict) -> list[dict]:
+    """Parse output_artifacts_json and check disk for downloadable."""
+    raw = run.get("output_artifacts_json")
+    if not raw:
+        return []
+    try:
+        arts = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return []
+    if not isinstance(arts, list):
+        return []
+    settings = get_settings()
+    run_id = str(run.get("run_id") or "")
+    result = []
+    for art in arts:
+        if not isinstance(art, dict):
+            continue
+        filename = art.get("filename") or art.get("name") or ""
+        if not filename:
+            continue
+        artifact_path = settings.storage_root / "artifacts" / run_id / filename
+        result.append({
+            "filename": filename,
+            "size_bytes": art.get("size_bytes"),
+            "downloadable": artifact_path.is_file(),
+        })
+    return result
+
+
+@router.get("/sessions/{session_id}/runs")
+def api_get_session_runs(
+    session_id: str,
+    scope: str = Query(default="session"),
+    limit: int = Query(default=50, ge=1, le=200),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+):
+    """List skill execution runs for a session, with best-effort tool_call_id mapping."""
+    # Verify session ownership
+    session = fetch_one(conn, "SELECT * FROM chat_sessions WHERE session_id = %s", (session_id,))
+    if not session:
+        raise HTTPException(status_code=404, detail="session not found")
+    session_user = session.get("user_id") or ""
+    if session_user != user_id and session_user != "default":
+        raise HTTPException(status_code=403, detail="无权访问该会话")
+
+    # Determine scope
+    effective_scope = "session"
+    sessions_truncated = False
+    if scope == "skill" and session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):
+        effective_scope = "skill"
+
+    # Collect session_ids
+    if effective_scope == "skill":
+        skill_id = session["pinned_skill_id"]
+        all_sids = [
+            r["session_id"] for r in fetch_all(
+                conn,
+                """SELECT session_id FROM chat_sessions
+                   WHERE pinned_skill_id = %s AND user_id = %s
+                     AND session_type = 'pinned_skill'
+                   ORDER BY updated_at DESC LIMIT %s""",
+                (skill_id, user_id, 21),
+            )
+        ]
+        sessions_truncated = len(all_sids) > 20
+        session_ids = all_sids[:20]
+    else:
+        session_ids = [session_id]
+
+    # Build skills name cache for fallback
+    skill_ids_in_runs: set[str] = set()
+    all_runs: list[dict] = []
+    for sid in session_ids:
+        runs = _fetch_runs_for_session(conn, sid)
+        for r in runs:
+            r["_session_id"] = sid  # tag which session this run belongs to
+            sid_val = r.get("skill_id")
+            if sid_val:
+                skill_ids_in_runs.add(str(sid_val))
+        all_runs.extend(runs)
+
+    skills_cache: dict[str, str] = {}
+    if skill_ids_in_runs:
+        placeholders = ",".join(["%s"] * len(skill_ids_in_runs))
+        for row in fetch_all(conn, f"SELECT skill_id, skill_name FROM skills WHERE skill_id IN ({placeholders})", tuple(skill_ids_in_runs)):
+            skills_cache[row["skill_id"]] = row["skill_name"]
+
+    # Best-effort build run_id → tool_call_id mapping
+    run_to_tcid: dict[str, str] = {}
+    for sid in session_ids:
+        try:
+            sid_runs = [r for r in all_runs if r.get("_session_id") == sid]
+            if not sid_runs:
+                continue
+            tool_calls = _list_session_run_skill_tool_calls(conn, sid)
+            matches = _match_session_tool_calls_to_runs(tool_calls, sid_runs)
+            for tc, matched_run in matches:
+                if matched_run and tc.get("tool_call_id"):
+                    run_to_tcid[matched_run["run_id"]] = tc["tool_call_id"]
+        except Exception:
+            pass  # mapping failure doesn't block run list
+
+    # Assemble results — run-first, all runs included
+    results = []
+    for run in all_runs:
+        results.append({
+            "run_id": run["run_id"],
+            "skill_name": _get_skill_name_from_run(run, skills_cache),
+            "status": run.get("status", "unknown"),
+            "duration_ms": run.get("duration_ms"),
+            "error_text": run.get("error_text"),
+            "created_at": run.get("created_at"),
+            "session_id": run.get("_session_id"),
+            "tool_call_id": run_to_tcid.get(run["run_id"]),
+            "artifacts": _parse_run_artifacts(run),
+        })
+
+    results.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    limit_truncated = len(results) > limit
+    truncated = sessions_truncated or limit_truncated
+
+    return {"runs": results[:limit], "truncated": truncated}
+
+
+# ─── AI Edit ──────────────────────────────────────────────────────
+
+# Simple per-user rate limit: max 10 requests per minute
+_ai_edit_timestamps: dict[str, list[float]] = {}
+_AI_EDIT_RATE_LIMIT = 10
+_AI_EDIT_RATE_WINDOW = 60.0  # seconds
+
+
+def _check_ai_edit_rate_limit(user_id: str) -> bool:
+    """Return True if request is allowed, False if rate-limited."""
+    now = time.time()
+    timestamps = _ai_edit_timestamps.setdefault(user_id, [])
+    # Prune old entries
+    _ai_edit_timestamps[user_id] = [t for t in timestamps if now - t < _AI_EDIT_RATE_WINDOW]
+    if len(_ai_edit_timestamps[user_id]) >= _AI_EDIT_RATE_LIMIT:
+        return False
+    _ai_edit_timestamps[user_id].append(now)
+    return True
+
+
+@router.post("/ai-edit")
+async def api_ai_edit(req: AIEditRequest, user_id: str = Depends(get_user_id)):
+    """AI-assisted text editing: receives selected text + instruction, streams replacement text."""
+    if not req.selected_text.strip():
+        raise HTTPException(status_code=400, detail="selected_text 不能为空")
+    if not req.instruction.strip():
+        raise HTTPException(status_code=400, detail="instruction 不能为空")
+
+    if not _check_ai_edit_rate_limit(user_id):
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+
+    # Build prompt
+    context_parts = []
+    if req.context_before:
+        context_parts.append(f"选中文本之前的内容：\n{req.context_before}\n")
+    context_parts.append(f"选中的文本：\n{req.selected_text}\n")
+    if req.context_after:
+        context_parts.append(f"选中文本之后的内容：\n{req.context_after}\n")
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是一个文本编辑助手。用户选中了一段文本，并给出了编辑指令。"
+                "请直接输出修改后的文本，不要包含任何解释、前缀或后缀。"
+                "保持原文的格式风格（如 Markdown 标记）。"
+            ),
+        },
+        {
+            "role": "user",
+            "content": "\n".join(context_parts) + f"\n编辑指令：{req.instruction}",
+        },
+    ]
+
+    _AI_EDIT_TIMEOUT = 30  # seconds
+
+    async def generate():
+        try:
+            async with asyncio.timeout(_AI_EDIT_TIMEOUT):
+                async for event in stream_chat_completion(messages, max_tokens=4000):
+                    if event.type == "text":
+                        yield event.data
+        except asyncio.TimeoutError:
+            logger.warning("ai-edit timeout for user=%s", user_id)
+            yield "\n[错误: 请求超时]"
+        except Exception as exc:
+            logger.exception("ai-edit stream error for user=%s", user_id)
+            yield f"\n[错误: {type(exc).__name__}]"
+
+    # Audit log (best-effort)
+    try:
+        with get_conn() as conn:
+            execute(
+                conn,
+                """INSERT INTO mcp_audit_log (log_id, tool_name, user_id, input_json, created_at)
+                   VALUES (%s, 'ai_edit', %s, %s, %s)""",
+                (str(uuid.uuid4()), user_id, json.dumps({
+                    "instruction": req.instruction,
+                    "selected_text_len": len(req.selected_text),
+                    "session_id": req.session_id,
+                }, ensure_ascii=False), utc_now_iso()),
+            )
+            conn.commit()
+    except Exception:
+        pass  # don't block the request
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/plain; charset=utf-8",
     )

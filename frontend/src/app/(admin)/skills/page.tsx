@@ -11,6 +11,10 @@ import {
   listGitHubSources,
   listSkills,
   parseImportUrl,
+  archiveSkill,
+  restoreSkill,
+  deleteSkill,
+  getSkillLifecycleImpact,
 } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
@@ -368,9 +372,82 @@ export default function SkillsPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell className="align-top text-right">
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link href={`/skills/${record.skill_id}/edit`}>编辑</Link>
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="ghost" size="sm" asChild>
+                              <Link href={`/skills/${record.skill_id}/edit`}>编辑</Link>
+                            </Button>
+                            {record.status === "published" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-orange-600 hover:text-orange-700"
+                                onClick={async () => {
+                                  if (!confirm(`确定要下线【${record.skill_name}】？\n下线后普通用户将无法使用此技能。`)) return;
+                                  try {
+                                    await archiveSkill(record.skill_id, "管理员手动下线");
+                                    toast.success("技能已下线");
+                                    void load();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "下线失败");
+                                  }
+                                }}
+                              >
+                                下线
+                              </Button>
+                            )}
+                            {record.status === "archived" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-green-600 hover:text-green-700"
+                                onClick={async () => {
+                                  try {
+                                    await restoreSkill(record.skill_id);
+                                    toast.success("技能已恢复上线");
+                                    void load();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "恢复失败");
+                                  }
+                                }}
+                              >
+                                恢复
+                              </Button>
+                            )}
+                            {(record.status === "draft" || record.status === "archived") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-red-600 hover:text-red-700"
+                                onClick={async () => {
+                                  try {
+                                    const impact = await getSkillLifecycleImpact(record.skill_id);
+                                    if (!impact.can_delete) {
+                                      toast.error(`无法删除：${impact.delete_block_reasons.map((r: string) => {
+                                        const labels: Record<string, string> = {
+                                          must_archive_first: "需先下线",
+                                          active_install_exists: `${impact.active_install_count} 个用户已安装`,
+                                          archived_install_exists: "存在历史安装记录",
+                                          historical_run_exists: `${impact.historical_run_count} 条历史运行`,
+                                          pinned_session_exists: "存在关联会话",
+                                          scheduled_task_exists: `${impact.scheduled_task_count} 个定时任务`,
+                                        };
+                                        return labels[r] || r;
+                                      }).join("、")}`);
+                                      return;
+                                    }
+                                    if (!confirm(`确定要永久删除【${record.skill_name}】？\n此操作不可恢复。`)) return;
+                                    await deleteSkill(record.skill_id);
+                                    toast.success("技能已删除");
+                                    void load();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "删除失败");
+                                  }
+                                }}
+                              >
+                                删除
+                              </Button>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}

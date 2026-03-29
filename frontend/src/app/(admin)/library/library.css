@@ -69,7 +69,7 @@
 
 .library-page {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 340px;
+  grid-template-columns: 400px minmax(0, 1fr) 300px;
   gap: 18px;
   flex: 1;
   min-height: 0;
@@ -260,7 +260,7 @@
 
 @media (max-width: 1280px) {
   .library-page {
-    grid-template-columns: 250px minmax(0, 1fr) 320px;
+    grid-template-columns: 340px minmax(0, 1fr) 260px;
   }
 }
 

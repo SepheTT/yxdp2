@@ -20,6 +20,8 @@ def visibility_where(
     user_id: str,
     role: str,
     table_alias: str = "",
+    is_department_head: bool = False,
+    department: str | None = None,
 ) -> tuple[str, list[Any]]:
     """Build a WHERE clause fragment enforcing visibility rules.
 
@@ -27,12 +29,15 @@ def visibility_where(
         user_id: Current user's ID.
         role: Current user's role ("admin" / "member" / "viewer").
         table_alias: Optional table alias prefix (e.g. "f" → "f.visibility_scope").
+        is_department_head: Whether user is a department head.
+        department: User's department ID (for department head visibility).
 
     Returns:
         (sql_fragment, params) tuple to be injected into a WHERE clause.
 
     Rules:
         admin  → see everything
+        department_head → own + shared + system + same department skills
         member → own data + shared + system + legacy 'default' owner
         viewer → shared + system only
     """
@@ -50,12 +55,24 @@ def visibility_where(
         )
 
     # member: own + shared + system + legacy 'default' owner
-    return (
+    # + department head: same department skills
+    base = (
         f"({prefix}owner_user_id = %s"
         f" OR {prefix}visibility_scope IN ('shared', 'system')"
-        f" OR {prefix}owner_user_id = 'default')",
-        [user_id],
+        f" OR {prefix}owner_user_id = 'default')"
     )
+    params: list[Any] = [user_id]
+
+    if is_department_head and department:
+        base = (
+            f"({prefix}owner_user_id = %s"
+            f" OR {prefix}visibility_scope IN ('shared', 'system')"
+            f" OR {prefix}owner_user_id = 'default'"
+            f" OR {prefix}department_id = %s)"
+        )
+        params = [user_id, department]
+
+    return base, params
 
 
 def visibility_where_for_files(

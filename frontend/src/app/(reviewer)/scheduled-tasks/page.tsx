@@ -552,9 +552,11 @@ export default function ScheduledTasksPage() {
                           </TableCell>
                           <TableCell>
                             <div className="space-y-2">
-                              <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                              <Badge variant={statusMeta.variant}>
+                                {task.config_error_reason === "skill_archived" ? "技能已下线" : statusMeta.label}
+                              </Badge>
                               <p className="text-xs leading-relaxed text-muted-foreground">
-                                {statusMeta.description}
+                                {task.config_error_reason === "skill_archived" ? "关联的技能已被管理员下线" : statusMeta.description}
                               </p>
                             </div>
                           </TableCell>

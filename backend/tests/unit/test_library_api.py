@@ -12,11 +12,21 @@ Covers:
 from __future__ import annotations
 
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+for mod_name in ("arq", "arq.constants", "qdrant_client", "qdrant_client.models"):
+    if mod_name not in sys.modules:
+        sys.modules[mod_name] = types.ModuleType(mod_name)
+_arq_consts = sys.modules["arq.constants"]
+if not hasattr(_arq_consts, "default_queue_name"):
+    _arq_consts.default_queue_name = "arq:queue"  # type: ignore[attr-defined]
+if not hasattr(_arq_consts, "health_check_key_suffix"):
+    _arq_consts.health_check_key_suffix = "health-check"  # type: ignore[attr-defined]
 
 from app.services.library_file_service import (
     _visibility_where,
@@ -82,21 +92,22 @@ class TestRouterImport(unittest.TestCase):
 
 class TestVisibilityWhere(unittest.TestCase):
     def test_regular_user(self):
-        sql, params = _visibility_where(user_id="u1")
-        self.assertIn("visibility_scope = 'system'", sql)
+        with patch("app.services.library_file_service._lookup_user_department", return_value=None):
+            sql, params = _visibility_where(MagicMock(), user_id="u1")
+        # Phase 2: unified policy — owner + global objects
         self.assertIn("owner_user_id = %s", sql)
-        # Regular user: legacy_default appears only in exclusion, not as a separate OR branch
-        self.assertNotIn("owner_user_id = 'legacy_default')", sql)
-        self.assertEqual(params, ["u1"])
+        self.assertIn("u1", params)
 
     def test_admin_includes_legacy(self):
-        sql, params = _visibility_where(user_id="admin1", is_admin=True)
-        self.assertIn("legacy_default", sql)
-        self.assertEqual(params, ["admin1"])
+        sql, params = _visibility_where(MagicMock(), user_id="admin1", is_admin=True)
+        # Admin gets TRUE
+        self.assertEqual(sql, "TRUE")
+        self.assertEqual(params, [])
 
     def test_custom_alias(self):
-        sql, _ = _visibility_where(user_id="u1", table_alias="x")
-        self.assertIn("x.visibility_scope", sql)
+        with patch("app.services.library_file_service._lookup_user_department", return_value=None):
+            sql, _ = _visibility_where(MagicMock(), user_id="u1", table_alias="x")
+        self.assertIn("x.", sql)
 
 
 # ─── File listing ────────────────────────────────────────────────────
@@ -220,6 +231,42 @@ class TestListLibraryFiles(unittest.TestCase):
         self.assertEqual(item["file_id"], "f1")
         self.assertTrue(item["is_searchable"])
         self.assertIn("graph_status", item)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_category_my_files(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", category="my_files")
+        sql = mock_one.call_args[0][1]
+        params = mock_one.call_args[0][2]
+        self.assertIn("f.source_channel IN ('library_upload', 'kb_submission')", sql)
+        self.assertIn("f.source_channel = 'legacy'", sql)
+        self.assertIn("u1", params)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_category_chat_attachments(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", category="chat_attachments")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("f.source_channel = 'chat_upload'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_category_ai_generated(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", category="ai_generated")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("f.source_channel = 'chat_artifact'", sql)
 
 
 # ─── Get file ────────────────────────────────────────────────────────
@@ -350,6 +397,24 @@ class TestSoftDeleteFile(unittest.TestCase):
             soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
         self.assertIn("ALREADY_DELETED", str(ctx.exception))
 
+    @patch(f"{_FILE_SVC}._delete_remote_doc_indexes")
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_chat_upload_delete_cleans_kb_records(self, mock_one, mock_all, mock_exec, mock_remote_delete):
+        mock_one.return_value = _user_file(source_channel="chat_upload")
+        mock_all.return_value = [{"doc_id": "d1"}, {"doc_id": "d2"}]
+
+        soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
+
+        sql_calls = [call.args[1] for call in mock_exec.call_args_list]
+        self.assertEqual(mock_remote_delete.call_count, 2)
+        mock_remote_delete.assert_any_call("d1")
+        mock_remote_delete.assert_any_call("d2")
+        self.assertIn("DELETE FROM kb_chunks WHERE doc_id = %s", sql_calls)
+        self.assertIn("DELETE FROM kb_documents WHERE source_file_id = %s", sql_calls)
+        self.assertIn("UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s", sql_calls)
+
 
 # ─── References ──────────────────────────────────────────────────────
 
@@ -431,6 +496,22 @@ class TestReprocessFile(unittest.TestCase):
             result = reprocess_file(conn, file_id="f1", user_id="u1")
         self.assertEqual(result["doc_id"], "d-new")
         mock_create.assert_called_once()
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_chat_artifact_rejected(self, mock_one):
+        mock_one.return_value = {
+            "file_id": "f1",
+            "stored_path": "/path/to/file.html",
+            "lifecycle_status": "active",
+            "original_name": "file.html",
+            "visibility_scope": "user",
+            "owner_user_id": "u1",
+            "source_channel": "chat_artifact",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("REPROCESS_UNSUPPORTED_FOR_CHAT_ARTIFACT", str(ctx.exception))
 
 
 # ─── Folder CRUD ─────────────────────────────────────────────────────
@@ -573,8 +654,9 @@ class TestVisibilityEnforcement(unittest.TestCase):
         mock_all.return_value = []
         list_library_files(_mock_conn(), user_id="u1")
         sql = mock_one.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects + department
         self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_get_file_has_visibility(self, mock_one):
@@ -584,14 +666,18 @@ class TestVisibilityEnforcement(unittest.TestCase):
         except ValueError:
             pass
         sql = mock_one.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
     @patch(f"{_FOLDER_SVC}.fetch_all")
     def test_list_folders_has_visibility(self, mock_all):
         mock_all.return_value = []
         list_folders(_mock_conn(), user_id="u1")
         sql = mock_all.call_args[0][1]
-        self.assertIn("visibility_scope = 'system'", sql)
+        # Phase 2: unified policy — owner + system-owned global objects
+        self.assertIn("owner_user_id = %s", sql)
+        self.assertIn("department_id IS NULL", sql)
 
 
 # ─── Write authorization ─────────────────────────────────────────────
@@ -624,12 +710,11 @@ class TestFileWritePermission(unittest.TestCase):
             _system_file(), user_id="admin1", is_admin=True,
         )  # no exception
 
-    def test_admin_cannot_write_other_user_file(self):
-        with self.assertRaises(ValueError) as ctx:
-            _check_write_permission(
-                _user_file(user_id="u1"), user_id="admin1", is_admin=True,
-            )
-        self.assertIn("PERMISSION_DENIED", str(ctx.exception))
+    def test_admin_can_write_other_user_file(self):
+        # Phase 2: admin is global superadmin, can write any file
+        _check_write_permission(
+            _user_file(user_id="u1"), user_id="admin1", is_admin=True,
+        )  # no exception
 
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_patch_system_file_blocked_for_non_admin(self, mock_one):
