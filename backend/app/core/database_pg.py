@@ -140,6 +140,8 @@ kb_documents = Table(
     Column("last_index_error_text", Text),
     Column("status_updated_at", DateTime(timezone=True)),
     Column("active_job_id", String),
+    Column("kb_tier", String),
+    Column("department_id", String),
 )
 
 system_settings = Table(
@@ -389,6 +391,24 @@ general_run_events = Table(
     Column("payload_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_general_run_events_run_seq", "run_id", "seq", unique=True),
+)
+
+library_saved_artifacts = Table(
+    "library_saved_artifacts",
+    metadata,
+    Column("saved_artifact_id", String, primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("run_id", String, ForeignKey("general_runs.run_id"), nullable=False),
+    Column("artifact_path", Text, nullable=False),
+    Column("artifact_name", Text),
+    Column("file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index(
+        "uq_library_saved_artifacts_owner_run_path",
+        "owner_user_id", "run_id", "artifact_path",
+        unique=True,
+    ),
 )
 
 skill_market_listings = Table(

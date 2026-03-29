@@ -2204,7 +2204,10 @@ export type LibraryFileListResponse = {
   page_size: number;
 };
 
+export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated";
+
 export type LibraryFileQuery = {
+  category?: LibraryFileCategory;
   scope?: "system" | "user";
   folder_id?: string;
   q?: string;
@@ -2240,6 +2243,7 @@ export async function listLibraryFiles(
 ): Promise<LibraryFileListResponse> {
   return requestJson<LibraryFileListResponse>(
     withQuery("/library/files", {
+      category: query?.category,
       scope: query?.scope,
       folder_id: query?.folder_id,
       q: query?.q,
@@ -2316,6 +2320,36 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
     method: "POST",
     headers: libraryHeaders(),
     body: JSON.stringify({}),
+  });
+}
+
+export type SavedArtifactItem = {
+  artifact_path: string;
+  file_id: string;
+  original_name: string;
+};
+
+export async function getSavedArtifacts(runId: string): Promise<{ items: SavedArtifactItem[] }> {
+  return requestJson<{ items: SavedArtifactItem[] }>(
+    withQuery("/library/files/saved-artifacts", { run_id: runId }),
+    { headers: libraryHeaders() },
+  );
+}
+
+export async function saveArtifactToLibrary(payload: {
+  run_id: string;
+  artifact_path: string;
+  artifact_name?: string;
+}): Promise<{
+  file_id: string;
+  original_name: string;
+  saved_to_library: boolean;
+  already_saved: boolean;
+}> {
+  return requestJson("/library/files/save-artifact", {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify(payload),
   });
 }
 

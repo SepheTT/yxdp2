@@ -5,8 +5,11 @@ import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
   BookOpen,
+  Check,
   FileText,
   Files,
+  FolderPlus,
+  Loader2,
   MessageSquare,
   PanelRightOpen,
   Sparkles,
@@ -69,6 +72,8 @@ import {
   type RunProgressEvent,
   type RunProgressState,
 } from "@/lib/run-progress";
+import { useAuth } from "@/lib/auth-context";
+import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -935,6 +940,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   hydratedRef?: React.RefObject<boolean>;
   runProgress?: RunProgressState;
 }) {
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   // Track if this tool was ever in a "running" state (not result)
   // so we can detect user-initiated stop (chatStopped becomes true after streaming)
@@ -962,6 +968,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const resultWarnings = parsedResult?.warnings ?? [];
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
+  const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
+  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? resultRunId : null);
   const panelData = useMemo(
     () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
     [parsedResult, inv.toolCallId],
@@ -1023,22 +1031,54 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-3 py-2">
             {resultRunId && resultArtifacts.length > 0 ? (
               resultArtifacts.map((artifact, i) => (
-                <Button
-                  key={`${artifact.path || artifact.name}-${i}`}
-                  variant="outline"
-                  size="sm"
-                  className="text-xs"
-                  onClick={() => {
-                    const filePath = artifact.path || artifact.name;
-                    downloadChatArtifact(resultRunId, filePath, artifact.name).catch(
-                      (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
-                    );
-                  }}
-                >
-                  <FileText className="mr-1.5 h-3.5 w-3.5" />
-                  {artifact.name}
-                  {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
-                </Button>
+                <React.Fragment key={`${artifact.path || artifact.name}-${i}`}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() => {
+                      const filePath = artifact.path || artifact.name;
+                      downloadChatArtifact(resultRunId, filePath, artifact.name).catch(
+                        (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+                      );
+                    }}
+                  >
+                    <FileText className="mr-1.5 h-3.5 w-3.5" />
+                    {artifact.name}
+                    {artifact.size_bytes ? ` (${formatArtifactSize(artifact.size_bytes)})` : ""}
+                  </Button>
+                  {canSaveArtifacts ? (
+                    <Button
+                      variant={isSaved(artifact.path || artifact.name) ? "secondary" : "outline"}
+                      size="sm"
+                      className="text-xs"
+                      disabled={isSaving(artifact.path || artifact.name)}
+                      onClick={() => {
+                        const filePath = artifact.path || artifact.name;
+                        void saveArtifact(filePath, artifact.name)
+                          .then((result) => {
+                            toast.success(result.already_saved ? "已在资料库中" : "已保存到资料库");
+                          })
+                          .catch((err: unknown) => {
+                            toast.error(err instanceof Error ? err.message : "保存失败");
+                          });
+                      }}
+                    >
+                      {isSaving(artifact.path || artifact.name) ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : isSaved(artifact.path || artifact.name) ? (
+                        <Check className="mr-1.5 h-3.5 w-3.5" />
+                      ) : (
+                        <FolderPlus className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      {isSaving(artifact.path || artifact.name)
+                        ? "保存中"
+                        : isSaved(artifact.path || artifact.name)
+                          ? "已保存"
+                          : "保存到资料库"}
+                    </Button>
+                  ) : null}
+                </React.Fragment>
               ))
             ) : null}
             {panelData && onOpenArtifact ? (

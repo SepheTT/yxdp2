@@ -1938,35 +1938,26 @@ def download_artifact(
 ):
     """Download an artifact file produced by a skill run."""
     import mimetypes
-
-    # Phase 2: unified object access check on the owning general_run
-    from app.services.object_access_policy import check_object_read_access
-    with get_conn() as conn:
-        acl_error = check_object_read_access(
-            conn, table_name="general_runs", id_column="run_id", id_value=run_id,
-            user_id=current_user.user_id, role=current_user.role, owner_column="user_id",
-        )
-    if acl_error == "not_found":
-        raise HTTPException(status_code=404, detail="artifact run not found")
-    if acl_error:
-        raise HTTPException(status_code=404, detail="artifact not found")
-
-    settings = get_settings()
-    artifacts_dir = Path(settings.storage_root) / "artifacts" / run_id
-
-    requested_rel = Path(filename)
-    if (
-        not filename
-        or requested_rel.is_absolute()
-        or any(part in {"", ".", ".."} for part in requested_rel.parts)
-    ):
-        raise HTTPException(status_code=400, detail="invalid filename")
-
-    file_path = (artifacts_dir / requested_rel).resolve()
-    artifacts_root = artifacts_dir.resolve()
-    if file_path != artifacts_root and not str(file_path).startswith(str(artifacts_root) + os.sep):
-        raise HTTPException(status_code=400, detail="path traversal blocked")
-    if not file_path.is_file():
+    from app.services.run_artifact_service import resolve_accessible_artifact_path
+    try:
+        with get_conn() as conn:
+            file_path = resolve_accessible_artifact_path(
+                conn,
+                run_id=run_id,
+                artifact_path=filename,
+                user_id=current_user.user_id,
+                role=current_user.role,
+            )
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "INVALID_ARTIFACT_PATH":
+            raise HTTPException(status_code=400, detail="invalid filename")
+        if msg == "ARTIFACT_RUN_NOT_FOUND":
+            raise HTTPException(status_code=404, detail="artifact run not found")
+        if msg == "ARTIFACT_ACCESS_DENIED":
+            # Deliberately mask authorization failures as 404 to avoid leaking
+            # whether a run/artifact exists to unauthorized callers.
+            raise HTTPException(status_code=404, detail="artifact not found")
         raise HTTPException(status_code=404, detail="artifact not found")
 
     content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
