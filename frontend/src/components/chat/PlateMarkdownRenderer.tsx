@@ -18,6 +18,7 @@ interface PlateMarkdownRendererProps {
   readOnly?: boolean;
   enableAI?: boolean;
   apiRef?: React.MutableRefObject<PlateArtifactApi | null>;
+  onContentDirty?: () => void;
 }
 
 export function PlateMarkdownRenderer({
@@ -25,15 +26,27 @@ export function PlateMarkdownRenderer({
   readOnly = true,
   enableAI = false,
   apiRef,
+  onContentDirty,
 }: PlateMarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const initializedRef = useRef(false);
   const editor = useMemo(() => {
     const e = createPlateEditor({ plugins: PLUGINS });
     const value = e.api.markdown.deserialize(markdown);
     e.tf.setValue(value as Value);
+    initializedRef.current = false;
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown]);
+
+  const handleChange = useCallback(() => {
+    // Skip the initial onChange fired by Plate on mount
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      return;
+    }
+    onContentDirty?.();
+  }, [onContentDirty]);
 
   if (apiRef) {
     apiRef.current = {
@@ -44,7 +57,7 @@ export function PlateMarkdownRenderer({
 
   return (
     <div ref={containerRef}>
-      <Plate editor={editor} readOnly={readOnly}>
+      <Plate editor={editor} readOnly={readOnly} onChange={handleChange}>
         <PlateContent
           className="outline-none prose prose-sm max-w-none dark:prose-invert
             prose-headings:font-semibold prose-headings:text-foreground

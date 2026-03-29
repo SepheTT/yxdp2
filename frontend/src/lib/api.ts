@@ -441,6 +441,7 @@ const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_U
   ? process.env.API_INTERNAL_URL.replace(/\/$/, "")
   : _publicBase;
 const API_BASE = _publicBase;
+export { API_BASE };
 
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
@@ -3304,5 +3305,59 @@ export async function rejectKbSubmission(requestId: string, reason?: string): Pr
   return requestJson(`/kb/submissions/${requestId}/reject`, {
     method: "POST",
     body: JSON.stringify({ reason: reason || "" }),
+  });
+}
+
+// ── AI Writing ──────────────────────────────────────────────────────
+
+export type WritingDraft = {
+  user_id: string;
+  title: string;
+  content: string;
+  character_count: number;
+  generation: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UpdateWritingDraftBody = {
+  title?: string;
+  content?: string;
+  expected_generation?: number;
+};
+
+export type WritingComposeParams = {
+  prompt: string;
+  current_content?: string;
+  title?: string;
+  mode: "generate" | "continue";
+};
+
+export async function getWritingDraft(): Promise<WritingDraft> {
+  return requestJson("/writing/draft");
+}
+
+export async function updateWritingDraft(
+  data: UpdateWritingDraftBody,
+): Promise<WritingDraft> {
+  return requestJson("/writing/draft", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteWritingDraft(): Promise<{ ok: boolean }> {
+  return requestJson("/writing/draft", { method: "DELETE" });
+}
+
+export function streamWritingCompose(
+  params: WritingComposeParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${API_BASE}/writing/ai-compose`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...userHeaders() },
+    body: JSON.stringify(params),
+    signal,
   });
 }
