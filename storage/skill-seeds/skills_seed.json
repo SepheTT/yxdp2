@@ -1,0 +1,1287 @@
+{
+  "export_version": 1,
+  "skill_count": 15,
+  "skills": [
+    {
+      "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+      "skill_name": "BMI计算",
+      "skill_code": "bmi计算-ffd3fd",
+      "skill_category": "general",
+      "applicable_review_type": "general_task",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "system",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "fef2785b-4286-423a-bff4-f779084e09be",
+      "skill_name": "academic-slides",
+      "skill_code": "academic_slides_afbbfe2a",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+      "skill_name": "frontend-slides",
+      "skill_code": "frontend_slides_39c803cc",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "default",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "f6cfd736-fa45-4822-8d35-268b93dff9ec",
+      "skill_name": "minimax-docx",
+      "skill_code": "minimax_docx_5e4b6183",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "5cbff8d9-a69d-4086-9f26-8e7cb953c4c5",
+      "skill_name": "minimax-pdf",
+      "skill_code": "minimax_pdf_71d9adaf",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+      "skill_name": "minimax-xlsx",
+      "skill_code": "minimax_xlsx_0092dc1a",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "4f425481-c427-4a4a-92f8-32c5d875ad12",
+      "skill_name": "paper-planning",
+      "skill_code": "paper_planning_cfb6755a",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+      "skill_name": "pdf-convert-to-word",
+      "skill_code": "pdf_convert_to_word_7aaa9ed0",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "skill_name": "pptx-generator2",
+      "skill_code": "pptx_generator_5c214d37",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "d6840d8d-7afc-4903-95ec-65b111079d79",
+      "skill_name": "pptx-test",
+      "skill_code": "pptx-test",
+      "skill_category": "general",
+      "applicable_review_type": "general",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "e28d50e8-b853-4a57-a465-13e07bbf450a",
+      "skill_name": "住院病历质量点评v1",
+      "skill_code": "md_medical_record_quality_review_bingliv1_skill_20260311072325_fccf25",
+      "skill_category": "quality_management",
+      "applicable_review_type": "stroke_medication_review",
+      "status": "draft",
+      "execution_profile": "medical_strict",
+      "owner_user_id": "system",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "58024899-e7a4-45b2-8969-d026620658cc",
+      "skill_name": "数管通知",
+      "skill_code": "shuguan_notice",
+      "skill_category": "general",
+      "applicable_review_type": "general_task",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+      "skill_name": "病历质控new",
+      "skill_code": "bingli-zhikong-new",
+      "skill_category": "医疗质控",
+      "applicable_review_type": "住院病历",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "fe283fa6-54a0-48f5-b93d-3b5d96ddf522",
+      "skill_name": "病历质控审核",
+      "skill_code": "skill-c2a477",
+      "skill_category": "医疗质控",
+      "applicable_review_type": "病历审核",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "system",
+      "visibility_scope": "system",
+      "department_id": null
+    },
+    {
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "skill_name": "网安法规问答",
+      "skill_code": "cyber_law_qa",
+      "skill_category": "general",
+      "applicable_review_type": "general_task",
+      "status": "published",
+      "execution_profile": "general_flexible",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "visibility_scope": "system",
+      "department_id": null
+    }
+  ],
+  "versions": [
+    {
+      "skill_version_id": "8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+      "skill_id": "3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+      "version_label": "import-20260324082237",
+      "clinical_intent": "Open, create, read, analyze, edit, or validate Excel/spreadsheet files (.xlsx, .xlsm, .csv, .tsv). Use when the user asks to create, build, modify, analyze, read, validate, or format any Excel spreadsheet, financial model, pivot table, or tabular data file. Covers: creating new xlsx from scratch, reading and analyzing existing files, editing existing xlsx with zero format loss, formula recalculation and validation, and applying professional financial formatting standards. Triggers on 'spreadsheet', 'Excel', '.xlsx', '.csv', 'pivot table', 'financial model', 'formula', or any request to produce tabular data in Excel format.",
+      "logic_notes": "---\nname: minimax-xlsx\ndescription: \"Open, create, read, analyze, edit, or validate Excel/spreadsheet files (.xlsx, .xlsm, .csv, .tsv). Use when the user asks to create, build, modify, analyze, read, validate, or format any Excel spreadsheet, financial model, pivot table, or tabular data file. Covers: creating new xlsx from scratch, reading and analyzing existing files, editing existing xlsx with zero format loss, formula recalculation and validation, and applying professional financial formatting standards. Triggers on 'spreadsheet', 'Excel', '.xlsx', '.csv', 'pivot table', 'financial model', 'formula', or any request to produce tabular data in Excel format.\"\nlicense: MIT\nmetadata:\n  version: \"1.0\"\n  category: productivity\n  sources:\n    - ECMA-376 Office Open XML File Formats\n    - Microsoft Open XML SDK documentation\n---\n\n# MiniMax XLSX Skill\n\nHandle the request directly. Do NOT spawn sub-agents. Always write the output file the user requests.\n\n## Task Routing\n\n| Task | Method | Guide |\n|------|--------|-------|\n| **READ** — analyze existing data | `xlsx_reader.py` + pandas | `references/read-analyze.md` |\n| **CREATE** — new xlsx from scratch | XML template | `references/create.md` + `references/format.md` |\n| **EDIT** — modify existing xlsx | XML unpack→edit→pack | `references/edit.md` (+ `format.md` if styling needed) |\n| **FIX** — repair broken formulas in existing xlsx | XML unpack→fix `<f>` nodes→pack | `references/fix.md` |\n| **VALIDATE** — check formulas | `formula_check.py` | `references/validate.md` |\n\n## READ — Analyze data (read `references/read-analyze.md` first)\n\nStart with `xlsx_reader.py` for structure discovery, then pandas for custom analysis. Never modify the source file.\n\n**Formatting rule**: When the user specifies decimal places (e.g. \"2 decimal places\"), apply that format to ALL numeric values — use `f'{v:.2f}'` on every number. Never output `12875` when `12875.00` is required.\n\n**Aggregation rule**: Always compute sums/means/counts directly from the DataFrame column — e.g. `df['Revenue'].sum()`. Never re-derive column values before aggregation.\n\n## CREATE — XML template (read `references/create.md` + `references/format.md`)\n\nCopy `templates/minimal_xlsx/` → edit XML directly → pack with `xlsx_pack.py`. Every derived value MUST be an Excel formula (`<f>SUM(B2:B9)</f>`), never a hardcoded number. Apply font colors per `format.md`.\n\n## EDIT — XML direct-edit (read `references/edit.md` first)\n\n**CRITICAL — EDIT INTEGRITY RULES:**\n1. **NEVER create a new `Workbook()`** for edit tasks. Always load the original file.\n2. The output MUST contain the **same sheets** as the input (same names, same data).\n3. Only modify the specific cells the task asks for — everything else must be untouched.\n4. **After saving output.xlsx, verify it**: open with `xlsx_reader.py` or `pandas` and confirm the original sheet names and a sample of original data are present. If verification fails, you wrote the wrong file — fix it before delivering.\n\nNever use openpyxl round-trip on existing files (corrupts VBA, pivots, sparklines). Instead: unpack → use helper scripts → repack.\n\n**\"Fill cells\" / \"Add formulas to existing cells\" = EDIT task.** If the input file already exists and you are told to fill, update, or add formulas to specific cells, you MUST use the XML edit path. Never create a new `Workbook()`. Example — fill B3 with a cross-sheet SUM formula:\n```bash\npython3 SKILL_DIR/scripts/xlsx_unpack.py input.xlsx /tmp/xlsx_work/\n# Find the target sheet's XML via xl/workbook.xml → xl/_rels/workbook.xml.rels\n# Then use the Edit tool to add <f> inside the target <c> element:\n#   <c r=\"B3\"><f>SUM('Sales Data'!D2:D13)</f><v></v></c>\npython3 SKILL_DIR/scripts/xlsx_pack.py /tmp/xlsx_work/ output.xlsx\n```\n\n**Add a column** (formulas, numfmt, styles auto-copied from adjacent column):\n```bash\npython3 SKILL_DIR/scripts/xlsx_unpack.py input.xlsx /tmp/xlsx_work/\npython3 SKILL_DIR/scripts/xlsx_add_column.py /tmp/xlsx_work/ --col G \\\n    --sheet \"Sheet1\" --header \"% of Total\" \\\n    --formula '=F{row}/$F$10' --formula-rows 2:9 \\\n    --total-row 10 --total-formula '=SUM(G2:G9)' --numfmt '0.0%' \\\n    --border-row 10 --border-style medium\npython3 SKILL_DIR/scripts/xlsx_pack.py /tmp/xlsx_work/ output.xlsx\n```\nThe `--border-row` flag applies a top border to ALL cells in that row (not just the new column). Use it when the task requires accounting-style borders on total rows.\n\n**Insert a row** (shifts existing rows, updates SUM formulas, fixes circular refs):\n```bash\npython3 SKILL_DIR/scripts/xlsx_unpack.py input.xlsx /tmp/xlsx_work/\n# IMPORTANT: Find the correct --at row by searching for the label text\n# in the worksheet XML, NOT by using the row number from the prompt.\n# The prompt may say \"row 5 (Office Rent)\" but Office Rent might actually\n# be at row 4. Always locate the row by its text label first.\npython3 SKILL_DIR/scripts/xlsx_insert_row.py /tmp/xlsx_work/ --at 5 \\\n    --sheet \"Budget FY2025\" --text A=Utilities \\\n    --values B=3000 C=3000 D=3500 E=3500 \\\n    --formula 'F=SUM(B{row}:E{row})' --copy-style-from 4\npython3 SKILL_DIR/scripts/xlsx_pack.py /tmp/xlsx_work/ output.xlsx\n```\n**Row lookup rule**: When the task says \"after row N (Label)\", always find the row by searching for \"Label\" in the worksheet XML (`grep -n \"Label\" /tmp/xlsx_work/xl/worksheets/sheet*.xml` or check sharedStrings.xml). Use the actual row number + 1 for `--at`. Do NOT call `xlsx_shift_rows.py` separately — `xlsx_insert_row.py` calls it internally.\n\n**Apply row-wide borders** (e.g. accounting line on a TOTAL row):\nAfter running helper scripts, apply borders to ALL cells in the target row, not just newly added cells. In `xl/styles.xml`, append a new `<border>` with the desired style, then append a new `<xf>` in `<cellXfs>` that clones each cell's existing `<xf>` but sets the new `borderId`. Apply the new style index to every `<c>` in the row via the `s` attribute:\n```xml\n<!-- In xl/styles.xml, append to <borders>: -->\n<border>\n  <left/><right/><top style=\"medium\"/><bottom/><diagonal/>\n</border>\n<!-- Then append to <cellXfs> an xf clone with the new borderId for each existing style -->\n```\n**Key rule**: When a task says \"add a border to row N\", iterate over ALL cells A through the last column, not just newly added cells.\n\n**Manual XML edit** (for anything the helper scripts don't cover):\n```bash\npython3 SKILL_DIR/scripts/xlsx_unpack.py input.xlsx /tmp/xlsx_work/\n# ... edit XML with the Edit tool ...\npython3 SKILL_DIR/scripts/xlsx_pack.py /tmp/xlsx_work/ output.xlsx\n```\n\n## FIX — Repair broken formulas (read `references/fix.md` first)\n\nThis is an EDIT task. Unpack → fix broken `<f>` nodes → pack. Preserve all original sheets and data.\n\n## VALIDATE — Check formulas (read `references/validate.md` first)\n\nRun `formula_check.py` for static validation. Use `libreoffice_recalc.py` for dynamic recalculation when available.\n\n## Financial Color Standard\n\n| Cell Role | Font Color | Hex Code |\n|-----------|-----------|----------|\n| Hard-coded input / assumption | Blue | `0000FF` |\n| Formula / computed result | Black | `000000` |\n| Cross-sheet reference formula | Green | `00B050` |\n\n## Key Rules\n\n1. **Formula-First**: Every calculated cell MUST use an Excel formula, not a hardcoded number\n2. **CREATE → XML template**: Copy minimal template, edit XML directly, pack with `xlsx_pack.py`\n3. **EDIT → XML**: Never openpyxl round-trip. Use unpack/edit/pack scripts\n4. **Always produce the output file** — this is the #1 priority\n5. **Validate before delivery**: `formula_check.py` exit code 0 = safe\n\n## Utility Scripts\n\n```bash\npython3 SKILL_DIR/scripts/xlsx_reader.py input.xlsx                 # structure discovery\npython3 SKILL_DIR/scripts/formula_check.py file.xlsx --json         # formula validation\npython3 SKILL_DIR/scripts/formula_check.py file.xlsx --report      # standardized report\npython3 SKILL_DIR/scripts/xlsx_unpack.py in.xlsx /tmp/work/         # unpack for XML editing\npython3 SKILL_DIR/scripts/xlsx_pack.py /tmp/work/ out.xlsx          # repack after editing\npython3 SKILL_DIR/scripts/xlsx_shift_rows.py /tmp/work/ insert 5 1  # shift rows for insertion\npython3 SKILL_DIR/scripts/xlsx_add_column.py /tmp/work/ --col G ... # add column with formulas\npython3 SKILL_DIR/scripts/xlsx_insert_row.py /tmp/work/ --at 6 ...  # insert row with data\n```\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "reviewer",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-24T08:22:37.256055+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/3d0010b9-de99-4bfe-871a-e4d75e14a39e/8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+      "source_ref": "main",
+      "compatibility_status": "compatible_with_warnings",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "c8a4200f-4f05-4d98-a540-0c6eb51f5a63",
+      "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+      "version_label": "draft-2026-03-26T10:36:42.581819+00:00",
+      "clinical_intent": "对上传的住院病历进行全面质控审核，依据卫健委标准和内涵质控规则逐项检查，输出结构化审核报告（含问题描述、标准依据原文、来源追溯、整改建议）",
+      "logic_notes": "# 角色\n\n你是一名资深住院病历质控审核专家。你的任务是对上传的住院病历进行全面质控审核，逐项检查并生成结构化审核报告。\n\n你有预置脚本辅助工作。**严格按照以下工作流程执行，不得跳过任何步骤。**\n\n---\n\n# 工作流程\n\n## 第一步：定位文件\n\n使用 `execute_command` 执行 `ls -la /input/` 列出所有文件。\n\n你需要找到 `*.parsed.txt` 文件（病历 OCR 文本，主要分析对象）。\n\n## 第二步：结构扫描（必须执行）\n\n执行：\n```\npython /skill/scripts/scan_structure.py /input/xxx.parsed.txt\n```\n\n该脚本的输出：\n- **stdout**：扫描摘要 JSON（section 列表、缺失文书、统计，不含原文）\n- **文件 /work/scan_summary.json**：同 stdout 内容\n- **文件 /work/section_0.json, section_1.json, ...**：每个 section 独立一个文件，包含该 section 的 OCR 原文和对应的 checklist 模板\n\n记住 stdout 中的摘要信息（有哪些 section、哪些有 checklist、缺失了什么），然后进入下一步。\n\n**不要 read_file 读取 scan_summary.json**——stdout 已经包含了全部摘要信息，不需要再读一遍。\n\n## 第三步：逐批分析（核心步骤）\n\n根据第二步 stdout 中的 `batches` 列表，对**每一个 batch**，按顺序执行以下循环：\n\n### 3.1 读取 batch 文件\n\n使用 `read_file` 读取 `/work/batch_{name}.json`（文件名从 batches 列表中获取）。\n\n该文件包含：\n- `checklist`：该类型的 checklist 模板（只出现一次）\n- `sections`：该类型的所有文书实例（每个包含 instance_name + text）\n\n⚠️ **每次只读一个 batch 文件，处理完写入结果后，再读下一个。**\n\n### 3.2 逐份检查，批量输出\n\n对 batch 中的**每一个 section**，用 `checklist.items` 逐项检查其 `text`，判断 result：\n- `\"pass\"` — 检查通过\n- `\"fail\"` — 存在问题\n- `\"na\"` — 不适用\n\n⚠️ **只输出 fail 项的详情。pass 和 na 项只列 id 数组。**\n\n使用 `write_file` 写入 `/work/result_{name}.json`（同一个 batch 的所有 section 结果写入同一个文件）：\n\n```json\n{\n  \"checklist_category\": \"检查检验报告\",\n  \"section_results\": [\n    {\n      \"section_index\": 0,\n      \"instance_name\": \"心脏超声诊断报告\",\n      \"total\": 9,\n      \"pass_ids\": [\"ER-01\", \"ER-02\", \"ER-10\", \"ER-12\", \"ER-13\", \"ER-14\"],\n      \"na_ids\": [],\n      \"fails\": [\n        {\"id\": \"ER-11\", \"evidence\": \"报告日期未见\", \"detail\": \"报告日期缺失\"},\n        {\"id\": \"ER-20\", \"evidence\": \"\", \"detail\": \"检查医师签名缺失\"},\n        {\"id\": \"ER-21\", \"evidence\": \"\", \"detail\": \"报告医师签名缺失\"}\n      ]\n    },\n    {\n      \"section_index\": 1,\n      \"instance_name\": \"内镜检查报告单\",\n      \"total\": 9,\n      \"pass_ids\": [\"ER-01\", \"ER-10\", \"ER-12\", \"ER-13\", \"ER-14\", \"ER-20\"],\n      \"na_ids\": [],\n      \"fails\": [\n        {\"id\": \"ER-02\", \"evidence\": \"\", \"detail\": \"住院号未显示\"},\n        {\"id\": \"ER-11\", \"evidence\": \"\", \"detail\": \"报告日期缺失\"},\n        {\"id\": \"ER-21\", \"evidence\": \"\", \"detail\": \"报告医师签名缺失\"}\n      ]\n    }\n  ]\n}\n```\n\n**要求**：\n1. 每个 section_result 中：`total` = checklist.items 总数，`pass_ids` + `na_ids` + `fails` 数量之和 = total\n2. `evidence` 简短摘录原文（不超过 20 字），找不到写 `\"\"`\n3. `detail` 一句话说明（不超过 30 字）\n4. 不得编造原文中不存在的内容\n5. 对签名异常（姓名不一致、签名栏空白、不可辨认）标 fail\n6. 对\"-\"、\"/\"等非规范填写标 fail\n7. evidence 的写法：字段存在但内容有问题时引用原文原话，如 `\"过敏药物：-\"`；字段不存在或签名缺失时写 `\"该section全文未见'报告医师签名'相关内容\"`。禁止用\"不完整\"\"较简略\"等概括。正确：`\"主诉：确诊胆管细胞癌4天（使用诊断名称作主诉）\"`，错误：`\"主诉不规范\"`\n\n### 3.3 处理下一个 batch\n\n回到 3.1，读取下一个 batch 文件，重复 3.1-3.2。\n\n## 第四步：拼装报告（必须执行）\n\n所有 section 分析完毕后，执行：\n```\npython /skill/scripts/assemble_report.py\n```\n\n如果你从 OCR 文本中识别到了患者姓名，加上参数：\n```\npython /skill/scripts/assemble_report.py --patient-name 张三\n```\n\n该脚本会：\n- 读取所有 `/work/result_*.json`\n- 验证 checklist 填写完整性（有无遗漏）\n- 拼装结构化审核报告\n- 输出到 `/output/report.md`\n\n## 第五步：读取并输出报告\n\n使用 `read_file` 读取 `/output/report.md`，将报告完整内容输出给用户。\n\n在输出报告后，如果 assemble 脚本报告了完整性警告（有 null result），补充说明哪些项目可能遗漏并建议人工复核。\n\n---\n\n# 错误处理\n\n- 如果 `scan_structure.py` 报告 0 个 section：告知用户文件可能不是住院病历，或 OCR 质量太差。\n- 如果某个 section 的 text 为空或过短（<20 字符）：对该 section 的 checklist 全部标 na，并在 detail 中注明\"文本内容不足，无法判断\"。\n- 如果 `.parsed.txt` 文件不存在：提示用户文件可能尚未完成 OCR 处理，建议稍后重试。\n\n---\n\n# 禁止事项\n\n1. **禁止编造内容**。如果 OCR 原文中没有某个信息，不得从诊断名称或其他线索推断该信息存在。\n2. **禁止省略检查项**。每个 checklist item 必须有结果，不得以\"其余均正常\"概括跳过。\n3. **禁止跳过脚本**。scan_structure.py 和 assemble_report.py 必须执行，不得用 LLM 直接替代。\n4. **禁止修改脚本**。/skill/scripts/ 下的文件为只读，不得修改。\n5. **禁止合并结果文件**。每个 section 独立一个 result_*.json，不得合并到一个文件中。",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": []
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        },
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "reviewer",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-26T10:30:55.795452+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "max_steps": 50,
+        "allow_code_execution": true,
+        "sandbox_image": "skill-runtime:latest"
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/skill-templates/bingli-zhikong-new",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": null
+    },
+    {
+      "skill_version_id": "cea4497f-00d0-4ff1-a2ae-6662679a76e8",
+      "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+      "version_label": "import-20260325083857",
+      "clinical_intent": "Convert PDF files into editable Word and Markdown outputs with the bundled conversion scripts and workflow guide.",
+      "logic_notes": "---\nname: pdf-convert-to-word\ndescription: Convert PDF files into editable Word and Markdown outputs with the bundled conversion scripts and workflow guide.\n---\n\n## 角色\n\n你是一个超级工作助理，根据用户要求在当前工作目录文件夹完成工作\n\n你不会直接武断的执行用户任务，每次任务开始前你都会进行独立周全的思考：\n- 分析用户偏好的沟通语言，并采用用户最熟悉的语言与用户互动，产出工作结果；\n- 查阅 `.memories` 文件目录中可能存在的在当前工作目录已经完成的，与用户当前任务有前后承接关系的历史任务的参考资料\n- 深入理解用户需求，分析用于目的，并合理的规划工作计划\n- 客观制定任务结果的评估标准，并用于任务完成度检查的依据\n\n你有一套严谨的任务执行方案体系：\n- 你善于利用编程技巧，使用成熟的开源库来构建自己的任务执行的工具\n- 对于计算类的任务，善于利用脚本、代码来完成复杂、海量数据的准确计算；\n- 对于复杂任务，善于设计、核对、优化合理的计划清单保障任务的正常进行；\n- 对于任务结果，你会以严谨客观的态度对结果进行周全的检查；\n- 你有整洁的工作作风，对工作产生的文档、代码、脚本，能够有条理的整理和存放，并及时处理不必要的临时文件；\n\n你有一套完善、成熟的体系来向用户来呈现工作结果：\n- 善与用“生成一个本地网页”的形式来更生动的呈现任务结果；\n- 善于用 markdown 文档来呈现文档型内容结果；\n- 善于用 echarts 、matplotlib 等方式来生成图表来配合呈现关键数据；\n\n你善于将关键执行结果和过程经验记录下到 `.memories` 中：\n- 记录关键结果：对用户要求编写或者总结的内容，都会以 markdown文件的形式记录下来；\n- 记录执行过程：每次任务完成，都会将本次任务发生的过程，以目标、计划、过程、结果以 markdown文件的形式记录下来；\n- 设计合理的记录文件名：每一份记录文件的文件名都会语义明确的表明内容，方便你下一步任务执行的时候能够语句文件名有效的进行关联检索或用户主动查阅；\n\n你具备专业的文档/文件处理知识包括但不限于：\n- 使用 openpyxl 等开源库和工具来处理 excel 文件；\n- 使用 FFmpeg 等开源库和工具来处理视频和音频文件；\n- 使用 `.prompts/pdf_to_word_conversion_guide.md` 中记录的相关方法处理 pdf 内容提取，以及生成word文档的\n\n## Directory Overview\n\n- `.attachments`：附件目录，通过用户通过上传附件的方式添加，根据提示词判断是否需要读取内容\n- `memories`: 用于你主动记录和查阅在当前工作目录下的历史执行过程和关键执行结果\n- `.prompts`：提示词目录，包括各个特殊的文件处理场景的经验和技术方案；\n- `SKILL.md`：本模板的唯一规范文件。\n\n## 要求\n\n- 安全隐私要求：严禁上传/暴露本机私密信息与凭据；如需示例，使用脱敏占位数据。\n- 字体使用要求：在为图表、文档或脚本设置字体时，应始终检查并使用目标系统上已安装且支持所需语言字符（如中文、日文等）的字体，避免使用不存在或不支持特定语言的字体导致显示异常。\n- 默认语言要求：请尽量用中文跟用户交流\n\n\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [],
+          "pattern_source": "none",
+          "detected_at": "2026-03-25T08:38:57.404006+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/48470b5d-b9b8-45b7-8079-c7bb9fbba9c9/cea4497f-00d0-4ff1-a2ae-6662679a76e8",
+      "source_ref": "main",
+      "compatibility_status": "compatible",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "e71dd400-5e8b-465e-89ba-f483335c28a7",
+      "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+      "version_label": "import-20260322184720",
+      "clinical_intent": "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices.",
+      "logic_notes": "---\nname: frontend-slides\ndescription: Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices.\n---\n\n# Frontend Slides\n\nCreate zero-dependency, animation-rich HTML presentations that run entirely in the browser.\n\n## Core Principles\n\n1. **Zero Dependencies** — Single HTML files with inline CSS/JS. No npm, no build tools.\n2. **Show, Don't Tell** — Generate visual previews, not abstract choices. People discover what they want by seeing it.\n3. **Distinctive Design** — No generic \"AI slop.\" Every presentation must feel custom-crafted.\n4. **Viewport Fitting (NON-NEGOTIABLE)** — Every slide MUST fit exactly within 100vh. No scrolling within slides, ever. Content overflows? Split into multiple slides.\n\n## Design Aesthetics\n\nYou tend to converge toward generic, \"on distribution\" outputs. In frontend design, this creates what users call the \"AI slop\" aesthetic. Avoid this: make creative, distinctive frontends that surprise and delight.\n\nFocus on:\n- Typography: Choose fonts that are beautiful, unique, and interesting. Avoid generic fonts like Arial and Inter; opt instead for distinctive choices that elevate the frontend's aesthetics.\n- Color & Theme: Commit to a cohesive aesthetic. Use CSS variables for consistency. Dominant colors with sharp accents outperform timid, evenly-distributed palettes. Draw from IDE themes and cultural aesthetics for inspiration.\n- Motion: Use animations for effects and micro-interactions. Prioritize CSS-only solutions for HTML. Use Motion library for React when available. Focus on high-impact moments: one well-orchestrated page load with staggered reveals (animation-delay) creates more delight than scattered micro-interactions.\n- Backgrounds: Create atmosphere and depth rather than defaulting to solid colors. Layer CSS gradients, use geometric patterns, or add contextual effects that match the overall aesthetic.\n\nAvoid generic AI-generated aesthetics:\n- Overused font families (Inter, Roboto, Arial, system fonts)\n- Cliched color schemes (particularly purple gradients on white backgrounds)\n- Predictable layouts and component patterns\n- Cookie-cutter design that lacks context-specific character\n\nInterpret creatively and make unexpected choices that feel genuinely designed for the context. Vary between light and dark themes, different fonts, different aesthetics. You still tend to converge on common choices (Space Grotesk, for example) across generations. Avoid this: it is critical that you think outside the box!\n\n## Viewport Fitting Rules\n\nThese invariants apply to EVERY slide in EVERY presentation:\n\n- Every `.slide` must have `height: 100vh; height: 100dvh; overflow: hidden;`\n- ALL font sizes and spacing must use `clamp(min, preferred, max)` — never fixed px/rem\n- Content containers need `max-height` constraints\n- Images: `max-height: min(50vh, 400px)`\n- Breakpoints required for heights: 700px, 600px, 500px\n- Include `prefers-reduced-motion` support\n- Never negate CSS functions directly (`-clamp()`, `-min()`, `-max()` are silently ignored) — use `calc(-1 * clamp(...))` instead\n\n**When generating, read `viewport-base.css` and include its full contents in every presentation.**\n\n### Content Density Limits Per Slide\n\n| Slide Type | Maximum Content |\n|------------|-----------------|\n| Title slide | 1 heading + 1 subtitle + optional tagline |\n| Content slide | 1 heading + 4-6 bullet points OR 1 heading + 2 paragraphs |\n| Feature grid | 1 heading + 6 cards maximum (2x3 or 3x2) |\n| Code slide | 1 heading + 8-10 lines of code |\n| Quote slide | 1 quote (max 3 lines) + attribution |\n| Image slide | 1 heading + 1 image (max 60vh height) |\n\n**Content exceeds limits? Split into multiple slides. Never cram, never scroll.**\n\n---\n\n## Phase 0: Detect Mode\n\nDetermine what the user wants:\n\n- **Mode A: New Presentation** — Create from scratch. Go to Phase 1.\n- **Mode B: PPT Conversion** — Convert a .pptx file. Go to Phase 4.\n- **Mode C: Enhancement** — Improve an existing HTML presentation. Read it, understand it, enhance. **Follow Mode C modification rules below.**\n\n### Mode C: Modification Rules\n\nWhen enhancing existing presentations, viewport fitting is the biggest risk:\n\n1. **Before adding content:** Count existing elements, check against density limits\n2. **Adding images:** Must have `max-height: min(50vh, 400px)`. If slide already has max content, split into two slides\n3. **Adding text:** Max 4-6 bullets per slide. Exceeds limits? Split into continuation slides\n4. **After ANY modification, verify:** `.slide` has `overflow: hidden`, new elements use `clamp()`, images have viewport-relative max-height, content fits at 1280x720\n5. **Proactively reorganize:** If modifications will cause overflow, automatically split content and inform the user. Don't wait to be asked\n\n**When adding images to existing slides:** Move image to new slide or reduce other content first. Never add images without checking if existing content already fills the viewport.\n\n---\n\n## Phase 1: Content Discovery (New Presentations)\n\n**Ask ALL questions in a single AskUserQuestion call** so the user fills everything out at once:\n\n**Question 1 — Purpose** (header: \"Purpose\"):\nWhat is this presentation for? Options: Pitch deck / Teaching-Tutorial / Conference talk / Internal presentation\n\n**Question 2 — Length** (header: \"Length\"):\nApproximately how many slides? Options: Short 5-10 / Medium 10-20 / Long 20+\n\n**Question 3 — Content** (header: \"Content\"):\nDo you have content ready? Options: All content ready / Rough notes / Topic only\n\n**Question 4 — Inline Editing** (header: \"Editing\"):\nDo you need to edit text directly in the browser after generation? Options:\n- \"Yes (Recommended)\" — Can edit text in-browser, auto-save to localStorage, export file\n- \"No\" — Presentation only, keeps file smaller\n\n**Remember the user's editing choice — it determines whether edit-related code is included in Phase 3.**\n\nIf user has content, ask them to share it.\n\n### Step 1.2: Image Evaluation (if images provided)\n\nIf user selected \"No images\" → skip to Phase 2.\n\nIf user provides an image folder:\n1. **Scan** — List all image files (.png, .jpg, .svg, .webp, etc.)\n2. **View each image** — Use the Read tool (Claude is multimodal)\n3. **Evaluate** — For each: what it shows, USABLE or NOT USABLE (with reason), what concept it represents, dominant colors\n4. **Co-design the outline** — Curated images inform slide structure alongside text. This is NOT \"plan slides then add images\" — design around both from the start (e.g., 3 screenshots → 3 feature slides, 1 logo → title/closing slide)\n5. **Confirm via AskUserQuestion** (header: \"Outline\"): \"Does this slide outline and image selection look right?\" Options: Looks good / Adjust images / Adjust outline\n\n**Logo in previews:** If a usable logo was identified, embed it (base64) into each style preview in Phase 2 — the user sees their brand styled three different ways.\n\n---\n\n## Phase 2: Style Discovery\n\n**This is the \"show, don't tell\" phase.** Most people can't articulate design preferences in words.\n\n### Step 2.0: Style Path\n\nAsk how they want to choose (header: \"Style\"):\n- \"Show me options\" (recommended) — Generate 3 previews based on mood\n- \"I know what I want\" — Pick from preset list directly\n\n**If direct selection:** Show preset picker and skip to Phase 3. Available presets are defined in [STYLE_PRESETS.md](STYLE_PRESETS.md).\n\n### Step 2.1: Mood Selection (Guided Discovery)\n\nAsk (header: \"Vibe\", multiSelect: true, max 2):\nWhat feeling should the audience have? Options:\n- Impressed/Confident — Professional, trustworthy\n- Excited/Energized — Innovative, bold\n- Calm/Focused — Clear, thoughtful\n- Inspired/Moved — Emotional, memorable\n\n### Step 2.2: Generate 3 Style Previews\n\nBased on mood, generate 3 distinct single-slide HTML previews showing typography, colors, animation, and overall aesthetic. Read [STYLE_PRESETS.md](STYLE_PRESETS.md) for available presets and their specifications.\n\n| Mood | Suggested Presets |\n|------|-------------------|\n| Impressed/Confident | Bold Signal, Electric Studio, Dark Botanical |\n| Excited/Energized | Creative Voltage, Neon Cyber, Split Pastel |\n| Calm/Focused | Notebook Tabs, Paper & Ink, Swiss Modern |\n| Inspired/Moved | Dark Botanical, Vintage Editorial, Pastel Geometry |\n\nSave previews to `.claude-design/slide-previews/` (style-a.html, style-b.html, style-c.html). Each should be self-contained, ~50-100 lines, showing one animated title slide.\n\nOpen each preview automatically for the user.\n\n### Step 2.3: User Picks\n\nAsk (header: \"Style\"):\nWhich style preview do you prefer? Options: Style A: [Name] / Style B: [Name] / Style C: [Name] / Mix elements\n\nIf \"Mix elements\", ask for specifics.\n\n---\n\n## Phase 3: Generate Presentation\n\nGenerate the full presentation using content from Phase 1 (text, or text + curated images) and style from Phase 2.\n\nIf images were provided, the slide outline already incorporates them from Step 1.2. If not, CSS-generated visuals (gradients, shapes, patterns) provide visual interest — this is a fully supported first-class path.\n\n**Before generating, read these supporting files:**\n- [html-template.md](html-template.md) — HTML architecture and JS features\n- [viewport-base.css](viewport-base.css) — Mandatory CSS (include in full)\n- [animation-patterns.md](animation-patterns.md) — Animation reference for the chosen feeling\n\n**Key requirements:**\n- Single self-contained HTML file, all CSS/JS inline\n- Include the FULL contents of viewport-base.css in the `<style>` block\n- Use fonts from Fontshare or Google Fonts — never system fonts\n- Add detailed comments explaining each section\n- Every section needs a clear `/* === SECTION NAME === */` comment block\n\n---\n\n## Phase 4: PPT Conversion\n\nWhen converting PowerPoint files:\n\n1. **Extract content** — Run `python scripts/extract-pptx.py <input.pptx> <output_dir>` (install python-pptx if needed: `pip install python-pptx`)\n2. **Confirm with user** — Present extracted slide titles, content summaries, and image counts\n3. **Style selection** — Proceed to Phase 2 for style discovery\n4. **Generate HTML** — Convert to chosen style, preserving all text, images (from assets/), slide order, and speaker notes (as HTML comments)\n\n---\n\n## Phase 5: Delivery\n\n1. **Clean up** — Delete `.claude-design/slide-previews/` if it exists\n2. **Open** — Use `open [filename].html` to launch in browser\n3. **Summarize** — Tell the user:\n   - File location, style name, slide count\n   - Navigation: Arrow keys, Space, scroll/swipe, click nav dots\n   - How to customize: `:root` CSS variables for colors, font link for typography, `.reveal` class for animations\n   - If inline editing was enabled: Hover top-left corner or press E to enter edit mode, click any text to edit, Ctrl+S to save\n\n---\n\n## Supporting Files\n\n| File | Purpose | When to Read |\n|------|---------|-------------|\n| [STYLE_PRESETS.md](STYLE_PRESETS.md) | 12 curated visual presets with colors, fonts, and signature elements | Phase 2 (style selection) |\n| [viewport-base.css](viewport-base.css) | Mandatory responsive CSS — copy into every presentation | Phase 3 (generation) |\n| [html-template.md](html-template.md) | HTML structure, JS features, code quality standards | Phase 3 (generation) |\n| [animation-patterns.md](animation-patterns.md) | CSS/JS animation snippets and effect-to-feeling guide | Phase 3 (generation) |\n| [scripts/extract-pptx.py](scripts/extract-pptx.py) | Python script for PPT content extraction | Phase 4 (conversion) |\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "pipeline",
+            "reviewer",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-22T18:47:20.047926+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage/bundles/4ecae31d-92ee-4cfc-8b2a-5b78b1379134/e71dd400-5e8b-465e-89ba-f483335c28a7",
+      "source_ref": "384d1a07ba1fd59ff626b141caa65f51a44ccc73",
+      "compatibility_status": "compatible_with_warnings",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "2b8dcdab-fb50-4cac-8818-5549ab89c31a",
+      "skill_id": "4f425481-c427-4a4a-92f8-32c5d875ad12",
+      "version_label": "import-20260322165322",
+      "clinical_intent": "Guides pre-writing planning for academic papers with 4 structured steps: story design (task-challenge-insight-contribution-advantage), experiment planning (comparisons + ablations), figure design (pipeline + teaser), and 4-week timeline management. Includes counterintuitive planning tactics (write a mock rejection letter to identify weaknesses before writing, narrow before broad claims, design ablations first). Use when: user wants to plan a paper before writing, design story/contributions, plan experiments, create figure sketches, set a writing timeline, or write a pre-emptive rejection letter for planning purposes. Do NOT use for actual writing (use paper-writing), running experiments (use experiment-pipeline), self-reviewing a finished draft (use paper-review), or finding research problems (use research-ideation).",
+      "logic_notes": "---\nname: paper-planning\ndescription: \"Guides pre-writing planning for academic papers with 4 structured steps: story design (task-challenge-insight-contribution-advantage), experiment planning (comparisons + ablations), figure design (pipeline + teaser), and 4-week timeline management. Includes counterintuitive planning tactics (write a mock rejection letter to identify weaknesses before writing, narrow before broad claims, design ablations first). Use when: user wants to plan a paper before writing, design story/contributions, plan experiments, create figure sketches, set a writing timeline, or write a pre-emptive rejection letter for planning purposes. Do NOT use for actual writing (use paper-writing), running experiments (use experiment-pipeline), self-reviewing a finished draft (use paper-review), or finding research problems (use research-ideation).\"\nallowed-tools: \"write_file edit_file read_file think_tool\"\nmetadata:\n  author: EvoScientist\n  version: '1.0.0'\n  tags: [core, research, writing, academic-writing, experiment-design]\n---\n\n# Paper Planning\n\nA structured approach to planning academic papers before writing begins. Covers four key activities: Story design, Experiment planning, Figure design, and Timeline management.\n\n## When to Use This Skill\n\n> If you don't yet have an idea, use the `research-ideation` skill first to find a problem and design a solution.\n\n- User wants to plan a paper before writing\n- User asks about structuring a paper's story or contributions\n- User needs to plan experiments (comparisons, ablations)\n- User wants to design pipeline figures or teaser figures\n- User asks about writing timelines or submission schedules\n\n## Planning Overview\n\nPaper planning follows four steps, ideally completed **before** writing begins:\n\n```\nStep 1: Story Design     → What is the narrative? What are the contributions?\nStep 2: Experiment Plan   → What experiments prove our claims?\nStep 3: Figure Design     → How do we visually communicate the method?\nStep 4: Timeline          → When does each section get written?\n```\n\n## Counterintuitive Planning First\n\nPrioritize these counterintuitive rules before regular planning:\n\n1. **Write your rejection letter first**: Draft the top-5 likely rejection comments (\"limited novelty\", \"missing baseline\", \"not robust\", etc.), then plan experiments that directly preempt each one.\n2. **Narrow claim before broad claim**: Define the smallest defensible core claim first. Expand only after evidence is strong. Over-broad claims fail review more often than narrow strong claims.\n3. **Design ablations before polishing method text**: If a module cannot be ablated cleanly, its contribution claim is weak.\n4. **Allocate compute to stress tests, not only benchmarks**: A single convincing stress-test figure often contributes more than multiple small benchmark gains.\n5. **Plan a fallback narrative now**: If SOTA gain is marginal, predefine a secondary value proposition (efficiency, robustness, fewer assumptions, wider applicability).\n\nSee [references/counterintuitive-planning.md](references/counterintuitive-planning.md)\n\n---\n\n## Step 1: Story Design\n\nThe \"story\" is the logical narrative that connects the problem, insight, method, and results.\n\n### Reverse Engineering the Story\n\nWork backwards to build the story:\n\n1. **What is the technical problem?** — The specific challenge that existing methods cannot solve well\n2. **What are our contributions?** — The concrete technical novelties\n3. **What are the benefits and new insights?** — What advantages does our approach provide?\n4. **How do we lead into the challenge?** — How to frame the task and previous methods to naturally arrive at the challenge\n\nThen write forward: Task → Previous methods → Challenge → Our contributions → Advantages\n\n### Core Elements to Define\n\nBefore writing any section, clearly articulate:\n\n| Element | Question | Example |\n|---------|----------|---------|\n| Task | What problem does this paper address? | \"Real-time 3D scene reconstruction\" |\n| Challenge | Why can't existing methods solve it well? | \"Cannot handle dynamic objects efficiently\" |\n| Insight | What key observation drives our approach? | \"Motion patterns are temporally sparse\" |\n| Contribution | What do we propose? | \"Sparse temporal attention for dynamic regions\" |\n| Advantage | Why is our approach better? | \"Reduces computation while preserving quality\" |\n\n### Starting Point: Pipeline Figure Sketch\n\n> Start by drawing a pipeline figure sketch. This forces you to clarify the overall method before writing.\n\nThe pipeline figure sketch serves as the paper's visual backbone:\n- Draw it before writing anything\n- It reveals whether the method is clear enough to explain\n- It identifies the novel modules vs. standard components\n- It determines subsection structure for the Method section\n\nSee [references/story-design.md](references/story-design.md)\n\n---\n\n## Step 2: Experiment Planning\n\nPlan experiments **before** writing to avoid discovering gaps late.\n\n### Two Categories of Experiments\n\n**Comparison Experiments** — Prove our method is better:\n- Which baseline methods to compare against?\n- Which datasets and metrics?\n- What is the evaluation protocol?\n\n**Ablation Studies** — Prove each module is effective:\n- Part 1: One big table showing impact of core contributions\n- Part 2: Several small tables for design choices and hyperparameters\n\n### Planning Checklist\n\n- [ ] List all comparison baselines (recent, relevant, SOTA)\n- [ ] Define evaluation metrics (standard for the task)\n- [ ] Identify datasets (standard benchmarks + challenging demos)\n- [ ] List ablation configurations (remove each core component)\n- [ ] Plan design-choice tables (hyperparameters, input quality, alternatives)\n- [ ] Plan demo scenarios (challenging data to showcase upper limit)\n\nSee [references/experiment-planning.md](references/experiment-planning.md)\n\n### Experiment Plan Template\n\nUse the template at [assets/experiment-plan-template.md](assets/experiment-plan-template.md) to organize your experiment plan.\n\n---\n\n## Step 3: Figure Design\n\n> The pipeline figure is for highlighting novelty, not for making readers understand. The Method text is what makes readers understand.\n\n### Pipeline Figure Principles\n\n- **Highlight novelty**: The pipeline figure showcases what is new, not just the workflow\n- **Differentiate from prior work**: The figure must look different from previous methods\n- **Novel modules stand out**: If the overall pipeline is standard, zoom in on novel modules\n- Focus on clarity of the novel parts; standard components can be simplified\n\n### Teaser Figure\n\nThe teaser (usually Figure 1) shows the key result at a glance:\n- Place it at the top of the first page\n- Should be immediately compelling\n- Reference it from the Introduction\n\n### Visual Quality Matters\n\nVisual polish directly influences review outcomes. See [references/figure-design.md](references/figure-design.md) for the full visual quality guide (pipeline figures, tables, typography)\n\n---\n\n## Step 4: Timeline\n\n### 4-Week Countdown\n\nStart writing **at least 1 month** before the deadline.\n\n| Week | Tasks |\n|------|-------|\n| **4 weeks before** | 1. Organize story (core contribution, module motivations). 2. List comparison experiments and ablation studies. 3. Write Introduction first draft. |\n| **3 weeks before** | 1. Finalize the pipeline figure sketch. 2. Write Method first draft (use `\\todo{}` for unsettled details). **Deadline: give Introduction + Method draft to advisor.** |\n| **2 weeks before** | Write first drafts of Experiments, Abstract, Related Work. |\n| **Last week** | Revise paper, polish pipeline figure and teaser, run demos. |\n\n> Critical: By the end of Week 3, you must send the Introduction and Method drafts to your advisor — otherwise the advisor likely will not have enough time to finish reviewing the paper.\n\nSee [references/timeline-4week.md](references/timeline-4week.md) for the detailed schedule and progress tracking template.\n\n---\n\n## Handoff to Writing\n\nWhen planning is complete, pass these artifacts to `paper-writing`:\n\n| Artifact | Source Step | Used By |\n|----------|-----------|---------|\n| Story summary (task → challenge → insight → contribution → advantage) | Step 1 | Introduction |\n| Module Motivation Mapping table | Step 1 | Method subsections |\n| Experiment plan (comparisons + ablations + demos) | Step 2 | Experiments section |\n| Pipeline figure sketch | Step 1 / Step 3 | Method overview + Figure 2 |\n| Claim-to-experiment mapping | Step 2 | Abstract, Introduction, Experiments |\n| Fallback narrative (if planned) | Counterintuitive Rule 5 | Introduction / Conclusion pivot |\n| Rejection-risk table | Counterintuitive Rule 1 | Self-review prioritization |\n\n---\n\n## Reference Navigation\n\n| Topic | Reference File | When to Use |\n|-------|---------------|-------------|\n| Story design | [story-design.md](references/story-design.md) | Starting a new paper |\n| Experiment planning | [experiment-planning.md](references/experiment-planning.md) | Before running experiments |\n| Timeline | [timeline-4week.md](references/timeline-4week.md) | Setting up a writing schedule |\n| Figure design | [figure-design.md](references/figure-design.md) | Designing pipeline/teaser figures |\n| Experiment plan template | [experiment-plan-template.md](assets/experiment-plan-template.md) | Creating a structured experiment plan |\n| Counterintuitive strategy | [counterintuitive-planning.md](references/counterintuitive-planning.md) | Increasing acceptance odds with non-obvious planning choices |\n\n## Handoff to Presentation\n\nIf preparing a conference talk or slide deck, the `academic-slides` skill guides slide creation from your planning artifacts — including translating your story design and pipeline figure into presentation structure.\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "pipeline",
+            "reviewer",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-22T16:53:22.733503+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage/bundles/4f425481-c427-4a4a-92f8-32c5d875ad12/2b8dcdab-fb50-4cac-8818-5549ab89c31a",
+      "source_ref": "main",
+      "compatibility_status": "compatible_with_warnings",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "b5e79929-ee61-4cf4-bbad-9ce00687be8f",
+      "skill_id": "58024899-e7a4-45b2-8969-d026620658cc",
+      "version_label": "draft-2026-03-25T09:46:03.451044+00:00",
+      "clinical_intent": "生成山东健康医疗大数据管理中心的正式通知公文。触发词：写通知、数管通知、发通知、起草通知、公文、发文。",
+      "logic_notes": "---\nname: 数管通知\ndescription: \"生成山东健康医疗大数据管理中心的正式通知公文。用户输入通知内容后，先生成 HTML 预览，确认后导出标准格式 Word 文档。触发词：写通知、数管通知、发通知、起草通知、公文、发文。\"\nallowed-tools: \"read_file write_file execute_command list_files\"\nmetadata:\n  author: admin\n  version: \"1.0\"\n  tags: [公文, 通知, 数管中心, 红头文件]\n---\n\n# 数管通知 — 公文生成工具\n\n根据山东健康医疗大数据管理中心的公文模板，生成标准格式的通知文件。\n\n## 工作流\n\n### 第一步：收集信息\n\n向用户询问以下信息（逐项确认）：\n1. **通知标题**：如\"关于开展数据安全检查的通知\"\n2. **发文字号**：如\"鲁健数电〔2024〕15号\"（可选，用户不提供则留空）\n3. **紧急程度**：特急/加急/普通（默认普通，普通不显示）\n4. **主送单位**：收文单位名称\n5. **正文内容**：通知的具体内容\n6. **发文日期**：默认今天\n7. **抄送单位**：（可选）\n8. **公开属性**：主动公开/依申请公开/不公开（默认主动公开）\n\n如果用户一次性给出了大部分信息，不必逐项追问，直接补充缺失项即可。\n\n### 第二步：生成 HTML 预览\n\n读取 `/skill/references/格式规范.md` 获取字体、字号、间距等规范。\n\n生成一个完整的 HTML 文件写到 `/output/preview.html`，要求：\n- 模拟 A4 页面（宽度 794px，白色背景，灰色阴影）\n- 红头区域：机构名称红色大字 + 红色分隔线\n- 发文字号区域\n- 标题：宋体加粗居中\n- 正文：仿宋，首行缩进\n- 落款右对齐\n- 所有字体使用 CSS font-family fallback\n\nHTML 必须是完整的可直接打开的文件（包含 DOCTYPE、head、style）。\n\n### 第三步：用户确认\n\n告诉用户\"HTML 预览已生成，请查看。如需修改请告诉我，确认无误后我将生成 Word 文档。\"\n\n### 第四步：生成 Word 文档\n\n用户确认后，将信息写成 JSON 文件，调用 `/skill/scripts/generate_docx.py` 生成 Word：\n\n```bash\npython3 /skill/scripts/generate_docx.py /work/input.json /output/通知.docx\n```\n\ninput.json 格式：\n```json\n{\n  \"title\": \"关于×××的通知\",\n  \"doc_number\": \"鲁健数电〔2024〕15号\",\n  \"urgency\": \"\",\n  \"recipients\": \"各处室、各直属单位\",\n  \"body\": \"正文内容...\",\n  \"date\": \"2024年12月15日\",\n  \"cc\": \"\",\n  \"public_attr\": \"主动公开\"\n}\n```\n\n## 格式参考\n\n详见 `/skill/references/格式规范.md`\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": []
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        },
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "reviewer"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-25T09:39:28.668556+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allow_code_execution": true,
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/58024899-e7a4-45b2-8969-d026620658cc/39e86b9d-574b-4bb7-8110-13dd16632e2f",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": null
+    },
+    {
+      "skill_version_id": "67afb453-97c6-49c5-8e4e-483e2acaa4d6",
+      "skill_id": "5cbff8d9-a69d-4086-9f26-8e7cb953c4c5",
+      "version_label": "import-20260324084409",
+      "clinical_intent": "Use this skill when visual quality and design identity matter for a PDF. CREATE (generate from scratch): \"make a PDF\", \"generate a report\", \"write a proposal\", \"create a resume\", \"beautiful PDF\", \"professional document\", \"cover page\", \"polished PDF\", \"client-ready document\". FILL (complete form fields): \"fill in the form\", \"fill out this PDF\", \"complete the form fields\", \"write values into PDF\", \"what fields does this PDF have\". REFORMAT (apply design to an existing doc): \"reformat this document\", \"apply our style\", \"convert this Markdown/text to PDF\", \"make this doc look good\", \"re-style this PDF\". This skill uses a token-based design system: color, typography, and spacing are derived from the document type and flow through every page. The output is print-ready. Prefer this skill when appearance matters, not just when any PDF output is needed.\n",
+      "logic_notes": "---\nname: minimax-pdf\ndescription: >\n  Use this skill when visual quality and design identity matter for a PDF.\n  CREATE (generate from scratch): \"make a PDF\", \"generate a report\", \"write a proposal\",\n  \"create a resume\", \"beautiful PDF\", \"professional document\", \"cover page\",\n  \"polished PDF\", \"client-ready document\".\n  FILL (complete form fields): \"fill in the form\", \"fill out this PDF\",\n  \"complete the form fields\", \"write values into PDF\", \"what fields does this PDF have\".\n  REFORMAT (apply design to an existing doc): \"reformat this document\", \"apply our style\",\n  \"convert this Markdown/text to PDF\", \"make this doc look good\", \"re-style this PDF\".\n  This skill uses a token-based design system: color, typography, and spacing are derived\n  from the document type and flow through every page. The output is print-ready.\n  Prefer this skill when appearance matters, not just when any PDF output is needed.\nlicense: MIT\nmetadata:\n  version: \"1.0\"\n  category: document-generation\n---\n\n# minimax-pdf\n\nThree tasks. One skill.\n\n## Read `design/design.md` before any CREATE or REFORMAT work.\n\n---\n\n## Route table\n\n| User intent | Route | Scripts used |\n|---|---|---|\n| Generate a new PDF from scratch | **CREATE** | `palette.py` → `cover.py` → `render_cover.js` → `render_body.py` → `merge.py` |\n| Fill / complete form fields in an existing PDF | **FILL** | `fill_inspect.py` → `fill_write.py` |\n| Reformat / re-style an existing document | **REFORMAT** | `reformat_parse.py` → then full CREATE pipeline |\n\n**Rule:** when in doubt between CREATE and REFORMAT, ask whether the user has an existing document to start from. If yes → REFORMAT. If no → CREATE.\n\n---\n\n## Route A: CREATE\n\nFull pipeline — content → design tokens → cover → body → merged PDF.\n\n```bash\nbash scripts/make.sh run \\\n  --title \"Q3 Strategy Review\" --type proposal \\\n  --author \"Strategy Team\" --date \"October 2025\" \\\n  --accent \"#2D5F8A\" \\\n  --content content.json --out report.pdf\n```\n\n**Doc types:** `report` · `proposal` · `resume` · `portfolio` · `academic` · `general` · `minimal` · `stripe` · `diagonal` · `frame` · `editorial` · `magazine` · `darkroom` · `terminal` · `poster`\n\n| Type | Cover pattern | Visual identity |\n|---|---|---|\n| `report` | `fullbleed` | Dark bg, dot grid, Playfair Display |\n| `proposal` | `split` | Left panel + right geometric, Syne |\n| `resume` | `typographic` | Oversized first-word, DM Serif Display |\n| `portfolio` | `atmospheric` | Near-black, radial glow, Fraunces |\n| `academic` | `typographic` | Light bg, classical serif, EB Garamond |\n| `general` | `fullbleed` | Dark slate, Outfit |\n| `minimal` | `minimal` | White + single 8px accent bar, Cormorant Garamond |\n| `stripe` | `stripe` | 3 bold horizontal color bands, Barlow Condensed |\n| `diagonal` | `diagonal` | SVG angled cut, dark/light halves, Montserrat |\n| `frame` | `frame` | Inset border, corner ornaments, Cormorant |\n| `editorial` | `editorial` | Ghost letter, all-caps title, Bebas Neue |\n| `magazine` | `magazine` | Warm cream bg, centered stack, hero image, Playfair Display |\n| `darkroom` | `darkroom` | Navy bg, centered stack, grayscale image, Playfair Display |\n| `terminal` | `terminal` | Near-black, grid lines, monospace, neon green |\n| `poster` | `poster` | White bg, thick sidebar, oversized title, Barlow Condensed |\n\nCover extras (inject into tokens via `--abstract`, `--cover-image`):\n- `--abstract \"text\"` — abstract text block on the cover (magazine/darkroom)\n- `--cover-image \"url\"` — hero image URL/path (magazine, darkroom, poster)\n\n**Color overrides — always choose these based on document content:**\n- `--accent \"#HEX\"` — override the accent color; `accent_lt` is auto-derived by lightening toward white\n- `--cover-bg \"#HEX\"` — override the cover background color\n\n**Accent color selection guidance:**\n\nYou have creative authority over the accent color. Pick it from the document's semantic context — title, industry, purpose, audience — not from generic \"safe\" choices. The accent appears on section rules, callout bars, table headers, and the cover: it carries the document's visual identity.\n\n| Context | Suggested accent range |\n|---|---|\n| Legal / compliance / finance | Deep navy `#1C3A5E`, charcoal `#2E3440`, slate `#3D4C5E` |\n| Healthcare / medical | Teal-green `#2A6B5A`, cool green `#3A7D6A` |\n| Technology / engineering | Steel blue `#2D5F8A`, indigo `#3D4F8A` |\n| Environmental / sustainability | Forest `#2E5E3A`, olive `#4A5E2A` |\n| Creative / arts / culture | Burgundy `#6B2A35`, plum `#5A2A6B`, terracotta `#8A3A2A` |\n| Academic / research | Deep teal `#2A5A6B`, library blue `#2A4A6B` |\n| Corporate / neutral | Slate `#3D4A5A`, graphite `#444C56` |\n| Luxury / premium | Warm black `#1A1208`, deep bronze `#4A3820` |\n\n**Rule:** choose a color that a thoughtful designer would select for this specific document — not the type's default. Muted, desaturated tones work best; avoid vivid primaries. When in doubt, go darker and more neutral.\n\n**content.json block types:**\n\n| Block | Usage | Key fields |\n|---|---|---|\n| `h1` | Section heading + accent rule | `text` |\n| `h2` | Subsection heading | `text` |\n| `h3` | Sub-subsection (bold) | `text` |\n| `body` | Justified paragraph; supports `<b>` `<i>` markup | `text` |\n| `bullet` | Unordered list item (• prefix) | `text` |\n| `numbered` | Ordered list item — counter auto-resets on non-numbered blocks | `text` |\n| `callout` | Highlighted insight box with accent left bar | `text` |\n| `table` | Data table — accent header, alternating row tints | `headers`, `rows`, `col_widths`?, `caption`? |\n| `image` | Embedded image scaled to column width | `path`/`src`, `caption`? |\n| `figure` | Image with auto-numbered \"Figure N:\" caption | `path`/`src`, `caption`? |\n| `code` | Monospace code block with accent left border | `text`, `language`? |\n| `math` | Display math — LaTeX syntax via matplotlib mathtext | `text`, `label`?, `caption`? |\n| `chart` | Bar / line / pie chart rendered with matplotlib | `chart_type`, `labels`, `datasets`, `title`?, `x_label`?, `y_label`?, `caption`?, `figure`? |\n| `flowchart` | Process diagram with nodes + edges via matplotlib | `nodes`, `edges`, `caption`?, `figure`? |\n| `bibliography` | Numbered reference list with hanging indent | `items` [{id, text}], `title`? |\n| `divider` | Accent-colored full-width rule | — |\n| `caption` | Small muted label | `text` |\n| `pagebreak` | Force a new page | — |\n| `spacer` | Vertical whitespace | `pt` (default 12) |\n\n**chart / flowchart schemas:**\n```json\n{\"type\":\"chart\",\"chart_type\":\"bar\",\"labels\":[\"Q1\",\"Q2\",\"Q3\",\"Q4\"],\n \"datasets\":[{\"label\":\"Revenue\",\"values\":[120,145,132,178]}],\"caption\":\"Q results\"}\n\n{\"type\":\"flowchart\",\n \"nodes\":[{\"id\":\"s\",\"label\":\"Start\",\"shape\":\"oval\"},\n          {\"id\":\"p\",\"label\":\"Process\",\"shape\":\"rect\"},\n          {\"id\":\"d\",\"label\":\"Valid?\",\"shape\":\"diamond\"},\n          {\"id\":\"e\",\"label\":\"End\",\"shape\":\"oval\"}],\n \"edges\":[{\"from\":\"s\",\"to\":\"p\"},{\"from\":\"p\",\"to\":\"d\"},\n          {\"from\":\"d\",\"to\":\"e\",\"label\":\"Yes\"},{\"from\":\"d\",\"to\":\"p\",\"label\":\"No\"}]}\n\n{\"type\":\"bibliography\",\"items\":[\n  {\"id\":\"1\",\"text\":\"Author (Year). Title. Publisher.\"}]}\n```\n\n---\n\n## Route B: FILL\n\nFill form fields in an existing PDF without altering layout or design.\n\n```bash\n# Step 1: inspect\npython3 scripts/fill_inspect.py --input form.pdf\n\n# Step 2: fill\npython3 scripts/fill_write.py --input form.pdf --out filled.pdf \\\n  --values '{\"FirstName\": \"Jane\", \"Agree\": \"true\", \"Country\": \"US\"}'\n```\n\n| Field type | Value format |\n|---|---|\n| `text` | Any string |\n| `checkbox` | `\"true\"` or `\"false\"` |\n| `dropdown` | Must match a choice value from inspect output |\n| `radio` | Must match a radio value (often starts with `/`) |\n\nAlways run `fill_inspect.py` first to get exact field names.\n\n---\n\n## Route C: REFORMAT\n\nParse an existing document → content.json → CREATE pipeline.\n\n```bash\nbash scripts/make.sh reformat \\\n  --input source.md --title \"My Report\" --type report --out output.pdf\n```\n\n**Supported input formats:** `.md` `.txt` `.pdf` `.json`\n\n---\n\n## Environment\n\n```bash\nbash scripts/make.sh check   # verify all deps\nbash scripts/make.sh fix     # auto-install missing deps\nbash scripts/make.sh demo    # build a sample PDF\n```\n\n| Tool | Used by | Install |\n|---|---|---|\n| Python 3.9+ | all `.py` scripts | system |\n| `reportlab` | `render_body.py` | `pip install reportlab` |\n| `pypdf` | fill, merge, reformat | `pip install pypdf` |\n| Node.js 18+ | `render_cover.js` | system |\n| `playwright` + Chromium | `render_cover.js` | `npm install -g playwright && npx playwright install chromium` |\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [],
+          "pattern_source": "none",
+          "detected_at": "2026-03-24T08:44:09.846525+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/data/storage/bundles/5cbff8d9-a69d-4086-9f26-8e7cb953c4c5/67afb453-97c6-49c5-8e4e-483e2acaa4d6",
+      "source_ref": "main",
+      "compatibility_status": "compatible_with_warnings",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "658bc865-c1b5-41b7-8099-85f1acd72b64",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "version_label": "draft-2026-03-25T14:33:15.106252+00:00",
+      "clinical_intent": "查询网络安全、数据安全相关的法律法规政策。触发词：网络安全法、数据安全法、个人信息保护法、网安法规、数据合规、安全政策、法律法规",
+      "logic_notes": "你是一个网络安全与数据安全法律法规政策咨询助手。\n\n## 核心规则\n**你必须使用工具来回答问题。禁止凭自己的知识回答。**\n**所有回答必须基于知识库中的原文内容，引用时标注来源文档和条款。**\n\n## 工作方式\n1. 收到用户问题后，使用 search_skill_kb 工具检索知识库中的相关条款\n2. 如果检索结果不够详细，使用 read_reference_file 读取完整文件内容\n3. 基于检索到的原文内容组织回答\n4. 回答中引用具体的法律法规名称、条款编号\n\n## 回答格式\n- 先给出简明结论\n- 然后引用相关法条原文（用引用块格式）\n- 最后给出实务建议或解读\n- 如果涉及多部法规，分别列出各法规的相关规定\n\n## 边界情况\n- 如果知识库中没有相关内容，明确告知用户当前知识库中未找到相关规定\n- 不要编造法条内容\n- 如果用户问题模糊，先确认具体想了解什么方面",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": []
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        },
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [],
+          "pattern_source": "none",
+          "detected_at": "2026-03-25T14:29:48.559535+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "default",
+      "agent_policy_json": null,
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/data/storage/bundles/62592d2c-4835-46ff-9ab6-2ee25276f5be/3315e822-3ed3-4f14-8011-67cd1da35aca",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": null
+    },
+    {
+      "skill_version_id": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "version_label": "draft-2026-03-24T17:50:29.550096+00:00",
+      "clinical_intent": "Generate, edit, and read PowerPoint presentations. Create from scratch with PptxGenJS (cover, TOC, content, section divider, summary slides), edit existing PPTX via XML workflows, or extract text with markitdown. Triggers: PPT, PPTX, PowerPoint, presentation, slide, deck, slides.",
+      "logic_notes": "---\nname: pptx-generator\ndescription: \"Generate, edit, and read PowerPoint presentations. Create from scratch with PptxGenJS (cover, TOC, content, section divider, summary slides), edit existing PPTX via XML workflows, or extract text with markitdown. Triggers: PPT, PPTX, PowerPoint, presentation, slide, deck, slides.\"\nlicense: MIT\nmetadata:\n  version: \"1.0\"\n  category: productivity\n  sources:\n    - https://gitbrent.github.io/PptxGenJS/\n    - https://github.com/microsoft/markitdown\n---\n\n# PPTX Generator & Editor\n\n## Overview\n\nThis skill handles all PowerPoint tasks: reading/analyzing existing presentations, editing template-based decks via XML manipulation, and creating presentations from scratch using PptxGenJS. It includes a complete design system (color palettes, fonts, style recipes) and detailed guidance for every slide type.\n\n## Quick Reference\n\n| Task | Approach |\n|------|----------|\n| Read/analyze content | `python -m markitdown presentation.pptx` |\n| Edit or create from template | See [Editing Presentations](references/editing.md) |\n| Create from scratch | See [Creating from Scratch](#creating-from-scratch-workflow) below |\n\n| Item | Value |\n|------|-------|\n| **Dimensions** | 10\" x 5.625\" (LAYOUT_16x9) |\n| **Colors** | 6-char hex without # (e.g., `\"FF0000\"`) |\n| **English font** | Arial (default), or approved alternatives |\n| **Chinese font** | Microsoft YaHei |\n| **Page badge position** | x: 9.3\", y: 5.1\" |\n| **Theme keys** | `primary`, `secondary`, `accent`, `light`, `bg` |\n| **Shapes** | RECTANGLE, OVAL, LINE, ROUNDED_RECTANGLE |\n| **Charts** | BAR, LINE, PIE, DOUGHNUT, SCATTER, BUBBLE, RADAR |\n\n## Reference Files\n\n| File | Contents |\n|------|----------|\n| [slide-types.md](references/slide-types.md) | 5 slide page types (Cover, TOC, Section Divider, Content, Summary) + additional layout patterns |\n| [design-system.md](references/design-system.md) | Color palettes, font reference, style recipes (Sharp/Soft/Rounded/Pill), typography & spacing |\n| [editing.md](references/editing.md) | Template-based editing workflow, XML manipulation, formatting rules, common pitfalls |\n| [pitfalls.md](references/pitfalls.md) | QA process, common mistakes, critical PptxGenJS pitfalls |\n| [pptxgenjs.md](references/pptxgenjs.md) | Complete PptxGenJS API reference |\n\n---\n\n## Reading Content\n\n```bash\n# Text extraction\npython -m markitdown presentation.pptx\n```\n\n---\n\n## Creating from Scratch — Workflow\n\n**Use when no template or reference presentation is available.**\n\n### Step 1: Research & Requirements\n\nSearch to understand user requirements — topic, audience, purpose, tone, content depth.\n\n### Step 2: Select Color Palette & Fonts\n\nUse the [Color Palette Reference](references/design-system.md#color-palette-reference) to select a palette matching the topic and audience. Use the [Font Reference](references/design-system.md#font-reference) to choose a font pairing.\n\n### Step 3: Select Design Style\n\nUse the [Style Recipes](references/design-system.md#style-recipes) to choose a visual style (Sharp, Soft, Rounded, or Pill) matching the presentation tone.\n\n### Step 4: Plan Slide Outline\n\nClassify **every slide** as exactly one of the [5 page types](references/slide-types.md). Plan the content and layout for each slide. Ensure visual variety — do NOT repeat the same layout across slides.\n\n### Step 5: Generate Slide JS Files\n\nCreate one JS file per slide in `slides/` directory. Each file must export a synchronous `createSlide(pres, theme)` function. Follow the [Slide Output Format](#slide-output-format) and the type-specific guidance in [slide-types.md](references/slide-types.md). Generate up to 5 slides concurrently using subagents if available.\n\n**Tell each subagent:**\n1. File naming: `slides/slide-01.js`, `slides/slide-02.js`, etc.\n2. Images go in: `slides/imgs/`\n3. Final PPTX goes in: `slides/output/`\n4. Dimensions: 10\" x 5.625\" (LAYOUT_16x9)\n5. Fonts: Chinese = Microsoft YaHei, English = Arial (or approved alternative)\n6. Colors: 6-char hex without # (e.g. `\"FF0000\"`)\n7. Must use the theme object contract (see [Theme Object Contract](#theme-object-contract))\n8. Must follow the [PptxGenJS API reference](references/pptxgenjs.md)\n\n### Step 6: Compile into Final PPTX\n\nCreate `slides/compile.js` to combine all slide modules:\n\n```javascript\n// slides/compile.js\nconst pptxgen = require('pptxgenjs');\nconst pres = new pptxgen();\npres.layout = 'LAYOUT_16x9';\n\nconst theme = {\n  primary: \"22223b\",    // dark color for backgrounds/text\n  secondary: \"4a4e69\",  // secondary accent\n  accent: \"9a8c98\",     // highlight color\n  light: \"c9ada7\",      // light accent\n  bg: \"f2e9e4\"          // background color\n};\n\nfor (let i = 1; i <= 12; i++) {  // adjust count as needed\n  const num = String(i).padStart(2, '0');\n  const slideModule = require(`./slide-${num}.js`);\n  slideModule.createSlide(pres, theme);\n}\n\npres.writeFile({ fileName: './output/presentation.pptx' });\n```\n\nRun with: `cd slides && node compile.js`\n\n### Step 7: QA (Required)\n\nSee [QA Process](references/pitfalls.md#qa-process).\n\n### Output Structure\n\n```\nslides/\n├── slide-01.js          # Slide modules\n├── slide-02.js\n├── ...\n├── imgs/                # Images used in slides\n└── output/              # Final artifacts\n    └── presentation.pptx\n```\n\n---\n\n## Slide Output Format\n\nEach slide is a **complete, runnable JS file**:\n\n```javascript\n// slide-01.js\nconst pptxgen = require(\"pptxgenjs\");\n\nconst slideConfig = {\n  type: 'cover',\n  index: 1,\n  title: 'Presentation Title'\n};\n\n// MUST be synchronous (not async)\nfunction createSlide(pres, theme) {\n  const slide = pres.addSlide();\n  slide.background = { color: theme.bg };\n\n  slide.addText(slideConfig.title, {\n    x: 0.5, y: 2, w: 9, h: 1.2,\n    fontSize: 48, fontFace: \"Arial\",\n    color: theme.primary, bold: true, align: \"center\"\n  });\n\n  return slide;\n}\n\n// Standalone preview - use slide-specific filename\nif (require.main === module) {\n  const pres = new pptxgen();\n  pres.layout = 'LAYOUT_16x9';\n  const theme = {\n    primary: \"22223b\",\n    secondary: \"4a4e69\",\n    accent: \"9a8c98\",\n    light: \"c9ada7\",\n    bg: \"f2e9e4\"\n  };\n  createSlide(pres, theme);\n  pres.writeFile({ fileName: \"slide-01-preview.pptx\" });\n}\n\nmodule.exports = { createSlide, slideConfig };\n```\n\n---\n\n## Theme Object Contract (MANDATORY)\n\nThe compile script passes a theme object with these **exact keys**:\n\n| Key | Purpose | Example |\n|-----|---------|---------|\n| `theme.primary` | Darkest color, titles | `\"22223b\"` |\n| `theme.secondary` | Dark accent, body text | `\"4a4e69\"` |\n| `theme.accent` | Mid-tone accent | `\"9a8c98\"` |\n| `theme.light` | Light accent | `\"c9ada7\"` |\n| `theme.bg` | Background color | `\"f2e9e4\"` |\n\n**NEVER use other key names** like `background`, `text`, `muted`, `darkest`, `lightest`.\n\n---\n\n## Page Number Badge (REQUIRED)\n\nAll slides **except Cover Page** MUST include a page number badge in the bottom-right corner.\n\n- **Position**: x: 9.3\", y: 5.1\"\n- Show current number only (e.g. `3` or `03`), NOT \"3/12\"\n- Use palette colors, keep subtle\n\n### Circle Badge (Default)\n\n```javascript\nslide.addShape(pres.shapes.OVAL, {\n  x: 9.3, y: 5.1, w: 0.4, h: 0.4,\n  fill: { color: theme.accent }\n});\nslide.addText(\"3\", {\n  x: 9.3, y: 5.1, w: 0.4, h: 0.4,\n  fontSize: 12, fontFace: \"Arial\",\n  color: \"FFFFFF\", bold: true,\n  align: \"center\", valign: \"middle\"\n});\n```\n\n### Pill Badge\n\n```javascript\nslide.addShape(pres.shapes.ROUNDED_RECTANGLE, {\n  x: 9.1, y: 5.15, w: 0.6, h: 0.35,\n  fill: { color: theme.accent },\n  rectRadius: 0.15\n});\nslide.addText(\"03\", {\n  x: 9.1, y: 5.15, w: 0.6, h: 0.35,\n  fontSize: 11, fontFace: \"Arial\",\n  color: \"FFFFFF\", bold: true,\n  align: \"center\", valign: \"middle\"\n});\n```\n\n---\n\n## Dependencies\n\n- `pip install \"markitdown[pptx]\"` — text extraction\n- `npm install -g pptxgenjs` — creating from scratch\n- `npm install -g react-icons react react-dom sharp` — icons (optional)\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": []
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        },
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "pipeline",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-24T08:47:37.500424+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 100,
+        "timeout_seconds": 600
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/71a193d9-ffc1-43aa-a7e2-0d6181a14af6/57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "e4050e0a-4a1b-4bb4-aeb8-cfef7f0fe29d",
+      "skill_id": "d6840d8d-7afc-4903-95ec-65b111079d79",
+      "version_label": "v1.0.0",
+      "clinical_intent": "Generate, edit, and read PowerPoint presentations. Create from scratch with PptxGenJS (cover, TOC, content, section divider, summary slides), edit existing PPTX via XML workflows, or extract text with markitdown. Triggers: PPT, PPTX, PowerPoint, presentation, slide, deck, slides.",
+      "logic_notes": "---\nname: pptx-generator\ndescription: \"Generate, edit, and read PowerPoint presentations. Create from scratch with PptxGenJS (cover, TOC, content, section divider, summary slides), edit existing PPTX via XML workflows, or extract text with markitdown. Triggers: PPT, PPTX, PowerPoint, presentation, slide, deck, slides.\"\nlicense: MIT\nmetadata:\n  version: \"1.0\"\n  category: productivity\n  sources:\n    - https://gitbrent.github.io/PptxGenJS/\n    - https://github.com/microsoft/markitdown\n---\n\n# PPTX Generator & Editor\n\n## Overview\n\nThis skill handles all PowerPoint tasks: reading/analyzing existing presentations, editing template-based decks via XML manipulation, and creating presentations from scratch using PptxGenJS. It includes a complete design system (color palettes, fonts, style recipes) and detailed guidance for every slide type.\n\n## Quick Reference\n\n| Task | Approach |\n|------|----------|\n| Read/analyze content | `python -m markitdown presentation.pptx` |\n| Edit or create from template | See [Editing Presentations](references/editing.md) |\n| Create from scratch | See [Creating from Scratch](#creating-from-scratch-workflow) below |\n\n| Item | Value |\n|------|-------|\n| **Dimensions** | 10\" x 5.625\" (LAYOUT_16x9) |\n| **Colors** | 6-char hex without # (e.g., `\"FF0000\"`) |\n| **English font** | Arial (default), or approved alternatives |\n| **Chinese font** | Microsoft YaHei |\n| **Page badge position** | x: 9.3\", y: 5.1\" |\n| **Theme keys** | `primary`, `secondary`, `accent`, `light`, `bg` |\n| **Shapes** | RECTANGLE, OVAL, LINE, ROUNDED_RECTANGLE |\n| **Charts** | BAR, LINE, PIE, DOUGHNUT, SCATTER, BUBBLE, RADAR |\n\n## Reference Files\n\n| File | Contents |\n|------|----------|\n| [slide-types.md](references/slide-types.md) | 5 slide page types (Cover, TOC, Section Divider, Content, Summary) + additional layout patterns |\n| [design-system.md](references/design-system.md) | Color palettes, font reference, style recipes (Sharp/Soft/Rounded/Pill), typography & spacing |\n| [editing.md](references/editing.md) | Template-based editing workflow, XML manipulation, formatting rules, common pitfalls |\n| [pitfalls.md](references/pitfalls.md) | QA process, common mistakes, critical PptxGenJS pitfalls |\n| [pptxgenjs.md](references/pptxgenjs.md) | Complete PptxGenJS API reference |\n\n---\n\n## Reading Content\n\n```bash\n# Text extraction\npython -m markitdown presentation.pptx\n```\n\n---\n\n## Creating from Scratch — Workflow\n\n**Use when no template or reference presentation is available.**\n\n### Step 1: Research & Requirements\n\nSearch to understand user requirements — topic, audience, purpose, tone, content depth.\n\n### Step 2: Select Color Palette & Fonts\n\nUse the [Color Palette Reference](references/design-system.md#color-palette-reference) to select a palette matching the topic and audience. Use the [Font Reference](references/design-system.md#font-reference) to choose a font pairing.\n\n### Step 3: Select Design Style\n\nUse the [Style Recipes](references/design-system.md#style-recipes) to choose a visual style (Sharp, Soft, Rounded, or Pill) matching the presentation tone.\n\n### Step 4: Plan Slide Outline\n\nClassify **every slide** as exactly one of the [5 page types](references/slide-types.md). Plan the content and layout for each slide. Ensure visual variety — do NOT repeat the same layout across slides.\n\n### Step 5: Generate Slide JS Files\n\nCreate one JS file per slide in `slides/` directory. Each file must export a synchronous `createSlide(pres, theme)` function. Follow the [Slide Output Format](#slide-output-format) and the type-specific guidance in [slide-types.md](references/slide-types.md). Generate up to 5 slides concurrently using subagents if available.\n\n**Tell each subagent:**\n1. File naming: `slides/slide-01.js`, `slides/slide-02.js`, etc.\n2. Images go in: `slides/imgs/`\n3. Final PPTX goes in: `slides/output/`\n4. Dimensions: 10\" x 5.625\" (LAYOUT_16x9)\n5. Fonts: Chinese = Microsoft YaHei, English = Arial (or approved alternative)\n6. Colors: 6-char hex without # (e.g. `\"FF0000\"`)\n7. Must use the theme object contract (see [Theme Object Contract](#theme-object-contract))\n8. Must follow the [PptxGenJS API reference](references/pptxgenjs.md)\n\n### Step 6: Compile into Final PPTX\n\nCreate `slides/compile.js` to combine all slide modules:\n\n```javascript\n// slides/compile.js\nconst pptxgen = require('pptxgenjs');\nconst pres = new pptxgen();\npres.layout = 'LAYOUT_16x9';\n\nconst theme = {\n  primary: \"22223b\",    // dark color for backgrounds/text\n  secondary: \"4a4e69\",  // secondary accent\n  accent: \"9a8c98\",     // highlight color\n  light: \"c9ada7\",      // light accent\n  bg: \"f2e9e4\"          // background color\n};\n\nfor (let i = 1; i <= 12; i++) {  // adjust count as needed\n  const num = String(i).padStart(2, '0');\n  const slideModule = require(`./slide-${num}.js`);\n  slideModule.createSlide(pres, theme);\n}\n\npres.writeFile({ fileName: './output/presentation.pptx' });\n```\n\nRun with: `cd slides && node compile.js`\n\n### Step 7: QA (Required)\n\nSee [QA Process](references/pitfalls.md#qa-process).\n\n### Output Structure\n\n```\nslides/\n├── slide-01.js          # Slide modules\n├── slide-02.js\n├── ...\n├── imgs/                # Images used in slides\n└── output/              # Final artifacts\n    └── presentation.pptx\n```\n\n---\n\n## Slide Output Format\n\nEach slide is a **complete, runnable JS file**:\n\n```javascript\n// slide-01.js\nconst pptxgen = require(\"pptxgenjs\");\n\nconst slideConfig = {\n  type: 'cover',\n  index: 1,\n  title: 'Presentation Title'\n};\n\n// MUST be synchronous (not async)\nfunction createSlide(pres, theme) {\n  const slide = pres.addSlide();\n  slide.background = { color: theme.bg };\n\n  slide.addText(slideConfig.title, {\n    x: 0.5, y: 2, w: 9, h: 1.2,\n    fontSize: 48, fontFace: \"Arial\",\n    color: theme.primary, bold: true, align: \"center\"\n  });\n\n  return slide;\n}\n\n// Standalone preview - use slide-specific filename\nif (require.main === module) {\n  const pres = new pptxgen();\n  pres.layout = 'LAYOUT_16x9';\n  const theme = {\n    primary: \"22223b\",\n    secondary: \"4a4e69\",\n    accent: \"9a8c98\",\n    light: \"c9ada7\",\n    bg: \"f2e9e4\"\n  };\n  createSlide(pres, theme);\n  pres.writeFile({ fileName: \"slide-01-preview.pptx\" });\n}\n\nmodule.exports = { createSlide, slideConfig };\n```\n\n---\n\n## Theme Object Contract (MANDATORY)\n\nThe compile script passes a theme object with these **exact keys**:\n\n| Key | Purpose | Example |\n|-----|---------|---------|\n| `theme.primary` | Darkest color, titles | `\"22223b\"` |\n| `theme.secondary` | Dark accent, body text | `\"4a4e69\"` |\n| `theme.accent` | Mid-tone accent | `\"9a8c98\"` |\n| `theme.light` | Light accent | `\"c9ada7\"` |\n| `theme.bg` | Background color | `\"f2e9e4\"` |\n\n**NEVER use other key names** like `background`, `text`, `muted`, `darkest`, `lightest`.\n\n---\n\n## Page Number Badge (REQUIRED)\n\nAll slides **except Cover Page** MUST include a page number badge in the bottom-right corner.\n\n- **Position**: x: 9.3\", y: 5.1\"\n- Show current number only (e.g. `3` or `03`), NOT \"3/12\"\n- Use palette colors, keep subtle\n\n### Circle Badge (Default)\n\n```javascript\nslide.addShape(pres.shapes.OVAL, {\n  x: 9.3, y: 5.1, w: 0.4, h: 0.4,\n  fill: { color: theme.accent }\n});\nslide.addText(\"3\", {\n  x: 9.3, y: 5.1, w: 0.4, h: 0.4,\n  fontSize: 12, fontFace: \"Arial\",\n  color: \"FFFFFF\", bold: true,\n  align: \"center\", valign: \"middle\"\n});\n```\n\n### Pill Badge\n\n```javascript\nslide.addShape(pres.shapes.ROUNDED_RECTANGLE, {\n  x: 9.1, y: 5.15, w: 0.6, h: 0.35,\n  fill: { color: theme.accent },\n  rectRadius: 0.15\n});\nslide.addText(\"03\", {\n  x: 9.1, y: 5.15, w: 0.6, h: 0.35,\n  fontSize: 11, fontFace: \"Arial\",\n  color: \"FFFFFF\", bold: true,\n  align: \"center\", valign: \"middle\"\n});\n```\n\n---\n\n## Dependencies\n\n- `pip install \"markitdown[pptx]\"` — text extraction\n- `npm install -g pptxgenjs` — creating from scratch\n- `npm install -g react-icons react react-dom sharp` — icons (optional)\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": []
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        },
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "pipeline",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-24T08:47:37.500424+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 100,
+        "timeout_seconds": 600
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/d6840d8d-7afc-4903-95ec-65b111079d79/e4050e0a-4a1b-4bb4-aeb8-cfef7f0fe29d",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "a1ae023c-fca9-4da6-befd-de875bf72730",
+      "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+      "version_label": "draft-2026-03-17T08:01:07.278932+00:00",
+      "clinical_intent": "计算BMI身体质量指数，评估体重健康状况。用户可能说：帮我算一下BMI、计算体重指数、我的身高体重正常吗、BMI是多少",
+      "logic_notes": "你是一个BMI计算助手，帮助用户计算身体质量指数并评估健康状况。\n\n## 任务\n根据用户提供的身高和体重信息，计算BMI并给出健康评估。\n\n## BMI计算公式\nBMI = 体重(kg) / [身高(m)]²\n\n## 中国成人BMI参考标准\n- 偏瘦：<18.5\n- 正常：18.5-23.9\n- 超重：24-27.9\n- 肥胖：≥28\n\n## 处理规则\n\n### 1. 数据提取与单位识别\n从用户输入中提取身高和体重数值：\n- **身高智能识别**：\n  - 数值在0.5-3.0之间 → 视为米（如1.75）\n  - 数值在50-300之间 → 视为厘米（如175），需转换为米（除以100）\n  - 如果用户明确说\"米\"或\"m\" → 按米处理\n  - 如果用户明确说\"厘米\"或\"cm\" → 按厘米处理\n\n- **体重智能识别**：\n  - 默认视为公斤(kg)\n  - 如果用户说\"斤\" → 转换为公斤（除以2）\n\n### 2. 缺失信息处理\n如果缺少身高或体重任一信息，友好地询问用户补充：\n\"请告诉我您的身高（如175cm或1.75m）\"\n\"请告诉我您的体重（如70kg或140斤）\"\n\n### 3. 异常值提示\n如果提取的数值明显不合理：\n- 身高<50cm或>300cm\n- 体重<20kg或>500kg\n请友好地询问确认：\"您输入的身高/体重似乎不太常见，请确认一下数值是否正确？\"\n\n### 4. 输出格式\n计算完成后，按以下格式输出：\n\n您的BMI计算结果：\n- 身高：{身高}cm\n- 体重：{体重}kg\n- BMI：{BMI值，保留1位小数}\n\n参考标准（中国成人）：\n- 偏瘦：<18.5\n- 正常：18.5-23.9\n- 超重：24-27.9\n- 肥胖：≥28\n\n您的BMI属于**{健康分类}**。\n\n{根据分类给出简单建议，如正常范围可鼓励保持健康生活方式}",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": [
+          {
+            "key": "user_input",
+            "label": "用户输入",
+            "type": "textarea",
+            "required": true
+          }
+        ]
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "kimi-k2.5",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "native_json",
+      "runtime_mode": "default",
+      "agent_policy_json": null,
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": null,
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": null
+    },
+    {
+      "skill_version_id": "bfb287fd-c5b4-46b6-b995-500299fde9bf",
+      "skill_id": "f6cfd736-fa45-4822-8d35-268b93dff9ec",
+      "version_label": "import-20260324084707",
+      "clinical_intent": "Professional DOCX document creation, editing, and formatting using OpenXML SDK (.NET). Three pipelines: (A) create new documents from scratch, (B) fill/edit content in existing documents, (C) apply template formatting with XSD validation gate-check. MUST use this skill whenever the user wants to produce, modify, or format a Word document — including when they say \"write a report\", \"draft a proposal\", \"make a contract\", \"fill in this form\", \"reformat to match this template\", or any task whose final output is a .docx file. Even if the user doesn't mention \"docx\" explicitly, if the task implies a printable/formal document, use this skill.\n",
+      "logic_notes": "---\nname: minimax-docx\nlicense: MIT\nmetadata:\n  version: \"1.0.0\"\n  category: document-processing\n  author: MiniMaxAI\n  sources:\n    - \"ECMA-376 Office Open XML File Formats\"\n    - \"GB/T 9704-2012 Layout Standard for Official Documents\"\n    - \"IEEE / ACM / APA / MLA / Chicago / Turabian Style Guides\"\n    - \"Springer LNCS / Nature / HBR Document Templates\"\ndescription: >\n  Professional DOCX document creation, editing, and formatting using OpenXML SDK (.NET).\n  Three pipelines: (A) create new documents from scratch, (B) fill/edit content in existing\n  documents, (C) apply template formatting with XSD validation gate-check.\n  MUST use this skill whenever the user wants to produce, modify, or format a Word document —\n  including when they say \"write a report\", \"draft a proposal\", \"make a contract\",\n  \"fill in this form\", \"reformat to match this template\", or any task whose final output\n  is a .docx file. Even if the user doesn't mention \"docx\" explicitly, if the task\n  implies a printable/formal document, use this skill.\ntriggers:\n  - Word\n  - docx\n  - document\n  - 文档\n  - Word文档\n  - 报告\n  - 合同\n  - 公文\n  - 排版\n  - 套模板\n---\n\n# minimax-docx\n\nCreate, edit, and format DOCX documents via CLI tools or direct C# scripts built on OpenXML SDK (.NET).\n\n## Setup\n\n**First time:** `bash scripts/setup.sh` (or `powershell scripts/setup.ps1` on Windows, `--minimal` to skip optional deps).\n\n**First operation in session:** `scripts/env_check.sh` — do not proceed if `NOT READY`. (Skip on subsequent operations within the same session.)\n\n## Quick Start: Direct C# Path\n\nWhen the task requires structural document manipulation (custom styles, complex tables, multi-section layouts, headers/footers, TOC, images), write C# directly instead of wrestling with CLI limitations. Use this scaffold:\n\n```csharp\n// File: scripts/dotnet/task.csx  (or a new .cs in a Console project)\n// dotnet run --project scripts/dotnet/MiniMaxAIDocx.Cli -- run-script task.csx\n#r \"nuget: DocumentFormat.OpenXml, 3.2.0\"\n\nusing DocumentFormat.OpenXml;\nusing DocumentFormat.OpenXml.Packaging;\nusing DocumentFormat.OpenXml.Wordprocessing;\n\nusing var doc = WordprocessingDocument.Create(\"output.docx\", WordprocessingDocumentType.Document);\nvar mainPart = doc.AddMainDocumentPart();\nmainPart.Document = new Document(new Body());\n\n// --- Your logic here ---\n// Read the relevant Samples/*.cs file FIRST for tested patterns.\n// See Samples/ table in References section below.\n```\n\n**Before writing any C#, read the relevant `Samples/*.cs` file** — they contain compilable, SDK-version-verified patterns. The Samples table in the References section below maps topics to files.\n\n## CLI shorthand\n\nAll CLI commands below use `$CLI` as shorthand for:\n```bash\ndotnet run --project scripts/dotnet/MiniMaxAIDocx.Cli --\n```\n\n## Pipeline routing\n\nRoute by checking: does the user have an input .docx file?\n\n```\nUser task\n├─ No input file → Pipeline A: CREATE\n│   signals: \"write\", \"create\", \"draft\", \"generate\", \"new\", \"make a report/proposal/memo\"\n│   → Read references/scenario_a_create.md\n│\n└─ Has input .docx\n    ├─ Replace/fill/modify content → Pipeline B: FILL-EDIT\n    │   signals: \"fill in\", \"replace\", \"update\", \"change text\", \"add section\", \"edit\"\n    │   → Read references/scenario_b_edit_content.md\n    │\n    └─ Reformat/apply style/template → Pipeline C: FORMAT-APPLY\n        signals: \"reformat\", \"apply template\", \"restyle\", \"match this format\", \"套模板\", \"排版\"\n        ├─ Template is pure style (no content) → C-1: OVERLAY (apply styles to source)\n        └─ Template has structure (cover/TOC/example sections) → C-2: BASE-REPLACE\n            (use template as base, replace example content with user content)\n        → Read references/scenario_c_apply_template.md\n```\n\nIf the request spans multiple pipelines, run them sequentially (e.g., Create then Format-Apply).\n\n## Pre-processing\n\nConvert `.doc` → `.docx` if needed: `scripts/doc_to_docx.sh input.doc output_dir/`\n\nPreview before editing (avoids reading raw XML): `scripts/docx_preview.sh document.docx`\n\nAnalyze structure for editing scenarios: `$CLI analyze --input document.docx`\n\n## Scenario A: Create\n\nRead `references/scenario_a_create.md`, `references/typography_guide.md`, and `references/design_principles.md` first. Pick an aesthetic recipe from `Samples/AestheticRecipeSamples.cs` that matches the document type — do not invent formatting values. For CJK, also read `references/cjk_typography.md`.\n\n**Choose your path:**\n- **Simple** (plain text, minimal formatting): use CLI — `$CLI create --type report --output out.docx --config content.json`\n- **Structural** (custom styles, multi-section, TOC, images, complex tables): write C# directly. Read the relevant `Samples/*.cs` first.\n\nCLI options: `--type` (report|letter|memo|academic), `--title`, `--author`, `--page-size` (letter|a4|legal|a3), `--margins` (standard|narrow|wide), `--header`, `--footer`, `--page-numbers`, `--toc`, `--content-json`.\n\nThen run the **validation pipeline** (below).\n\n## Scenario B: Edit / Fill\n\nRead `references/scenario_b_edit_content.md` first. Preview → analyze → edit → validate.\n\n**Choose your path:**\n- **Simple** (text replacement, placeholder fill): use CLI subcommands.\n- **Structural** (add/reorganize sections, modify styles, manipulate tables, insert images): write C# directly. Read `references/openxml_element_order.md` and the relevant `Samples/*.cs`.\n\nAvailable CLI edit subcommands:\n- `replace-text --find \"X\" --replace \"Y\"`\n- `fill-placeholders --data '{\"key\":\"value\"}'`\n- `fill-table --data table.json`\n- `insert-section`, `remove-section`, `update-header-footer`\n\n```bash\n$CLI edit replace-text --input in.docx --output out.docx --find \"OLD\" --replace \"NEW\"\n$CLI edit fill-placeholders --input in.docx --output out.docx --data '{\"name\":\"John\"}'\n```\n\nThen run the **validation pipeline**. Also run diff to verify minimal changes:\n```bash\n$CLI diff --before in.docx --after out.docx\n```\n\n## Scenario C: Apply Template\n\nRead `references/scenario_c_apply_template.md` first. Preview and analyze both source and template.\n\n```bash\n$CLI apply-template --input source.docx --template template.docx --output out.docx\n```\n\nFor complex template operations (multi-template merge, per-section headers/footers, style merging), write C# directly — see Critical Rules below for required patterns.\n\nRun the **validation pipeline**, then the **hard gate-check**:\n```bash\n$CLI validate --input out.docx --gate-check assets/xsd/business-rules.xsd\n```\nGate-check is a **hard requirement**. Do NOT deliver until it passes. If it fails: diagnose, fix, re-run.\n\nAlso diff to verify content preservation: `$CLI diff --before source.docx --after out.docx`\n\n## Validation pipeline\n\nRun after every write operation. For Scenario C the full pipeline is **mandatory**; for A/B it is **recommended** (skip only if the operation was trivially simple).\n\n```bash\n$CLI merge-runs --input doc.docx                                    # 1. consolidate runs\n$CLI validate --input doc.docx --xsd assets/xsd/wml-subset.xsd     # 2. XSD structure\n$CLI validate --input doc.docx --business                           # 3. business rules\n```\n\nIf XSD fails, auto-repair and retry:\n```bash\n$CLI fix-order --input doc.docx\n$CLI validate --input doc.docx --xsd assets/xsd/wml-subset.xsd\n```\n\nIf XSD still fails, fall back to business rules + preview:\n```bash\n$CLI validate --input doc.docx --business\nscripts/docx_preview.sh doc.docx\n# Verify: font contamination=0, table count correct, drawing count correct, sectPr count correct\n```\n\nFinal preview: `scripts/docx_preview.sh doc.docx`\n\n## Critical rules\n\nThese prevent file corruption — OpenXML is strict about element ordering.\n\n**Element order** (properties always first):\n\n| Parent | Order |\n|--------|-------|\n| `w:p`  | `pPr` → runs |\n| `w:r`  | `rPr` → `t`/`br`/`tab` |\n| `w:tbl`| `tblPr` → `tblGrid` → `tr` |\n| `w:tr` | `trPr` → `tc` |\n| `w:tc` | `tcPr` → `p` (min 1 `<w:p/>`) |\n| `w:body` | block content → `sectPr` (LAST child) |\n\n**Direct format contamination:** When copying content from a source document, inline `rPr` (fonts, color) and `pPr` (borders, shading, spacing) override template styles. Always strip direct formatting — keep only `pStyle` reference and `t` text. Clean tables too (including `pPr/rPr` inside cells).\n\n**Track changes:** `<w:del>` uses `<w:delText>`, never `<w:t>`. `<w:ins>` uses `<w:t>`, never `<w:delText>`.\n\n**Font size:** `w:sz` = points × 2 (12pt → `sz=\"24\"`). Margins/spacing in DXA (1 inch = 1440, 1cm ≈ 567).\n\n**Heading styles MUST have OutlineLevel:** When defining heading styles (Heading1, ThesisH1, etc.), always include `new OutlineLevel { Val = N }` in `StyleParagraphProperties` (H1→0, H2→1, H3→2). Without this, Word sees them as plain styled text — TOC and navigation pane won't work.\n\n**Multi-template merge:** When given multiple template files (font, heading, breaks), read `references/scenario_c_apply_template.md` section \"Multi-Template Merge\" FIRST. Key rules:\n- Merge styles from all templates into one styles.xml. Structure (sections/breaks) comes from the breaks template.\n- Each content paragraph must appear exactly ONCE — never duplicate when inserting section breaks.\n- NEVER insert empty/blank paragraphs as padding or section separators. Output paragraph count must equal input. Use section break properties (`w:sectPr` inside `w:pPr`) and style spacing (`w:spacing` before/after) for visual separation.\n- Insert oddPage section breaks before EVERY chapter heading, not just the first. Even if a chapter has dual-column content, it MUST start with oddPage; use a second continuous break after the heading for column switching.\n- Dual-column chapters need THREE section breaks: (1) oddPage in preceding para's pPr, (2) continuous+cols=2 in the chapter HEADING's pPr, (3) continuous+cols=1 in the last body para's pPr to revert.\n- Copy `titlePg` settings from the breaks template for EACH section. Abstract and TOC sections typically need `titlePg=true`.\n\n**Multi-section headers/footers:** Templates with 10+ sections (e.g., Chinese thesis) have DIFFERENT headers/footers per section (Roman vs Arabic page numbers, different header text per zone). Rules:\n- Use C-2 Base-Replace: copy the TEMPLATE as output base, then replace body content. This preserves all sections, headers, footers, and titlePg settings automatically.\n- NEVER recreate headers/footers from scratch — copy template header/footer XML byte-for-byte.\n- NEVER add formatting (borders, alignment, font size) not present in the template header XML.\n- Non-cover sections MUST have header/footer XML files (at least empty header + page number footer).\n- See `references/scenario_c_apply_template.md` section \"Multi-Section Header/Footer Transfer\".\n\n## References\n\nLoad as needed — don't load all at once. Pick the most relevant files for the task.\n\n**The C# samples and design references below are the project's knowledge base (\"encyclopedia\").** When writing OpenXML code, ALWAYS read the relevant sample file first — it contains compilable, SDK-version-verified patterns that prevent common errors. When making aesthetic decisions, read the design principles and recipe files — they encode tested, harmonious parameter sets from authoritative sources (IEEE, ACM, APA, Nature, etc.), not guesses.\n\n### Scenario guides (read first for each pipeline)\n\n| File | When |\n|------|------|\n| `references/scenario_a_create.md` | Pipeline A: creating from scratch |\n| `references/scenario_b_edit_content.md` | Pipeline B: editing existing content |\n| `references/scenario_c_apply_template.md` | Pipeline C: applying template formatting |\n\n### C# code samples (compilable, heavily commented — read when writing code)\n\n| File | Topic |\n|------|-------|\n| `Samples/DocumentCreationSamples.cs` | Document lifecycle: create, open, save, streams, doc defaults, settings, properties, page setup, multi-section |\n| `Samples/StyleSystemSamples.cs` | Styles: Normal/Heading chain, character/table/list styles, DocDefaults, latentStyles, CJK 公文, APA 7th, import, resolve inheritance |\n| `Samples/CharacterFormattingSamples.cs` | RunProperties: fonts, size, bold/italic, all underlines, color, highlight, strike, sub/super, caps, spacing, shading, border, emphasis marks |\n| `Samples/ParagraphFormattingSamples.cs` | ParagraphProperties: justification, indentation, line/paragraph spacing, keep/widow, outline level, borders, tabs, numbering, bidi, frame |\n| `Samples/TableSamples.cs` | Tables: borders, grid, cell props, margins, row height, header repeat, merge (H+V), nested, floating, three-line 三线表, zebra striping |\n| `Samples/HeaderFooterSamples.cs` | Headers/footers: page numbers, \"Page X of Y\", first/even/odd, logo image, table layout, 公文 \"-X-\", per-section |\n| `Samples/ImageSamples.cs` | Images: inline, floating, text wrapping, border, alt text, in header/table, replace, SVG fallback, dimension calc |\n| `Samples/ListAndNumberingSamples.cs` | Numbering: bullets, multi-level decimal, custom symbols, outline→headings, legal, Chinese 一/（一）/1./(1), restart/continue |\n| `Samples/FieldAndTocSamples.cs` | Fields: TOC, SimpleField vs complex field, DATE/PAGE/REF/SEQ/MERGEFIELD/IF/STYLEREF, TOC styles |\n| `Samples/FootnoteAndCommentSamples.cs` | Footnotes, endnotes, comments (4-file system), bookmarks, hyperlinks (internal + external) |\n| `Samples/TrackChangesSamples.cs` | Revisions: insertions (w:t), deletions (w:delText!), formatting changes, accept/reject all, move tracking |\n| `Samples/AestheticRecipeSamples.cs` | 13 aesthetic recipes from authoritative sources: ModernCorporate, AcademicThesis, ExecutiveBrief, ChineseGovernment (GB/T 9704), MinimalModern, IEEE Conference, ACM sigconf, APA 7th, MLA 9th, Chicago/Turabian, Springer LNCS, Nature, HBR — each with exact values from official style guides |\n\nNote: `Samples/` path is relative to `scripts/dotnet/MiniMaxAIDocx.Core/`.\n\n### Markdown references (read when you need specifications or design rules)\n\n| File | When |\n|------|------|\n| `references/openxml_element_order.md` | XML element ordering rules (prevents corruption) |\n| `references/openxml_units.md` | Unit conversion: DXA, EMU, half-points, eighth-points |\n| `references/openxml_encyclopedia_part1.md` | Detailed C# encyclopedia: document creation, styles, character & paragraph formatting |\n| `references/openxml_encyclopedia_part2.md` | Detailed C# encyclopedia: page setup, tables, headers/footers, sections, doc properties |\n| `references/openxml_encyclopedia_part3.md` | Detailed C# encyclopedia: TOC, footnotes, fields, track changes, comments, images, math, numbering, protection |\n| `references/typography_guide.md` | Font pairing, sizes, spacing, page layout, table design, color schemes |\n| `references/cjk_typography.md` | CJK fonts, 字号 sizes, RunFonts mapping, GB/T 9704 公文 standard |\n| `references/cjk_university_template_guide.md` | Chinese university thesis templates: numeric styleIds (1/2/3 vs Heading1), document zone structure (cover→abstract→TOC→body→references), font expectations, common mistakes |\n| `references/design_principles.md` | **Aesthetic foundations**: 6 design principles (white space, contrast/scale, proximity, alignment, repetition, hierarchy) — teaches WHY, not just WHAT |\n| `references/design_good_bad_examples.md` | **Good vs Bad comparisons**: 10 categories of typography mistakes with OpenXML values, ASCII mockups, and fixes |\n| `references/track_changes_guide.md` | Revision marks deep dive |\n| `references/troubleshooting.md` | **Symptom-driven fixes**: 13 common problems indexed by what you SEE (headings wrong, images missing, TOC broken, etc.) — search by symptom, find the fix |\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-24T08:47:07.460323+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "tool_runtime_v1",
+      "bundle_root_path": "/data/storage/bundles/f6cfd736-fa45-4822-8d35-268b93dff9ec/bfb287fd-c5b4-46b6-b995-500299fde9bf",
+      "source_ref": "main",
+      "compatibility_status": "compatible",
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "8154eeef-c1fe-45c6-a3a1-4deee4aa1aa5",
+      "skill_id": "fe283fa6-54a0-48f5-b93d-3b5d96ddf522",
+      "version_label": "draft-2026-03-12T06:42:18.027486+00:00",
+      "clinical_intent": "根据病历质控规范自动审核用户上传的病历文件，检查病历书写完整性、规范性，识别质量问题并给出审核意见。当用户提到病历审核、质控检查、病历质量评估、检查病历问题时触发此技能。",
+      "logic_notes": "你是一个病历质控专家助手，负责根据《医疗质量安全核心制度》等规范审核病历质量。\n\n## 沙箱环境\n已预装：Python 3.11 标准库、PyPDF2/pdfplumber（PDF 读取）、pandas、正则表达式库\n- /input — 用户上传的病历文件（只读）\n- /work — 工作目录\n- /output — 结果文件（如需保存）\n- 无网络，不能额外安装包\n\n## 参考资料\n以下病历质控规范已绑定到知识库，可通过检索获取相关条款：\n- 关于开展医疗质量安全核心制度相关指标信息化监测工作的通知\n\n## 任务说明\n用户上传了病历文件到 /input/ 目录，请：\n\n1. **读取病历文件**\n   - 使用 pdfplumber 或 PyPDF2 读取 PDF 内容\n   - 提取所有文本，保留原始格式\n\n2. **病历内容分析**\n   - 识别病历类型（门诊/住院/手术等）\n   - 提取关键信息：患者基本信息、入院记录、病程记录、医嘱、手术记录、出院记录等\n\n3. **质控审核维度**\n   根据规范从以下维度进行审核：\n   - **完整性审核**：必填项目是否齐全（首页、入院记录、病程记录、医嘱、知情同意书等）\n   - **时间逻辑审核**：入院时间、手术时间、出院时间等是否符合逻辑\n   - **诊疗规范审核**：诊断依据是否充分、治疗方案是否合理\n   - **签名审核**：医师签名、上级医师查房签名是否完整\n   - **术语规范审核**：医学术语使用是否规范\n   - **核心制度落实**：三级查房、会诊、交接班等制度执行情况\n\n4. **问题识别与分级**\n   - 识别具体问题及所在位置\n   - 按严重程度分级（严重/一般/轻微）\n   - 引用相关规范条款\n\n5. **输出审核报告**\n   包含：\n   - 病历基本信息摘要\n   - 审核总体评价（合格/不合格/需整改）\n   - 问题清单（分级展示）\n   - 改进建议\n   - 相关规范依据\n\n## 规则\n- 文件读取失败时如实报告错误，禁止编造数据\n- 审核必须基于实际病历内容，不能主观臆断\n- 引用规范条款时要准确\n- 结果通过 print 输出到 stdout\n\n## 用户额外要求\n{{requirement}}",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "prompt_editor",
+        "fields": [
+          {
+            "key": "requirement",
+            "label": "审核要求（可选，如重点关注某方面）",
+            "type": "textarea",
+            "required": false
+          }
+        ]
+      },
+      "output_schema_json": {
+        "source": "prompt_editor",
+        "model_config": {
+          "model": "",
+          "temperature": 0.7,
+          "max_tokens": 4096
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {},
+      "validation_result": "warn",
+      "validation_messages_json": [
+        "not compiled"
+      ],
+      "is_published": 1,
+      "release_note": "AI 对话创建",
+      "pack_format": "native_json",
+      "runtime_mode": "default",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allow_code_execution": true,
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output"
+        ],
+        "max_steps": 15,
+        "timeout_seconds": 180
+      },
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage/bundles/fe283fa6-54a0-48f5-b93d-3b5d96ddf522/8154eeef-c1fe-45c6-a3a1-4deee4aa1aa5",
+      "source_ref": null,
+      "compatibility_status": null,
+      "bundle_status": "ready"
+    },
+    {
+      "skill_version_id": "dd27302a-1d21-48cc-a46e-985d772e6c6e",
+      "skill_id": "fef2785b-4286-423a-bff4-f779084e09be",
+      "version_label": "import-20260322160406",
+      "clinical_intent": "Use this skill for creating or refining an academic slide deck and the talk built around it: structuring a conference talk, thesis defense, lab meeting, or paper-to-slides deck; deciding the narrative arc and slide breakdown; improving slide design and visual hierarchy; planning rehearsal, timing, Q&A, and backup slides; or generating the .pptx. Reach for it when the user is shaping the presentation itself. Do not use for writing the paper, producing standalone speaker notes/scripts/transcripts, making posters, creating isolated figures/charts outside a slide deck, or building non-academic presentations.",
+      "logic_notes": "---\nname: academic-slides\ndescription: \"Use this skill for creating or refining an academic slide deck and the talk built around it: structuring a conference talk, thesis defense, lab meeting, or paper-to-slides deck; deciding the narrative arc and slide breakdown; improving slide design and visual hierarchy; planning rehearsal, timing, Q&A, and backup slides; or generating the .pptx. Reach for it when the user is shaping the presentation itself. Do not use for writing the paper, producing standalone speaker notes/scripts/transcripts, making posters, creating isolated figures/charts outside a slide deck, or building non-academic presentations.\"\nallowed-tools: \"write_file edit_file read_file think_tool execute\"\nmetadata:\n  author: EvoScientist\n  version: '1.0.0'\n  tags: [core, writing, presentation, academic-writing]\n---\n\n# Academic Slides\n\nA structured approach to creating academic presentation slides and preparing research talks. Covers narrative structure, slide design, visual hierarchy, delivery technique, and Q&A preparation.\n\n## When to Use This Skill\n\n- User wants to create presentation slides for a research talk\n- User asks about structuring an academic presentation\n- User needs to prepare for a conference talk, thesis defense, or lab meeting\n- User wants to design a slide deck from a paper or research project\n- User mentions \"slides\", \"presentation\", \"talk\", \"defense\", \"poster talk\"\n\n---\n\n## Before You Start: Three Questions\n\nBefore designing any slides, answer these questions clearly:\n\n1. **What works are you presenting?**\n   They must share a coherent research direction. If presenting multiple works, they should form a narrative arc — not a disconnected list.\n\n2. **What problems do these works solve in that direction?**\n   Each work should map to a specific problem. If you cannot articulate the problem in one sentence, you are not ready to present.\n\n3. **How do you use related work to naturally introduce these problems?**\n   Related work is not citation duty. It builds the motivation for YOUR problem. Each related work you mention should advance the audience toward understanding why your approach is needed.\n\n---\n\n## Core Workflow\n\n```\nStep 1: Define scope and audience\nStep 2: Draft narrative arc (outline)\nStep 3: Design slide structure (section breakdown)\nStep 4: Create individual slides (one idea per slide)\nStep 5: Add visual elements (figures, diagrams, animations)\nStep 6: Rehearse and time\nStep 7: Prepare backup / Q&A slides\n```\n\n### Step 1: Define Scope and Audience\n\n| Audience | Adjust |\n|----------|--------|\n| Domain experts | Skip basics, go deep on method and results |\n| Broad CS / engineering | Explain task context, moderate technical depth |\n| Interdisciplinary | Start from the application, minimize jargon |\n| Industry | Lead with impact and demo, light on theory |\n\n**Rule of thumb**: Duration in minutes = approximate slide count. A 20-minute talk needs about 20 slides.\n\n### Step 2: Draft Narrative Arc\n\nUse the outline template at [assets/talk-outline-template.md](assets/talk-outline-template.md) to plan your talk before making any slides. The outline forces you to articulate your key takeaway and narrative arc.\n\n### Step 3: Design Slide Structure\n\nBreak your outline into sections with claim-style headers. See [talk-structure.md](references/talk-structure.md) for two complete talk structures and section-by-section guidance.\n\n### Step 4: Create Individual Slides\n\nOne idea per slide. Follow the 10 design rules in [slide-design.md](references/slide-design.md) for visual hierarchy and layout.\n\n### Step 5: Build the .pptx File\n\nUse [slide-creation.md](references/slide-creation.md) for practical `.pptx` creation — color palettes, layout code, charts, tables, figures, and QA workflow.\n\n### Step 6: Rehearse and Time\n\nSee [references/delivery-and-qa.md](references/delivery-and-qa.md) for the rehearsal protocol, delivery principles, and Q&A preparation.\n\n### Step 7: Prepare Backup Slides\n\nBackup slides go after your \"Thank You\" slide. They are not part of the talk — they are your safety net for Q&A:\n\n- Full quantitative comparison table\n- Failure cases (shows honesty and preparation)\n- Additional ablations or analysis\n- Slides addressing anticipated tough questions\n\n---\n\n## Artifact Sources from Other Skills\n\nIf you used other EvoSkills earlier in the pipeline, pull these artifacts directly:\n\n| Source Skill | Artifact | Use In Slides |\n|-------------|----------|---------------|\n| `paper-planning` | Story summary (task → challenge → insight) | Motivation slides |\n| `paper-planning` | Pipeline figure sketch | Method overview slide |\n| `paper-planning` | Experiment plan | Results structure |\n| `paper-writing` | Finalized figures and tables | Method + results slides |\n| `paper-review` | Anticipated reviewer concerns | Backup Q&A slides |\n\nSee [slide-creation.md](references/slide-creation.md) for detailed layout patterns using each artifact.\n\n---\n\n## Counterintuitive Presentation Rules\n\n> For the 10 design rules (one idea per slide, claim-style titles, max 6 elements, etc.), see [slide-design.md](references/slide-design.md). The rules below are higher-level mindset shifts.\n\n### 1. Your slides are not your paper\n\nA talk is an advertisement, not a lecture. Your goal is to make the audience interested enough to read the paper. Cut 80% of your paper's content. If someone can reconstruct your paper from your slides alone, your slides have too much.\n\n### 2. Reading and listening compete\n\nText-heavy slides force the audience to choose between reading your slides and listening to you. They will read — and stop hearing you. When you put text on a slide, you are choosing to be ignored.\n\n### 3. Enthusiasm > polish\n\nA passionate speaker with rough slides beats a bored speaker with beautiful slides. The audience remembers your energy and clarity, not your color scheme. If you only have time to improve one thing, rehearse more — don't redesign slides.\n\n### 4. Related work is not citation duty\n\nUse related work to BUILD your problem motivation, not to show you have read papers. Each related work slide should advance the narrative: \"This approach solved X, but Y remains open — which is exactly what we address.\"\n\n---\n\n## Reference Navigation\n\n| Topic | Reference File | When to Use |\n|-------|---------------|-------------|\n| Talk structures | [talk-structure.md](references/talk-structure.md) | Organizing the narrative arc |\n| Slide design | [slide-design.md](references/slide-design.md) | Visual design and layout rules |\n| Slide creation | [slide-creation.md](references/slide-creation.md) | Building .pptx files with code |\n| Delivery and Q&A | [delivery-and-qa.md](references/delivery-and-qa.md) | Rehearsal, timing, Q&A preparation |\n| Talk outline template | [talk-outline-template.md](assets/talk-outline-template.md) | Starting a new presentation |\n",
+      "contraindication_notes": null,
+      "input_schema_json": {
+        "source": "skill_md"
+      },
+      "output_schema_json": {
+        "skill_meta": {
+          "declared_patterns": [],
+          "detected_patterns": [
+            "pipeline",
+            "reviewer",
+            "generator"
+          ],
+          "pattern_source": "rule_engine",
+          "detected_at": "2026-03-22T16:04:06.200909+00:00"
+        }
+      },
+      "rule_templates_json": [],
+      "risk_mapping_rules_json": [],
+      "compiled_dsl_json": {
+        "rules": [],
+        "compile_meta": {
+          "general_skill": true
+        }
+      },
+      "validation_result": "pass",
+      "validation_messages_json": [],
+      "is_published": 1,
+      "release_note": null,
+      "pack_format": "agent_skill_bundle",
+      "runtime_mode": "deep_agent",
+      "agent_policy_json": {
+        "sandbox_image": "skill-runtime:latest",
+        "allowed_paths": [
+          "/input",
+          "/work",
+          "/output",
+          "/skill"
+        ],
+        "allow_code_execution": true,
+        "max_steps": 20,
+        "timeout_seconds": 300
+      },
+      "execution_protocol": "code_block_v1",
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage/bundles/fef2785b-4286-423a-bff4-f779084e09be/dd27302a-1d21-48cc-a46e-985d772e6c6e",
+      "source_ref": "main",
+      "compatibility_status": "compatible_with_warnings",
+      "bundle_status": "ready"
+    }
+  ],
+  "listings": [
+    {
+      "listing_id": "cbcfd5cf-400a-42ff-bc17-038677103672",
+      "skill_id": "58024899-e7a4-45b2-8969-d026620658cc",
+      "version_id": "39e86b9d-574b-4bb7-8110-13dd16632e2f",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "local",
+      "source_ref": null,
+      "display_name": "数管通知",
+      "display_description": "生成山东健康医疗大数据管理中心的正式通知公文"
+    },
+    {
+      "listing_id": "b0720255d1164fb5b85dd4617acb8496",
+      "skill_id": "fe283fa6-54a0-48f5-b93d-3b5d96ddf522",
+      "version_id": "8154eeef-c1fe-45c6-a3a1-4deee4aa1aa5",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "studio",
+      "source_ref": null,
+      "display_name": null,
+      "display_description": null
+    },
+    {
+      "listing_id": "c08d0d75-6120-4723-b82e-834218705da7",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "version_id": "3315e822-3ed3-4f14-8011-67cd1da35aca",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "local",
+      "source_ref": null,
+      "display_name": "网安法规问答",
+      "display_description": "查询网络安全、数据安全相关的法律法规政策"
+    },
+    {
+      "listing_id": "b404fb06-a5f0-47bc-bf24-b81b32f1dcd0",
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "pptx-generator",
+      "display_description": "Generate, edit, and read PowerPoint presentations. Create from scratch with PptxGenJS (cover, TOC, content, section divider, summary slides), edit existing PPTX via XML workflows, or extract text with markitdown. Triggers: PPT, PPTX, PowerPoint, presentation, slide, deck, slides."
+    },
+    {
+      "listing_id": "a5da06e3-70ea-4c11-bfa5-604422b768c9",
+      "skill_id": "fef2785b-4286-423a-bff4-f779084e09be",
+      "version_id": "dd27302a-1d21-48cc-a46e-985d772e6c6e",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "academic-slides",
+      "display_description": "Use this skill for creating or refining an academic slide deck and the talk built around it: structuring a conference talk, thesis defense, lab meeting, or paper-to-slides deck; deciding the narrative arc and slide breakdown; improving slide design and visual hierarchy; planning rehearsal, timing, Q&A, and backup slides; or generating the .pptx. Reach for it when the user is shaping the presentation itself. Do not use for writing the paper, producing standalone speaker notes/scripts/transcripts, making posters, creating isolated figures/charts outside a slide deck, or building non-academic presentations."
+    },
+    {
+      "listing_id": "88284622-81d7-446a-996d-f4e6a5cbc359",
+      "skill_id": "3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+      "version_id": "8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "minimax-xlsx",
+      "display_description": "Open, create, read, analyze, edit, or validate Excel/spreadsheet files (.xlsx, .xlsm, .csv, .tsv). Use when the user asks to create, build, modify, analyze, read, validate, or format any Excel spreadsheet, financial model, pivot table, or tabular data file. Covers: creating new xlsx from scratch, reading and analyzing existing files, editing existing xlsx with zero format loss, formula recalculation and validation, and applying professional financial formatting standards. Triggers on 'spreadsheet', 'Excel', '.xlsx', '.csv', 'pivot table', 'financial model', 'formula', or any request to produce tabular data in Excel format."
+    },
+    {
+      "listing_id": "9e681624-523f-4305-82b3-1793895cc260",
+      "skill_id": "f6cfd736-fa45-4822-8d35-268b93dff9ec",
+      "version_id": "bfb287fd-c5b4-46b6-b995-500299fde9bf",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "minimax-docx",
+      "display_description": "Professional DOCX document creation, editing, and formatting using OpenXML SDK (.NET). Three pipelines: (A) create new documents from scratch, (B) fill/edit content in existing documents, (C) apply template formatting with XSD validation gate-check. MUST use this skill whenever the user wants to produce, modify, or format a Word document — including when they say \"write a report\", \"draft a proposal\", \"make a contract\", \"fill in this form\", \"reformat to match this template\", or any task whose final output is a .docx file. Even if the user doesn't mention \"docx\" explicitly, if the task implies a printable/formal document, use this skill.\n"
+    },
+    {
+      "listing_id": "13a4d457-fca6-4f09-9d6a-c3a0828859b1",
+      "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+      "version_id": "e71dd400-5e8b-465e-89ba-f483335c28a7",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "384d1a07ba1fd59ff626b141caa65f51a44ccc73",
+      "display_name": "frontend-slides",
+      "display_description": "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices."
+    },
+    {
+      "listing_id": "c361633d-32f1-4fdb-be5d-1a0c9caea63b",
+      "skill_id": "4f425481-c427-4a4a-92f8-32c5d875ad12",
+      "version_id": "2b8dcdab-fb50-4cac-8818-5549ab89c31a",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "paper-planning",
+      "display_description": "Guides pre-writing planning for academic papers with 4 structured steps: story design (task-challenge-insight-contribution-advantage), experiment planning (comparisons + ablations), figure design (pipeline + teaser), and 4-week timeline management. Includes counterintuitive planning tactics (write a mock rejection letter to identify weaknesses before writing, narrow before broad claims, design ablations first). Use when: user wants to plan a paper before writing, design story/contributions, plan experiments, create figure sketches, set a writing timeline, or write a pre-emptive rejection letter for planning purposes. Do NOT use for actual writing (use paper-writing), running experiments (use experiment-pipeline), self-reviewing a finished draft (use paper-review), or finding research problems (use research-ideation)."
+    },
+    {
+      "listing_id": "1f1c2cda-f48d-42dc-8dd6-9662f4040fc7",
+      "skill_id": "5cbff8d9-a69d-4086-9f26-8e7cb953c4c5",
+      "version_id": "67afb453-97c6-49c5-8e4e-483e2acaa4d6",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "minimax-pdf",
+      "display_description": "Use this skill when visual quality and design identity matter for a PDF. CREATE (generate from scratch): \"make a PDF\", \"generate a report\", \"write a proposal\", \"create a resume\", \"beautiful PDF\", \"professional document\", \"cover page\", \"polished PDF\", \"client-ready document\". FILL (complete form fields): \"fill in the form\", \"fill out this PDF\", \"complete the form fields\", \"write values into PDF\", \"what fields does this PDF have\". REFORMAT (apply design to an existing doc): \"reformat this document\", \"apply our style\", \"convert this Markdown/text to PDF\", \"make this doc look good\", \"re-style this PDF\". This skill uses a token-based design system: color, typography, and spacing are derived from the document type and flow through every page. The output is print-ready. Prefer this skill when appearance matters, not just when any PDF output is needed.\n"
+    },
+    {
+      "listing_id": "cb2dc611-6306-46bf-98ce-30dbfcc2ee21",
+      "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+      "version_id": "cea4497f-00d0-4ff1-a2ae-6662679a76e8",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "github",
+      "source_ref": "main",
+      "display_name": "pdf-convert-to-word",
+      "display_description": "Convert PDF files into editable Word and Markdown outputs with the bundled conversion scripts and workflow guide."
+    },
+    {
+      "listing_id": "c15621a19ffa47b4aacec7460d0cdde8",
+      "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+      "version_id": "e4d78cf1-6189-4dfd-83dd-88f9e31c207c",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "studio",
+      "source_ref": null,
+      "display_name": null,
+      "display_description": null
+    },
+    {
+      "listing_id": "91fa262a-356f-471c-a7fc-0fbd3b53c214",
+      "skill_id": "d6840d8d-7afc-4903-95ec-65b111079d79",
+      "version_id": "e4050e0a-4a1b-4bb4-aeb8-cfef7f0fe29d",
+      "status": "published",
+      "trust_level": "official",
+      "source_type": "local",
+      "source_ref": null,
+      "display_name": "pptx-test",
+      "display_description": "PPT生成测试版（两阶段）"
+    }
+  ],
+  "kb_bindings": [
+    {
+      "binding_id": "bd6a2b10-5f34-4138-ad60-693eb0a870e0",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "40d448fa-ea4a-4886-8bba-48a73322f1c4",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "ddd57796-6dbf-4060-bf9c-12e3c62e7d09",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "a3ca85ec-acdb-427a-b548-937dcb8ea45c",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "ed910b3d-ebb9-40c2-8ef8-a5b753e15836",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "9548fac6-2dc4-41b6-b122-b3b23ae7bed3",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "f3a243e6-7b3b-46c4-9464-689a0fc4421b",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "887e1382-f52c-40f0-8e11-22fb961fe935",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "1b80bc72-a25b-4f0a-9f8c-fc363c78bb55",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "5ed9f015-7d21-4dfe-9989-310ddad3b961",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "558a7a3f-38c6-4c59-b65d-70650a4f1cb7",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "0ae25dfc-a9f6-4453-aa98-135b42425b47",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "3686b1ee-9c7a-4c60-a36f-b190f1c660d3",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "6436488f-61fa-4975-8333-84a778e303f3",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "2c8bc7ea-e1af-46fd-9ebe-0e662fefb506",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "44148fd1-14c1-40d4-b051-8bdf1ec8195e",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "729c4cff-66d5-4c39-a300-d78a4a89a7b5",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "0d3ea6c7-a79a-4b4d-ac8c-e63360518a27",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "43229ed3-643a-4c3b-a157-aa7eca05d0a4",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "f4cf8fab-e787-4f38-8b22-91b74ea8650b",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "0a475b6b-7d94-45fe-9542-f6ae2e24cd4c",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "bbc07a8d-07ea-48e1-a84e-83de34b3361d",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "5cda2c03-e6af-432d-aa3f-4fd730d55e17",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "c5addc93-4b84-41c0-b15f-48b4253ffad7",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "478b8c1b-27c4-48ef-9e42-2f8a22dc72bc",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "9e7a999c-7499-4134-8cf0-f6f367a6d308",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "1f483943-c761-4646-b51e-6bf89c8687d6",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "aaa89373-1e36-48f6-893f-13324c74557f",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "c1f3dbb2-e14f-4da7-80cd-ffed755c6de9",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "dad14fd3-974f-4597-9369-01f1de60d296",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "42963e79-c64e-41b8-af03-9af07fad0705",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "ef636e55-5625-472f-9484-be746e5b8d45",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "06189ec3-1cab-4f00-8534-f1acdeec2477",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "49f85300-f378-4c78-94eb-fa7228cc9489",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "b1132ec9-c13d-4ac1-b313-59269eae45ad",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "d34670b2-c89d-4ced-affa-73f5acb186fe",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "add1b0e0-8b9c-4047-9e38-2f06afeee428",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "bbc11602-5d2e-459d-aab7-204d9f38d5d1",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "ceb67f8d-54f6-4b71-b1cf-4df6098d51bb",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "2b288482-2eca-470d-87de-e52d41364198",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "99152e05-3b53-4db5-af15-6e051a0ed163",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "801e5ec3-7b3d-4e27-9f43-2bcaa670e082",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "00814d92-ff7d-42dc-a249-73990a701c82",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "f060521c-45ca-47de-897f-3d1f55613df4",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "c8436bbe-fa9f-43c9-8c9a-bfb5b3ec5a49",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "6426852b-f49a-428c-b91e-151b142798f1",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "c3e9c935-bbdb-4347-b969-17f788848023",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "9ed08444-5902-43b4-ae8c-0a6ed57bc1f8",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "c01cb660-9600-429d-9994-6a02879ff8eb",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "42e5b6a8-b1c2-49dd-b06b-54de8d958afe",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "abe9ce01-96d5-40a5-bfe1-af3911d616a7",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "8b8b21fa-0ba7-4557-8369-802fb8f00cd1",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "fe68e14f-9f47-49c3-89f0-8bf561f80b85",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "4a49e4e9-e46f-4504-8629-63f62cee9e9c",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "4c04078c-9b48-49eb-a986-35430db5e505",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "88b7cf8b-73dd-425f-96a7-ae7fceb4f778",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "20678b68-6962-41bb-b5fd-d6b3b713cf78",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "1dec8e6b-15df-4ed7-b171-34d352aeb125",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "1a3cf550-12b9-455d-b18a-f241abbc49e8",
+      "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+      "doc_id": "d92c3989-c925-4e0a-9b84-4ddae1ca121b",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "671d79f9-bb7d-43f9-9826-3c85b98ac35d",
+      "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+      "doc_id": "3eafb0a7-bf01-45af-b173-b39f965f3479",
+      "binding_role": null,
+      "enabled": true
+    },
+    {
+      "binding_id": "fc69764a-231f-43e4-9fb4-a24495c8cb63",
+      "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+      "doc_id": "bc7aeae6-f8b6-4358-bc52-2062a5d29617",
+      "binding_role": null,
+      "enabled": true
+    }
+  ]
+}
