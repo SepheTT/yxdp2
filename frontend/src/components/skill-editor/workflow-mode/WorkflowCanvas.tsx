@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -92,6 +92,14 @@ type CanvasFocusState = {
   dimmedActionIds: Set<string>;
   dimNonActiveEdges: boolean;
   label: string | null;
+};
+
+type CanvasFocusMode = "auto" | "overview" | "main" | "condition" | "yes" | "no";
+
+type FocusControlMeta = {
+  stepCount?: number;
+  issueCount: number;
+  warningCount: number;
 };
 
 const START_NODE_ID = "start_1";
@@ -704,80 +712,7 @@ function collectBranchActionIds(
   return actionIds;
 }
 
-function getCanvasFocusState(
-  selectedNodeId: string | null | undefined,
-  steps: WorkflowStepDraft[],
-  condition: WorkflowConditionDraft | null,
-): CanvasFocusState {
-  if (!selectedNodeId || selectedNodeId === START_NODE_ID || selectedNodeId === END_NODE_ID) {
-    return {
-      activeEdgeIds: new Set(),
-      dimmedNodeIds: new Set(),
-      dimmedActionIds: new Set(),
-      dimNonActiveEdges: false,
-      label: null,
-    };
-  }
-
-  const yesNodeIds = new Set(condition?.yesSteps.map((step) => step.nodeId) ?? []);
-  const noNodeIds = new Set(condition?.noSteps.map((step) => step.nodeId) ?? []);
-  const mainNodeIds = new Set(steps.map((step) => step.nodeId));
-
-  if (mainNodeIds.has(selectedNodeId)) {
-    return {
-      activeEdgeIds: new Set(collectMainPathEdgeIds(steps, condition)),
-      dimmedNodeIds: new Set([...(condition?.yesSteps.map((step) => step.nodeId) ?? []), ...(condition?.noSteps.map((step) => step.nodeId) ?? [])]),
-      dimmedActionIds: condition
-        ? new Set([
-          ...collectBranchActionIds("yes", condition),
-          ...collectBranchActionIds("no", condition),
-        ])
-        : new Set(),
-      dimNonActiveEdges: Boolean(condition),
-      label: "聚焦主流程",
-    };
-  }
-
-  if (condition?.nodeId === selectedNodeId) {
-    return {
-      activeEdgeIds: new Set([
-        ...collectMainPathEdgeIds(steps, condition),
-        ...collectBranchEdgeIds("yes", condition),
-        ...collectBranchEdgeIds("no", condition),
-      ]),
-      dimmedNodeIds: new Set(),
-      dimmedActionIds: new Set(),
-      dimNonActiveEdges: false,
-      label: "聚焦条件分支",
-    };
-  }
-
-  if (yesNodeIds.has(selectedNodeId) && condition) {
-    return {
-      activeEdgeIds: new Set([
-        ...collectMainPathEdgeIds(steps, condition),
-        ...collectBranchEdgeIds("yes", condition),
-      ]),
-      dimmedNodeIds: new Set(condition.noSteps.map((step) => step.nodeId)),
-      dimmedActionIds: new Set(collectBranchActionIds("no", condition)),
-      dimNonActiveEdges: true,
-      label: "聚焦 YES 分支",
-    };
-  }
-
-  if (noNodeIds.has(selectedNodeId) && condition) {
-    return {
-      activeEdgeIds: new Set([
-        ...collectMainPathEdgeIds(steps, condition),
-        ...collectBranchEdgeIds("no", condition),
-      ]),
-      dimmedNodeIds: new Set(condition.yesSteps.map((step) => step.nodeId)),
-      dimmedActionIds: new Set(collectBranchActionIds("yes", condition)),
-      dimNonActiveEdges: true,
-      label: "聚焦 NO 分支",
-    };
-  }
-
+function getEmptyCanvasFocusState(): CanvasFocusState {
   return {
     activeEdgeIds: new Set(),
     dimmedNodeIds: new Set(),
@@ -785,6 +720,185 @@ function getCanvasFocusState(
     dimNonActiveEdges: false,
     label: null,
   };
+}
+
+function getMainCanvasFocusState(
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): CanvasFocusState {
+  return {
+    activeEdgeIds: new Set(collectMainPathEdgeIds(steps, condition)),
+    dimmedNodeIds: new Set([...(condition?.yesSteps.map((step) => step.nodeId) ?? []), ...(condition?.noSteps.map((step) => step.nodeId) ?? [])]),
+    dimmedActionIds: condition
+      ? new Set([
+        ...collectBranchActionIds("yes", condition),
+        ...collectBranchActionIds("no", condition),
+      ])
+      : new Set(),
+    dimNonActiveEdges: Boolean(condition),
+    label: "聚焦主流程",
+  };
+}
+
+function getConditionCanvasFocusState(
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): CanvasFocusState {
+  if (!condition) {
+    return getEmptyCanvasFocusState();
+  }
+
+  return {
+    activeEdgeIds: new Set([
+      ...collectMainPathEdgeIds(steps, condition),
+      ...collectBranchEdgeIds("yes", condition),
+      ...collectBranchEdgeIds("no", condition),
+    ]),
+    dimmedNodeIds: new Set(),
+    dimmedActionIds: new Set(),
+    dimNonActiveEdges: false,
+    label: "聚焦条件分支",
+  };
+}
+
+function getBranchCanvasFocusState(
+  branch: "yes" | "no",
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): CanvasFocusState {
+  if (!condition) {
+    return getEmptyCanvasFocusState();
+  }
+
+  const oppositeBranch = branch === "yes" ? "no" : "yes";
+  const dimmedSteps = oppositeBranch === "yes" ? condition.yesSteps : condition.noSteps;
+  return {
+    activeEdgeIds: new Set([
+      ...collectMainPathEdgeIds(steps, condition),
+      ...collectBranchEdgeIds(branch, condition),
+    ]),
+    dimmedNodeIds: new Set(dimmedSteps.map((step) => step.nodeId)),
+    dimmedActionIds: new Set(collectBranchActionIds(oppositeBranch, condition)),
+    dimNonActiveEdges: true,
+    label: branch === "yes" ? "聚焦 YES 分支" : "聚焦 NO 分支",
+  };
+}
+
+function summarizeNodeFeedback(
+  nodeIds: string[],
+  nodeFeedback: Record<string, { issueCount: number; warningCount: number }>,
+): FocusControlMeta {
+  return nodeIds.reduce<FocusControlMeta>((summary, nodeId) => {
+    const feedback = nodeFeedback[nodeId];
+    if (!feedback) {
+      return summary;
+    }
+    return {
+      ...summary,
+      issueCount: summary.issueCount + feedback.issueCount,
+      warningCount: summary.warningCount + feedback.warningCount,
+    };
+  }, {
+    issueCount: 0,
+    warningCount: 0,
+  });
+}
+
+function getFocusControlMeta(
+  focusMode: Exclude<CanvasFocusMode, "auto" | "overview">,
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+  nodeFeedback: Record<string, { issueCount: number; warningCount: number }>,
+): FocusControlMeta {
+  if (focusMode === "main") {
+    const summary = summarizeNodeFeedback(steps.map((step) => step.nodeId), nodeFeedback);
+    return {
+      ...summary,
+      stepCount: steps.length,
+    };
+  }
+
+  if (focusMode === "condition") {
+    return summarizeNodeFeedback(condition ? [condition.nodeId] : [], nodeFeedback);
+  }
+
+  const branchSteps = focusMode === "yes" ? condition?.yesSteps ?? [] : condition?.noSteps ?? [];
+  const summary = summarizeNodeFeedback(branchSteps.map((step) => step.nodeId), nodeFeedback);
+  return {
+    ...summary,
+    stepCount: branchSteps.length,
+  };
+}
+
+function formatFocusControlMeta(meta?: FocusControlMeta): string | null {
+  if (!meta) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (typeof meta.stepCount === "number") {
+    parts.push(meta.stepCount > 0 ? `${meta.stepCount} 步` : "空");
+  }
+  if (meta.issueCount > 0) {
+    parts.push(`${meta.issueCount} 待补齐`);
+  } else if (meta.warningCount > 0) {
+    parts.push(`${meta.warningCount} 提醒`);
+  }
+
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function getCanvasFocusState(
+  selectedNodeId: string | null | undefined,
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+  focusMode: CanvasFocusMode,
+): CanvasFocusState {
+  if (focusMode === "overview") {
+    return getEmptyCanvasFocusState();
+  }
+
+  if (focusMode === "main") {
+    return getMainCanvasFocusState(steps, condition);
+  }
+
+  if (focusMode === "condition") {
+    return getConditionCanvasFocusState(steps, condition);
+  }
+
+  if (focusMode === "yes") {
+    return getBranchCanvasFocusState("yes", steps, condition);
+  }
+
+  if (focusMode === "no") {
+    return getBranchCanvasFocusState("no", steps, condition);
+  }
+
+  if (!selectedNodeId || selectedNodeId === START_NODE_ID || selectedNodeId === END_NODE_ID) {
+    return getEmptyCanvasFocusState();
+  }
+
+  const yesNodeIds = new Set(condition?.yesSteps.map((step) => step.nodeId) ?? []);
+  const noNodeIds = new Set(condition?.noSteps.map((step) => step.nodeId) ?? []);
+  const mainNodeIds = new Set(steps.map((step) => step.nodeId));
+
+  if (mainNodeIds.has(selectedNodeId)) {
+    return getMainCanvasFocusState(steps, condition);
+  }
+
+  if (condition?.nodeId === selectedNodeId) {
+    return getConditionCanvasFocusState(steps, condition);
+  }
+
+  if (yesNodeIds.has(selectedNodeId)) {
+    return getBranchCanvasFocusState("yes", steps, condition);
+  }
+
+  if (noNodeIds.has(selectedNodeId)) {
+    return getBranchCanvasFocusState("no", steps, condition);
+  }
+
+  return getEmptyCanvasFocusState();
 }
 
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
@@ -973,6 +1087,7 @@ export function WorkflowCanvas({
   onSwapConditionBranches,
   onRemoveCondition,
 }: WorkflowCanvasProps) {
+  const [focusMode, setFocusMode] = useState<CanvasFocusMode>("auto");
   const graph = useMemo(
     () => getPositionedGraph(steps, condition, nodeFeedback, {
       onAddMainStep,
@@ -1018,9 +1133,16 @@ export function WorkflowCanvas({
       steps,
     ],
   );
+
+  useEffect(() => {
+    if (!condition && (focusMode === "condition" || focusMode === "yes" || focusMode === "no")) {
+      setFocusMode("auto");
+    }
+  }, [condition, focusMode]);
+
   const focusState = useMemo(
-    () => getCanvasFocusState(selectedNodeId, steps, condition),
-    [condition, selectedNodeId, steps],
+    () => getCanvasFocusState(selectedNodeId, steps, condition, focusMode),
+    [condition, focusMode, selectedNodeId, steps],
   );
   const focusedGraph = useMemo<PositionedGraph>(() => ({
     nodes: graph.nodes.map((node) => {
@@ -1113,6 +1235,33 @@ export function WorkflowCanvas({
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === selectedNodeId })));
   }, [selectedNodeId, setNodes]);
 
+  const focusControls = [
+    { mode: "auto" as const, label: "跟随选中" },
+    { mode: "overview" as const, label: "全图" },
+    {
+      mode: "main" as const,
+      label: "主流程",
+      meta: getFocusControlMeta("main", steps, condition, nodeFeedback),
+    },
+    ...(condition ? [
+      {
+        mode: "condition" as const,
+        label: "条件",
+        meta: getFocusControlMeta("condition", steps, condition, nodeFeedback),
+      },
+      {
+        mode: "yes" as const,
+        label: "YES",
+        meta: getFocusControlMeta("yes", steps, condition, nodeFeedback),
+      },
+      {
+        mode: "no" as const,
+        label: "NO",
+        meta: getFocusControlMeta("no", steps, condition, nodeFeedback),
+      },
+    ] : []),
+  ];
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -1128,6 +1277,29 @@ export function WorkflowCanvas({
             重置布局
           </Button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/20 px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground">路径聚焦</span>
+        {focusControls.map((control) => (
+          <Button
+            key={control.mode}
+            type="button"
+            variant={focusMode === control.mode ? "secondary" : "ghost"}
+            size="sm"
+            className="gap-2"
+            onClick={() => setFocusMode(control.mode)}
+          >
+            <span>{control.label}</span>
+            {formatFocusControlMeta(control.meta) ? (
+              <span className="text-[11px] text-muted-foreground">
+                {formatFocusControlMeta(control.meta)}
+              </span>
+            ) : null}
+          </Button>
+        ))}
+        <span className="ml-auto text-xs text-muted-foreground">
+          手动聚焦会保留当前选中节点，只改变画布强调范围。
+        </span>
       </div>
       <div className="h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
         <ReactFlow
