@@ -1787,6 +1787,7 @@ export type WorkflowTraceStep = {
   node_id: string;
   skill_id?: string | null;
   skill_name?: string | null;
+  output_key?: string | null;
   status: "success" | "failed" | string;
   output?: string | null;
   error?: string | null;
