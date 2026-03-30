@@ -6,6 +6,8 @@ import {
   canonicalizeLinearWorkflowDefinition,
   createWorkflowCondition,
   createWorkflowStep,
+  extractWorkflowTemplateReferences,
+  isValidWorkflowOutputKey,
   parseLinearWorkflowDefinition,
   type WorkflowDefinition,
 } from "./workflow-definition";
@@ -35,7 +37,7 @@ console.log("workflow-definition tests:");
 
 test("linear workflow round-trips through parseLinearWorkflowDefinition", () => {
   const steps = [
-    createWorkflowStep({ nodeId: "skill_1", skillId: "alpha", skillName: "Alpha" }),
+    createWorkflowStep({ nodeId: "skill_1", skillId: "alpha", skillName: "Alpha", outputKey: "summary_json" }),
     createWorkflowStep({ nodeId: "skill_2", skillId: "beta", skillName: "Beta", inputMode: "template", inputTemplate: "{{prev_output}}" }),
   ];
 
@@ -45,6 +47,7 @@ test("linear workflow round-trips through parseLinearWorkflowDefinition", () => 
   assert(parsed.supported, parsed.reason);
   assert(parsed.condition === null, "expected no condition");
   assert(parsed.steps.length === 2, "expected two steps");
+  assert(parsed.steps[0]?.outputKey === "summary_json", "expected output key to survive parse");
   assert(parsed.steps[1]?.inputMode === "template", "expected template step to survive parse");
   assert(parsed.steps[1]?.inputTemplate === "{{prev_output}}", "expected template content to survive parse");
 });
@@ -122,6 +125,29 @@ test("createWorkflowStep generates unique node ids against existing steps", () =
   ];
   const created = createWorkflowStep({}, existing);
   assert(created.nodeId === "skill_3", `expected skill_3, got ${created.nodeId}`);
+});
+
+test("extractWorkflowTemplateReferences parses supported workflow template tokens", () => {
+  const references = extractWorkflowTemplateReferences(
+    "{{prev_output}}\n{{steps.skill_1.output}}\n{{steps.skill_1.json.patient.name}}\n{{vars.summary_json}}\n{{vars.summary_json.json.medications.0.name}}",
+  );
+
+  assert(references.length === 5, `expected 5 references, got ${references.length}`);
+  assert(references[0]?.kind === "prev_output", "expected prev_output reference");
+  assert(references[1]?.kind === "step" && references[1]?.nodeId === "skill_1", "expected step output reference");
+  assert(references[2]?.kind === "step_json" && references[2]?.path.join(".") === "patient.name", "expected step json reference");
+  assert(references[3]?.kind === "var" && references[3]?.outputKey === "summary_json", "expected named var reference");
+  assert(references[4]?.kind === "var_json" && references[4]?.path.join(".") === "medications.0.name", "expected named var json reference");
+});
+
+test("extractWorkflowTemplateReferences flags unsupported references", () => {
+  const references = extractWorkflowTemplateReferences("{{foo.bar}}");
+  assert(references[0]?.kind === "invalid", "expected invalid reference");
+});
+
+test("isValidWorkflowOutputKey validates allowed alias format", () => {
+  assert(isValidWorkflowOutputKey("summary_json"), "expected valid output key");
+  assert(!isValidWorkflowOutputKey("1_summary"), "expected numeric prefix to be invalid");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

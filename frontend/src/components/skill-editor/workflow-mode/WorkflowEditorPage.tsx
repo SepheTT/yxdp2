@@ -73,7 +73,9 @@ import {
   countWorkflowSkillSteps,
   createWorkflowCondition,
   createWorkflowStep,
+  extractWorkflowTemplateReferences,
   flattenWorkflowSteps,
+  isValidWorkflowOutputKey,
   parseLinearWorkflowDefinition,
   type WorkflowConditionDraft,
   type WorkflowCatalogScope,
@@ -137,6 +139,22 @@ type StepFeedback = {
   errors: string[];
   warnings: string[];
 };
+
+type WorkflowTemplateReferenceOption = {
+  token: string;
+  label: string;
+  description: string;
+};
+
+type WorkflowTemplateContext = {
+  allowedNodeIds: Set<string>;
+  allowedOutputKeys: Set<string>;
+  referenceOptions: WorkflowTemplateReferenceOption[];
+};
+
+type WorkflowStepScopeTarget =
+  | { kind: "main"; index: number }
+  | { kind: "branch"; branch: "yes" | "no"; index: number };
 
 type SelectedCanvasTarget =
   | { kind: "start" }
@@ -210,6 +228,7 @@ function buildStepOptions(
 
 function isStepConfigured(step: WorkflowStepDraft): boolean {
   return Boolean(step.skillId.trim())
+    || Boolean(step.outputKey.trim())
     || step.inputMode === "template"
     || Boolean(step.inputTemplate.trim());
 }
@@ -221,20 +240,121 @@ function isConditionConfigured(condition: WorkflowConditionDraft): boolean {
     || condition.noSteps.length > 0;
 }
 
+function appendTemplateToken(template: string, token: string): string {
+  if (template.includes(token)) {
+    return template;
+  }
+  if (!template.trim()) {
+    return token;
+  }
+  return template.endsWith("\n")
+    ? `${template}${token}`
+    : `${template}\n${token}`;
+}
+
+function buildWorkflowTemplateContext(
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+  target: WorkflowStepScopeTarget,
+): WorkflowTemplateContext {
+  const allowedNodeIds = new Set<string>(["start_1"]);
+  const allowedOutputKeys = new Set<string>();
+  const seenTokens = new Set<string>();
+  const referenceOptions: WorkflowTemplateReferenceOption[] = [];
+
+  const pushOption = (token: string, label: string, description: string) => {
+    if (seenTokens.has(token)) {
+      return;
+    }
+    seenTokens.add(token);
+    referenceOptions.push({ token, label, description });
+  };
+
+  const registerNode = (nodeId: string, label: string, outputKey?: string) => {
+    allowedNodeIds.add(nodeId);
+
+    if (nodeId === "start_1") {
+      pushOption("{{steps.start_1.output}}", "原始输入", "引用 workflow 的原始输入文本。");
+      pushOption("{{steps.start_1.json.field}}", "原始输入字段", "如果原始输入是 JSON，可继续填写字段路径。");
+      return;
+    }
+
+    pushOption(`{{steps.${nodeId}.output}}`, `${label} 输出`, "引用这个上游节点的完整输出。");
+    pushOption(`{{steps.${nodeId}.json.field}}`, `${label} 字段`, "如果这个节点输出 JSON，可继续填写字段路径。");
+    pushOption(`{{steps.${nodeId}.status}}`, `${label} 状态`, "引用 success / failed / running 等运行状态。");
+    pushOption(`{{steps.${nodeId}.error}}`, `${label} 错误`, "引用这个节点的错误文本。");
+
+    const normalizedOutputKey = outputKey?.trim() || "";
+    if (normalizedOutputKey) {
+      allowedOutputKeys.add(normalizedOutputKey);
+      pushOption(`{{vars.${normalizedOutputKey}}}`, `变量 ${normalizedOutputKey}`, "引用这个节点命名后的完整输出。");
+      pushOption(`{{vars.${normalizedOutputKey}.json.field}}`, `变量 ${normalizedOutputKey} 字段`, "如果变量内容是 JSON，可继续填写字段路径。");
+    }
+  };
+
+  pushOption("{{prev_output}}", "上一步输出", "直接引用当前节点前一个上游节点的完整输出。");
+  registerNode("start_1", "原始输入");
+
+  steps.slice(0, target.kind === "main" ? target.index : steps.length).forEach((step, index) => {
+    registerNode(step.nodeId, `主流程 Step ${index + 1}`, step.outputKey);
+  });
+
+  if (target.kind === "branch" && condition) {
+    registerNode(condition.nodeId, "条件节点");
+    const branchSteps = target.branch === "yes" ? condition.yesSteps : condition.noSteps;
+    branchSteps.slice(0, target.index).forEach((step, index) => {
+      registerNode(step.nodeId, `${target.branch === "yes" ? "YES" : "NO"} ${index + 1}`, step.outputKey);
+    });
+  }
+
+  return {
+    allowedNodeIds,
+    allowedOutputKeys,
+    referenceOptions,
+  };
+}
+
 function getStepFeedback(
   step: WorkflowStepDraft,
   availableSkills: WorkflowAvailableSkill[],
+  templateContext: WorkflowTemplateContext,
+  duplicateOutputKeys: Set<string>,
 ): StepFeedback {
   const errors: string[] = [];
   const warnings: string[] = [];
   const hasSkillId = Boolean(step.skillId.trim());
+  const normalizedOutputKey = step.outputKey.trim();
 
   if (!hasSkillId) {
     errors.push("还没有选择子 Skill。");
   }
 
+  if (normalizedOutputKey && !isValidWorkflowOutputKey(normalizedOutputKey)) {
+    errors.push("输出变量名必须以字母开头，且只能包含字母、数字、下划线。");
+  }
+
+  if (normalizedOutputKey && duplicateOutputKeys.has(normalizedOutputKey)) {
+    errors.push(`输出变量名 ${normalizedOutputKey} 已被其他步骤占用。`);
+  }
+
   if (step.inputMode === "template" && !step.inputTemplate.trim()) {
     errors.push("启用了模板输入，但模板内容为空。");
+  }
+
+  if (step.inputMode === "template" && step.inputTemplate.trim()) {
+    for (const reference of extractWorkflowTemplateReferences(step.inputTemplate)) {
+      if (reference.kind === "invalid") {
+        errors.push(`模板变量 ${reference.token} 不受支持：${reference.reason}`);
+        continue;
+      }
+      if ((reference.kind === "step" || reference.kind === "step_json") && !templateContext.allowedNodeIds.has(reference.nodeId)) {
+        errors.push(`模板引用了当前节点之前不可用的上游节点：${reference.nodeId}`);
+        continue;
+      }
+      if ((reference.kind === "var" || reference.kind === "var_json") && !templateContext.allowedOutputKeys.has(reference.outputKey)) {
+        errors.push(`模板引用了当前节点之前不可用的变量：${reference.outputKey}`);
+      }
+    }
   }
 
   if (hasSkillId && !availableSkills.some((item) => item.skill_id === step.skillId)) {
@@ -251,21 +371,14 @@ function resetWorkflowStep(step: WorkflowStepDraft): WorkflowStepDraft {
     ...step,
     skillId: "",
     skillName: "",
+    outputKey: "",
     inputMode: "prev_output",
     inputTemplate: "",
   };
 }
 
 function appendPrevOutputToken(template: string): string {
-  if (template.includes("{{prev_output}}")) {
-    return template;
-  }
-  if (!template.trim()) {
-    return "{{prev_output}}";
-  }
-  return template.endsWith("\n")
-    ? `${template}{{prev_output}}`
-    : `${template}\n{{prev_output}}`;
+  return appendTemplateToken(template, "{{prev_output}}");
 }
 
 function getWorkflowRunStatusVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
@@ -375,6 +488,7 @@ type WorkflowStepCardProps = {
   total: number;
   skillOptions: WorkflowAvailableSkill[];
   availableSkills: WorkflowAvailableSkill[];
+  templateReferenceOptions: WorkflowTemplateReferenceOption[];
   errors: string[];
   warnings: string[];
   headerActions?: ReactNode;
@@ -386,6 +500,44 @@ type WorkflowStepCardProps = {
   onRemove: () => void;
 };
 
+function TemplateReferenceInsertMenu({
+  options,
+  onInsert,
+}: {
+  options: WorkflowTemplateReferenceOption[];
+  onInsert: (token: string) => void;
+}) {
+  const [resetKey, setResetKey] = useState(0);
+
+  if (options.length === 0) {
+    return null;
+  }
+
+  return (
+    <Select
+      key={resetKey}
+      onValueChange={(token) => {
+        onInsert(token);
+        setResetKey((current) => current + 1);
+      }}
+    >
+      <SelectTrigger className="h-8 w-[240px]">
+        <SelectValue placeholder="插入上游变量或字段" />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.token} value={option.token}>
+            <div className="flex flex-col">
+              <span>{option.label}</span>
+              <span className="text-xs text-muted-foreground">{option.description}</span>
+            </div>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function WorkflowStepCard({
   label,
   step,
@@ -393,6 +545,7 @@ function WorkflowStepCard({
   total,
   skillOptions,
   availableSkills,
+  templateReferenceOptions,
   errors,
   warnings,
   headerActions,
@@ -419,6 +572,7 @@ function WorkflowStepCard({
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{label}</Badge>
           {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
+          {step.outputKey.trim() ? <Badge variant="outline">变量 {step.outputKey.trim()}</Badge> : null}
           {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
           {hasErrors ? <Badge variant="danger">待补齐 {errors.length}</Badge> : null}
           {hasWarnings ? <Badge variant="warning">提醒 {warnings.length}</Badge> : null}
@@ -547,8 +701,21 @@ function WorkflowStepCard({
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            当前 beta 默认不做字段映射，只支持全文本串联。
+            默认可直接传递上一步全文输出，也支持模板里引用上游节点输出、运行状态和 JSON 字段。
           </p>
+          <div className="space-y-2 pt-1">
+            <label className="text-xs font-medium text-muted-foreground">输出变量名（可选）</label>
+            <Input
+              value={step.outputKey}
+              onChange={(event) => onUpdate({ outputKey: event.target.value })}
+              placeholder="例如：summary_json"
+            />
+            <p className="text-xs text-muted-foreground">
+              保存后可在后续步骤模板里使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json}}"}</code> 或
+              <code className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json.json.field}}"}</code>
+              引用这个节点输出。
+            </p>
+          </div>
         </div>
 
         {step.inputMode === "template" ? (
@@ -570,6 +737,10 @@ function WorkflowStepCard({
                 <Plus className="h-3.5 w-3.5" />
                 插入 {"{{prev_output}}"}
               </Button>
+              <TemplateReferenceInsertMenu
+                options={templateReferenceOptions}
+                onInsert={(token) => onUpdate({ inputTemplate: appendTemplateToken(step.inputTemplate, token) })}
+              />
               {!step.inputTemplate.trim() ? (
                 <Button
                   type="button"
@@ -584,6 +755,9 @@ function WorkflowStepCard({
             </div>
             <p className="text-xs text-muted-foreground">
               使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
+              也支持 <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{steps.skill_1.output}}"}</code>、
+              <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{steps.skill_1.status}}"}</code>、
+              <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json.json.field}}"}</code> 这类上游变量与字段引用。
             </p>
           </div>
         ) : null}
@@ -685,9 +859,40 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     used: availableSkills.filter((item) => Boolean(usedSkillCounts[item.skill_id])).length,
     unused: availableSkills.filter((item) => !usedSkillCounts[item.skill_id]).length,
   };
-  const mainStepFeedback = steps.map((step) => getStepFeedback(step, availableSkills));
-  const yesStepFeedback = conditionDraft?.yesSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
-  const noStepFeedback = conditionDraft?.noSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
+  const outputKeyUsageCounts = allDraftSteps.reduce<Record<string, number>>((acc, step) => {
+    const outputKey = step.outputKey.trim();
+    if (!outputKey) {
+      return acc;
+    }
+    acc[outputKey] = (acc[outputKey] ?? 0) + 1;
+    return acc;
+  }, {});
+  const duplicateOutputKeys = new Set(
+    Object.entries(outputKeyUsageCounts)
+      .filter(([, count]) => count > 1)
+      .map(([outputKey]) => outputKey),
+  );
+  const mainStepTemplateContexts = steps.map((_, index) => buildWorkflowTemplateContext(steps, conditionDraft, { kind: "main", index }));
+  const yesStepTemplateContexts = conditionDraft?.yesSteps.map((_, index) => buildWorkflowTemplateContext(steps, conditionDraft, { kind: "branch", branch: "yes", index })) ?? [];
+  const noStepTemplateContexts = conditionDraft?.noSteps.map((_, index) => buildWorkflowTemplateContext(steps, conditionDraft, { kind: "branch", branch: "no", index })) ?? [];
+  const mainStepFeedback = steps.map((step, index) => getStepFeedback(
+    step,
+    availableSkills,
+    mainStepTemplateContexts[index] ?? buildWorkflowTemplateContext(steps, conditionDraft, { kind: "main", index }),
+    duplicateOutputKeys,
+  ));
+  const yesStepFeedback = conditionDraft?.yesSteps.map((step, index) => getStepFeedback(
+    step,
+    availableSkills,
+    yesStepTemplateContexts[index] ?? buildWorkflowTemplateContext(steps, conditionDraft, { kind: "branch", branch: "yes", index }),
+    duplicateOutputKeys,
+  )) ?? [];
+  const noStepFeedback = conditionDraft?.noSteps.map((step, index) => getStepFeedback(
+    step,
+    availableSkills,
+    noStepTemplateContexts[index] ?? buildWorkflowTemplateContext(steps, conditionDraft, { kind: "branch", branch: "no", index }),
+    duplicateOutputKeys,
+  )) ?? [];
   const filteredCatalog = availableSkills.filter((item) => {
     const query = catalogQuery.trim().toLowerCase();
     const matchesVisibility = catalogVisibilityFilter === "all"
@@ -1543,6 +1748,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     const duplicate = createWorkflowStep({
       skillId: source.skillId,
       skillName: source.skillName,
+      outputKey: "",
       inputMode: source.inputMode,
       inputTemplate: source.inputTemplate,
     }, allDraftSteps);
@@ -1700,6 +1906,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     const duplicate = createWorkflowStep({
       skillId: source.skillId,
       skillName: source.skillName,
+      outputKey: "",
       inputMode: source.inputMode,
       inputTemplate: source.inputTemplate,
     }, allDraftSteps);
@@ -1728,6 +1935,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         const copied = createWorkflowStep({
           skillId: source.skillId,
           skillName: source.skillName,
+          outputKey: "",
           inputMode: source.inputMode,
           inputTemplate: source.inputTemplate,
         }, usedSteps);
@@ -2154,7 +2362,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
                   当前 beta 支持主流程线性串联，并可在末尾追加一个 yes / no 条件分支。子 Skill 之间默认传递上一步全文输出，也支持用
                   <code className="mx-1 rounded bg-background/80 px-1.5 py-0.5 text-xs">{"{{prev_output}}"}</code>
-                  模板自定义下一步输入。
+                  、命名输出变量和上游 JSON 字段引用，自定义下一步输入。
                 </p>
               </div>
             </div>
@@ -2700,6 +2908,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       total={steps.length}
                       skillOptions={skillOptions}
                       availableSkills={availableSkills}
+                      templateReferenceOptions={mainStepTemplateContexts[selectedCanvasTarget.index]?.referenceOptions ?? []}
                       errors={mainStepFeedback[selectedCanvasTarget.index]?.errors ?? []}
                       warnings={mainStepFeedback[selectedCanvasTarget.index]?.warnings ?? []}
                       headerActions={conditionDraft ? (
@@ -2931,6 +3140,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       total={(selectedCanvasTarget.branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps)?.length ?? 0}
                       skillOptions={skillOptions}
                       availableSkills={availableSkills}
+                      templateReferenceOptions={(
+                        selectedCanvasTarget.branch === "yes"
+                          ? yesStepTemplateContexts
+                          : noStepTemplateContexts
+                      )[selectedCanvasTarget.index]?.referenceOptions ?? []}
                       errors={(selectedCanvasTarget.branch === "yes" ? yesStepFeedback : noStepFeedback)[selectedCanvasTarget.index]?.errors ?? []}
                       warnings={(selectedCanvasTarget.branch === "yes" ? yesStepFeedback : noStepFeedback)[selectedCanvasTarget.index]?.warnings ?? []}
                       headerActions={(
@@ -3050,6 +3264,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                         total={steps.length}
                         skillOptions={skillOptions}
                         availableSkills={availableSkills}
+                        templateReferenceOptions={mainStepTemplateContexts[index]?.referenceOptions ?? []}
                         errors={mainStepFeedback[index]?.errors ?? []}
                         warnings={mainStepFeedback[index]?.warnings ?? []}
                         headerActions={conditionDraft ? (
@@ -3239,6 +3454,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                                   total={branchSteps.length}
                                   skillOptions={skillOptions}
                                   availableSkills={availableSkills}
+                                  templateReferenceOptions={(branchKey === "yes" ? yesStepTemplateContexts : noStepTemplateContexts)[branchIndex]?.referenceOptions ?? []}
                                   errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
                                   warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
                                   headerActions={(

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from copy import deepcopy
+import re
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one, utc_now_iso
 
 WORKFLOW_FORMAT = "workflow_v1"
 _ALLOWED_NODE_TYPES = frozenset({"start", "end", "condition", "skill"})
+_WORKFLOW_OUTPUT_KEY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+_WORKFLOW_TEMPLATE_REFERENCE_PATTERN = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 
 
 def normalize_workflow_definition(raw: Any) -> dict[str, Any]:
@@ -152,14 +155,28 @@ def validate_workflow_definition(
         messages.append("workflow graph contains a cycle")
 
     parent_scope = str(parent_skill.get("visibility_scope") or "user")
+    output_key_owners: dict[str, str] = {}
     for node_id, node in node_map.items():
         if node["type"] != "skill":
             continue
         data = node.get("data") if isinstance(node.get("data"), dict) else {}
         child_skill_id = str(data.get("skill_id") or "").strip()
+        input_mode = str(data.get("input_mode") or "prev_output").strip()
+        output_key = str(data.get("output_key") or "").strip()
         if not child_skill_id:
             messages.append(f"skill node {node_id} is missing data.skill_id")
             continue
+        if input_mode not in {"prev_output", "template"}:
+            messages.append(f"skill node {node_id} has invalid input_mode: {input_mode}")
+        if input_mode == "template" and not str(data.get("input_template") or "").strip():
+            messages.append(f"skill node {node_id} enables template input but data.input_template is empty")
+        if output_key:
+            if not _WORKFLOW_OUTPUT_KEY_PATTERN.fullmatch(output_key):
+                messages.append(f"skill node {node_id} has invalid output_key: {output_key}")
+            elif output_key in output_key_owners:
+                messages.append(f"workflow output_key must be unique: {output_key}")
+            else:
+                output_key_owners[output_key] = node_id
         child = _get_latest_published_child(conn, child_skill_id)
         if not child:
             messages.append(f"skill node {node_id} references a skill without published version: {child_skill_id}")
@@ -171,7 +188,93 @@ def validate_workflow_definition(
         if parent_scope == "system" and str(child.get("visibility_scope") or "user") != "system":
             messages.append(f"system workflow cannot reference non-system child skill: {child_skill_id}")
 
+    upstream_cache: dict[str, set[str]] = {}
+    for node_id, node in node_map.items():
+        if node["type"] != "skill":
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        input_mode = str(data.get("input_mode") or "prev_output").strip()
+        if input_mode != "template":
+            continue
+        template = str(data.get("input_template") or "")
+        allowed_upstream = _collect_workflow_upstream_node_ids(node_id, incoming, upstream_cache)
+        for reference in _extract_workflow_template_references(template):
+            if reference["kind"] == "invalid":
+                messages.append(
+                    f"skill node {node_id} has unsupported template reference {reference['token']}: {reference['reason']}"
+                )
+                continue
+            if reference["kind"] in {"step", "step_json"}:
+                if reference["node_id"] not in allowed_upstream:
+                    messages.append(
+                        f"skill node {node_id} references a non-upstream node in template: {reference['node_id']}"
+                    )
+                continue
+            if reference["kind"] in {"var", "var_json"}:
+                owner_node_id = output_key_owners.get(reference["output_key"])
+                if not owner_node_id or owner_node_id not in allowed_upstream:
+                    messages.append(
+                        f"skill node {node_id} references a non-upstream variable in template: {reference['output_key']}"
+                    )
+
     return ("pass" if not messages else "error"), messages, workflow
+
+
+def _extract_workflow_template_references(template: str) -> list[dict[str, Any]]:
+    references: list[dict[str, Any]] = []
+    for match in _WORKFLOW_TEMPLATE_REFERENCE_PATTERN.finditer(template or ""):
+        token = match.group(0)
+        expression = match.group(1).strip()
+        if expression == "prev_output":
+            references.append({"kind": "prev_output", "token": token})
+            continue
+
+        parts = [part for part in expression.split(".") if part]
+        if len(parts) >= 3 and parts[0] == "steps":
+            node_id = parts[1]
+            field = parts[2]
+            if field in {"output", "status", "error"} and len(parts) == 3:
+                references.append({"kind": "step", "token": token, "node_id": node_id, "field": field})
+                continue
+            if field == "json" and len(parts) >= 4:
+                references.append({"kind": "step_json", "token": token, "node_id": node_id, "path": parts[3:]})
+                continue
+
+        if len(parts) >= 2 and parts[0] == "vars":
+            output_key = parts[1]
+            if len(parts) == 2:
+                references.append({"kind": "var", "token": token, "output_key": output_key})
+                continue
+            if len(parts) >= 4 and parts[2] == "json":
+                references.append({"kind": "var_json", "token": token, "output_key": output_key, "path": parts[3:]})
+                continue
+
+        references.append({
+            "kind": "invalid",
+            "token": token,
+            "reason": "only prev_output, steps.<node>.output/status/error, steps.<node>.json.<field>, vars.<name>, vars.<name>.json.<field> are supported",
+        })
+    return references
+
+
+def _collect_workflow_upstream_node_ids(
+    node_id: str,
+    incoming: dict[str, list[dict[str, Any]]],
+    cache: dict[str, set[str]],
+) -> set[str]:
+    if node_id in cache:
+        return cache[node_id]
+
+    upstream: set[str] = set()
+    for edge in incoming.get(node_id, []):
+        source = str(edge.get("source") or "").strip()
+        if not source:
+            continue
+        upstream.add(source)
+        upstream.update(_collect_workflow_upstream_node_ids(source, incoming, cache))
+
+    cache[node_id] = upstream
+    return upstream
 
 
 def freeze_workflow_definition(conn: Any, workflow_definition: dict[str, Any]) -> dict[str, Any]:

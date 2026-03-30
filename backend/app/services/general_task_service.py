@@ -1038,6 +1038,7 @@ def _resolve_workflow_step_input(
     *,
     incoming: dict[str, list[dict[str, Any]]],
     step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
 ) -> str:
     data = node.get("data") if isinstance(node.get("data"), dict) else {}
     input_mode = str(data.get("input_mode") or "prev_output")
@@ -1049,8 +1050,112 @@ def _resolve_workflow_step_input(
     prev_output = str(prev_result.get("output") or "")
     if input_mode == "template":
         template = str(data.get("input_template") or "")
-        return template.replace("{{prev_output}}", prev_output)
+        return _render_workflow_template(
+            template,
+            prev_output=prev_output,
+            step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
+        )
     return prev_output
+
+
+def _extract_workflow_json_path_value(value: Any, path: list[str]) -> Any:
+    current = value
+    for part in path:
+        if isinstance(current, dict):
+            if part not in current:
+                return None
+            current = current[part]
+            continue
+        if isinstance(current, list):
+            try:
+                index = int(part)
+            except ValueError:
+                return None
+            if index < 0 or index >= len(current):
+                return None
+            current = current[index]
+            continue
+        return None
+    return current
+
+
+def _load_workflow_json_candidate(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return _json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stringify_workflow_template_value(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        return _json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _resolve_workflow_template_expression(
+    expression: str,
+    *,
+    prev_output: str,
+    step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
+) -> str:
+    trimmed = expression.strip()
+    if trimmed == "prev_output":
+        return prev_output
+
+    parts = [part for part in trimmed.split(".") if part]
+    if len(parts) >= 3 and parts[0] == "steps":
+        node_id = parts[1]
+        field = parts[2]
+        result = step_results.get(node_id) or {}
+        if field in {"output", "status", "error"} and len(parts) == 3:
+            return _stringify_workflow_template_value(result.get(field))
+        if field == "json" and len(parts) >= 4:
+            json_value = _load_workflow_json_candidate(result.get("output"))
+            return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
+        return ""
+
+    if len(parts) >= 2 and parts[0] == "vars":
+        output_key = parts[1]
+        node_id = output_key_to_node_id.get(output_key)
+        result = step_results.get(node_id or "") or {}
+        if len(parts) == 2:
+            return _stringify_workflow_template_value(result.get("output"))
+        if len(parts) >= 4 and parts[2] == "json":
+            json_value = _load_workflow_json_candidate(result.get("output"))
+            return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
+        return ""
+
+    return ""
+
+
+def _render_workflow_template(
+    template: str,
+    *,
+    prev_output: str,
+    step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
+) -> str:
+    def replace(match: re.Match[str]) -> str:
+        expression = match.group(1) or ""
+        return _resolve_workflow_template_expression(
+            expression,
+            prev_output=prev_output,
+            step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
+        )
+
+    return re.sub(r"\{\{\s*([^{}]+?)\s*\}\}", replace, template or "")
 
 
 def _evaluate_workflow_condition(condition_data: dict[str, Any], prev_step: dict[str, Any]) -> str:
@@ -1090,6 +1195,17 @@ def _execute_workflow(
         for node in workflow.get("nodes", [])
         if isinstance(node, dict) and node.get("id")
     }
+    output_key_to_node_id = {
+        str(node.get("data", {}).get("output_key") or "").strip(): str(node.get("id") or "").strip()
+        for node in workflow.get("nodes", [])
+        if (
+            isinstance(node, dict)
+            and node.get("type") == "skill"
+            and isinstance(node.get("data"), dict)
+            and str(node.get("data", {}).get("output_key") or "").strip()
+        )
+    }
+    node_output_keys = {node_id: output_key for output_key, node_id in output_key_to_node_id.items()}
     if not node_map:
         raise ValueError("workflow definition is empty")
 
@@ -1128,6 +1244,7 @@ def _execute_workflow(
         "node_id": start_node_id,
         "skill_id": None,
         "skill_name": None,
+        "output_key": None,
         "status": "success",
         "output": input_text,
         "error": None,
@@ -1156,6 +1273,7 @@ def _execute_workflow(
                 "node_id": current,
                 "skill_id": None,
                 "skill_name": None,
+                "output_key": None,
                 "status": "success",
                 "output": str(last_result.get("output") or ""),
                 "error": None,
@@ -1179,6 +1297,7 @@ def _execute_workflow(
                 "node_id": current,
                 "skill_id": None,
                 "skill_name": None,
+                "output_key": None,
                 "status": "success",
                 "output": branch,
                 "error": None,
@@ -1228,6 +1347,7 @@ def _execute_workflow(
             node,
             incoming=incoming,
             step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
         )
         started_at = time.monotonic()
         try:
@@ -1253,6 +1373,7 @@ def _execute_workflow(
                 "node_id": current,
                 "skill_id": version_info["skill_id"],
                 "skill_name": skill_name,
+                "output_key": node_output_keys.get(current),
                 "status": "success",
                 "output": str(child_result.get("output") or ""),
                 "error": None,
@@ -1271,6 +1392,7 @@ def _execute_workflow(
                 "node_id": current,
                 "skill_id": version_info["skill_id"],
                 "skill_name": skill_name,
+                "output_key": node_output_keys.get(current),
                 "status": "failed",
                 "output": "",
                 "error": str(exc)[:500],

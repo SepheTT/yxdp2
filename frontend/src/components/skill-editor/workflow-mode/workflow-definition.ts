@@ -24,9 +24,50 @@ export type WorkflowStepDraft = {
   nodeId: string;
   skillId: string;
   skillName: string;
+  outputKey: string;
   inputMode: "prev_output" | "template";
   inputTemplate: string;
 };
+
+export type WorkflowTemplateReference =
+  | {
+    kind: "prev_output";
+    expression: "prev_output";
+    token: string;
+  }
+  | {
+    kind: "step";
+    nodeId: string;
+    field: "output" | "status" | "error";
+    expression: string;
+    token: string;
+  }
+  | {
+    kind: "step_json";
+    nodeId: string;
+    path: string[];
+    expression: string;
+    token: string;
+  }
+  | {
+    kind: "var";
+    outputKey: string;
+    expression: string;
+    token: string;
+  }
+  | {
+    kind: "var_json";
+    outputKey: string;
+    path: string[];
+    expression: string;
+    token: string;
+  }
+  | {
+    kind: "invalid";
+    expression: string;
+    token: string;
+    reason: string;
+  };
 
 export type WorkflowConditionDraft = {
   nodeId: string;
@@ -47,6 +88,8 @@ const WORKFLOW_FORMAT = "workflow_v1";
 const START_NODE_ID = "start_1";
 const END_NODE_ID = "end_1";
 const CONDITION_NODE_ID = "condition_1";
+const WORKFLOW_OUTPUT_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const WORKFLOW_TEMPLATE_REFERENCE_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/g;
 
 function createEdge(source: string, target: string, sourceHandle?: string): WorkflowEdge {
   return {
@@ -63,6 +106,10 @@ function createSkillNode(step: WorkflowStepDraft): WorkflowNode {
     skill_name: step.skillName,
     input_mode: step.inputMode,
   };
+
+  if (step.outputKey.trim()) {
+    data.output_key = step.outputKey.trim();
+  }
 
   if (step.inputMode === "template" && step.inputTemplate.trim()) {
     data.input_template = step.inputTemplate;
@@ -98,6 +145,7 @@ function stepFromNode(node: WorkflowNode, existingSteps: WorkflowStepDraft[]): W
       nodeId: node.id,
       skillId: typeof data.skill_id === "string" ? data.skill_id : "",
       skillName: typeof data.skill_name === "string" ? data.skill_name : "",
+      outputKey: typeof data.output_key === "string" ? data.output_key : "",
       inputMode: data.input_mode === "template" ? "template" : "prev_output",
       inputTemplate: typeof data.input_template === "string" ? data.input_template : "",
     },
@@ -138,6 +186,99 @@ export function createWorkflowCondition(): WorkflowConditionDraft {
     yesSteps: [],
     noSteps: [],
   };
+}
+
+export function isValidWorkflowOutputKey(value: string): boolean {
+  return WORKFLOW_OUTPUT_KEY_PATTERN.test(value.trim());
+}
+
+function parseWorkflowTemplateReference(expression: string, token: string): WorkflowTemplateReference {
+  const trimmed = expression.trim();
+  if (trimmed === "prev_output") {
+    return {
+      kind: "prev_output",
+      expression: "prev_output",
+      token,
+    };
+  }
+
+  const parts = trimmed.split(".").filter(Boolean);
+  if (parts[0] === "steps" && parts.length >= 3) {
+    const nodeId = parts[1] ?? "";
+    const field = parts[2] ?? "";
+    if (!nodeId) {
+      return {
+        kind: "invalid",
+        expression: trimmed,
+        token,
+        reason: "steps 引用缺少节点 id",
+      };
+    }
+    if ((field === "output" || field === "status" || field === "error") && parts.length === 3) {
+      return {
+        kind: "step",
+        nodeId,
+        field,
+        expression: trimmed,
+        token,
+      };
+    }
+    if (field === "json" && parts.length >= 4) {
+      return {
+        kind: "step_json",
+        nodeId,
+        path: parts.slice(3),
+        expression: trimmed,
+        token,
+      };
+    }
+  }
+
+  if (parts[0] === "vars" && parts.length >= 2) {
+    const outputKey = parts[1] ?? "";
+    if (!outputKey) {
+      return {
+        kind: "invalid",
+        expression: trimmed,
+        token,
+        reason: "vars 引用缺少变量名",
+      };
+    }
+    if (parts.length === 2) {
+      return {
+        kind: "var",
+        outputKey,
+        expression: trimmed,
+        token,
+      };
+    }
+    if (parts[2] === "json" && parts.length >= 4) {
+      return {
+        kind: "var_json",
+        outputKey,
+        path: parts.slice(3),
+        expression: trimmed,
+        token,
+      };
+    }
+  }
+
+  return {
+    kind: "invalid",
+    expression: trimmed,
+    token,
+    reason: "仅支持 prev_output、steps.<node>.output/status/error、steps.<node>.json.<field>、vars.<name>、vars.<name>.json.<field>",
+  };
+}
+
+export function extractWorkflowTemplateReferences(template: string): WorkflowTemplateReference[] {
+  const references: WorkflowTemplateReference[] = [];
+  for (const match of template.matchAll(WORKFLOW_TEMPLATE_REFERENCE_PATTERN)) {
+    const token = match[0] ?? "";
+    const expression = match[1] ?? "";
+    references.push(parseWorkflowTemplateReference(expression, token));
+  }
+  return references;
 }
 
 export function buildLinearWorkflowDefinition(
@@ -232,6 +373,7 @@ export function createWorkflowStep(
     nodeId,
     skillId: seed.skillId?.trim() || "",
     skillName: seed.skillName?.trim() || "",
+    outputKey: seed.outputKey?.trim() || "",
     inputMode: seed.inputMode === "template" ? "template" : "prev_output",
     inputTemplate: seed.inputTemplate ?? "",
   };
