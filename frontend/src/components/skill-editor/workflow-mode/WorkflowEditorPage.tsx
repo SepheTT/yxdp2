@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -1013,11 +1013,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     );
   }
 
-  function addStep(seed?: Partial<WorkflowStepDraft>) {
+  const addStep = useCallback((seed?: Partial<WorkflowStepDraft>) => {
     const nextStep = createWorkflowStep(seed, allDraftSteps);
     setSteps((current) => [...current, nextStep]);
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }
+  }, [allDraftSteps]);
 
   function duplicateStep(stepIndex: number) {
     const source = steps[stepIndex];
@@ -1057,7 +1057,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(source.nodeId);
   }
 
-  function insertStepAfter(stepIndex: number) {
+  const insertStepAfter = useCallback((stepIndex: number) => {
     if (!steps[stepIndex]) {
       return;
     }
@@ -1068,7 +1068,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return next;
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }
+  }, [allDraftSteps, steps]);
 
   function addCatalogSkill(item: WorkflowAvailableSkill) {
     const seed = {
@@ -1084,14 +1084,14 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     addStep(seed);
   }
 
-  function addCondition() {
+  const addCondition = useCallback(() => {
     if (!canAddCondition) {
       return;
     }
     const nextCondition = conditionDraft ?? createWorkflowCondition();
     setConditionDraft((current) => current ?? nextCondition);
     setSelectedCanvasNodeId(nextCondition.nodeId);
-  }
+  }, [canAddCondition, conditionDraft]);
 
   function updateCondition(patch: Partial<WorkflowConditionDraft>) {
     setConditionDraft((current) => (current ? { ...current, ...patch } : current));
@@ -1130,7 +1130,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     });
   }
 
-  function addBranchStep(branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) {
+  const addBranchStep = useCallback((branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) => {
     if (!conditionDraft) {
       return;
     }
@@ -1143,9 +1143,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: [...branchSteps, nextStep] };
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }
+  }, [allDraftSteps, conditionDraft]);
 
-  function insertBranchStepAfter(branch: "yes" | "no", stepIndex: number) {
+  const insertBranchStepAfter = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     if (!branchSteps?.[stepIndex]) {
       return;
@@ -1160,7 +1160,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: nextBranch };
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }
+  }, [allDraftSteps, conditionDraft]);
 
   function duplicateBranchStep(branch: "yes" | "no", stepIndex: number) {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
@@ -1769,7 +1769,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   nodeFeedback={canvasNodeFeedback}
                   selectedNodeId={selectedCanvasNodeId}
                   onSelectNode={setSelectedCanvasNodeId}
-                  onAddMainStep={() => addStep()}
+                  onAddMainStep={addStep}
                   onInsertMainStepAfter={insertStepAfter}
                   onAddCondition={addCondition}
                   onAddBranchStep={addBranchStep}

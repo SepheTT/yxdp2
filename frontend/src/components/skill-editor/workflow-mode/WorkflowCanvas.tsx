@@ -224,7 +224,7 @@ function getPositionedGraph(
       subtitle: steps.length > 0 ? "主流程结束" : "等待编排",
       tone: "end",
     }));
-    edges.push(createEdge(steps.length > 0 ? "action_main_terminal" : "action_main_terminal", END_NODE_ID));
+    edges.push(createEdge("action_main_terminal", END_NODE_ID));
     return { nodes, edges };
   }
 
