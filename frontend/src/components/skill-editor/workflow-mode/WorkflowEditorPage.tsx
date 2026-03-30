@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   Boxes,
   Copy,
@@ -112,6 +113,10 @@ type PendingDestructiveAction =
     kind: "clear-branch";
     branch: "yes" | "no";
     stepCount: number;
+  }
+  | {
+    kind: "revert-draft";
+    versionLabel: string;
   };
 
 type StepFeedback = {
@@ -640,6 +645,14 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     router.push("/skill-studio");
   }
 
+  function revertDraftToSelectedVersion() {
+    if (!selectedVersion) {
+      return;
+    }
+    setError(null);
+    applyVersion(selectedVersion);
+  }
+
   async function loadEditorData(nextVersionId?: string) {
     if (!skillId) {
       return;
@@ -911,6 +924,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function swapConditionBranches() {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        yesSteps: current.noSteps,
+        noSteps: current.yesSteps,
+      };
+    });
+  }
+
   function moveBranchStep(branch: "yes" | "no", stepIndex: number, direction: -1 | 1) {
     setConditionDraft((current) => {
       if (!current) return current;
@@ -1077,6 +1101,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setDestructiveConfirmOpen(true);
   }
 
+  function requestRevertDraft() {
+    if (!selectedVersion || !hasUnsavedDraftChanges) {
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "revert-draft",
+      versionLabel: selectedVersion.version_label,
+    });
+    setDestructiveConfirmOpen(true);
+  }
+
   function confirmDestructiveAction() {
     if (!pendingDestructiveAction) {
       setDestructiveConfirmOpen(false);
@@ -1093,6 +1128,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       resetStep(pendingDestructiveAction.stepIndex);
     } else if (pendingDestructiveAction.kind === "reset-branch-step") {
       resetBranchStep(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "revert-draft") {
+      revertDraftToSelectedVersion();
     } else {
       clearBranch(pendingDestructiveAction.branch);
     }
@@ -1451,7 +1488,15 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                         <Badge variant="info">条件分支</Badge>
                         <Badge variant="outline">yes / no</Badge>
                         {conditionIssues.length > 0 ? <Badge variant="danger">待补齐 {conditionIssues.length}</Badge> : null}
-                        <div className="ml-auto">
+                        <div className="ml-auto flex items-center gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={swapConditionBranches}
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                            交换 YES / NO
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1705,6 +1750,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   ) : null}
                 </div>
 
+                {isEditMode && hasUnsavedDraftChanges && selectedVersion ? (
+                  <Button
+                    variant="ghost"
+                    className="w-full"
+                    onClick={requestRevertDraft}
+                  >
+                    <Eraser className="h-4 w-4" />
+                    还原到 {selectedVersion.version_label}
+                  </Button>
+                ) : null}
+
                 {isEditMode && publishBlockedByUnsavedChanges ? (
                   <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
                     当前编辑区还有未保存的 workflow 修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
@@ -1871,6 +1927,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                 ? "确认清空当前步骤配置"
                 : pendingDestructiveAction?.kind === "clear-branch"
                   ? "确认清空当前分支"
+                  : pendingDestructiveAction?.kind === "revert-draft"
+                    ? "确认还原到已保存版本"
                   : "确认删除当前编排内容"}
             </AlertDialogTitle>
             <AlertDialogDescription>
@@ -1884,6 +1942,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       ? `即将清空 ${pendingDestructiveAction.label} 的子 Skill 和输入配置，但会保留这个步骤位置，方便你继续重配。`
                       : pendingDestructiveAction?.kind === "clear-branch"
                         ? `即将清空 ${pendingDestructiveAction.branch === "yes" ? "YES" : "NO"} 分支，分支里的 ${pendingDestructiveAction.stepCount} 个步骤都会被移除。`
+                        : pendingDestructiveAction?.kind === "revert-draft"
+                          ? `即将放弃当前未保存的 workflow 草稿修改，并恢复到 ${pendingDestructiveAction.versionLabel} 的已保存内容。`
                         : "即将删除当前编排内容，删除后不会自动恢复。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1894,6 +1954,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                 ? "确认清空"
                 : pendingDestructiveAction?.kind === "clear-branch"
                   ? "确认清空分支"
+                  : pendingDestructiveAction?.kind === "revert-draft"
+                    ? "确认还原"
                   : "确认删除"}
             </AlertDialogAction>
           </AlertDialogFooter>
