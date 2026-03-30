@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { Play, Search, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -44,6 +44,9 @@ const MODE_CARDS = [
 ];
 
 type StudioSkillFilter = "all" | "workflow" | "flow-ready" | "other";
+type StudioSortMode = "recent" | "workflow-first" | "name";
+type StudioStatusFilter = "all" | "draft" | "published" | "archived";
+type StudioVisibilityFilter = "all" | "personal" | "shared" | "system";
 
 function isWorkflowSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
@@ -63,14 +66,69 @@ function getSkillTypeLabel(skill: SkillItem): { label: string; variant: "info" |
   return { label: "通用", variant: "secondary" };
 }
 
+function formatUpdatedAt(value: string | undefined): { primary: string; secondary: string } {
+  if (!value) {
+    return { primary: "-", secondary: "" };
+  }
+
+  const date = new Date(value);
+  const now = Date.now();
+  const diffMs = now - date.getTime();
+  const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+
+  return {
+    primary: date.toLocaleDateString("zh-CN"),
+    secondary: diffDays <= 0 ? "今天更新" : diffDays === 1 ? "昨天更新" : `${diffDays} 天前更新`,
+  };
+}
+
+const RUN_BLOCK_REASON_LABELS: Record<string, string> = {
+  install_required: "请先安装后再运行",
+  no_published_version: "没有已发布版本",
+  not_published: "技能尚未发布",
+  runtime_not_ready: "运行时未就绪",
+  no_bound_files: "缺少绑定文件",
+};
+
+function getRunStateMeta(skill: SkillItem): {
+  label: string;
+  variant: "success" | "warning" | "outline";
+  detail?: string;
+} | null {
+  if (typeof skill.can_run !== "boolean") {
+    return null;
+  }
+  if (skill.can_run) {
+    return {
+      label: "可直接运行",
+      variant: "success",
+      detail: skill.effective_install_source === "system"
+        ? "系统可用"
+        : skill.effective_install_source === "owner"
+          ? "作者可用"
+          : skill.effective_install_source === "user"
+            ? "已安装"
+            : undefined,
+    };
+  }
+  return {
+    label: "运行受阻",
+    variant: "warning",
+    detail: skill.run_block_reason ? (RUN_BLOCK_REASON_LABELS[skill.run_block_reason] ?? skill.run_block_reason) : undefined,
+  };
+}
+
 export default function SkillStudioPage() {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StudioSkillFilter>("all");
+  const [sortMode, setSortMode] = useState<StudioSortMode>("recent");
+  const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>("all");
+  const [visibilityFilter, setVisibilityFilter] = useState<StudioVisibilityFilter>("all");
 
   useEffect(() => {
-    listSkills()
+    listSkills({ include_run_summary: true })
       .then(setSkills)
       .catch(() => setSkills([]))
       .finally(() => setLoading(false));
@@ -84,14 +142,34 @@ export default function SkillStudioPage() {
   const workflowCount = skills.filter(isWorkflowSkill).length;
   const flowReadyPromptCount = skills.filter((skill) => isFlowReadySkill(skill) && !isWorkflowSkill(skill)).length;
   const publishedCount = skills.filter((skill) => skill.status === "published").length;
+  const draftCount = skills.filter((skill) => skill.status === "draft").length;
+  const archivedCount = skills.filter((skill) => skill.status === "archived").length;
+  const runnableCount = skills.filter((skill) => skill.can_run).length;
+  const personalCount = skills.filter((skill) => (skill.visibility_scope ?? "private") === "private").length;
+  const sharedCount = skills.filter((skill) => skill.visibility_scope === "shared").length;
+  const systemCount = skills.filter((skill) => skill.visibility_scope === "system").length;
+  const workflowDraftCount = skills.filter((skill) => isWorkflowSkill(skill) && skill.status === "draft").length;
+  const systemWorkflowCount = skills.filter((skill) => isWorkflowSkill(skill) && skill.visibility_scope === "system").length;
   const filterCounts = {
     all: skills.length,
     workflow: workflowCount,
     "flow-ready": flowReadyPromptCount,
     other: skills.filter((skill) => !isFlowReadySkill(skill)).length,
   };
+  const statusCounts = {
+    all: skills.length,
+    draft: draftCount,
+    published: publishedCount,
+    archived: archivedCount,
+  };
+  const visibilityCounts = {
+    all: skills.length,
+    personal: personalCount,
+    shared: sharedCount,
+    system: systemCount,
+  };
+  const normalizedQuery = query.trim().toLowerCase();
   const filteredSkills = sortedSkills.filter((skill) => {
-    const normalizedQuery = query.trim().toLowerCase();
     const matchesFilter = filter === "all"
       ? true
       : filter === "workflow"
@@ -99,7 +177,14 @@ export default function SkillStudioPage() {
         : filter === "flow-ready"
           ? isFlowReadySkill(skill) && !isWorkflowSkill(skill)
           : !isFlowReadySkill(skill);
-    if (!matchesFilter) {
+    const matchesStatus = statusFilter === "all" ? true : skill.status === statusFilter;
+    const visibilityScope = skill.visibility_scope ?? "private";
+    const matchesVisibility = visibilityFilter === "all"
+      ? true
+      : visibilityFilter === "personal"
+        ? visibilityScope === "private"
+        : visibilityScope === visibilityFilter;
+    if (!matchesFilter || !matchesStatus || !matchesVisibility) {
       return false;
     }
     if (!normalizedQuery) {
@@ -110,9 +195,41 @@ export default function SkillStudioPage() {
       || skill.skill_code.toLowerCase().includes(normalizedQuery)
       || (skill.clinical_intent ?? "").toLowerCase().includes(normalizedQuery)
     );
+  }).sort((left, right) => {
+    if (sortMode === "name") {
+      return left.skill_name.localeCompare(right.skill_name, "zh-CN");
+    }
+    if (sortMode === "workflow-first") {
+      const workflowDelta = Number(isWorkflowSkill(right)) - Number(isWorkflowSkill(left));
+      if (workflowDelta !== 0) {
+        return workflowDelta;
+      }
+      const flowReadyDelta = Number(isFlowReadySkill(right)) - Number(isFlowReadySkill(left));
+      if (flowReadyDelta !== 0) {
+        return flowReadyDelta;
+      }
+    }
+    const leftTs = left.updated_at ? new Date(left.updated_at).getTime() : 0;
+    const rightTs = right.updated_at ? new Date(right.updated_at).getTime() : 0;
+    return rightTs - leftTs;
   });
   const latestWorkflowSkill = sortedSkills.find(isWorkflowSkill) ?? null;
   const latestFlowReadySkill = sortedSkills.find((skill) => isFlowReadySkill(skill) && !isWorkflowSkill(skill)) ?? null;
+  const hasActiveListControls = Boolean(
+    query
+    || filter !== "all"
+    || sortMode !== "recent"
+    || statusFilter !== "all"
+    || visibilityFilter !== "all",
+  );
+
+  function resetListControls() {
+    setQuery("");
+    setFilter("all");
+    setSortMode("recent");
+    setStatusFilter("all");
+    setVisibilityFilter("all");
+  }
 
   return (
     <>
@@ -133,6 +250,7 @@ export default function SkillStudioPage() {
                 <Badge variant="secondary" className="bg-background/80">技能总数 {skills.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">workflow {workflowCount} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">可直接运行 {runnableCount} 个</Badge>
               </div>
             </div>
 
@@ -247,6 +365,119 @@ export default function SkillStudioPage() {
                     </Button>
                   ))}
                 </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    ["all", `全部状态 ${statusCounts.all}`],
+                    ["draft", `草稿 ${statusCounts.draft}`],
+                    ["published", `已发布 ${statusCounts.published}`],
+                    ["archived", `已归档 ${statusCounts.archived}`],
+                  ] as const).map(([value, label]) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      variant={statusFilter === value ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setStatusFilter(value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    ["all", `全部可见性 ${visibilityCounts.all}`],
+                    ["personal", `个人 ${visibilityCounts.personal}`],
+                    ["shared", `共享 ${visibilityCounts.shared}`],
+                    ["system", `系统 ${visibilityCounts.system}`],
+                  ] as const).map(([value, label]) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      variant={visibilityFilter === value ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setVisibilityFilter(value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    ["recent", "最近更新"],
+                    ["workflow-first", "workflow 优先"],
+                    ["name", "按名称"],
+                  ] as const).map(([value, label]) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      variant={sortMode === value ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setSortMode(value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                  {hasActiveListControls ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={resetListControls}>
+                      重置列表
+                    </Button>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/10 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>当前显示 {filteredSkills.length} / {skills.length} 条</span>
+                    <span>·</span>
+                    <span>{sortMode === "recent" ? "最近更新排序" : sortMode === "workflow-first" ? "workflow 优先排序" : "按名称排序"}</span>
+                    {normalizedQuery ? (
+                      <>
+                        <span>·</span>
+                        <span>搜索词 “{query.trim()}”</span>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {workflowDraftCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setFilter("workflow");
+                          setStatusFilter("draft");
+                        }}
+                      >
+                        workflow 草稿 {workflowDraftCount}
+                      </Button>
+                    ) : null}
+                    {systemWorkflowCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setFilter("workflow");
+                          setVisibilityFilter("system");
+                        }}
+                      >
+                        系统 workflow {systemWorkflowCount}
+                      </Button>
+                    ) : null}
+                    {sharedCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setVisibilityFilter("shared")}
+                      >
+                        共享技能 {sharedCount}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
 
               <div className="grid gap-3 md:grid-cols-2">
@@ -292,11 +523,29 @@ export default function SkillStudioPage() {
               <EmptyState
                 title="暂无技能"
                 description="点击上方任一创建模式，就可以开始建立第一个技能。"
+                action={(
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Link href="/skill-studio/prompt">
+                      <Button size="sm">创建 Prompt 技能</Button>
+                    </Link>
+                    <Link href="/skill-studio/flow">
+                      <Button variant="outline" size="sm">创建 Workflow</Button>
+                    </Link>
+                  </div>
+                )}
               />
             ) : filteredSkills.length === 0 ? (
               <EmptyState
                 title="当前筛选条件下没有技能"
                 description="可以清空搜索词，或切换到别的过滤标签继续查看。"
+                action={(
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button size="sm" onClick={resetListControls}>重置列表</Button>
+                    <Link href="/skill-studio/flow">
+                      <Button variant="outline" size="sm">新建 Workflow</Button>
+                    </Link>
+                  </div>
+                )}
               />
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-border/70">
@@ -314,8 +563,10 @@ export default function SkillStudioPage() {
                   <tbody>
                     {filteredSkills.map((skill) => {
                       const skillType = getSkillTypeLabel(skill);
+                      const runState = getRunStateMeta(skill);
                       const isWorkflow = isWorkflowSkill(skill);
                       const canFlow = isFlowReadySkill(skill);
+                      const updatedAt = formatUpdatedAt(skill.updated_at);
                       return (
                       <tr key={skill.skill_id} className="border-t border-border/70 hover:bg-muted/20">
                         <td className="px-4 py-2.5">
@@ -326,6 +577,11 @@ export default function SkillStudioPage() {
                               {skill.current_version ? ` · current ${skill.current_version}` : ""}
                               {skill.published_version ? ` · published ${skill.published_version}` : ""}
                             </div>
+                            {skill.clinical_intent ? (
+                              <div className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                                {skill.clinical_intent}
+                              </div>
+                            ) : null}
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
@@ -341,7 +597,15 @@ export default function SkillStudioPage() {
                             <Badge variant={skill.status === "published" ? "success" : "outline"} className="text-xs">
                               {skill.status}
                             </Badge>
+                            {runState ? (
+                              <Badge variant={runState.variant} className="text-xs">
+                                {runState.label}
+                              </Badge>
+                            ) : null}
                           </div>
+                          {runState?.detail ? (
+                            <div className="mt-1 text-xs text-muted-foreground">{runState.detail}</div>
+                          ) : null}
                         </td>
                         <td className="px-4 py-2.5">
                           <Badge
@@ -352,10 +616,23 @@ export default function SkillStudioPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-2.5 text-muted-foreground">
-                          {skill.updated_at ? new Date(skill.updated_at).toLocaleDateString("zh-CN") : "-"}
+                          <div className="space-y-1">
+                            <div>{updatedAt.primary}</div>
+                            {updatedAt.secondary ? (
+                              <div className="text-xs">{updatedAt.secondary}</div>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-1">
+                            {skill.can_run ? (
+                              <Link href={`/skill-run/${skill.skill_id}`}>
+                                <Button variant="ghost" size="sm" className="h-7 text-xs">
+                                  <Play className="mr-1 h-3.5 w-3.5" />
+                                  运行
+                                </Button>
+                              </Link>
+                            ) : null}
                             <Link href={`/skill-studio/prompt/${skill.skill_id}`}>
                               <Button variant="ghost" size="sm" className="h-7 text-xs">Prompt</Button>
                             </Link>
