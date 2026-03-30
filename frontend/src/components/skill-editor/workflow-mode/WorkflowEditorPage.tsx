@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -24,19 +24,25 @@ import { useAuth } from "@/lib/auth-context";
 import {
   createSkill,
   createSkillVersion,
+  getGeneralTask,
   getSkillDetail,
+  listGeneralTaskAudits,
   listAvailableSkillsForWorkflow,
   listSkillVersions,
   publishSkillVersion,
   setSkillVisibility,
   updateSkillMeta,
+  type GeneralTaskAuditItem,
+  type GeneralTaskDetail,
   type SkillItem,
   type SkillVersion,
   type WorkflowAvailableSkill,
+  type WorkflowTraceStep,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -151,6 +157,11 @@ type NodeJumpTarget = {
   label: string;
 };
 
+type DraggedCatalogSkill = {
+  skillId: string;
+  skillName: string;
+};
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -255,6 +266,106 @@ function appendPrevOutputToken(template: string): string {
   return template.endsWith("\n")
     ? `${template}{{prev_output}}`
     : `${template}\n{{prev_output}}`;
+}
+
+function getWorkflowRunStatusVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
+  switch (status) {
+    case "success":
+      return "success";
+    case "failed":
+    case "error":
+      return "danger";
+    case "running":
+    case "queued":
+      return "info";
+    default:
+      return "secondary";
+  }
+}
+
+function getWorkflowRunStatusLabel(status?: string | null): string {
+  switch (status) {
+    case "success":
+      return "成功";
+    case "failed":
+    case "error":
+      return "失败";
+    case "running":
+      return "执行中";
+    case "queued":
+      return "排队中";
+    default:
+      return status || "未知";
+  }
+}
+
+function formatWorkflowRunDuration(durationMs?: number | null): string | null {
+  if (durationMs == null) {
+    return null;
+  }
+  if (durationMs < 1000) {
+    return `${durationMs}ms`;
+  }
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
+
+function formatWorkflowRunTimestamp(value?: string | null): string {
+  if (!value) {
+    return "时间未知";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  return parsed.toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function clipWorkflowRuntimeText(value?: string | null, limit = 220): string {
+  const text = (value || "").trim();
+  if (!text) {
+    return "";
+  }
+  if (text.length <= limit) {
+    return text;
+  }
+  return `${text.slice(0, limit)}...`;
+}
+
+function getPreferredRuntimeNodeId(trace: WorkflowTraceStep[]): string | null {
+  for (const step of trace) {
+    if ((step.status === "running" || step.status === "queued") && step.node_id) {
+      return step.node_id;
+    }
+  }
+  for (let index = trace.length - 1; index >= 0; index -= 1) {
+    const step = trace[index];
+    if (step?.node_id) {
+      return step.node_id;
+    }
+  }
+  return null;
+}
+
+function getRuntimeBranchTaken(
+  condition: WorkflowConditionDraft | null,
+  trace: WorkflowTraceStep[],
+): "yes" | "no" | null {
+  if (!condition) {
+    return null;
+  }
+  const executedNodeIds = new Set(trace.map((step) => step.node_id).filter(Boolean));
+  if (condition.yesSteps.some((step) => executedNodeIds.has(step.nodeId))) {
+    return "yes";
+  }
+  if (condition.noSteps.some((step) => executedNodeIds.has(step.nodeId))) {
+    return "no";
+  }
+  return null;
 }
 
 type WorkflowStepCardProps = {
@@ -526,6 +637,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
   const [conditionDraft, setConditionDraft] = useState<WorkflowConditionDraft | null>(null);
   const [selectedCanvasNodeId, setSelectedCanvasNodeId] = useState<string | null>(null);
+  const [draggedCatalogSkill, setDraggedCatalogSkill] = useState<DraggedCatalogSkill | null>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -538,8 +650,17 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [destructiveConfirmOpen, setDestructiveConfirmOpen] = useState(false);
   const [pendingDestructiveAction, setPendingDestructiveAction] = useState<PendingDestructiveAction | null>(null);
+  const [recentWorkflowRuns, setRecentWorkflowRuns] = useState<GeneralTaskAuditItem[]>([]);
+  const [recentRunsLoading, setRecentRunsLoading] = useState(false);
+  const [recentRunsError, setRecentRunsError] = useState<string | null>(null);
+  const [selectedRunOverlayId, setSelectedRunOverlayId] = useState<string | null>(null);
+  const [selectedRunOverlayDetail, setSelectedRunOverlayDetail] = useState<GeneralTaskDetail | null>(null);
+  const [selectedRunOverlayLoading, setSelectedRunOverlayLoading] = useState(false);
+  const [selectedRunOverlayError, setSelectedRunOverlayError] = useState<string | null>(null);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
+  const hasInitializedRunOverlayRef = useRef(false);
+  const shouldAutoFocusRuntimeNodeRef = useRef(false);
   const catalogScope = isEditMode
     ? visibilityToCatalogScope(skill?.visibility_scope)
     : createScope;
@@ -816,6 +937,56 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     : null;
   const selectedIssueIndex = selectedCanvasNodeId ? issueNodeIds.indexOf(selectedCanvasNodeId) : -1;
   const selectedWarningIndex = selectedCanvasNodeId ? warningNodeIds.indexOf(selectedCanvasNodeId) : -1;
+  const selectedRunOverlaySummary = selectedRunOverlayId
+    ? recentWorkflowRuns.find((item) => item.run_id === selectedRunOverlayId) ?? null
+    : null;
+  const selectedRunOverlayTrace = selectedRunOverlayDetail?.workflow_trace ?? [];
+  const selectedRunOverlayLabel = selectedRunOverlaySummary
+    ? `${formatWorkflowRunTimestamp(selectedRunOverlaySummary.created_at)} · ${selectedRunOverlaySummary.run_id.slice(0, 8)}`
+    : selectedRunOverlayDetail
+      ? `${formatWorkflowRunTimestamp(selectedRunOverlayDetail.created_at)} · ${selectedRunOverlayDetail.run_id.slice(0, 8)}`
+      : "";
+  const runtimeTraceByNodeId = useMemo(
+    () => new Map(
+      selectedRunOverlayTrace
+        .filter((step): step is WorkflowTraceStep & { node_id: string } => Boolean(step.node_id))
+        .map((step) => [step.node_id, step] as const),
+    ),
+    [selectedRunOverlayTrace],
+  );
+  const runtimeBranchTaken = useMemo(
+    () => getRuntimeBranchTaken(conditionDraft, selectedRunOverlayTrace),
+    [conditionDraft, selectedRunOverlayTrace],
+  );
+  const selectedRuntimeStep = selectedCanvasNodeId
+    ? runtimeTraceByNodeId.get(selectedCanvasNodeId) ?? null
+    : null;
+  const selectedRuntimeSummary = useMemo(() => {
+    if (!selectedCanvasTarget || !selectedRunOverlayDetail) {
+      return null;
+    }
+    if (selectedCanvasTarget.kind === "start") {
+      return `当前覆盖的是一次 ${getWorkflowRunStatusLabel(selectedRunOverlayDetail.status)} workflow 运行。`;
+    }
+    if (selectedCanvasTarget.kind === "end") {
+      return selectedRunOverlayDetail.status === "success"
+        ? "这次运行已经到达 End。"
+        : "这次运行还没有到达 End。";
+    }
+    if (selectedCanvasTarget.kind === "condition") {
+      if (runtimeBranchTaken === "yes") {
+        return "这次运行命中了 YES 分支。";
+      }
+      if (runtimeBranchTaken === "no") {
+        return "这次运行命中了 NO 分支。";
+      }
+      if (selectedRunOverlayDetail.status === "running" || selectedRunOverlayDetail.status === "queued") {
+        return "当前运行还没有留下可判断条件节点走向的分支轨迹。";
+      }
+      return "这次运行没有留下可判断条件节点分支走向的轨迹。";
+    }
+    return null;
+  }, [runtimeBranchTaken, selectedCanvasTarget, selectedRunOverlayDetail]);
   const selectedCanvasContext = useMemo<{ previous: NodeJumpTarget[]; next: NodeJumpTarget[] }>(() => {
     const asJump = (id: string | null | undefined): NodeJumpTarget[] => {
       if (!id) return [];
@@ -926,6 +1097,85 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     } finally {
       setCatalogLoading(false);
     }
+  }
+
+  const loadRecentWorkflowRuns = useCallback(async () => {
+    if (!isEditMode || !skillId) {
+      setRecentWorkflowRuns([]);
+      setRecentRunsError(null);
+      return;
+    }
+
+    setRecentRunsLoading(true);
+    try {
+      const result = await listGeneralTaskAudits({
+        skill_id: skillId,
+        page_size: 8,
+      });
+      const runs = result.items.filter((item) => (item.runtime_mode ?? "workflow") === "workflow");
+      setRecentWorkflowRuns(runs);
+      setRecentRunsError(null);
+      if (!hasInitializedRunOverlayRef.current && runs[0]) {
+        hasInitializedRunOverlayRef.current = true;
+        shouldAutoFocusRuntimeNodeRef.current = true;
+        setSelectedRunOverlayId(runs[0].run_id);
+      } else if (selectedRunOverlayId && !runs.some((item) => item.run_id === selectedRunOverlayId)) {
+        setSelectedRunOverlayId(runs[0]?.run_id ?? null);
+      }
+    } catch (err) {
+      setRecentWorkflowRuns([]);
+      setRecentRunsError(err instanceof Error ? err.message : "加载最近运行失败");
+    } finally {
+      setRecentRunsLoading(false);
+    }
+  }, [isEditMode, selectedRunOverlayId, skillId]);
+
+  const loadRunOverlay = useCallback(async (runId: string, silent = false) => {
+    if (!runId) {
+      return;
+    }
+
+    if (!silent) {
+      setSelectedRunOverlayLoading(true);
+    }
+    try {
+      const detail = await getGeneralTask(runId);
+      setSelectedRunOverlayDetail(detail);
+      setSelectedRunOverlayError(null);
+
+      if (shouldAutoFocusRuntimeNodeRef.current) {
+        const preferredNodeId = getPreferredRuntimeNodeId(detail.workflow_trace ?? []);
+        if (preferredNodeId) {
+          setSelectedCanvasNodeId(preferredNodeId);
+        }
+        shouldAutoFocusRuntimeNodeRef.current = false;
+      }
+    } catch (err) {
+      setSelectedRunOverlayDetail(null);
+      setSelectedRunOverlayError(err instanceof Error ? err.message : "加载运行覆盖层失败");
+      shouldAutoFocusRuntimeNodeRef.current = false;
+    } finally {
+      if (!silent) {
+        setSelectedRunOverlayLoading(false);
+      }
+    }
+  }, []);
+
+  function selectRunOverlay(runId: string) {
+    if (runId === selectedRunOverlayId) {
+      shouldAutoFocusRuntimeNodeRef.current = true;
+      void loadRunOverlay(runId);
+      return;
+    }
+    shouldAutoFocusRuntimeNodeRef.current = true;
+    setSelectedRunOverlayId(runId);
+  }
+
+  function clearRunOverlay() {
+    shouldAutoFocusRuntimeNodeRef.current = false;
+    setSelectedRunOverlayId(null);
+    setSelectedRunOverlayDetail(null);
+    setSelectedRunOverlayError(null);
   }
 
   function applyVersion(version: SkillVersion) {
@@ -1109,7 +1359,20 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setConditionDraft(null);
     setUnsupportedReason(null);
     setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([], null), null, 2));
+    setRecentWorkflowRuns([]);
+    setRecentRunsError(null);
+    setSelectedRunOverlayId(null);
+    setSelectedRunOverlayDetail(null);
+    setSelectedRunOverlayError(null);
+    hasInitializedRunOverlayRef.current = false;
   }, [isEditMode, skillId]);
+
+  useEffect(() => {
+    hasInitializedRunOverlayRef.current = false;
+    setSelectedRunOverlayId(null);
+    setSelectedRunOverlayDetail(null);
+    setSelectedRunOverlayError(null);
+  }, [skillId]);
 
   useEffect(() => {
     if (!isEditMode && !isAdmin && createScope === "system") {
@@ -1146,6 +1409,36 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   useEffect(() => {
     void loadCatalog(catalogScope);
   }, [catalogScope]);
+
+  useEffect(() => {
+    if (!isEditMode || !skillId) {
+      return;
+    }
+    void loadRecentWorkflowRuns();
+  }, [isEditMode, loadRecentWorkflowRuns, skillId]);
+
+  useEffect(() => {
+    if (!selectedRunOverlayId) {
+      setSelectedRunOverlayDetail(null);
+      setSelectedRunOverlayError(null);
+      return;
+    }
+    void loadRunOverlay(selectedRunOverlayId);
+  }, [loadRunOverlay, selectedRunOverlayId]);
+
+  useEffect(() => {
+    const overlayStatus = selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status;
+    if (!selectedRunOverlayId || (overlayStatus !== "running" && overlayStatus !== "queued")) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadRecentWorkflowRuns();
+      void loadRunOverlay(selectedRunOverlayId, true);
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [loadRecentWorkflowRuns, loadRunOverlay, selectedRunOverlayDetail?.status, selectedRunOverlayId, selectedRunOverlaySummary?.status]);
 
   useEffect(() => {
     if (unsupportedReason) {
@@ -1280,11 +1573,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(source.nodeId);
   }, [conditionDraft, steps]);
 
-  const insertStepAfter = useCallback((stepIndex: number) => {
+  const insertStepAfter = useCallback((stepIndex: number, seed?: Partial<WorkflowStepDraft>) => {
     if (!steps[stepIndex]) {
       return;
     }
-    const nextStep = createWorkflowStep({}, allDraftSteps);
+    const nextStep = createWorkflowStep(seed, allDraftSteps);
     setSteps((current) => {
       const next = [...current];
       next.splice(stepIndex + 1, 0, nextStep);
@@ -1305,6 +1598,19 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     }
 
     addStep(seed);
+  }
+
+  function beginCatalogDrag(event: ReactDragEvent<HTMLElement>, item: WorkflowAvailableSkill) {
+    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.setData("text/plain", item.skill_id);
+    setDraggedCatalogSkill({
+      skillId: item.skill_id,
+      skillName: item.skill_name,
+    });
+  }
+
+  function endCatalogDrag() {
+    setDraggedCatalogSkill(null);
   }
 
   const addCondition = useCallback(() => {
@@ -1368,12 +1674,12 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(nextStep.nodeId);
   }, [allDraftSteps, conditionDraft]);
 
-  const insertBranchStepAfter = useCallback((branch: "yes" | "no", stepIndex: number) => {
+  const insertBranchStepAfter = useCallback((branch: "yes" | "no", stepIndex: number, seed?: Partial<WorkflowStepDraft>) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     if (!branchSteps?.[stepIndex]) {
       return;
     }
-    const nextStep = createWorkflowStep({}, allDraftSteps);
+    const nextStep = createWorkflowStep(seed, allDraftSteps);
     setConditionDraft((current) => {
       if (!current) return current;
       const nextBranch = [...(branch === "yes" ? current.yesSteps : current.noSteps)];
@@ -1991,6 +2297,14 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   condition={conditionDraft}
                   nodeFeedback={canvasNodeFeedback}
                   selectedNodeId={selectedCanvasNodeId}
+                  draggedCatalogSkill={draggedCatalogSkill}
+                  runtimeOverlay={selectedRunOverlaySummary || selectedRunOverlayDetail ? {
+                    runId: selectedRunOverlayId || selectedRunOverlayDetail?.run_id || "runtime-overlay",
+                    label: selectedRunOverlayLabel || "最近运行",
+                    status: selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status ?? "success",
+                    trace: selectedRunOverlayTrace,
+                  } : null}
+                  onClearRuntimeOverlay={clearRunOverlay}
                   onSelectNode={setSelectedCanvasNodeId}
                   onAddMainStep={addStep}
                   onInsertMainStepAfter={insertStepAfter}
@@ -2175,6 +2489,75 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                         )}
                       </div>
                     </div>
+                  </div>
+                ) : null}
+
+                {selectedRunOverlayId && selectedCanvasTarget ? (
+                  <div className="rounded-2xl border border-info-border bg-info-bg/25 px-4 py-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="info">运行覆盖层</Badge>
+                      {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
+                        <Badge variant={getWorkflowRunStatusVariant(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}>
+                          {getWorkflowRunStatusLabel(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}
+                        </Badge>
+                      ) : null}
+                      <span className="text-xs text-muted-foreground">
+                        {selectedRunOverlayLabel || "当前选中运行"}
+                      </span>
+                    </div>
+
+                    {selectedRunOverlayLoading ? (
+                      <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        正在同步这个节点对应的运行结果...
+                      </div>
+                    ) : selectedRunOverlayError ? (
+                      <div className="mt-3 rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                        {selectedRunOverlayError}
+                      </div>
+                    ) : selectedRuntimeStep ? (
+                      <div className="mt-3 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={getWorkflowRunStatusVariant(selectedRuntimeStep.status)}>
+                            {getWorkflowRunStatusLabel(selectedRuntimeStep.status)}
+                          </Badge>
+                          {formatWorkflowRunDuration(selectedRuntimeStep.duration_ms) ? (
+                            <span className="text-xs text-muted-foreground">
+                              {formatWorkflowRunDuration(selectedRuntimeStep.duration_ms)}
+                            </span>
+                          ) : null}
+                          {selectedRuntimeStep.child_run_id ? (
+                            <span className="text-xs text-muted-foreground">
+                              child run: <code>{selectedRuntimeStep.child_run_id}</code>
+                            </span>
+                          ) : null}
+                        </div>
+                        {clipWorkflowRuntimeText(selectedRuntimeStep.output) ? (
+                          <div className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3">
+                            <div className="text-xs font-medium text-muted-foreground">输出预览</div>
+                            <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-foreground">
+                              {clipWorkflowRuntimeText(selectedRuntimeStep.output)}
+                            </pre>
+                          </div>
+                        ) : null}
+                        {clipWorkflowRuntimeText(selectedRuntimeStep.error) ? (
+                          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3">
+                            <div className="text-xs font-medium text-danger-fg">错误信息</div>
+                            <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-danger-fg">
+                              {clipWorkflowRuntimeText(selectedRuntimeStep.error)}
+                            </pre>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : selectedRuntimeSummary ? (
+                      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                        {selectedRuntimeSummary}
+                      </p>
+                    ) : (
+                      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                        当前选中的节点在这次运行里还没有对应的 step 轨迹，可能这次运行还没走到这里，或这个节点本身不是可执行 step。
+                      </p>
+                    )}
                   </div>
                 ) : null}
 
@@ -2897,6 +3280,139 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           </div>
 
           <div className="w-full shrink-0 space-y-6 xl:sticky xl:top-6 xl:w-[360px]">
+            {isEditMode ? (
+              <PageSectionCard
+                title="运行覆盖层"
+                description="选一条最近运行，把执行状态直接投到画布和节点检查器里。运行中的 workflow 会自动刷新。"
+                action={(
+                  <div className="flex gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        void loadRecentWorkflowRuns();
+                        if (selectedRunOverlayId) {
+                          void loadRunOverlay(selectedRunOverlayId);
+                        }
+                      }}
+                    >
+                      <Loader2 className={cn("h-3.5 w-3.5", recentRunsLoading ? "animate-spin" : "")} />
+                      刷新
+                    </Button>
+                    {selectedRunOverlayId ? (
+                      <Button variant="ghost" size="sm" onClick={clearRunOverlay}>
+                        <X className="h-3.5 w-3.5" />
+                        清除
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              >
+                <div className="space-y-4 px-6 py-5">
+                  {recentRunsError ? (
+                    <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                      {recentRunsError}
+                    </div>
+                  ) : null}
+
+                  {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
+                    <div className="space-y-3 rounded-2xl border border-info-border bg-info-bg/30 px-4 py-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="info">当前覆盖层</Badge>
+                        <Badge variant={getWorkflowRunStatusVariant(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}>
+                          {getWorkflowRunStatusLabel(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">{selectedRunOverlayLabel}</span>
+                        {formatWorkflowRunDuration(selectedRunOverlaySummary?.duration_ms ?? selectedRunOverlayDetail?.duration_ms) ? (
+                          <span className="text-xs text-muted-foreground">
+                            {formatWorkflowRunDuration(selectedRunOverlaySummary?.duration_ms ?? selectedRunOverlayDetail?.duration_ms)}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {selectedRunOverlayLoading ? (
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          正在加载这次 workflow 运行的详细轨迹...
+                        </div>
+                      ) : selectedRunOverlayError ? (
+                        <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                          {selectedRunOverlayError}
+                        </div>
+                      ) : selectedRunOverlayDetail?.workflow_trace?.length ? (
+                        <WorkflowTracePanel trace={selectedRunOverlayDetail.workflow_trace} mode="summary" />
+                      ) : (
+                        <div className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 text-sm text-muted-foreground">
+                          这次运行暂时没有可投到画布上的逐步轨迹；如果是刚发起的运行，等待一会儿后会自动刷新。
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+                      还没有选中运行覆盖层。可以从下面最近运行里选一条，把执行状态投到画布节点上。
+                    </div>
+                  )}
+
+                  {recentRunsLoading && recentWorkflowRuns.length === 0 ? (
+                    <div className="flex items-center justify-center py-6 text-sm text-muted-foreground">
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      正在加载最近运行...
+                    </div>
+                  ) : null}
+
+                  {!recentRunsLoading && recentWorkflowRuns.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+                      这个 workflow 还没有历史运行。发布并跑过一次后，就可以把运行轨迹覆盖到画布上。
+                    </div>
+                  ) : null}
+
+                  {recentWorkflowRuns.length > 0 ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-medium text-muted-foreground">最近运行</label>
+                        <span className="text-xs text-muted-foreground">{recentWorkflowRuns.length} 条</span>
+                      </div>
+                      <div className="space-y-2">
+                        {recentWorkflowRuns.map((run) => (
+                          <button
+                            key={run.run_id}
+                            type="button"
+                            className={cn(
+                              "flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition-colors",
+                              selectedRunOverlayId === run.run_id
+                                ? "border-info-border bg-info-bg/30"
+                                : "border-border/70 bg-background/70 hover:bg-muted/30",
+                            )}
+                            onClick={() => selectRunOverlay(run.run_id)}
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant={getWorkflowRunStatusVariant(run.status)}>
+                                  {getWorkflowRunStatusLabel(run.status)}
+                                </Badge>
+                                {run.runtime_mode ? <Badge variant="outline">{run.runtime_mode}</Badge> : null}
+                                <span className="text-xs text-muted-foreground">
+                                  {formatWorkflowRunTimestamp(run.created_at)}
+                                </span>
+                              </div>
+                              <div className="font-mono text-xs text-foreground">{run.run_id.slice(0, 8)}</div>
+                              {run.error_text ? (
+                                <p className="line-clamp-2 text-xs text-danger-fg">{run.error_text}</p>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">
+                                  {formatWorkflowRunDuration(run.duration_ms) || "等待写入时长"}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </PageSectionCard>
+            ) : null}
+
             <PageSectionCard
               title="版本与发布"
               description="先保存 workflow 版本，再按需发布。"
@@ -3027,7 +3543,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <div data-workflow-section-id="catalog">
               <PageSectionCard
               title="可编排子 Skill"
-              description="目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。可直接添加到主流程或当前条件分支。"
+              description="目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。既可以直接添加，也可以拖到上面的画布插入点。"
             >
               <div className="space-y-4 px-6 py-5">
                 <div className="relative">
@@ -3156,7 +3672,13 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
                 <div className="space-y-3">
                   {filteredCatalog.map((item) => (
-                    <Card key={item.skill_id} className="border-border/70">
+                    <Card
+                      key={item.skill_id}
+                      className="cursor-grab border-border/70 active:cursor-grabbing"
+                      draggable
+                      onDragStart={(event) => beginCatalogDrag(event, item)}
+                      onDragEnd={endCatalogDrag}
+                    >
                       <CardHeader className="pb-3">
                         <div className="flex items-start gap-3">
                           <div className="min-w-0 flex-1">
@@ -3172,6 +3694,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                             {usedSkillCounts[item.skill_id] ? (
                               <Badge variant="outline">已用 {usedSkillCounts[item.skill_id]} 次</Badge>
                             ) : null}
+                            <Badge variant="outline">可拖到画布</Badge>
                           </div>
                         </div>
                       </CardHeader>

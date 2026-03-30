@@ -16,9 +16,10 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, RotateCcw } from "lucide-react";
+import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, RotateCcw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { WorkflowTraceStep } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   type WorkflowConditionDraft,
@@ -39,11 +40,11 @@ type WorkflowCanvasProps = {
   nodeFeedback?: Record<string, { issueCount: number; warningCount: number }>;
   selectedNodeId?: string | null;
   onSelectNode?: (nodeId: string | null) => void;
-  onAddMainStep?: () => void;
-  onInsertMainStepAfter?: (stepIndex: number) => void;
+  onAddMainStep?: (seed?: Partial<WorkflowStepDraft>) => void;
+  onInsertMainStepAfter?: (stepIndex: number, seed?: Partial<WorkflowStepDraft>) => void;
   onAddCondition?: () => void;
-  onAddBranchStep?: (branch: "yes" | "no") => void;
-  onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
+  onAddBranchStep?: (branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) => void;
+  onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number, seed?: Partial<WorkflowStepDraft>) => void;
   onDuplicateMainStep?: (stepIndex: number) => void;
   onRemoveMainStep?: (stepIndex: number) => void;
   onMoveMainStep?: (stepIndex: number, direction: -1 | 1) => void;
@@ -57,6 +58,14 @@ type WorkflowCanvasProps = {
   onClearBranch?: (branch: "yes" | "no") => void;
   onSwapConditionBranches?: () => void;
   onRemoveCondition?: () => void;
+  draggedCatalogSkill?: CanvasCatalogSkill | null;
+  runtimeOverlay?: {
+    runId: string;
+    label: string;
+    status: string;
+    trace: WorkflowTraceStep[];
+  } | null;
+  onClearRuntimeOverlay?: () => void;
 };
 
 type CanvasAction = {
@@ -64,6 +73,18 @@ type CanvasAction = {
   label: string;
   onClick?: () => void;
   tone?: "default" | "danger";
+};
+
+type CanvasCatalogSkill = {
+  skillId: string;
+  skillName: string;
+};
+
+type CanvasNodeRuntime = {
+  label: string;
+  status: string;
+  durationMs?: number | null;
+  current?: boolean;
 };
 
 type DisplayCanvasNodeData = {
@@ -75,6 +96,7 @@ type DisplayCanvasNodeData = {
   warningCount?: number;
   actions?: CanvasAction[];
   emphasis?: "default" | "muted";
+  runtime?: CanvasNodeRuntime | null;
 };
 
 type ActionCanvasNodeData = {
@@ -83,6 +105,8 @@ type ActionCanvasNodeData = {
   subtitle?: string;
   actions: CanvasAction[];
   emphasis?: "default" | "muted";
+  dragCatalogSkill?: CanvasCatalogSkill | null;
+  onDropCatalogSkill?: (skill: CanvasCatalogSkill) => void;
 };
 
 type CanvasNodeData = DisplayCanvasNodeData | ActionCanvasNodeData;
@@ -150,16 +174,96 @@ function createEdge(source: string, target: string, sourceHandle?: string): Edge
   };
 }
 
+function toCatalogSeed(skill: CanvasCatalogSkill): Partial<WorkflowStepDraft> {
+  return {
+    skillId: skill.skillId,
+    skillName: skill.skillName,
+  };
+}
+
+function getRuntimeVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
+  switch (status) {
+    case "success":
+      return "success";
+    case "failed":
+    case "error":
+      return "danger";
+    case "running":
+    case "queued":
+      return "info";
+    default:
+      return "secondary";
+  }
+}
+
+function getRuntimeLabel(status?: string | null): string {
+  switch (status) {
+    case "success":
+      return "成功";
+    case "failed":
+    case "error":
+      return "失败";
+    case "running":
+      return "执行中";
+    case "queued":
+      return "排队中";
+    default:
+      return status || "未知";
+  }
+}
+
+function formatRuntimeDuration(durationMs?: number | null): string | null {
+  if (durationMs == null) {
+    return null;
+  }
+  if (durationMs < 1000) {
+    return `${durationMs}ms`;
+  }
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
+
+function getCurrentRuntimeNodeId(trace: WorkflowTraceStep[]): string | null {
+  for (const step of trace) {
+    if ((step.status === "running" || step.status === "queued") && step.node_id) {
+      return step.node_id;
+    }
+  }
+  for (let index = trace.length - 1; index >= 0; index -= 1) {
+    const step = trace[index];
+    if (step?.node_id) {
+      return step.node_id;
+    }
+  }
+  return null;
+}
+
+function getRuntimeBranchTaken(
+  condition: WorkflowConditionDraft | null,
+  trace: WorkflowTraceStep[],
+): "yes" | "no" | null {
+  if (!condition) {
+    return null;
+  }
+  const executedNodeIds = new Set(trace.map((step) => step.node_id).filter(Boolean));
+  if (condition.yesSteps.some((step) => executedNodeIds.has(step.nodeId))) {
+    return "yes";
+  }
+  if (condition.noSteps.some((step) => executedNodeIds.has(step.nodeId))) {
+    return "no";
+  }
+  return null;
+}
+
 function getPositionedGraph(
   steps: WorkflowStepDraft[],
   condition: WorkflowConditionDraft | null,
   nodeFeedback: Record<string, { issueCount: number; warningCount: number }>,
   callbacks: {
-    onAddMainStep?: () => void;
-    onInsertMainStepAfter?: (stepIndex: number) => void;
+    onAddMainStep?: (seed?: Partial<WorkflowStepDraft>) => void;
+    onInsertMainStepAfter?: (stepIndex: number, seed?: Partial<WorkflowStepDraft>) => void;
     onAddCondition?: () => void;
-    onAddBranchStep?: (branch: "yes" | "no") => void;
-    onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
+    onAddBranchStep?: (branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) => void;
+    onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number, seed?: Partial<WorkflowStepDraft>) => void;
     onDuplicateMainStep?: (stepIndex: number) => void;
     onRemoveMainStep?: (stepIndex: number) => void;
     onMoveMainStep?: (stepIndex: number, direction: -1 | 1) => void;
@@ -173,6 +277,7 @@ function getPositionedGraph(
     onClearBranch?: (branch: "yes" | "no") => void;
     onSwapConditionBranches?: () => void;
     onRemoveCondition?: () => void;
+    draggedCatalogSkill?: CanvasCatalogSkill | null;
   },
 ): PositionedGraph {
   const nodes: WorkflowCanvasNode[] = [];
@@ -200,6 +305,10 @@ function getPositionedGraph(
           onClick: callbacks.onAddMainStep,
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddMainStep
+        ? (skill) => callbacks.onAddMainStep?.(toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(START_NODE_ID, "action_main_terminal"));
     currentX += CANVAS_X_GAP;
@@ -267,6 +376,10 @@ function getPositionedGraph(
             onClick: () => callbacks.onInsertMainStepAfter?.(index - 1),
           },
         ],
+        dragCatalogSkill: callbacks.draggedCatalogSkill,
+        onDropCatalogSkill: callbacks.onInsertMainStepAfter
+          ? (skill) => callbacks.onInsertMainStepAfter?.(index - 1, toCatalogSeed(skill))
+          : undefined,
       }));
       edges.push(createEdge(steps[index - 1]!.nodeId, actionId));
       edges.push(createEdge(actionId, step.nodeId));
@@ -293,6 +406,10 @@ function getPositionedGraph(
             onClick: callbacks.onAddCondition,
           },
         ],
+        dragCatalogSkill: callbacks.draggedCatalogSkill,
+        onDropCatalogSkill: callbacks.onAddMainStep
+          ? (skill) => callbacks.onAddMainStep?.(toCatalogSeed(skill))
+          : undefined,
       }));
       edges.push(createEdge(steps[steps.length - 1]!.nodeId, terminalActionId));
       currentX += CANVAS_X_GAP;
@@ -320,6 +437,10 @@ function getPositionedGraph(
           onClick: callbacks.onAddMainStep,
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddMainStep
+        ? (skill) => callbacks.onAddMainStep?.(toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(steps[steps.length - 1]!.nodeId, beforeConditionActionId));
     currentX += CANVAS_X_GAP / 1.35;
@@ -406,6 +527,10 @@ function getPositionedGraph(
           onClick: () => callbacks.onAddBranchStep?.("yes"),
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddBranchStep
+        ? (skill) => callbacks.onAddBranchStep?.("yes", toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(condition.nodeId, actionId, "yes"));
     edges.push(createEdge(actionId, END_NODE_ID));
@@ -471,6 +596,10 @@ function getPositionedGraph(
               onClick: () => callbacks.onInsertBranchStepAfter?.("yes", index - 1),
             },
           ],
+          dragCatalogSkill: callbacks.draggedCatalogSkill,
+          onDropCatalogSkill: callbacks.onInsertBranchStepAfter
+            ? (skill) => callbacks.onInsertBranchStepAfter?.("yes", index - 1, toCatalogSeed(skill))
+            : undefined,
         }));
         edges.push(createEdge(yesPrev, actionId));
         edges.push(createEdge(actionId, step.nodeId));
@@ -489,6 +618,10 @@ function getPositionedGraph(
           onClick: () => callbacks.onAddBranchStep?.("yes"),
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddBranchStep
+        ? (skill) => callbacks.onAddBranchStep?.("yes", toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(yesPrev, actionId));
     edges.push(createEdge(actionId, END_NODE_ID));
@@ -508,6 +641,10 @@ function getPositionedGraph(
           onClick: () => callbacks.onAddBranchStep?.("no"),
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddBranchStep
+        ? (skill) => callbacks.onAddBranchStep?.("no", toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(condition.nodeId, actionId, "no"));
     edges.push(createEdge(actionId, END_NODE_ID));
@@ -573,6 +710,10 @@ function getPositionedGraph(
               onClick: () => callbacks.onInsertBranchStepAfter?.("no", index - 1),
             },
           ],
+          dragCatalogSkill: callbacks.draggedCatalogSkill,
+          onDropCatalogSkill: callbacks.onInsertBranchStepAfter
+            ? (skill) => callbacks.onInsertBranchStepAfter?.("no", index - 1, toCatalogSeed(skill))
+            : undefined,
         }));
         edges.push(createEdge(noPrev, actionId));
         edges.push(createEdge(actionId, step.nodeId));
@@ -591,6 +732,10 @@ function getPositionedGraph(
           onClick: () => callbacks.onAddBranchStep?.("no"),
         },
       ],
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: callbacks.onAddBranchStep
+        ? (skill) => callbacks.onAddBranchStep?.("no", toCatalogSeed(skill))
+        : undefined,
     }));
     edges.push(createEdge(noPrev, actionId));
     edges.push(createEdge(actionId, END_NODE_ID));
@@ -691,6 +836,24 @@ const FlowNodeCard = memo(function FlowNodeCard({
         </div>
       ) : null}
 
+      {data.runtime ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Badge variant={getRuntimeVariant(data.runtime.status)}>
+            {data.runtime.label || getRuntimeLabel(data.runtime.status)}
+          </Badge>
+          {formatRuntimeDuration(data.runtime.durationMs) ? (
+            <span className="text-[11px] text-muted-foreground">
+              {formatRuntimeDuration(data.runtime.durationMs)}
+            </span>
+          ) : null}
+          {data.runtime.current ? (
+            <span className="rounded-full border border-info-border bg-info-bg px-2 py-0.5 text-[11px] font-medium text-info-fg">
+              当前焦点
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {data.tone === "end" ? (
         <div className="mt-3 flex items-center gap-1 text-[11px] text-warning-fg">
           <CircleCheckBig className="h-3.5 w-3.5" />
@@ -729,10 +892,15 @@ const FlowActionNode = memo(function FlowActionNode({
     return null;
   }
 
+  const [dragOver, setDragOver] = useState(false);
+  const canDropCatalogSkill = Boolean(data.dragCatalogSkill && data.onDropCatalogSkill);
+
   return (
     <div className={cn(
       "min-w-[150px] rounded-2xl border border-dashed border-border/80 bg-background/95 px-3 py-3 shadow-sm transition-all",
       data.emphasis === "muted" ? "opacity-35 saturate-50" : "",
+      canDropCatalogSkill ? "border-info-border/70" : "",
+      dragOver ? "border-info bg-info-bg/40 shadow-md" : "",
     )}>
       <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
       <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
@@ -740,8 +908,39 @@ const FlowActionNode = memo(function FlowActionNode({
         <div className="space-y-1">
           <div className="text-xs font-semibold text-foreground">{data.label}</div>
           {data.subtitle ? <div className="text-[11px] leading-5 text-muted-foreground">{data.subtitle}</div> : null}
+          {canDropCatalogSkill ? (
+            <div className="text-[11px] leading-5 text-info-fg">
+              {dragOver
+                ? `松手后把 ${data.dragCatalogSkill?.skillName} 放到这里`
+                : "也可以把右侧目录里的子 Skill 直接拖到这里"}
+            </div>
+          ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div
+          className="flex flex-wrap gap-2"
+          onDragOver={(event) => {
+            if (!canDropCatalogSkill) {
+              return;
+            }
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+            setDragOver(true);
+          }}
+          onDragLeave={() => {
+            if (dragOver) {
+              setDragOver(false);
+            }
+          }}
+          onDrop={(event) => {
+            if (!canDropCatalogSkill || !data.dragCatalogSkill) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setDragOver(false);
+            data.onDropCatalogSkill?.(data.dragCatalogSkill);
+          }}
+        >
           {data.actions.map((action) => (
             <Button
               key={action.id}
@@ -795,6 +994,9 @@ export function WorkflowCanvas({
   onClearBranch,
   onSwapConditionBranches,
   onRemoveCondition,
+  draggedCatalogSkill,
+  runtimeOverlay,
+  onClearRuntimeOverlay,
 }: WorkflowCanvasProps) {
   const [focusMode, setFocusMode] = useState<CanvasFocusMode>("auto");
   const graph = useMemo(
@@ -817,9 +1019,11 @@ export function WorkflowCanvas({
       onClearBranch,
       onSwapConditionBranches,
       onRemoveCondition,
+      draggedCatalogSkill,
     }),
     [
       condition,
+      draggedCatalogSkill,
       nodeFeedback,
       onAddBranchStep,
       onAddCondition,
@@ -841,6 +1045,21 @@ export function WorkflowCanvas({
       onSwapConditionBranches,
       steps,
     ],
+  );
+
+  const runtimeTraceByNodeId = useMemo(() => {
+    const entries = (runtimeOverlay?.trace ?? [])
+      .filter((step): step is WorkflowTraceStep & { node_id: string } => Boolean(step.node_id))
+      .map((step) => [step.node_id, step] as const);
+    return new Map(entries);
+  }, [runtimeOverlay?.trace]);
+  const runtimeCurrentNodeId = useMemo(
+    () => getCurrentRuntimeNodeId(runtimeOverlay?.trace ?? []),
+    [runtimeOverlay?.trace],
+  );
+  const runtimeBranchTaken = useMemo(
+    () => getRuntimeBranchTaken(condition, runtimeOverlay?.trace ?? []),
+    [condition, runtimeOverlay?.trace],
   );
 
   useEffect(() => {
@@ -873,6 +1092,38 @@ export function WorkflowCanvas({
         data: {
           ...node.data,
           emphasis: focusState.dimmedNodeIds.has(node.id) ? "muted" : "default",
+          runtime: (() => {
+            const stepRuntime = runtimeTraceByNodeId.get(node.id);
+            if (stepRuntime) {
+              return {
+                label: getRuntimeLabel(stepRuntime.status),
+                status: stepRuntime.status,
+                durationMs: stepRuntime.duration_ms,
+                current: runtimeCurrentNodeId === node.id,
+              };
+            }
+            if (node.id === START_NODE_ID && runtimeOverlay) {
+              return {
+                label: runtimeOverlay.status === "running" || runtimeOverlay.status === "queued" ? "本次运行" : "已执行",
+                status: runtimeOverlay.status,
+                current: runtimeCurrentNodeId == null,
+              };
+            }
+            if (condition && node.id === condition.nodeId && runtimeBranchTaken) {
+              return {
+                label: runtimeBranchTaken === "yes" ? "走 YES" : "走 NO",
+                status: "success",
+              };
+            }
+            if (node.id === END_NODE_ID && runtimeOverlay?.status === "success") {
+              return {
+                label: "本次完成",
+                status: "success",
+                current: runtimeCurrentNodeId == null,
+              };
+            }
+            return null;
+          })(),
         },
       };
     }),
@@ -893,7 +1144,7 @@ export function WorkflowCanvas({
         },
       };
     }),
-  }), [focusState.activeEdgeIds, focusState.dimNonActiveEdges, focusState.dimmedActionIds, focusState.dimmedNodeIds, graph.edges, graph.nodes]);
+  }), [condition, focusState.activeEdgeIds, focusState.dimNonActiveEdges, focusState.dimmedActionIds, focusState.dimmedNodeIds, graph.edges, graph.nodes, runtimeBranchTaken, runtimeCurrentNodeId, runtimeOverlay, runtimeTraceByNodeId]);
   const topologySignature = useMemo(
     () => JSON.stringify({
       main: steps.map((step) => step.nodeId),
@@ -982,10 +1233,25 @@ export function WorkflowCanvas({
         <Badge variant="secondary">Skill</Badge>
         <Badge variant="info">Condition</Badge>
         {focusState.label ? <Badge variant="info">{focusState.label}</Badge> : null}
+        {runtimeOverlay ? (
+          <>
+            <Badge variant={getRuntimeVariant(runtimeOverlay.status)}>
+              运行覆盖层
+            </Badge>
+            <Badge variant="outline">{runtimeOverlay.label}</Badge>
+          </>
+        ) : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+          {draggedCatalogSkill ? <span>正在拖拽：{draggedCatalogSkill.skillName}</span> : null}
           <span>点击节点会同步选中，并在下面打开节点检查器。</span>
           <span>点击连线可直接聚焦对应路径。</span>
           <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
+          {runtimeOverlay && onClearRuntimeOverlay ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onClearRuntimeOverlay}>
+              <X className="h-3.5 w-3.5" />
+              清除运行覆盖层
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" size="sm" onClick={resetCanvasLayout}>
             <RotateCcw className="h-3.5 w-3.5" />
             重置布局
