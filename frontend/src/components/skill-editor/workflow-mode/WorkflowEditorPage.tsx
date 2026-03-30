@@ -140,11 +140,37 @@ type PendingDestructiveAction =
     stepCount: number;
   }
   | {
+    kind: "move-main-step";
+    stepIndex: number;
+    direction: -1 | 1;
+    label: string;
+    impactedConsumers?: WorkflowReferenceConsumer[];
+    advancedReferenceCount?: number;
+  }
+  | {
     kind: "move-main-step-to-branch";
     branch: "yes" | "no";
     stepIndex: number;
     label: string;
     impactedConsumers?: WorkflowReferenceConsumer[];
+    advancedReferenceCount?: number;
+  }
+  | {
+    kind: "move-branch-step";
+    branch: "yes" | "no";
+    stepIndex: number;
+    direction: -1 | 1;
+    label: string;
+    impactedConsumers?: WorkflowReferenceConsumer[];
+    advancedReferenceCount?: number;
+  }
+  | {
+    kind: "move-branch-step-to-main";
+    branch: "yes" | "no";
+    stepIndex: number;
+    label: string;
+    impactedConsumers?: WorkflowReferenceConsumer[];
+    advancedReferenceCount?: number;
   }
   | {
     kind: "move-branch-step-to-branch";
@@ -152,6 +178,7 @@ type PendingDestructiveAction =
     stepIndex: number;
     label: string;
     impactedConsumers?: WorkflowReferenceConsumer[];
+    advancedReferenceCount?: number;
   }
   | {
     kind: "revert-draft";
@@ -520,6 +547,13 @@ function describeReferenceImpact(consumers: WorkflowReferenceConsumer[]): string
     return null;
   }
   return `这会让后续 ${consumers.length} 个步骤里的模板引用失效：${formatReferenceConsumerPreview(consumers, 4)}`;
+}
+
+function describeSelfReferenceRisk(advancedReferenceCount?: number): string | null {
+  if (!advancedReferenceCount) {
+    return null;
+  }
+  return `当前步骤模板显式引用了 ${advancedReferenceCount} 个上游变量或字段，移动后请重新确认这些引用仍然可用。`;
 }
 
 type WorkflowStepCardProps = {
@@ -1858,7 +1892,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return;
     }
     const impactedConsumers = mergeStepReferenceConsumers(step, referenceAnalysis);
-    if (impactedConsumers.length === 0) {
+    const advancedReferenceCount = referenceAnalysis.advancedReferenceCountByNodeId[step.nodeId] ?? 0;
+    if (impactedConsumers.length === 0 && advancedReferenceCount === 0) {
       moveMainStepToBranch(branch, stepIndex);
       return;
     }
@@ -1868,6 +1903,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       stepIndex,
       label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
       impactedConsumers,
+      advancedReferenceCount,
     });
     setDestructiveConfirmOpen(true);
   }, [moveMainStepToBranch, referenceAnalysis, steps]);
@@ -2082,6 +2118,29 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(source.nodeId);
   }, [conditionDraft]);
 
+  const requestMoveBranchStepToMain = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const step = sourceBranch?.[stepIndex];
+    if (!step) {
+      return;
+    }
+    const impactedConsumers = mergeStepReferenceConsumers(step, referenceAnalysis);
+    const advancedReferenceCount = referenceAnalysis.advancedReferenceCountByNodeId[step.nodeId] ?? 0;
+    if (impactedConsumers.length === 0 && advancedReferenceCount === 0) {
+      moveBranchStepToMain(branch, stepIndex);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "move-branch-step-to-main",
+      branch,
+      stepIndex,
+      label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+      impactedConsumers,
+      advancedReferenceCount,
+    });
+    setDestructiveConfirmOpen(true);
+  }, [conditionDraft, moveBranchStepToMain, referenceAnalysis]);
+
   const requestMoveBranchStepToOtherBranch = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const step = sourceBranch?.[stepIndex];
@@ -2089,7 +2148,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return;
     }
     const impactedConsumers = mergeStepReferenceConsumers(step, referenceAnalysis);
-    if (impactedConsumers.length === 0) {
+    const advancedReferenceCount = referenceAnalysis.advancedReferenceCountByNodeId[step.nodeId] ?? 0;
+    if (impactedConsumers.length === 0 && advancedReferenceCount === 0) {
       moveBranchStepToOtherBranch(branch, stepIndex);
       return;
     }
@@ -2099,6 +2159,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       stepIndex,
       label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
       impactedConsumers,
+      advancedReferenceCount,
     });
     setDestructiveConfirmOpen(true);
   }, [conditionDraft, moveBranchStepToOtherBranch, referenceAnalysis]);
@@ -2130,6 +2191,30 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: nextBranch };
     });
   }, []);
+
+  const requestMoveBranchStep = useCallback((branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => {
+    const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const step = sourceBranch?.[stepIndex];
+    if (!step) {
+      return;
+    }
+    const impactedConsumers = mergeStepReferenceConsumers(step, referenceAnalysis);
+    const advancedReferenceCount = referenceAnalysis.advancedReferenceCountByNodeId[step.nodeId] ?? 0;
+    if (impactedConsumers.length === 0 && advancedReferenceCount === 0) {
+      moveBranchStep(branch, stepIndex, direction);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "move-branch-step",
+      branch,
+      stepIndex,
+      direction,
+      label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+      impactedConsumers,
+      advancedReferenceCount,
+    });
+    setDestructiveConfirmOpen(true);
+  }, [conditionDraft, moveBranchStep, referenceAnalysis]);
 
   function removeBranchStep(branch: "yes" | "no", stepIndex: number) {
     setConditionDraft((current) => {
@@ -2191,6 +2276,28 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return next;
     });
   }, []);
+
+  const requestMoveStep = useCallback((stepIndex: number, direction: -1 | 1) => {
+    const step = steps[stepIndex];
+    if (!step) {
+      return;
+    }
+    const impactedConsumers = mergeStepReferenceConsumers(step, referenceAnalysis);
+    const advancedReferenceCount = referenceAnalysis.advancedReferenceCountByNodeId[step.nodeId] ?? 0;
+    if (impactedConsumers.length === 0 && advancedReferenceCount === 0) {
+      moveStep(stepIndex, direction);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "move-main-step",
+      stepIndex,
+      direction,
+      label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+      impactedConsumers,
+      advancedReferenceCount,
+    });
+    setDestructiveConfirmOpen(true);
+  }, [moveStep, referenceAnalysis, steps]);
 
   function removeStep(stepIndex: number) {
     setSteps((current) => current.filter((_, index) => index !== stepIndex));
@@ -2303,10 +2410,16 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
     if (pendingDestructiveAction.kind === "delete-main-step") {
       removeStep(pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "move-main-step") {
+      moveStep(pendingDestructiveAction.stepIndex, pendingDestructiveAction.direction);
     } else if (pendingDestructiveAction.kind === "delete-branch-step") {
       removeBranchStep(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
     } else if (pendingDestructiveAction.kind === "move-main-step-to-branch") {
       moveMainStepToBranch(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "move-branch-step") {
+      moveBranchStep(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex, pendingDestructiveAction.direction);
+    } else if (pendingDestructiveAction.kind === "move-branch-step-to-main") {
+      moveBranchStepToMain(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
     } else if (pendingDestructiveAction.kind === "move-branch-step-to-branch") {
       moveBranchStepToOtherBranch(pendingDestructiveAction.fromBranch, pendingDestructiveAction.stepIndex);
     } else if (pendingDestructiveAction.kind === "delete-condition") {
@@ -2423,13 +2536,25 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
   const destructiveReferenceImpact = (
     pendingDestructiveAction?.kind === "delete-main-step"
+      || pendingDestructiveAction?.kind === "move-main-step"
       || pendingDestructiveAction?.kind === "delete-branch-step"
       || pendingDestructiveAction?.kind === "move-main-step-to-branch"
+      || pendingDestructiveAction?.kind === "move-branch-step"
+      || pendingDestructiveAction?.kind === "move-branch-step-to-main"
       || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
       || pendingDestructiveAction?.kind === "reset-main-step"
       || pendingDestructiveAction?.kind === "reset-branch-step"
   )
     ? describeReferenceImpact(pendingDestructiveAction.impactedConsumers ?? [])
+    : null;
+  const destructiveSelfReferenceRisk = (
+    pendingDestructiveAction?.kind === "move-main-step"
+      || pendingDestructiveAction?.kind === "move-main-step-to-branch"
+      || pendingDestructiveAction?.kind === "move-branch-step"
+      || pendingDestructiveAction?.kind === "move-branch-step-to-main"
+      || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
+  )
+    ? describeSelfReferenceRisk(pendingDestructiveAction.advancedReferenceCount)
     : null;
 
   if (loading) {
@@ -2654,12 +2779,12 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   onInsertBranchStepAfter={insertBranchStepAfter}
                   onDuplicateMainStep={duplicateStep}
                   onRemoveMainStep={requestRemoveStep}
-                  onMoveMainStep={moveStep}
+                  onMoveMainStep={requestMoveStep}
                   onMoveMainStepToBranch={requestMoveMainStepToBranch}
                   onDuplicateBranchStep={duplicateBranchStep}
                   onRemoveBranchStep={requestRemoveBranchStep}
-                  onMoveBranchStep={moveBranchStep}
-                  onMoveBranchStepToMain={moveBranchStepToMain}
+                  onMoveBranchStep={requestMoveBranchStep}
+                  onMoveBranchStepToMain={requestMoveBranchStepToMain}
                   onMoveBranchStepToOtherBranch={requestMoveBranchStepToOtherBranch}
                   onCopyBranchToOther={copyBranchToOther}
                   onClearBranch={requestClearBranch}
@@ -3076,7 +3201,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       onInsertAfter={() => insertStepAfter(selectedCanvasTarget.index)}
                       onDuplicate={() => duplicateStep(selectedCanvasTarget.index)}
                       onReset={() => requestResetStep(selectedCanvasTarget.index)}
-                      onMove={(direction) => moveStep(selectedCanvasTarget.index, direction)}
+                      onMove={(direction) => requestMoveStep(selectedCanvasTarget.index, direction)}
                       onRemove={() => requestRemoveStep(selectedCanvasTarget.index)}
                     />
                   </div>
@@ -3302,7 +3427,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => moveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                            onClick={() => requestMoveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
                           >
                             送回主流程
                           </Button>
@@ -3319,7 +3444,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       onInsertAfter={() => insertBranchStepAfter(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
                       onDuplicate={() => duplicateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
                       onReset={() => requestResetBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                      onMove={(direction) => moveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, direction)}
+                      onMove={(direction) => requestMoveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, direction)}
                       onRemove={() => requestRemoveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
                     />
                   </div>
@@ -3446,7 +3571,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                         onInsertAfter={() => insertStepAfter(index)}
                         onDuplicate={() => duplicateStep(index)}
                         onReset={() => requestResetStep(index)}
-                        onMove={(direction) => moveStep(index, direction)}
+                        onMove={(direction) => requestMoveStep(index, direction)}
                         onRemove={() => requestRemoveStep(index)}
                       />
                     </div>
@@ -3622,7 +3747,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                                       <Button
                                         variant="ghost"
                                         size="sm"
-                                        onClick={() => moveBranchStepToMain(branchKey, branchIndex)}
+                                        onClick={() => requestMoveBranchStepToMain(branchKey, branchIndex)}
                                       >
                                         送回主流程
                                       </Button>
@@ -3639,7 +3764,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                                   onInsertAfter={() => insertBranchStepAfter(branchKey, branchIndex)}
                                   onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
                                   onReset={() => requestResetBranchStep(branchKey, branchIndex)}
-                                  onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
+                                  onMove={(direction) => requestMoveBranchStep(branchKey, branchIndex, direction)}
                                   onRemove={() => requestRemoveBranchStep(branchKey, branchIndex)}
                                 />
                               </div>
@@ -4172,7 +4297,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <AlertDialogTitle>
               {pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
                 ? "确认清空当前步骤配置"
-                : pendingDestructiveAction?.kind === "move-main-step-to-branch" || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
+                : pendingDestructiveAction?.kind === "move-main-step"
+                  || pendingDestructiveAction?.kind === "move-main-step-to-branch"
+                  || pendingDestructiveAction?.kind === "move-branch-step"
+                  || pendingDestructiveAction?.kind === "move-branch-step-to-main"
+                  || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
                   ? "确认移动当前步骤"
                 : pendingDestructiveAction?.kind === "clear-branch"
                   ? "确认清空当前分支"
@@ -4183,14 +4312,20 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <AlertDialogDescription>
               {pendingDestructiveAction?.kind === "delete-main-step"
                 ? `${`即将删除 ${pendingDestructiveAction.label}。这个步骤里已经有已选子 Skill 或输入配置，删除后不会自动恢复。`}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
+                : pendingDestructiveAction?.kind === "move-main-step"
+                  ? `${`即将调整 ${pendingDestructiveAction.label} 在主流程里的顺序。`}${destructiveSelfReferenceRisk ? ` ${destructiveSelfReferenceRisk}` : ""}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
                 : pendingDestructiveAction?.kind === "delete-branch-step"
                   ? `${`即将删除 ${pendingDestructiveAction.label}。这个分支步骤里的子 Skill 和输入配置会一起被移除。`}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
                   : pendingDestructiveAction?.kind === "delete-condition"
                     ? `即将删除当前条件分支，YES 分支 ${pendingDestructiveAction.yesCount} 步、NO 分支 ${pendingDestructiveAction.noCount} 步都会一起被移除。`
                     : pendingDestructiveAction?.kind === "move-main-step-to-branch"
-                      ? `${`即将把 ${pendingDestructiveAction.label} 移到 ${pendingDestructiveAction.branch === "yes" ? "YES" : "NO"} 分支末尾。`}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
+                      ? `${`即将把 ${pendingDestructiveAction.label} 移到 ${pendingDestructiveAction.branch === "yes" ? "YES" : "NO"} 分支末尾。`}${destructiveSelfReferenceRisk ? ` ${destructiveSelfReferenceRisk}` : ""}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
+                      : pendingDestructiveAction?.kind === "move-branch-step"
+                        ? `${`即将调整 ${pendingDestructiveAction.label} 在当前分支里的顺序。`}${destructiveSelfReferenceRisk ? ` ${destructiveSelfReferenceRisk}` : ""}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
+                        : pendingDestructiveAction?.kind === "move-branch-step-to-main"
+                          ? `${`即将把 ${pendingDestructiveAction.label} 送回主流程末尾。`}${destructiveSelfReferenceRisk ? ` ${destructiveSelfReferenceRisk}` : ""}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
                       : pendingDestructiveAction?.kind === "move-branch-step-to-branch"
-                        ? `${`即将把 ${pendingDestructiveAction.label} 移到 ${pendingDestructiveAction.fromBranch === "yes" ? "NO" : "YES"} 分支末尾。`}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
+                        ? `${`即将把 ${pendingDestructiveAction.label} 移到 ${pendingDestructiveAction.fromBranch === "yes" ? "NO" : "YES"} 分支末尾。`}${destructiveSelfReferenceRisk ? ` ${destructiveSelfReferenceRisk}` : ""}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
                     : pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
                       ? `${`即将清空 ${pendingDestructiveAction.label} 的子 Skill 和输入配置，但会保留这个步骤位置，方便你继续重配。`}${destructiveReferenceImpact ? ` ${destructiveReferenceImpact}。` : ""}`
                       : pendingDestructiveAction?.kind === "clear-branch"
@@ -4205,7 +4340,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <AlertDialogAction onClick={confirmDestructiveAction}>
               {pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
                 ? "确认清空"
-                : pendingDestructiveAction?.kind === "move-main-step-to-branch" || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
+                : pendingDestructiveAction?.kind === "move-main-step"
+                  || pendingDestructiveAction?.kind === "move-main-step-to-branch"
+                  || pendingDestructiveAction?.kind === "move-branch-step"
+                  || pendingDestructiveAction?.kind === "move-branch-step-to-main"
+                  || pendingDestructiveAction?.kind === "move-branch-step-to-branch"
                   ? "确认移动"
                 : pendingDestructiveAction?.kind === "clear-branch"
                   ? "确认清空分支"
