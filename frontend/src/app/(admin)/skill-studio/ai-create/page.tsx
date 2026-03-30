@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { useChat, type Message } from "@ai-sdk/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +15,16 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { ArrowLeft, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
@@ -34,6 +43,11 @@ import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/co
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import {
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -91,12 +105,12 @@ function loadCreateSession(): StoredCreateSession | null {
 }
 
 function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue: string, editorUrl?: string | null): string {
-  const baseHref = editorUrl || `/skill-studio/prompt/${skillIdValue}`;
-  const [basePath, rawQuery = ""] = baseHref.split("?");
-  const nextParams = new URLSearchParams(rawQuery);
-  nextParams.set("returnTo", studioReturnHref);
-  const nextQuery = nextParams.toString();
-  return nextQuery ? `${basePath}?${nextQuery}` : basePath;
+  const baseHref = normalizeStudioEditorHref(
+    skillIdValue,
+    editorUrl,
+    `/skill-studio/prompt/${skillIdValue}`,
+  );
+  return withStudioReturnTo(baseHref, studioReturnHref);
 }
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -172,7 +186,6 @@ export default function AICreatePage() {
             </div>
           }
         >
-          <AICreatePageHeader />
           <AICreatePageInner />
         </Suspense>
       </Main>
@@ -180,19 +193,18 @@ export default function AICreatePage() {
   );
 }
 
-function AICreatePageHeader() {
-  const searchParams = useSearchParams();
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
-  return <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "AI 创建" }]} />;
-}
-
 function AICreatePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const leaveIntentRef = useRef<"studio" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [inlineEditorDirty, setInlineEditorDirty] = useState(false);
 
   // Inline editor state
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -438,6 +450,81 @@ function AICreatePageInner() {
   }, [messages]);
 
   const isLocked = status === "submitted" || status === "streaming";
+  const hasPreCreateDraft = !skillId && Boolean(
+    messages.length > 0 || attachedFiles.length > 0 || pendingNote || input.trim() || isLocked,
+  );
+  const hasPostCreateConversationDraft = Boolean(
+    skillId && (attachedFiles.length > 0 || pendingNote || input.trim() || isLocked),
+  );
+  const hasUnsavedDraftChanges =
+    hasPreCreateDraft || hasPostCreateConversationDraft || inlineEditorDirty;
+  const inlineEditorHref = useMemo(
+    () => (skillId ? withStudioReturnTo(`/skill-studio/prompt/${skillId}`, studioReturnHref) : null),
+    [skillId, studioReturnHref],
+  );
+
+  function requestLeavePage() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "studio";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  function confirmLeavePage() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   // Track whether the current pendingNote has already been sent,
   // so we don't prepend it to every subsequent message.
@@ -517,21 +604,33 @@ function AICreatePageInner() {
 
   return (
     <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
+          { label: "AI 创建" },
+        ]}
+      />
       <section className="min-h-0 flex-1 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
         <div className="flex h-full min-h-0 overflow-hidden">
           <div className="flex h-full min-w-[360px] w-[45%] flex-col">
             <div className="flex items-center gap-3 border-b border-zinc-200 bg-card px-4 py-3">
-              <Link href={studioReturnHref}>
-                <Button variant="ghost" size="icon" className="h-8 w-8">
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-              </Link>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={requestLeavePage}>
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
               <h1 className="text-sm font-semibold text-zinc-900">
                 AI 对话创建技能
               </h1>
               <Badge variant="secondary" className="text-xs">
                 无状态对话
               </Badge>
+              {hasUnsavedDraftChanges ? (
+                <Badge
+                  variant="outline"
+                  className="border-warning-border bg-warning-bg text-warning-fg text-xs"
+                >
+                  有未保存修改
+                </Badge>
+              ) : null}
             </div>
 
             <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -678,6 +777,8 @@ function AICreatePageInner() {
               <InlineSkillEditor
                 skillId={skillId}
                 refreshTrigger={editorRefreshTrigger}
+                fullEditorHref={inlineEditorHref ?? undefined}
+                onDirtyChange={setInlineEditorDirty}
               />
             ) : (
               <div className="flex h-full items-center justify-center px-8">
@@ -698,6 +799,31 @@ function AICreatePageInner() {
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开 AI 创建页？</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前页面里还有未保存的对话草稿、附件变更或内联编辑修改。现在离开会丢失这些本地状态。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在当前页</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeavePage}>
+              放弃修改并离开
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

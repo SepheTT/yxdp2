@@ -11,6 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EvalBenchmark, fetchBenchmark } from "@/lib/api";
 import { ArrowLeft, BarChart3, Loader2, TrendingUp } from "lucide-react";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+} from "@/lib/skill-studio-navigation";
 
 function BenchmarkStatCard({
   label,
@@ -52,9 +57,9 @@ export default function BenchmarkPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const skillId = params.skillId as string;
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
-  const editorHref = searchParams.get("editorHref") || `/skill-studio/prompt/${skillId}`;
-  const evalWorkbenchHref = `/skill-studio/eval/${skillId}?${new URLSearchParams({ returnTo: studioReturnHref, editorHref }).toString()}`;
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const editorHref = normalizeStudioEditorHref(skillId, searchParams.get("editorHref"));
+  const evalWorkbenchHref = buildEvalWorkbenchHref(skillId, studioReturnHref, editorHref);
 
   const [benchmark, setBenchmark] = useState<EvalBenchmark | null>(null);
   const [loading, setLoading] = useState(true);

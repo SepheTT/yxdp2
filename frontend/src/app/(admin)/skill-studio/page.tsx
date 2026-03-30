@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { buildStudioReturnView } from "@/lib/skill-studio-navigation";
 
 const MODE_CARDS = [
   {
@@ -290,7 +291,7 @@ export default function SkillStudioPage() {
   });
   const latestWorkflowSkill = sortedSkills.find(isWorkflowSkill) ?? null;
   const latestFlowReadySkill = sortedSkills.find((skill) => isFlowReadySkill(skill) && !isWorkflowSkill(skill)) ?? null;
-  const currentStudioView = searchParams.toString() ? `${pathname}?${searchParams.toString()}` : pathname;
+  const currentStudioView = buildStudioReturnView(pathname, searchParams);
   const hasActiveListControls = Boolean(
     query
     || filter !== "all"
