@@ -32,11 +32,11 @@ const MODE_CARDS = [
   },
   {
     title: "流程编辑器",
-    description: "拖拽式编排 LLM 调用、条件分支、KB 检索等节点",
+    description: "Beta：先支持线性编排已有 Skill，并保存成 workflow 版本",
     href: "/skill-studio/flow",
-    badge: "即将推出",
-    badgeVariant: "outline" as const,
-    enabled: false,
+    badge: "Beta",
+    badgeVariant: "success" as const,
+    enabled: true,
     icon: "Flow",
   },
 ];
@@ -159,9 +159,16 @@ export default function SkillStudioPage() {
                           {skill.updated_at ? new Date(skill.updated_at).toLocaleDateString("zh-CN") : "-"}
                         </td>
                         <td className="px-4 py-2.5">
-                          <Link href={`/skill-studio/prompt/${skill.skill_id}`}>
-                            <Button variant="ghost" size="sm" className="h-7 text-xs">编辑</Button>
-                          </Link>
+                          <div className="flex items-center gap-1">
+                            <Link href={`/skill-studio/prompt/${skill.skill_id}`}>
+                              <Button variant="ghost" size="sm" className="h-7 text-xs">Prompt</Button>
+                            </Link>
+                            {skill.execution_profile === "general_flexible" ? (
+                              <Link href={`/skill-studio/flow/${skill.skill_id}`}>
+                                <Button variant="ghost" size="sm" className="h-7 text-xs">Flow</Button>
+                              </Link>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     ))}

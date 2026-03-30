@@ -1,0 +1,926 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Boxes,
+  GitBranch,
+  Loader2,
+  Plus,
+  Save,
+  Search,
+  Upload,
+  X,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import {
+  createSkill,
+  createSkillVersion,
+  getSkillDetail,
+  listAvailableSkillsForWorkflow,
+  listSkillVersions,
+  publishSkillVersion,
+  setSkillVisibility,
+  updateSkillMeta,
+  type SkillItem,
+  type SkillVersion,
+  type WorkflowAvailableSkill,
+} from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  buildLinearWorkflowDefinition,
+  canonicalizeLinearWorkflowDefinition,
+  createWorkflowStep,
+  parseLinearWorkflowDefinition,
+  type WorkflowCatalogScope,
+  type WorkflowStepDraft,
+} from "./workflow-definition";
+
+type WorkflowEditorPageProps = {
+  skillId?: string;
+};
+
+function slugifySkillCode(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/[\s_]+/g, "-")
+    .slice(0, 40) || "workflow";
+}
+
+function visibilityToCatalogScope(visibility: string | null | undefined): WorkflowCatalogScope {
+  return visibility === "system" ? "system" : "user";
+}
+
+function describeVisibility(visibility: string | null | undefined): string {
+  if (visibility === "system") return "系统";
+  if (visibility === "shared") return "共享";
+  return "个人";
+}
+
+function buildStepOptions(
+  steps: WorkflowStepDraft[],
+  catalog: WorkflowAvailableSkill[],
+): WorkflowAvailableSkill[] {
+  const merged = [...catalog];
+  const seen = new Set(catalog.map((item) => item.skill_id));
+
+  for (const step of steps) {
+    if (!step.skillId || seen.has(step.skillId)) {
+      continue;
+    }
+    merged.push({
+      skill_id: step.skillId,
+      skill_name: step.skillName || step.skillId,
+      skill_code: step.skillId,
+      visibility_scope: "user",
+      runtime_mode: null,
+      latest_published_version_id: "",
+      latest_version_label: "当前目录中不可用",
+      clinical_intent: "该子技能当前不在可选目录中，可能已卸载、下架或权限发生变化。",
+    });
+    seen.add(step.skillId);
+  }
+
+  return merged;
+}
+
+export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const isEditMode = Boolean(skillId);
+
+  const [skill, setSkill] = useState<SkillItem | null>(null);
+  const [versions, setVersions] = useState<SkillVersion[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [loading, setLoading] = useState(isEditMode);
+  const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [skillName, setSkillName] = useState("");
+  const [workflowIntent, setWorkflowIntent] = useState("");
+  const [createScope, setCreateScope] = useState<WorkflowCatalogScope>("user");
+  const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
+  const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
+  const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
+
+  const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
+  const catalogScope = isEditMode
+    ? visibilityToCatalogScope(skill?.visibility_scope)
+    : createScope;
+  const skillOptions = buildStepOptions(steps, availableSkills);
+  const filteredCatalog = availableSkills.filter((item) => {
+    const query = catalogQuery.trim().toLowerCase();
+    if (!query) return true;
+    return (
+      item.skill_name.toLowerCase().includes(query) ||
+      item.skill_code.toLowerCase().includes(query) ||
+      (item.clinical_intent ?? "").toLowerCase().includes(query)
+    );
+  });
+  const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps);
+  const normalizedSelectedWorkflowDefinition = selectedVersion?.runtime_mode === "workflow"
+    ? canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
+    : null;
+  const hasSkillNameChange = Boolean(
+    isEditMode &&
+    skill &&
+    skillName.trim() !== skill.skill_name,
+  );
+  const hasVersionChanges = Boolean(
+    !isEditMode
+      || (
+        selectedVersion?.runtime_mode === "workflow"
+          ? (
+            workflowIntent.trim() !== (selectedVersion?.clinical_intent ?? "").trim()
+            || JSON.stringify(draftWorkflowDefinition) !== JSON.stringify(normalizedSelectedWorkflowDefinition)
+          )
+          : steps.length > 0
+      ),
+  );
+  const editingNonWorkflowSeed = Boolean(
+    isEditMode &&
+    selectedVersion &&
+    selectedVersion.runtime_mode !== "workflow" &&
+    steps.length === 0,
+  );
+  const saveDisabled = saving || Boolean(unsupportedReason) || (editingNonWorkflowSeed && !hasSkillNameChange);
+  const publishDisabled = (
+    publishing
+    || !selectedVersionId
+    || Boolean(unsupportedReason)
+    || selectedVersion?.runtime_mode !== "workflow"
+  );
+
+  async function loadCatalog(scope: WorkflowCatalogScope) {
+    setCatalogLoading(true);
+    try {
+      setAvailableSkills(await listAvailableSkillsForWorkflow(scope));
+    } catch (err) {
+      setAvailableSkills([]);
+      setError(err instanceof Error ? err.message : "加载可编排技能失败");
+    } finally {
+      setCatalogLoading(false);
+    }
+  }
+
+  function applyVersion(version: SkillVersion) {
+    setSelectedVersionId(version.skill_version_id);
+    setWorkflowIntent(version.clinical_intent ?? "");
+
+    if (version.runtime_mode !== "workflow") {
+      setSteps([]);
+      setUnsupportedReason(null);
+      setRawWorkflowPreview("{}");
+      return;
+    }
+
+    const parsed = parseLinearWorkflowDefinition(version.compiled_dsl);
+    if (parsed.supported) {
+      setSteps(parsed.steps);
+      setUnsupportedReason(null);
+    } else {
+      setSteps([]);
+      setUnsupportedReason(parsed.reason ?? "当前 workflow 无法在 beta 编辑器中修改");
+    }
+    setRawWorkflowPreview(JSON.stringify(version.compiled_dsl ?? {}, null, 2));
+  }
+
+  async function loadEditorData(nextVersionId?: string) {
+    if (!skillId) {
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const [skillData, versionList] = await Promise.all([
+        getSkillDetail(skillId),
+        listSkillVersions(skillId),
+      ]);
+
+      setSkill(skillData);
+      setSkillName(skillData.skill_name);
+      setVersions(versionList);
+
+      const targetVersion = nextVersionId
+        ? versionList.find((item) => item.skill_version_id === nextVersionId)
+        : versionList.find((item) => item.runtime_mode === "workflow")
+          ?? versionList.find((item) => item.is_published)
+          ?? versionList[0];
+
+      if (targetVersion) {
+        applyVersion(targetVersion);
+      } else {
+        setSelectedVersionId("");
+        setWorkflowIntent("");
+        setSteps([]);
+        setUnsupportedReason(null);
+        setRawWorkflowPreview("{}");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载 workflow 失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isEditMode) {
+      void loadEditorData();
+      return;
+    }
+
+    setLoading(false);
+    setSkill(null);
+    setVersions([]);
+    setSelectedVersionId("");
+    setUnsupportedReason(null);
+    setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([]), null, 2));
+  }, [isEditMode, skillId]);
+
+  useEffect(() => {
+    void loadCatalog(catalogScope);
+  }, [catalogScope]);
+
+  useEffect(() => {
+    if (unsupportedReason) {
+      return;
+    }
+    setRawWorkflowPreview(JSON.stringify(draftWorkflowDefinition, null, 2));
+  }, [draftWorkflowDefinition, unsupportedReason]);
+
+  function updateStep(stepIndex: number, patch: Partial<WorkflowStepDraft>) {
+    setSteps((current) =>
+      current.map((step, index) => {
+        if (index !== stepIndex) {
+          return step;
+        }
+        return {
+          ...step,
+          ...patch,
+        };
+      }),
+    );
+  }
+
+  function addStep(seed?: Partial<WorkflowStepDraft>) {
+    setSteps((current) => [
+      ...current,
+      createWorkflowStep(seed, current),
+    ]);
+  }
+
+  function moveStep(stepIndex: number, direction: -1 | 1) {
+    setSteps((current) => {
+      const nextIndex = stepIndex + direction;
+      if (nextIndex < 0 || nextIndex >= current.length) {
+        return current;
+      }
+      const next = [...current];
+      const [step] = next.splice(stepIndex, 1);
+      next.splice(nextIndex, 0, step);
+      return next;
+    });
+  }
+
+  function removeStep(stepIndex: number) {
+    setSteps((current) => current.filter((_, index) => index !== stepIndex));
+  }
+
+  function validateDraft(): string | null {
+    if (!skillName.trim()) {
+      return "请输入 workflow 名称";
+    }
+    if (steps.length === 0) {
+      return "至少添加一个子 Skill 步骤";
+    }
+    for (const [index, step] of steps.entries()) {
+      if (!step.skillId.trim()) {
+        return `第 ${index + 1} 步还没有选择子 Skill`;
+      }
+      if (step.inputMode === "template" && !step.inputTemplate.trim()) {
+        return `第 ${index + 1} 步启用了模板输入，但模板内容为空`;
+      }
+    }
+    if (unsupportedReason) {
+      return unsupportedReason;
+    }
+    return null;
+  }
+
+  async function handleSave() {
+    const validationError = validateDraft();
+    if (validationError) {
+      setError(validationError);
+      toast.error(validationError);
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      if (isEditMode && hasSkillNameChange && !hasVersionChanges && skillId) {
+        await updateSkillMeta(skillId, { skill_name: skillName.trim() });
+        toast.success("技能名称已更新，无需新建版本");
+        await loadEditorData(selectedVersionId || undefined);
+        return;
+      }
+
+      if (isEditMode && !hasSkillNameChange && !hasVersionChanges) {
+        toast.success("当前没有修改");
+        return;
+      }
+
+      let nextSkillId = skillId;
+
+      if (!nextSkillId) {
+        const code = `${slugifySkillCode(skillName)}-${Date.now().toString(36)}`;
+        const created = await createSkill({
+          skill_name: skillName.trim(),
+          skill_code: code,
+          skill_category: "workflow",
+          applicable_review_type: "general_task",
+          execution_profile: "general_flexible",
+        });
+        nextSkillId = created.skill_id;
+
+        if (createScope === "system" && isAdmin) {
+          await setSkillVisibility(nextSkillId, "system");
+        }
+      } else if (skill && skillName.trim() !== skill.skill_name) {
+        await updateSkillMeta(nextSkillId, { skill_name: skillName.trim() });
+      }
+
+      if (!nextSkillId) {
+        throw new Error("workflow skill id is missing after create");
+      }
+
+      const result = await createSkillVersion(nextSkillId, {
+        runtime_mode: "workflow",
+        clinical_intent: workflowIntent.trim() || undefined,
+        workflow_definition: draftWorkflowDefinition,
+      });
+
+      if (!skillId) {
+        toast.success("workflow 已创建，继续进入版本编辑");
+        router.replace(`/skill-studio/flow/${nextSkillId}`);
+        return;
+      }
+
+      toast.success(`workflow 版本已保存: ${result.version_id.slice(0, 8)}`);
+      await loadEditorData(result.version_id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "保存失败";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePublish() {
+    if (!skillId || !selectedVersionId) {
+      return;
+    }
+
+    setPublishing(true);
+    setError(null);
+
+    try {
+      const result = await publishSkillVersion(skillId, selectedVersionId);
+      if (result.warnings?.length) {
+        toast.error(`发布成功，但有警告: ${result.warnings.join("; ")}`);
+      } else {
+        toast.success("workflow 已发布");
+      }
+      await loadEditorData(selectedVersionId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "发布失败";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "Skill Studio", href: "/skill-studio" }, { label: "流程编辑器" }]} />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </Main>
+      </>
+    );
+  }
+
+  if (isEditMode && !skill) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "Skill Studio", href: "/skill-studio" }, { label: "流程编辑器" }]} />
+        <Main className="flex min-h-[40vh] items-center justify-center">
+          <div className="space-y-3 text-center">
+            <p className="text-lg font-medium text-foreground">{error || "Skill 不存在或无权访问"}</p>
+            <Link href="/skill-studio/flow">
+              <Button variant="outline">返回流程编辑器入口</Button>
+            </Link>
+          </div>
+        </Main>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "流程编辑器", href: "/skill-studio/flow" },
+          ...(isEditMode && skill ? [{ label: skill.skill_name }] : []),
+        ]}
+      />
+      <Main className="space-y-6">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr] xl:items-end">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="bg-background/70">Flow Beta</Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  {isEditMode ? "Workflow 版本编辑" : "新建 Workflow"}
+                </Badge>
+                <Badge variant="secondary" className="bg-background/80">
+                  线性串联
+                </Badge>
+              </div>
+
+              <div className="space-y-2">
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+                  {isEditMode ? "Workflow 编辑器" : "新建 Workflow Skill"}
+                </h1>
+                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                  这一版先支持 start → skill* → end 的线性工作流，子 Skill 之间默认传递上一步全文输出，也支持用
+                  <code className="mx-1 rounded bg-background/80 px-1.5 py-0.5 text-xs">{"{{prev_output}}"}</code>
+                  模板自定义下一步输入。
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">步骤数</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{steps.length}</div>
+                <div className="mt-1 text-xs text-muted-foreground">发布时会冻结每个子 Skill 的版本。</div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">子 Skill 目录</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                  {catalogScope === "system" ? "系统范围" : "个人范围"}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {catalogScope === "system" ? "仅可引用 system 技能。" : "可引用自己、已安装和 system 技能。"}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <div className="text-xs font-medium tracking-wide text-muted-foreground">当前可见性</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
+                  {isEditMode ? describeVisibility(skill?.visibility_scope) : createScope === "system" ? "系统" : "个人"}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {isEditMode
+                    ? "共享与系统可见性继续沿用现有 Skill 生命周期设置。"
+                    : isAdmin
+                      ? "管理员可直接起一个 system workflow。"
+                      : "成员创建的 workflow 默认是个人技能。"}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {unsupportedReason ? (
+          <Alert variant="destructive">
+            <GitBranch className="h-4 w-4" />
+            <AlertTitle>当前版本超出 beta 编辑器能力</AlertTitle>
+            <AlertDescription>
+              <p>{unsupportedReason}</p>
+              <p>你仍然可以切换到别的版本查看，或者在后续版本里继续扩展这一版编辑器。</p>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {selectedVersion && selectedVersion.runtime_mode !== "workflow" ? (
+          <Alert>
+            <Boxes className="h-4 w-4" />
+            <AlertTitle>当前选中版本不是 workflow</AlertTitle>
+            <AlertDescription>
+              <p>
+                现在选中的是
+                <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-xs">{selectedVersion.runtime_mode ?? "default"}</code>
+                版本。先添加至少一个 workflow 步骤后，才会以新版本形式保存，不会直接覆盖当前非 workflow 版本。
+              </p>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <section className="flex min-h-0 gap-6 xl:flex-row xl:items-start">
+          <div className="min-w-0 flex-1 space-y-6">
+            <PageSectionCard
+              title="基础信息"
+              description="先定义 workflow 名称、用途和创建范围，再开始搭积木。"
+              action={(
+                <Link href="/skill-studio">
+                  <Button variant="ghost" size="sm">
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    返回 Studio
+                  </Button>
+                </Link>
+              )}
+            >
+              <div className="grid gap-4 px-6 py-5 lg:grid-cols-[1fr_1fr]">
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-muted-foreground">Workflow 名称</label>
+                  <Input
+                    value={skillName}
+                    onChange={(event) => setSkillName(event.target.value)}
+                    placeholder="例如：门诊病例结构化摘要 + 复核"
+                  />
+                </div>
+                {!isEditMode ? (
+                  <div className="space-y-2">
+                    <label className="text-xs font-medium text-muted-foreground">创建范围</label>
+                    <Select value={createScope} onValueChange={(value) => setCreateScope(value as WorkflowCatalogScope)}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="user">个人 workflow</SelectItem>
+                        {isAdmin ? <SelectItem value="system">系统 workflow</SelectItem> : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="text-xs font-medium text-muted-foreground">当前 Skill</label>
+                    <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                      {skill?.skill_code || "-"}
+                    </div>
+                  </div>
+                )}
+                <div className="space-y-2 lg:col-span-2">
+                  <label className="text-xs font-medium text-muted-foreground">用途说明</label>
+                  <Textarea
+                    rows={3}
+                    value={workflowIntent}
+                    onChange={(event) => setWorkflowIntent(event.target.value)}
+                    placeholder="说明这个 workflow 负责串起哪些子 Skill、适合什么输入场景。"
+                  />
+                </div>
+              </div>
+            </PageSectionCard>
+
+            <PageSectionCard
+              title="步骤编排"
+              description="当前 beta 只支持线性 skill 串联；点击右侧卡片可快速添加子 Skill。"
+              action={(
+                <Button variant="outline" size="sm" onClick={() => addStep()}>
+                  <Plus className="h-3.5 w-3.5" />
+                  添加步骤
+                </Button>
+              )}
+            >
+              <div className="space-y-4 px-6 py-5">
+                {steps.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-5 py-10 text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-border/70 bg-background/80">
+                      <Boxes className="h-6 w-6 text-muted-foreground" />
+                    </div>
+                    <h3 className="mt-4 text-base font-semibold text-foreground">还没有步骤</h3>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      先从右侧目录选一个可编排的子 Skill，或者手动添加空步骤再配置。
+                    </p>
+                  </div>
+                ) : null}
+
+                {steps.map((step, index) => {
+                  const skillOption = skillOptions.find((item) => item.skill_id === step.skillId) ?? null;
+                  const missingFromCatalog = Boolean(step.skillId && !availableSkills.some((item) => item.skill_id === step.skillId));
+                  return (
+                    <Card key={step.nodeId} className="border-border/70 shadow-sm">
+                      <CardHeader className="pb-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="outline">Step {index + 1}</Badge>
+                          {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
+                          {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
+                          <div className="ml-auto flex items-center gap-2">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => moveStep(index, -1)}
+                              disabled={index === 0}
+                            >
+                              <ArrowUp className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => moveStep(index, 1)}
+                              disabled={index === steps.length - 1}
+                            >
+                              <ArrowDown className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-danger-fg hover:text-danger-fg"
+                              onClick={() => removeStep(index)}
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+                        <div className="space-y-2">
+                          <label className="text-xs font-medium text-muted-foreground">子 Skill</label>
+                          <Select
+                            value={step.skillId || undefined}
+                            onValueChange={(value) => {
+                              const selected = skillOptions.find((item) => item.skill_id === value);
+                              updateStep(index, {
+                                skillId: value,
+                                skillName: selected?.skill_name ?? value,
+                              });
+                            }}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="选择一个可编排的 Skill" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {skillOptions.map((item) => (
+                                <SelectItem key={item.skill_id} value={item.skill_id}>
+                                  {item.skill_name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <p className="text-xs text-muted-foreground">
+                            {skillOption
+                              ? `${skillOption.skill_code} · latest ${skillOption.latest_version_label || "-"}`
+                              : "选择后会显示最新发布版本和用途说明。"}
+                          </p>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-xs font-medium text-muted-foreground">输入模式</label>
+                          <Select
+                            value={step.inputMode}
+                            onValueChange={(value) => updateStep(index, { inputMode: value as WorkflowStepDraft["inputMode"] })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="prev_output">直接传递上一步全文输出</SelectItem>
+                              <SelectItem value="template">模板拼接输入</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <p className="text-xs text-muted-foreground">
+                            线性 workflow 默认不做字段映射，只支持全文本串联。
+                          </p>
+                        </div>
+
+                        {step.inputMode === "template" ? (
+                          <div className="space-y-2 lg:col-span-2">
+                            <label className="text-xs font-medium text-muted-foreground">输入模板</label>
+                            <Textarea
+                              rows={4}
+                              value={step.inputTemplate}
+                              onChange={(event) => updateStep(index, { inputTemplate: event.target.value })}
+                              placeholder={"请基于以下内容继续分析：\n{{prev_output}}"}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                              使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
+                            </p>
+                          </div>
+                        ) : null}
+
+                        {skillOption?.clinical_intent ? (
+                          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground lg:col-span-2">
+                            {skillOption.clinical_intent}
+                          </div>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </PageSectionCard>
+          </div>
+
+          <div className="w-full shrink-0 space-y-6 xl:sticky xl:top-6 xl:w-[360px]">
+            <PageSectionCard
+              title="版本与发布"
+              description="先保存 workflow 版本，再按需发布。"
+            >
+              <div className="space-y-4 px-6 py-5">
+                {isEditMode ? (
+                  <>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-muted-foreground">选中版本</label>
+                      <Select
+                        value={selectedVersionId || undefined}
+                        onValueChange={(value) => {
+                          const next = versions.find((item) => item.skill_version_id === value);
+                          if (next) {
+                            applyVersion(next);
+                          }
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="选择版本" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {versions.map((item) => (
+                            <SelectItem key={item.skill_version_id} value={item.skill_version_id}>
+                              {item.version_label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant={skill?.status === "published" ? "success" : "outline"}>
+                        skill {skill?.status ?? "draft"}
+                      </Badge>
+                      {selectedVersion?.is_published ? <Badge variant="success">version published</Badge> : null}
+                      {selectedVersion?.runtime_mode ? (
+                        <Badge variant="secondary">{selectedVersion.runtime_mode}</Badge>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+                    第一次保存会自动创建 Skill 和初始 workflow 版本，然后跳转到完整的版本编辑页。
+                  </div>
+                )}
+
+                {selectedVersion?.validation_messages?.length ? (
+                  <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+                    {selectedVersion.validation_messages.join("；")}
+                  </div>
+                ) : null}
+
+                {error ? (
+                  <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                    {error}
+                  </div>
+                ) : null}
+
+                <div className="flex gap-2">
+                  <Button className="flex-1" onClick={handleSave} disabled={saveDisabled}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    {isEditMode ? "保存版本" : "保存并创建"}
+                  </Button>
+                  {isEditMode ? (
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={handlePublish}
+                      disabled={publishDisabled}
+                    >
+                      {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                      发布
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </PageSectionCard>
+
+            <PageSectionCard
+              title="可编排子 Skill"
+              description="目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。"
+            >
+              <div className="space-y-4 px-6 py-5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    value={catalogQuery}
+                    onChange={(event) => setCatalogQuery(event.target.value)}
+                    placeholder="搜索子 Skill 名称、code 或用途"
+                  />
+                </div>
+
+                {catalogLoading ? (
+                  <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    正在加载可编排技能...
+                  </div>
+                ) : null}
+
+                {!catalogLoading && filteredCatalog.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-center text-sm text-muted-foreground">
+                    当前范围内没有可编排的子 Skill。
+                  </div>
+                ) : null}
+
+                <div className="space-y-3">
+                  {filteredCatalog.map((item) => (
+                    <Card key={item.skill_id} className="border-border/70">
+                      <CardHeader className="pb-3">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <CardTitle className="truncate text-sm">{item.skill_name}</CardTitle>
+                            <p className="mt-1 truncate text-xs text-muted-foreground">
+                              {item.skill_code} · latest {item.latest_version_label}
+                            </p>
+                          </div>
+                          <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
+                            {item.visibility_scope === "system" ? "系统" : "个人"}
+                          </Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-3 pt-0">
+                        <p className="line-clamp-3 text-sm text-muted-foreground">
+                          {item.clinical_intent || "未填写用途说明"}
+                        </p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => addStep({
+                            skillId: item.skill_id,
+                            skillName: item.skill_name,
+                          })}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          添加到 workflow
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            </PageSectionCard>
+
+            <PageSectionCard
+              title="结构预览"
+              description="当前是线性 beta，所以右侧先展示 DSL 预览，方便核对保存内容。"
+            >
+              <div className="space-y-4 px-6 py-5">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="outline">start</Badge>
+                  {steps.map((step, index) => (
+                    <Badge key={step.nodeId} variant="secondary">
+                      {index + 1}. {step.skillName || "未选择"}
+                    </Badge>
+                  ))}
+                  <Badge variant="outline">end</Badge>
+                </div>
+                <Separator />
+                <Textarea
+                  className="min-h-[260px] font-mono text-xs"
+                  value={rawWorkflowPreview}
+                  readOnly
+                />
+              </div>
+            </PageSectionCard>
+          </div>
+        </section>
+      </Main>
+    </>
+  );
+}
+
+export default WorkflowEditorPage;
