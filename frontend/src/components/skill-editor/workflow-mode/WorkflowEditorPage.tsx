@@ -97,6 +97,11 @@ type PendingDeleteAction =
     noCount: number;
   };
 
+type StepFeedback = {
+  errors: string[];
+  warnings: string[];
+};
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -156,6 +161,29 @@ function isConditionConfigured(condition: WorkflowConditionDraft): boolean {
     || condition.noSteps.length > 0;
 }
 
+function getStepFeedback(
+  step: WorkflowStepDraft,
+  availableSkills: WorkflowAvailableSkill[],
+): StepFeedback {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const hasSkillId = Boolean(step.skillId.trim());
+
+  if (!hasSkillId) {
+    errors.push("还没有选择子 Skill。");
+  }
+
+  if (step.inputMode === "template" && !step.inputTemplate.trim()) {
+    errors.push("启用了模板输入，但模板内容为空。");
+  }
+
+  if (hasSkillId && !availableSkills.some((item) => item.skill_id === step.skillId)) {
+    warnings.push("当前目录中不可用，保存前请确认这个子 Skill 仍然可访问。");
+  }
+
+  return { errors, warnings };
+}
+
 type WorkflowStepCardProps = {
   label: string;
   step: WorkflowStepDraft;
@@ -163,6 +191,8 @@ type WorkflowStepCardProps = {
   total: number;
   skillOptions: WorkflowAvailableSkill[];
   availableSkills: WorkflowAvailableSkill[];
+  errors: string[];
+  warnings: string[];
   onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
   onDuplicate: () => void;
   onMove: (direction: -1 | 1) => void;
@@ -176,6 +206,8 @@ function WorkflowStepCard({
   total,
   skillOptions,
   availableSkills,
+  errors,
+  warnings,
   onUpdate,
   onDuplicate,
   onMove,
@@ -183,14 +215,23 @@ function WorkflowStepCard({
 }: WorkflowStepCardProps) {
   const skillOption = skillOptions.find((item) => item.skill_id === step.skillId) ?? null;
   const missingFromCatalog = Boolean(step.skillId && !availableSkills.some((item) => item.skill_id === step.skillId));
+  const hasErrors = errors.length > 0;
+  const hasWarnings = warnings.length > 0;
+  const cardClassName = hasErrors
+    ? "border-danger-border bg-danger-bg/20 shadow-sm"
+    : hasWarnings
+      ? "border-warning-border bg-warning-bg/20 shadow-sm"
+      : "border-border/70 shadow-sm";
 
   return (
-    <Card className="border-border/70 shadow-sm">
+    <Card className={cardClassName}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{label}</Badge>
           {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
           {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
+          {hasErrors ? <Badge variant="danger">待补齐 {errors.length}</Badge> : null}
+          {hasWarnings ? <Badge variant="warning">提醒 {warnings.length}</Badge> : null}
           <div className="ml-auto flex items-center gap-2">
             <Button
               variant="ghost"
@@ -301,6 +342,22 @@ function WorkflowStepCard({
             {skillOption.clinical_intent}
           </div>
         ) : null}
+
+        {hasErrors ? (
+          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-xs leading-5 text-danger-fg lg:col-span-2">
+            {errors.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </div>
+        ) : null}
+
+        {hasWarnings ? (
+          <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-xs leading-5 text-warning-fg lg:col-span-2">
+            {warnings.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -343,6 +400,9 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
   const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
   const skillOptions = buildStepOptions(allDraftSteps, availableSkills);
+  const mainStepFeedback = steps.map((step) => getStepFeedback(step, availableSkills));
+  const yesStepFeedback = conditionDraft?.yesSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
+  const noStepFeedback = conditionDraft?.noSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
   const filteredCatalog = availableSkills.filter((item) => {
     const query = catalogQuery.trim().toLowerCase();
     if (!query) return true;
@@ -389,8 +449,45 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     totalSkillSteps === 0 &&
     !conditionDraft,
   );
+  const isMetaOnlySave = Boolean(isEditMode && hasSkillNameChange && !hasVersionChanges);
+  const conditionIssues: string[] = [];
+  if (conditionDraft) {
+    if (steps.length === 0) {
+      conditionIssues.push("条件分支前至少需要一个主流程步骤。");
+    }
+    if ((conditionDraft.conditionType === "contains" || conditionDraft.conditionType === "not_contains") && !conditionDraft.conditionValue.trim()) {
+      conditionIssues.push("条件分支使用文本匹配时，必须填写匹配内容。");
+    }
+  }
+  const draftValidationIssues: string[] = [];
+  const draftWarnings: string[] = [];
+  if (!isMetaOnlySave) {
+    if (!skillName.trim()) {
+      draftValidationIssues.push("请输入 workflow 名称。");
+    }
+    if (totalSkillSteps === 0) {
+      draftValidationIssues.push("至少添加一个子 Skill 步骤。");
+    }
+    mainStepFeedback.forEach((feedback, index) => {
+      feedback.errors.forEach((message) => draftValidationIssues.push(`主流程 Step ${index + 1}：${message}`));
+      feedback.warnings.forEach((message) => draftWarnings.push(`主流程 Step ${index + 1}：${message}`));
+    });
+    conditionIssues.forEach((message) => draftValidationIssues.push(`条件分支：${message}`));
+    yesStepFeedback.forEach((feedback, index) => {
+      feedback.errors.forEach((message) => draftValidationIssues.push(`YES 分支第 ${index + 1} 步：${message}`));
+      feedback.warnings.forEach((message) => draftWarnings.push(`YES 分支第 ${index + 1} 步：${message}`));
+    });
+    noStepFeedback.forEach((feedback, index) => {
+      feedback.errors.forEach((message) => draftValidationIssues.push(`NO 分支第 ${index + 1} 步：${message}`));
+      feedback.warnings.forEach((message) => draftWarnings.push(`NO 分支第 ${index + 1} 步：${message}`));
+    });
+    if (unsupportedReason) {
+      draftValidationIssues.push(unsupportedReason);
+    }
+  }
+  const currentValidationError = draftValidationIssues[0] ?? null;
   const hasUnsavedDraftChanges = Boolean(isEditMode && (hasSkillNameChange || hasVersionChanges));
-  const saveDisabled = saving || Boolean(unsupportedReason) || (editingNonWorkflowSeed && !hasSkillNameChange);
+  const saveDisabled = saving || Boolean(currentValidationError) || (editingNonWorkflowSeed && !hasSkillNameChange);
   const publishBlockedByUnsavedChanges = Boolean(isEditMode && hasUnsavedDraftChanges);
   const publishDisabled = (
     publishing
@@ -402,6 +499,10 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const pendingVersion = pendingVersionId
     ? versions.find((item) => item.skill_version_id === pendingVersionId) ?? null
     : null;
+  const yesBranchErrorCount = yesStepFeedback.reduce((count, feedback) => count + feedback.errors.length, 0);
+  const yesBranchWarningCount = yesStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
+  const noBranchErrorCount = noStepFeedback.reduce((count, feedback) => count + feedback.errors.length, 0);
+  const noBranchWarningCount = noStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
 
   async function loadCatalog(scope: WorkflowCatalogScope) {
     setCatalogLoading(true);
@@ -798,53 +899,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setPendingDeleteAction(null);
   }
 
-  function validateDraft(): string | null {
-    if (!skillName.trim()) {
-      return "请输入 workflow 名称";
-    }
-    if (totalSkillSteps === 0) {
-      return "至少添加一个子 Skill 步骤";
-    }
-    for (const [index, step] of steps.entries()) {
-      if (!step.skillId.trim()) {
-        return `第 ${index + 1} 步还没有选择子 Skill`;
-      }
-      if (step.inputMode === "template" && !step.inputTemplate.trim()) {
-        return `第 ${index + 1} 步启用了模板输入，但模板内容为空`;
-      }
-    }
-    if (conditionDraft) {
-      if (steps.length === 0) {
-        return "条件分支前至少需要一个主流程步骤";
-      }
-      if ((conditionDraft.conditionType === "contains" || conditionDraft.conditionType === "not_contains") && !conditionDraft.conditionValue.trim()) {
-        return "条件分支使用文本匹配时，必须填写匹配内容";
-      }
-      for (const [index, step] of conditionDraft.yesSteps.entries()) {
-        if (!step.skillId.trim()) {
-          return `YES 分支第 ${index + 1} 步还没有选择子 Skill`;
-        }
-        if (step.inputMode === "template" && !step.inputTemplate.trim()) {
-          return `YES 分支第 ${index + 1} 步启用了模板输入，但模板内容为空`;
-        }
-      }
-      for (const [index, step] of conditionDraft.noSteps.entries()) {
-        if (!step.skillId.trim()) {
-          return `NO 分支第 ${index + 1} 步还没有选择子 Skill`;
-        }
-        if (step.inputMode === "template" && !step.inputTemplate.trim()) {
-          return `NO 分支第 ${index + 1} 步启用了模板输入，但模板内容为空`;
-        }
-      }
-    }
-    if (unsupportedReason) {
-      return unsupportedReason;
-    }
-    return null;
-  }
-
   async function handleSave() {
-    const validationError = validateDraft();
+    const validationError = currentValidationError;
     if (validationError) {
       setError(validationError);
       toast.error(validationError);
@@ -1174,6 +1230,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       total={steps.length}
                       skillOptions={skillOptions}
                       availableSkills={availableSkills}
+                      errors={mainStepFeedback[index]?.errors ?? []}
+                      warnings={mainStepFeedback[index]?.warnings ?? []}
                       onUpdate={(patch) => updateStep(index, patch)}
                       onDuplicate={() => duplicateStep(index)}
                       onMove={(direction) => moveStep(index, direction)}
@@ -1188,6 +1246,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="info">条件分支</Badge>
                         <Badge variant="outline">yes / no</Badge>
+                        {conditionIssues.length > 0 ? <Badge variant="danger">待补齐 {conditionIssues.length}</Badge> : null}
                         <div className="ml-auto">
                           <Button
                             variant="ghost"
@@ -1235,6 +1294,14 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                         )}
                       </div>
 
+                      {conditionIssues.length > 0 ? (
+                        <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                          {conditionIssues.map((message) => (
+                            <p key={message}>{message}</p>
+                          ))}
+                        </div>
+                      ) : null}
+
                       <div className="grid gap-4 xl:grid-cols-2">
                         {([
                           ["yes", "YES 分支", conditionDraft.yesSteps],
@@ -1248,14 +1315,26 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                   {branchSteps.length > 0 ? `${branchSteps.length} 步` : "可直接结束"}
                                 </span>
                               </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => addBranchStep(branchKey)}
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                添加步骤
-                              </Button>
+                              <div className="flex items-center gap-2">
+                                {(branchKey === "yes" ? yesBranchErrorCount : noBranchErrorCount) > 0 ? (
+                                  <Badge variant="danger">
+                                    待补齐 {branchKey === "yes" ? yesBranchErrorCount : noBranchErrorCount}
+                                  </Badge>
+                                ) : null}
+                                {(branchKey === "yes" ? yesBranchWarningCount : noBranchWarningCount) > 0 ? (
+                                  <Badge variant="warning">
+                                    提醒 {branchKey === "yes" ? yesBranchWarningCount : noBranchWarningCount}
+                                  </Badge>
+                                ) : null}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => addBranchStep(branchKey)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  添加步骤
+                                </Button>
+                              </div>
                             </div>
 
                             {branchSteps.length === 0 ? (
@@ -1273,6 +1352,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                 total={branchSteps.length}
                                 skillOptions={skillOptions}
                                 availableSkills={availableSkills}
+                                errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
+                                warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
                                 onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
                                 onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
                                 onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
@@ -1335,6 +1416,42 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                 {selectedVersion?.validation_messages?.length ? (
                   <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
                     {selectedVersion.validation_messages.join("；")}
+                  </div>
+                ) : null}
+
+                {isMetaOnlySave ? (
+                  <div className="rounded-2xl border border-info-border bg-info-bg px-3 py-3 text-sm text-info-fg">
+                    当前只改了 workflow 名称。保存时会直接更新技能信息，不会新建 workflow 版本。
+                  </div>
+                ) : draftValidationIssues.length > 0 ? (
+                  <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                    <p className="font-medium">当前草稿还不能保存，还需要补齐这些内容：</p>
+                    <div className="mt-2 space-y-1">
+                      {draftValidationIssues.slice(0, 6).map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                      {draftValidationIssues.length > 6 ? (
+                        <p>还有 {draftValidationIssues.length - 6} 项未展示。</p>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-success-border bg-success-bg px-3 py-3 text-sm text-success-fg">
+                    当前草稿结构完整，可以保存为新版本。
+                  </div>
+                )}
+
+                {draftWarnings.length > 0 ? (
+                  <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+                    <p className="font-medium">保存前建议再确认这些风险：</p>
+                    <div className="mt-2 space-y-1">
+                      {draftWarnings.slice(0, 4).map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                      {draftWarnings.length > 4 ? (
+                        <p>还有 {draftWarnings.length - 4} 项未展示。</p>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 
