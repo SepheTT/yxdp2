@@ -145,6 +145,11 @@ type InspectableCanvasNode = {
   warningCount: number;
 };
 
+type NodeJumpTarget = {
+  id: string;
+  label: string;
+};
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -790,6 +795,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     });
     return nodes;
   }, [canvasNodeFeedback, conditionDraft, steps]);
+  const inspectableNodeLabelMap = useMemo(
+    () => new Map(inspectableCanvasNodes.map((node) => [node.id, node.label])),
+    [inspectableCanvasNodes],
+  );
   const issueNodeIds = useMemo(
     () => inspectableCanvasNodes.filter((node) => node.issueCount > 0).map((node) => node.id),
     [inspectableCanvasNodes],
@@ -803,6 +812,87 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     : null;
   const selectedIssueIndex = selectedCanvasNodeId ? issueNodeIds.indexOf(selectedCanvasNodeId) : -1;
   const selectedWarningIndex = selectedCanvasNodeId ? warningNodeIds.indexOf(selectedCanvasNodeId) : -1;
+  const selectedCanvasContext = useMemo<{ previous: NodeJumpTarget[]; next: NodeJumpTarget[] }>(() => {
+    const asJump = (id: string | null | undefined): NodeJumpTarget[] => {
+      if (!id) return [];
+      const label = inspectableNodeLabelMap.get(id);
+      return label ? [{ id, label }] : [];
+    };
+
+    if (!selectedCanvasTarget) {
+      return { previous: [], next: [] };
+    }
+
+    if (selectedCanvasTarget.kind === "start") {
+      return {
+        previous: [],
+        next: asJump(steps[0]?.nodeId ?? conditionDraft?.nodeId ?? "end_1"),
+      };
+    }
+
+    if (selectedCanvasTarget.kind === "end") {
+      if (!conditionDraft) {
+        return {
+          previous: asJump(steps[steps.length - 1]?.nodeId ?? "start_1"),
+          next: [],
+        };
+      }
+
+      const previous: NodeJumpTarget[] = [];
+      const yesTailId = conditionDraft.yesSteps[conditionDraft.yesSteps.length - 1]?.nodeId ?? conditionDraft.nodeId;
+      const noTailId = conditionDraft.noSteps[conditionDraft.noSteps.length - 1]?.nodeId ?? conditionDraft.nodeId;
+      const seen = new Set<string>();
+      for (const id of [yesTailId, noTailId]) {
+        if (!id || seen.has(id)) continue;
+        const label = inspectableNodeLabelMap.get(id);
+        if (label) {
+          previous.push({ id, label });
+          seen.add(id);
+        }
+      }
+      return { previous, next: [] };
+    }
+
+    if (selectedCanvasTarget.kind === "main-step") {
+      return {
+        previous: asJump(selectedCanvasTarget.index > 0 ? steps[selectedCanvasTarget.index - 1]?.nodeId ?? null : "start_1"),
+        next: asJump(
+          selectedCanvasTarget.index < steps.length - 1
+            ? steps[selectedCanvasTarget.index + 1]?.nodeId ?? null
+            : conditionDraft?.nodeId ?? "end_1",
+        ),
+      };
+    }
+
+    if (selectedCanvasTarget.kind === "condition") {
+      const next: NodeJumpTarget[] = [];
+      for (const id of [
+        conditionDraft?.yesSteps[0]?.nodeId ?? "end_1",
+        conditionDraft?.noSteps[0]?.nodeId ?? "end_1",
+      ]) {
+        const label = inspectableNodeLabelMap.get(id);
+        if (label && !next.some((item) => item.id === id)) {
+          next.push({ id, label });
+        }
+      }
+      return {
+        previous: asJump(steps[steps.length - 1]?.nodeId ?? "start_1"),
+        next,
+      };
+    }
+
+    const branchSteps = selectedCanvasTarget.branch === "yes"
+      ? conditionDraft?.yesSteps ?? []
+      : conditionDraft?.noSteps ?? [];
+    return {
+      previous: asJump(
+        selectedCanvasTarget.index > 0
+          ? branchSteps[selectedCanvasTarget.index - 1]?.nodeId ?? null
+          : conditionDraft?.nodeId ?? null,
+      ),
+      next: asJump(branchSteps[selectedCanvasTarget.index + 1]?.nodeId ?? "end_1"),
+    };
+  }, [conditionDraft, inspectableNodeLabelMap, selectedCanvasTarget, steps]);
   const studioReturnHref = returnTo || "/skill-studio";
   const createEntryTitle = !isEditMode
     ? createScope === "system"
@@ -1991,6 +2081,61 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                     ))}
                   </div>
                 </div>
+
+                {selectedCanvasTarget ? (
+                  <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">上下文路径</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        这里展示当前节点前后接着谁，方便沿着流程连续巡检。
+                      </span>
+                    </div>
+                    <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                      <div className="space-y-2">
+                        <div className="text-xs font-medium text-muted-foreground">前序节点</div>
+                        {selectedCanvasContext.previous.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {selectedCanvasContext.previous.map((node) => (
+                              <Button
+                                key={`prev-${node.id}`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => selectCanvasNode(node.id)}
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                                {node.label}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-muted-foreground">当前节点已经是这条路径的起点。</div>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        <div className="text-xs font-medium text-muted-foreground">后续节点</div>
+                        {selectedCanvasContext.next.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {selectedCanvasContext.next.map((node) => (
+                              <Button
+                                key={`next-${node.id}`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => selectCanvasNode(node.id)}
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                                {node.label}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-muted-foreground">当前节点已经是这条路径的终点。</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
 
                 {!selectedCanvasTarget ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-sm text-muted-foreground">
