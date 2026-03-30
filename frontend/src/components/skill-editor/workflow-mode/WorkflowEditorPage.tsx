@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   Boxes,
   Copy,
+  Eraser,
   GitBranch,
   Loader2,
   Plus,
@@ -78,23 +80,45 @@ type WorkflowEditorPageProps = {
 };
 
 type WorkflowInsertTarget = "main" | "yes" | "no";
+type CatalogVisibilityFilter = "all" | "user" | "system";
+type CatalogUsageFilter = "all" | "used" | "unused";
 
-type PendingDeleteAction =
+type PendingDestructiveAction =
   | {
-    kind: "main-step";
+    kind: "delete-main-step";
     stepIndex: number;
     label: string;
   }
   | {
-    kind: "branch-step";
+    kind: "delete-branch-step";
     branch: "yes" | "no";
     stepIndex: number;
     label: string;
   }
   | {
-    kind: "condition";
+    kind: "delete-condition";
     yesCount: number;
     noCount: number;
+  }
+  | {
+    kind: "reset-main-step";
+    stepIndex: number;
+    label: string;
+  }
+  | {
+    kind: "reset-branch-step";
+    branch: "yes" | "no";
+    stepIndex: number;
+    label: string;
+  }
+  | {
+    kind: "clear-branch";
+    branch: "yes" | "no";
+    stepCount: number;
+  }
+  | {
+    kind: "revert-draft";
+    versionLabel: string;
   };
 
 type StepFeedback = {
@@ -184,6 +208,28 @@ function getStepFeedback(
   return { errors, warnings };
 }
 
+function resetWorkflowStep(step: WorkflowStepDraft): WorkflowStepDraft {
+  return {
+    ...step,
+    skillId: "",
+    skillName: "",
+    inputMode: "prev_output",
+    inputTemplate: "",
+  };
+}
+
+function appendPrevOutputToken(template: string): string {
+  if (template.includes("{{prev_output}}")) {
+    return template;
+  }
+  if (!template.trim()) {
+    return "{{prev_output}}";
+  }
+  return template.endsWith("\n")
+    ? `${template}{{prev_output}}`
+    : `${template}\n{{prev_output}}`;
+}
+
 type WorkflowStepCardProps = {
   label: string;
   step: WorkflowStepDraft;
@@ -193,8 +239,11 @@ type WorkflowStepCardProps = {
   availableSkills: WorkflowAvailableSkill[];
   errors: string[];
   warnings: string[];
+  headerActions?: ReactNode;
   onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
+  onInsertAfter: () => void;
   onDuplicate: () => void;
+  onReset: () => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
 };
@@ -208,8 +257,11 @@ function WorkflowStepCard({
   availableSkills,
   errors,
   warnings,
+  headerActions,
   onUpdate,
+  onInsertAfter,
   onDuplicate,
+  onReset,
   onMove,
   onRemove,
 }: WorkflowStepCardProps) {
@@ -233,6 +285,17 @@ function WorkflowStepCard({
           {hasErrors ? <Badge variant="danger">待补齐 {errors.length}</Badge> : null}
           {hasWarnings ? <Badge variant="warning">提醒 {warnings.length}</Badge> : null}
           <div className="ml-auto flex items-center gap-2">
+            {headerActions}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={onInsertAfter}
+              title="在后面插入空步骤"
+              aria-label="在后面插入空步骤"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -247,8 +310,20 @@ function WorkflowStepCard({
               variant="ghost"
               size="icon"
               className="h-8 w-8"
+              onClick={onReset}
+              title="清空当前步骤配置"
+              aria-label="清空当前步骤配置"
+            >
+              <Eraser className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
               onClick={() => onMove(-1)}
               disabled={index === 0}
+              title="上移一步"
+              aria-label="上移一步"
             >
               <ArrowUp className="h-4 w-4" />
             </Button>
@@ -258,6 +333,8 @@ function WorkflowStepCard({
               className="h-8 w-8"
               onClick={() => onMove(1)}
               disabled={index === total - 1}
+              title="下移一步"
+              aria-label="下移一步"
             >
               <ArrowDown className="h-4 w-4" />
             </Button>
@@ -266,6 +343,8 @@ function WorkflowStepCard({
               size="icon"
               className="h-8 w-8 text-danger-fg hover:text-danger-fg"
               onClick={onRemove}
+              title="删除步骤"
+              aria-label="删除步骤"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -307,7 +386,19 @@ function WorkflowStepCard({
           <label className="text-xs font-medium text-muted-foreground">输入模式</label>
           <Select
             value={step.inputMode}
-            onValueChange={(value) => onUpdate({ inputMode: value as WorkflowStepDraft["inputMode"] })}
+            onValueChange={(value) => {
+              const nextMode = value as WorkflowStepDraft["inputMode"];
+              if (nextMode === "template") {
+                onUpdate({
+                  inputMode: nextMode,
+                  inputTemplate: step.inputTemplate.trim()
+                    ? step.inputTemplate
+                    : "请基于以下内容继续处理：\n{{prev_output}}",
+                });
+                return;
+              }
+              onUpdate({ inputMode: nextMode });
+            }}
           >
             <SelectTrigger>
               <SelectValue />
@@ -331,6 +422,28 @@ function WorkflowStepCard({
               onChange={(event) => onUpdate({ inputTemplate: event.target.value })}
               placeholder={"请基于以下内容继续分析：\n{{prev_output}}"}
             />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onUpdate({ inputTemplate: appendPrevOutputToken(step.inputTemplate) })}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                插入 {"{{prev_output}}"}
+              </Button>
+              {!step.inputTemplate.trim() ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onUpdate({ inputTemplate: "请基于以下内容继续处理：\n{{prev_output}}" })}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  使用推荐模板
+                </Button>
+              ) : null}
+            </div>
             <p className="text-xs text-muted-foreground">
               使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
             </p>
@@ -385,13 +498,15 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogVisibilityFilter, setCatalogVisibilityFilter] = useState<CatalogVisibilityFilter>("all");
+  const [catalogUsageFilter, setCatalogUsageFilter] = useState<CatalogUsageFilter>("all");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
   const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
   const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [pendingDeleteAction, setPendingDeleteAction] = useState<PendingDeleteAction | null>(null);
+  const [destructiveConfirmOpen, setDestructiveConfirmOpen] = useState(false);
+  const [pendingDestructiveAction, setPendingDestructiveAction] = useState<PendingDestructiveAction | null>(null);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const catalogScope = isEditMode
@@ -400,11 +515,41 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
   const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
   const skillOptions = buildStepOptions(allDraftSteps, availableSkills);
+  const usedSkillCounts = allDraftSteps.reduce<Record<string, number>>((acc, step) => {
+    const skillId = step.skillId.trim();
+    if (!skillId) {
+      return acc;
+    }
+    acc[skillId] = (acc[skillId] ?? 0) + 1;
+    return acc;
+  }, {});
+  const catalogCounts = {
+    all: availableSkills.length,
+    user: availableSkills.filter((item) => item.visibility_scope !== "system").length,
+    system: availableSkills.filter((item) => item.visibility_scope === "system").length,
+  };
+  const catalogUsageCounts = {
+    all: availableSkills.length,
+    used: availableSkills.filter((item) => Boolean(usedSkillCounts[item.skill_id])).length,
+    unused: availableSkills.filter((item) => !usedSkillCounts[item.skill_id]).length,
+  };
   const mainStepFeedback = steps.map((step) => getStepFeedback(step, availableSkills));
   const yesStepFeedback = conditionDraft?.yesSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
   const noStepFeedback = conditionDraft?.noSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
   const filteredCatalog = availableSkills.filter((item) => {
     const query = catalogQuery.trim().toLowerCase();
+    const matchesVisibility = catalogVisibilityFilter === "all"
+      ? true
+      : catalogVisibilityFilter === "system"
+        ? item.visibility_scope === "system"
+        : item.visibility_scope !== "system";
+    if (!matchesVisibility) return false;
+    const matchesUsage = catalogUsageFilter === "all"
+      ? true
+      : catalogUsageFilter === "used"
+        ? Boolean(usedSkillCounts[item.skill_id])
+        : !usedSkillCounts[item.skill_id];
+    if (!matchesUsage) return false;
     if (!query) return true;
     return (
       item.skill_name.toLowerCase().includes(query) ||
@@ -583,6 +728,14 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     router.push("/skill-studio");
   }
 
+  function revertDraftToSelectedVersion() {
+    if (!selectedVersion) {
+      return;
+    }
+    setError(null);
+    applyVersion(selectedVersion);
+  }
+
   async function loadEditorData(nextVersionId?: string) {
     if (!skillId) {
       return;
@@ -709,6 +862,36 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function moveMainStepToBranch(branch: "yes" | "no", stepIndex: number) {
+    if (!conditionDraft || steps.length <= 1) {
+      return;
+    }
+    const source = steps[stepIndex];
+    if (!source) {
+      return;
+    }
+
+    setSteps((current) => current.filter((_, index) => index !== stepIndex));
+    setConditionDraft((current) => {
+      if (!current) return current;
+      return branch === "yes"
+        ? { ...current, yesSteps: [...current.yesSteps, source] }
+        : { ...current, noSteps: [...current.noSteps, source] };
+    });
+  }
+
+  function insertStepAfter(stepIndex: number) {
+    setSteps((current) => {
+      const source = current[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const next = [...current];
+      next.splice(stepIndex + 1, 0, createWorkflowStep({}, flattenWorkflowSteps(current, conditionDraft)));
+      return next;
+    });
+  }
+
   function addCatalogSkill(item: WorkflowAvailableSkill) {
     const seed = {
       skillId: item.skill_id,
@@ -746,12 +929,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       removeCondition();
       return;
     }
-    setPendingDeleteAction({
-      kind: "condition",
+    setPendingDestructiveAction({
+      kind: "delete-condition",
       yesCount: conditionDraft.yesSteps.length,
       noCount: conditionDraft.noSteps.length,
     });
-    setDeleteConfirmOpen(true);
+    setDestructiveConfirmOpen(true);
   }
 
   function updateBranchStep(branch: "yes" | "no", stepIndex: number, patch: Partial<WorkflowStepDraft>) {
@@ -778,6 +961,22 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function insertBranchStepAfter(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const source = branchSteps[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const nextBranch = [...branchSteps];
+      nextBranch.splice(stepIndex + 1, 0, createWorkflowStep({}, flattenWorkflowSteps(steps, current)));
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+  }
+
   function duplicateBranchStep(branch: "yes" | "no", stepIndex: number) {
     setConditionDraft((current) => {
       if (!current) return current;
@@ -797,6 +996,77 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       return branch === "yes"
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
+    });
+  }
+
+  function copyBranchToOther(branch: "yes" | "no") {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const sourceSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      if (sourceSteps.length === 0) {
+        return current;
+      }
+
+      let usedSteps = flattenWorkflowSteps(steps, current);
+      const copiedSteps = sourceSteps.map((source) => {
+        const copied = createWorkflowStep({
+          skillId: source.skillId,
+          skillName: source.skillName,
+          inputMode: source.inputMode,
+          inputTemplate: source.inputTemplate,
+        }, usedSteps);
+        usedSteps = [...usedSteps, copied];
+        return copied;
+      });
+
+      return branch === "yes"
+        ? { ...current, noSteps: [...current.noSteps, ...copiedSteps] }
+        : { ...current, yesSteps: [...current.yesSteps, ...copiedSteps] };
+    });
+  }
+
+  function moveBranchStepToMain(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const source = branchSteps?.[stepIndex];
+    if (!source) {
+      return;
+    }
+
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const nextBranch = (branch === "yes" ? current.yesSteps : current.noSteps).filter((_, index) => index !== stepIndex);
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+    setSteps((current) => [...current, source]);
+  }
+
+  function moveBranchStepToOtherBranch(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const sourceBranch = branch === "yes" ? current.yesSteps : current.noSteps;
+      const targetBranch = branch === "yes" ? current.noSteps : current.yesSteps;
+      const source = sourceBranch[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const nextSourceBranch = sourceBranch.filter((_, index) => index !== stepIndex);
+      const nextTargetBranch = [...targetBranch, source];
+      return branch === "yes"
+        ? { ...current, yesSteps: nextSourceBranch, noSteps: nextTargetBranch }
+        : { ...current, noSteps: nextSourceBranch, yesSteps: nextTargetBranch };
+    });
+  }
+
+  function swapConditionBranches() {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        yesSteps: current.noSteps,
+        noSteps: current.yesSteps,
+      };
     });
   }
 
@@ -828,6 +1098,23 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function resetBranchStep(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const step = branchSteps[stepIndex];
+      if (!step) {
+        return current;
+      }
+      const nextBranch = branchSteps.map((item, index) => (
+        index === stepIndex ? resetWorkflowStep(item) : item
+      ));
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+  }
+
   function requestRemoveBranchStep(branch: "yes" | "no", stepIndex: number) {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const step = branchSteps?.[stepIndex];
@@ -838,13 +1125,13 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       removeBranchStep(branch, stepIndex);
       return;
     }
-    setPendingDeleteAction({
-      kind: "branch-step",
+    setPendingDestructiveAction({
+      kind: "delete-branch-step",
       branch,
       stepIndex,
       label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
     });
-    setDeleteConfirmOpen(true);
+    setDestructiveConfirmOpen(true);
   }
 
   function moveStep(stepIndex: number, direction: -1 | 1) {
@@ -864,6 +1151,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setSteps((current) => current.filter((_, index) => index !== stepIndex));
   }
 
+  function resetStep(stepIndex: number) {
+    setSteps((current) => current.map((step, index) => (
+      index === stepIndex ? resetWorkflowStep(step) : step
+    )));
+  }
+
   function requestRemoveStep(stepIndex: number) {
     const step = steps[stepIndex];
     if (!step) {
@@ -873,30 +1166,111 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       removeStep(stepIndex);
       return;
     }
-    setPendingDeleteAction({
-      kind: "main-step",
+    setPendingDestructiveAction({
+      kind: "delete-main-step",
       stepIndex,
       label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
     });
-    setDeleteConfirmOpen(true);
+    setDestructiveConfirmOpen(true);
   }
 
-  function confirmDeleteAction() {
-    if (!pendingDeleteAction) {
-      setDeleteConfirmOpen(false);
+  function requestResetStep(stepIndex: number) {
+    const step = steps[stepIndex];
+    if (!step) {
+      return;
+    }
+    if (!isStepConfigured(step)) {
+      resetStep(stepIndex);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "reset-main-step",
+      stepIndex,
+      label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+    });
+    setDestructiveConfirmOpen(true);
+  }
+
+  function requestResetBranchStep(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const step = branchSteps?.[stepIndex];
+    if (!step) {
+      return;
+    }
+    if (!isStepConfigured(step)) {
+      resetBranchStep(branch, stepIndex);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "reset-branch-step",
+      branch,
+      stepIndex,
+      label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+    });
+    setDestructiveConfirmOpen(true);
+  }
+
+  function clearBranch(branch: "yes" | "no") {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      return branch === "yes"
+        ? { ...current, yesSteps: [] }
+        : { ...current, noSteps: [] };
+    });
+  }
+
+  function requestClearBranch(branch: "yes" | "no") {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps ?? [] : conditionDraft?.noSteps ?? [];
+    if (branchSteps.length === 0) {
+      return;
+    }
+    if (!branchSteps.some((step) => isStepConfigured(step))) {
+      clearBranch(branch);
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "clear-branch",
+      branch,
+      stepCount: branchSteps.length,
+    });
+    setDestructiveConfirmOpen(true);
+  }
+
+  function requestRevertDraft() {
+    if (!selectedVersion || !hasUnsavedDraftChanges) {
+      return;
+    }
+    setPendingDestructiveAction({
+      kind: "revert-draft",
+      versionLabel: selectedVersion.version_label,
+    });
+    setDestructiveConfirmOpen(true);
+  }
+
+  function confirmDestructiveAction() {
+    if (!pendingDestructiveAction) {
+      setDestructiveConfirmOpen(false);
       return;
     }
 
-    if (pendingDeleteAction.kind === "main-step") {
-      removeStep(pendingDeleteAction.stepIndex);
-    } else if (pendingDeleteAction.kind === "branch-step") {
-      removeBranchStep(pendingDeleteAction.branch, pendingDeleteAction.stepIndex);
-    } else {
+    if (pendingDestructiveAction.kind === "delete-main-step") {
+      removeStep(pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "delete-branch-step") {
+      removeBranchStep(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "delete-condition") {
       removeCondition();
+    } else if (pendingDestructiveAction.kind === "reset-main-step") {
+      resetStep(pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "reset-branch-step") {
+      resetBranchStep(pendingDestructiveAction.branch, pendingDestructiveAction.stepIndex);
+    } else if (pendingDestructiveAction.kind === "revert-draft") {
+      revertDraftToSelectedVersion();
+    } else {
+      clearBranch(pendingDestructiveAction.branch);
     }
 
-    setDeleteConfirmOpen(false);
-    setPendingDeleteAction(null);
+    setDestructiveConfirmOpen(false);
+    setPendingDestructiveAction(null);
   }
 
   async function handleSave() {
@@ -1232,8 +1606,30 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       availableSkills={availableSkills}
                       errors={mainStepFeedback[index]?.errors ?? []}
                       warnings={mainStepFeedback[index]?.warnings ?? []}
+                      headerActions={conditionDraft ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveMainStepToBranch("yes", index)}
+                            disabled={steps.length <= 1}
+                          >
+                            送到 YES
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveMainStepToBranch("no", index)}
+                            disabled={steps.length <= 1}
+                          >
+                            送到 NO
+                          </Button>
+                        </>
+                      ) : null}
                       onUpdate={(patch) => updateStep(index, patch)}
+                      onInsertAfter={() => insertStepAfter(index)}
                       onDuplicate={() => duplicateStep(index)}
+                      onReset={() => requestResetStep(index)}
                       onMove={(direction) => moveStep(index, direction)}
                       onRemove={() => requestRemoveStep(index)}
                     />
@@ -1247,7 +1643,15 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                         <Badge variant="info">条件分支</Badge>
                         <Badge variant="outline">yes / no</Badge>
                         {conditionIssues.length > 0 ? <Badge variant="danger">待补齐 {conditionIssues.length}</Badge> : null}
-                        <div className="ml-auto">
+                        <div className="ml-auto flex items-center gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={swapConditionBranches}
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                            交换 YES / NO
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1326,6 +1730,26 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                     提醒 {branchKey === "yes" ? yesBranchWarningCount : noBranchWarningCount}
                                   </Badge>
                                 ) : null}
+                                {branchSteps.length > 0 ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => copyBranchToOther(branchKey)}
+                                  >
+                                    <Copy className="h-3.5 w-3.5" />
+                                    追加到{branchKey === "yes" ? "NO" : "YES"}
+                                  </Button>
+                                ) : null}
+                                {branchSteps.length > 0 ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => requestClearBranch(branchKey)}
+                                  >
+                                    <Eraser className="h-3.5 w-3.5" />
+                                    清空分支
+                                  </Button>
+                                ) : null}
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -1354,8 +1778,28 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                 availableSkills={availableSkills}
                                 errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
                                 warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
+                                headerActions={(
+                                  <>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => moveBranchStepToMain(branchKey, branchIndex)}
+                                    >
+                                      送回主流程
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => moveBranchStepToOtherBranch(branchKey, branchIndex)}
+                                    >
+                                      送到{branchKey === "yes" ? "NO" : "YES"}
+                                    </Button>
+                                  </>
+                                )}
                                 onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
+                                onInsertAfter={() => insertBranchStepAfter(branchKey, branchIndex)}
                                 onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
+                                onReset={() => requestResetBranchStep(branchKey, branchIndex)}
                                 onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
                                 onRemove={() => requestRemoveBranchStep(branchKey, branchIndex)}
                               />
@@ -1479,6 +1923,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   ) : null}
                 </div>
 
+                {isEditMode && hasUnsavedDraftChanges && selectedVersion ? (
+                  <Button
+                    variant="ghost"
+                    className="w-full"
+                    onClick={requestRevertDraft}
+                  >
+                    <Eraser className="h-4 w-4" />
+                    还原到 {selectedVersion.version_label}
+                  </Button>
+                ) : null}
+
                 {isEditMode && publishBlockedByUnsavedChanges ? (
                   <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
                     当前编辑区还有未保存的 workflow 修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
@@ -1500,7 +1955,85 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                     onChange={(event) => setCatalogQuery(event.target.value)}
                     placeholder="搜索子 Skill 名称、code 或用途"
                   />
+                  {catalogQuery ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
+                      onClick={() => setCatalogQuery("")}
+                      title="清空搜索"
+                      aria-label="清空搜索"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
+
+                {catalogScope === "user" ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-muted-foreground">目录过滤</label>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          当前结果 {filteredCatalog.length} 项
+                        </span>
+                        {(catalogQuery || catalogVisibilityFilter !== "all" || catalogUsageFilter !== "all") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setCatalogQuery("");
+                              setCatalogVisibilityFilter("all");
+                              setCatalogUsageFilter("all");
+                            }}
+                          >
+                            重置筛选
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        ["all", `全部 ${catalogCounts.all}`],
+                        ["user", `个人 ${catalogCounts.user}`],
+                        ["system", `系统 ${catalogCounts.system}`],
+                      ] as const).map(([value, label]) => (
+                        <Button
+                          key={value}
+                          type="button"
+                          variant={catalogVisibilityFilter === value ? "secondary" : "outline"}
+                          size="sm"
+                          onClick={() => setCatalogVisibilityFilter(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        ["all", `全部 ${catalogUsageCounts.all}`],
+                        ["used", `已使用 ${catalogUsageCounts.used}`],
+                        ["unused", `未使用 ${catalogUsageCounts.unused}`],
+                      ] as const).map(([value, label]) => (
+                        <Button
+                          key={value}
+                          type="button"
+                          variant={catalogUsageFilter === value ? "secondary" : "outline"}
+                          size="sm"
+                          onClick={() => setCatalogUsageFilter(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>当前结果 {filteredCatalog.length} 项</span>
+                    <span>系统目录</span>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-muted-foreground">添加位置</label>
@@ -1549,9 +2082,14 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                               {item.skill_code} · latest {item.latest_version_label}
                             </p>
                           </div>
-                          <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
-                            {item.visibility_scope === "system" ? "系统" : "个人"}
-                          </Badge>
+                          <div className="flex flex-col items-end gap-2">
+                            <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
+                              {item.visibility_scope === "system" ? "系统" : "个人"}
+                            </Badge>
+                            {usedSkillCounts[item.skill_id] ? (
+                              <Badge variant="outline">已用 {usedSkillCounts[item.skill_id]} 次</Badge>
+                            ) : null}
+                          </div>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3 pt-0">
@@ -1630,30 +2168,52 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog
-        open={deleteConfirmOpen}
+        open={destructiveConfirmOpen}
         onOpenChange={(open) => {
-          setDeleteConfirmOpen(open);
+          setDestructiveConfirmOpen(open);
           if (!open) {
-            setPendingDeleteAction(null);
+            setPendingDestructiveAction(null);
           }
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除当前编排内容</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
+                ? "确认清空当前步骤配置"
+                : pendingDestructiveAction?.kind === "clear-branch"
+                  ? "确认清空当前分支"
+                  : pendingDestructiveAction?.kind === "revert-draft"
+                    ? "确认还原到已保存版本"
+                  : "确认删除当前编排内容"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingDeleteAction?.kind === "main-step"
-                ? `即将删除 ${pendingDeleteAction.label}。这个步骤里已经有已选子 Skill 或输入配置，删除后不会自动恢复。`
-                : pendingDeleteAction?.kind === "branch-step"
-                  ? `即将删除 ${pendingDeleteAction.label}。这个分支步骤里的子 Skill 和输入配置会一起被移除。`
-                  : pendingDeleteAction?.kind === "condition"
-                    ? `即将删除当前条件分支，YES 分支 ${pendingDeleteAction.yesCount} 步、NO 分支 ${pendingDeleteAction.noCount} 步都会一起被移除。`
-                    : "即将删除当前编排内容，删除后不会自动恢复。"}
+              {pendingDestructiveAction?.kind === "delete-main-step"
+                ? `即将删除 ${pendingDestructiveAction.label}。这个步骤里已经有已选子 Skill 或输入配置，删除后不会自动恢复。`
+                : pendingDestructiveAction?.kind === "delete-branch-step"
+                  ? `即将删除 ${pendingDestructiveAction.label}。这个分支步骤里的子 Skill 和输入配置会一起被移除。`
+                  : pendingDestructiveAction?.kind === "delete-condition"
+                    ? `即将删除当前条件分支，YES 分支 ${pendingDestructiveAction.yesCount} 步、NO 分支 ${pendingDestructiveAction.noCount} 步都会一起被移除。`
+                    : pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
+                      ? `即将清空 ${pendingDestructiveAction.label} 的子 Skill 和输入配置，但会保留这个步骤位置，方便你继续重配。`
+                      : pendingDestructiveAction?.kind === "clear-branch"
+                        ? `即将清空 ${pendingDestructiveAction.branch === "yes" ? "YES" : "NO"} 分支，分支里的 ${pendingDestructiveAction.stepCount} 个步骤都会被移除。`
+                        : pendingDestructiveAction?.kind === "revert-draft"
+                          ? `即将放弃当前未保存的 workflow 草稿修改，并恢复到 ${pendingDestructiveAction.versionLabel} 的已保存内容。`
+                        : "即将删除当前编排内容，删除后不会自动恢复。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDeleteAction}>确认删除</AlertDialogAction>
+            <AlertDialogAction onClick={confirmDestructiveAction}>
+              {pendingDestructiveAction?.kind === "reset-main-step" || pendingDestructiveAction?.kind === "reset-branch-step"
+                ? "确认清空"
+                : pendingDestructiveAction?.kind === "clear-branch"
+                  ? "确认清空分支"
+                  : pendingDestructiveAction?.kind === "revert-draft"
+                    ? "确认还原"
+                  : "确认删除"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
