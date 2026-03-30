@@ -48,15 +48,26 @@ test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
 test("normalizeStudioEditorHref allows prompt, flow, and generic editor paths for same skill", () => {
   assert(
     normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio")
-    === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio",
+      === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio",
   );
   assert(normalizeStudioEditorHref("skill-1", "/skill-studio/flow/skill-1") === "/skill-studio/flow/skill-1");
   assert(normalizeStudioEditorHref("skill-1", "/skills/skill-1/edit") === "/skills/skill-1/edit");
 });
 
-test("normalizeStudioEditorHref rejects mismatched or external editor hrefs", () => {
-  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2") === "/skill-studio/prompt/skill-1");
-  assert(normalizeStudioEditorHref("skill-1", "https://example.com/editor") === "/skill-studio/prompt/skill-1");
+test("normalizeStudioEditorHref falls back to generic editor when no explicit studio fallback is supplied", () => {
+  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2") === "/skills/skill-1/edit");
+  assert(normalizeStudioEditorHref("skill-1", "https://example.com/editor") === "/skills/skill-1/edit");
+});
+
+test("normalizeStudioEditorHref keeps an explicit per-surface fallback when provided", () => {
+  assert(
+    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2", "/skill-studio/prompt/skill-1")
+      === "/skill-studio/prompt/skill-1",
+  );
+  assert(
+    normalizeStudioEditorHref("skill-1", "https://example.com/editor", "/skill-studio/flow/skill-1")
+      === "/skill-studio/flow/skill-1",
+  );
 });
 
 test("withStudioReturnTo injects sanitized returnTo into local hrefs", () => {
@@ -68,6 +79,14 @@ test("withStudioReturnTo injects sanitized returnTo into local hrefs", () => {
 
 test("buildEvalWorkbenchHref carries sanitized returnTo and editorHref", () => {
   const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "/skills/skill-1/edit");
+  assert(
+    href
+    === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",
+  );
+});
+
+test("buildEvalWorkbenchHref falls back to generic editor when editorHref is missing or invalid", () => {
+  const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "https://example.com/editor");
   assert(
     href
     === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",

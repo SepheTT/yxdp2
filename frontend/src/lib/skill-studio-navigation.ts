@@ -34,13 +34,16 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
 export function normalizeStudioEditorHref(
   skillId: string,
   rawHref: string | null | undefined,
+  fallbackHref?: string | null | undefined,
 ): string {
-  const fallback = `/skill-studio/prompt/${skillId}`;
-  return normalizeAllowedHref(rawHref, fallback, [
+  const allowedPrefixes = [
     `/skill-studio/prompt/${skillId}`,
     `/skill-studio/flow/${skillId}`,
     `/skills/${skillId}/edit`,
-  ]);
+  ];
+  const defaultFallback = `/skills/${skillId}/edit`;
+  const fallback = normalizeAllowedHref(fallbackHref, defaultFallback, allowedPrefixes);
+  return normalizeAllowedHref(rawHref, fallback, allowedPrefixes);
 }
 
 export function withStudioReturnTo(

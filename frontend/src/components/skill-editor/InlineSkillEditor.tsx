@@ -42,6 +42,8 @@ import { Loader2, Save, Upload, ExternalLink } from "lucide-react";
 type InlineSkillEditorProps = {
   skillId: string;
   refreshTrigger: number;
+  fullEditorHref?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 type LoadDataOptions = {
@@ -67,6 +69,8 @@ function draftSnapshot(d: EditorDraft): string {
 export default function InlineSkillEditor({
   skillId,
   refreshTrigger,
+  fullEditorHref,
+  onDirtyChange,
 }: InlineSkillEditorProps) {
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -93,6 +97,7 @@ export default function InlineSkillEditor({
   const { draft, dispatch } = useSkillEditorState();
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const isDirty = !loading && Boolean(skill) && draftSnapshot(draft) !== lastLoadedSnapshotRef.current;
 
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
@@ -257,6 +262,16 @@ export default function InlineSkillEditor({
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
 
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
   // ─── Loading / Error States ────────────────────────────────────
 
   if (loading) {
@@ -326,7 +341,7 @@ export default function InlineSkillEditor({
         </Badge>
         <div className="ml-auto flex items-center gap-2">
           <a
-            href={`/skill-studio/prompt/${skillId}`}
+            href={fullEditorHref ?? `/skill-studio/prompt/${skillId}`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
