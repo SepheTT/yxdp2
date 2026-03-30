@@ -677,12 +677,14 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     if not skill_row:
         raise ValueError("skill not found")
 
-    # Enforce: medical_strict cannot use deep_agent
+    # Enforce: medical_strict cannot use advanced runtime modes
     runtime_mode = payload.get("runtime_mode", "default")
-    if runtime_mode not in ("default", "deep_agent"):
-        raise ValueError("invalid runtime_mode: must be 'default' or 'deep_agent'")
-    if runtime_mode == "deep_agent" and skill_row.get("execution_profile") == "medical_strict":
-        raise ValueError("medical_strict skills cannot use runtime_mode=deep_agent")
+    if runtime_mode not in ("default", "deep_agent", "workflow"):
+        raise ValueError("invalid runtime_mode: must be 'default', 'deep_agent', or 'workflow'")
+    if runtime_mode in ("deep_agent", "workflow") and skill_row.get("execution_profile") == "medical_strict":
+        raise ValueError(f"medical_strict skills cannot use runtime_mode={runtime_mode}")
+    if runtime_mode == "workflow" and not isinstance(payload.get("workflow_definition"), dict):
+        raise ValueError("workflow_definition is required for runtime_mode=workflow")
     # Inherit execution_protocol and bundle_root_path from previous version if not explicitly set
     prev_version = fetch_one(
         conn,
@@ -699,8 +701,12 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     if execution_protocol == "tool_runtime_v1" and not prev_bundle:
         execution_protocol = "code_block_v1"
 
-    agent_policy = payload.get("agent_policy")
+    agent_policy = None if runtime_mode == "workflow" else payload.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+    compiled_dsl = {}
+    if runtime_mode == "workflow":
+        from app.services.workflow_service import normalize_workflow_definition
+        compiled_dsl = normalize_workflow_definition(payload.get("workflow_definition"))
 
     # Auto-detect and normalize skill_meta for general_flexible skills
     output_schema = payload.get("output_schema", {})
@@ -788,7 +794,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(output_schema),
             dumps_json(payload.get("rule_templates", [])),
             dumps_json(payload.get("risk_mapping_rules", [])),
-            dumps_json({}),
+            dumps_json(compiled_dsl),
             "warn",
             dumps_json(["not compiled"]),
             0,
@@ -1225,7 +1231,9 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, s.applicable_review_type, s.execution_profile
+        SELECT sv.skill_version_id, sv.runtime_mode, sv.compiled_dsl_json,
+               s.applicable_review_type, s.execution_profile, s.skill_id,
+               s.visibility_scope, s.owner_user_id, s.updated_by
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -1234,6 +1242,29 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     )
     if not row:
         raise ValueError("version not found")
+
+    runtime_mode = str(row.get("runtime_mode") or "default")
+    if runtime_mode == "workflow":
+        from app.services.workflow_service import normalize_workflow_definition, validate_workflow_definition
+
+        workflow_def = dsl if isinstance(dsl, dict) and dsl else loads_json(row.get("compiled_dsl_json"), {})
+        result, messages, normalized = validate_workflow_definition(
+            conn,
+            parent_skill=dict(row),
+            workflow_definition=normalize_workflow_definition(workflow_def),
+        )
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET compiled_dsl_json = %s,
+                validation_result = %s,
+                validation_messages_json = %s
+            WHERE skill_version_id = %s
+            """,
+            (dumps_json(normalized), result, dumps_json(messages), version_id),
+        )
+        return {"validation_result": result, "validation_messages": messages}
 
     result, messages = validate_compiled_skill(
         dsl,
@@ -1418,7 +1449,7 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         conn,
         """
         SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json,
-               runtime_mode, agent_policy_json, origin_listing_id
+               runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
@@ -1440,10 +1471,48 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT execution_profile FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, execution_profile, visibility_scope, owner_user_id, updated_by FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
+
+    runtime_mode = (version.get("runtime_mode") or "default")
+    if runtime_mode == "workflow":
+        from app.services.workflow_service import (
+            freeze_workflow_definition,
+            normalize_workflow_definition,
+            validate_workflow_definition,
+        )
+
+        workflow_def = normalize_workflow_definition(loads_json(version.get("compiled_dsl_json"), {}))
+        wf_result, wf_messages, normalized = validate_workflow_definition(
+            conn,
+            parent_skill=dict(skill_row or {}),
+            workflow_definition=workflow_def,
+        )
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET compiled_dsl_json = %s,
+                validation_result = %s,
+                validation_messages_json = %s
+            WHERE skill_version_id = %s
+            """,
+            (dumps_json(normalized), wf_result, dumps_json(wf_messages), version_id),
+        )
+        if wf_result == "error":
+            raise ValueError("cannot publish: workflow validation failed")
+        frozen = freeze_workflow_definition(conn, normalized)
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET compiled_dsl_json = %s
+            WHERE skill_version_id = %s
+            """,
+            (dumps_json(frozen), version_id),
+        )
 
     if not is_general:
         sandbox = fetch_one(
@@ -1510,7 +1579,6 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 
     # Deep agent preflight: run on publish for deep_agent versions
-    runtime_mode = (version.get("runtime_mode") or "default")
     preflight_error = None
     if runtime_mode == "deep_agent":
         pf_status, pf_error = _run_deep_agent_preflight(conn, version_id, version)

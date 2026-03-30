@@ -45,7 +45,7 @@ def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
     )
     historical_runs = fetch_one(
         conn,
-        "SELECT COUNT(*) AS cnt FROM general_runs WHERE skill_id = %s",
+        "SELECT COUNT(*) AS cnt FROM general_runs WHERE skill_id = %s AND parent_run_id IS NULL",
         (skill_id,),
     )
     pinned_sessions = fetch_one(

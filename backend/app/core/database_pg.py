@@ -365,17 +365,20 @@ general_runs = Table(
     Column("agent_trace_json", Text),
     Column("output_artifacts_json", Text),
     Column("warnings_json", Text),
+    Column("workflow_trace_json", Text),
     Column("file_role_context_snapshot", Text),
     Column("error_stage", String),
     Column("started_at", String),
     Column("ended_at", String),
     Column("duration_ms", Integer),
     Column("created_at", String, nullable=False),
+    Column("parent_run_id", String, ForeignKey("general_runs.run_id")),
     # Phase 2: department access control
     Column("department_id", String),
     Column("visibility_scope", String, server_default="user"),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
+    Index("idx_general_runs_parent_run_id", "parent_run_id"),
 )
 
 general_run_events = Table(
@@ -844,7 +847,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_artifacts_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS error_stage VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS warnings_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS workflow_trace_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),

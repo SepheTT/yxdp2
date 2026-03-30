@@ -256,6 +256,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
     """
     keyword = args.get("keyword", "")
     user_id = (context or {}).get("user_id", "system")
+    is_admin = bool((context or {}).get("is_admin", False))
 
     try:
         from app.core.database import fetch_all, get_conn
@@ -272,14 +273,17 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         # deep_agent versions require runtime_status='ready'
         with get_conn() as conn:
             # Use DISTINCT ON with user-over-system ordering to match
-            # the same install precedence used by execute_run_skill.
-            # pin_version=true → use installed_version_id; otherwise → latest published
+            # install precedence used by execute_run_skill, while also allowing
+            # system-visible skills to be runnable without an install record.
             runnable_rows = fetch_all(conn, """
                 SELECT DISTINCT ON (s.skill_id)
                        s.skill_id, sv.runtime_mode, sv.runtime_status,
                        sv.clinical_intent
                 FROM skills s
-                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                LEFT JOIN skill_installs si
+                    ON si.installed_skill_id = s.skill_id
+                   AND si.user_id IN ('system', 'default', %s)
+                   AND si.status = 'active'
                 JOIN skill_versions sv
                     ON sv.skill_version_id = COALESCE(
                         CASE WHEN si.pin_version THEN si.installed_version_id END,
@@ -289,10 +293,21 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                     )
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
-                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND (
+                        %s
+                        OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                        OR s.visibility_scope = 'system'
+                        OR si.install_id IS NOT NULL
+                  )
                   AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-                ORDER BY s.skill_id, (si.user_id = %s) DESC
-            """, (user_id, user_id))
+                ORDER BY s.skill_id,
+                         CASE
+                           WHEN si.user_id = %s THEN 3
+                           WHEN si.user_id = 'system' THEN 2
+                           WHEN si.user_id = 'default' THEN 1
+                           ELSE 0
+                         END DESC
+            """, (user_id, is_admin, user_id, user_id))
         runnable_ids = set()
         skill_descriptions: Dict[str, str] = {}
         for r in runnable_rows:
@@ -371,10 +386,20 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
             escaped = _escape_like(skill_name)
             row = fetch_one(conn, """
                 SELECT s.skill_id, s.skill_name FROM skills s
-                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
-                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND (
+                    %s
+                    OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                    OR s.visibility_scope = 'system'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM skill_installs si
+                        WHERE si.installed_skill_id = s.skill_id
+                          AND si.user_id IN ('system', 'default', %s)
+                          AND si.status = 'active'
+                    )
+                  )
                   AND s.skill_name ILIKE %s ESCAPE '\\'
                 ORDER BY
                   CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
@@ -382,13 +407,16 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                        ELSE 2 END,
                   s.updated_at DESC
                 LIMIT 1
-            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+            """, (is_admin, user_id, user_id, f"%{escaped}%", escaped, f"{escaped}%"))
         else:
             # Auto-match by input_text
             from app.services.general_task_service import resolve_general_skill
-            skill_id, _ = resolve_general_skill(conn, input_text, user_id=user_id)
-            row = fetch_one(conn, "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s",
-                            (skill_id,)) if skill_id else None
+            skill_id, _ = resolve_general_skill(conn, input_text, user_id=user_id, is_admin=is_admin)
+            row = fetch_one(
+                conn,
+                "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s",
+                (skill_id,),
+            ) if skill_id else None
 
         if not row and skill_name:
             # Two-stage check: if not found as published, check if archived
@@ -413,21 +441,27 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
             )
 
         # 2. Load version (pin_version=true → pinned, otherwise latest published)
-        _install = fetch_one(conn,
+        _install = fetch_one(
+            conn,
             """SELECT installed_version_id, pin_version FROM skill_installs
-               WHERE installed_skill_id = %s AND user_id IN ('system', %s) AND status = 'active'
+               WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
                ORDER BY (user_id = %s) DESC LIMIT 1""",
-            (row["skill_id"], user_id, user_id))
+            (row["skill_id"], user_id, user_id),
+        )
         _pinned_vid = (_install.get("installed_version_id") if _install and _install.get("pin_version") else None)
         if _pinned_vid:
-            version = fetch_one(conn,
+            version = fetch_one(
+                conn,
                 "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-                (_pinned_vid,))
+                (_pinned_vid,),
+            )
         else:
-            version = fetch_one(conn,
+            version = fetch_one(
+                conn,
                 "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
                 "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-                (row["skill_id"],))
+                (row["skill_id"],),
+            )
         if not version:
             return json.dumps(
                 {"error": f"技能 {row['skill_name']} 没有已发布版本"},
@@ -468,7 +502,6 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                             arts = _json.loads(prev_run["output_artifacts_json"]) if isinstance(prev_run["output_artifacts_json"], str) else prev_run["output_artifacts_json"]
                             if arts:
                                 from app.core.config import get_settings as _gs
-                                from pathlib import Path as _Path
                                 candidate = _gs().storage_root / "artifacts" / prev_run["run_id"]
                                 if candidate.is_dir() and any(candidate.iterdir()):
                                     options_override["_prev_artifact_dir"] = str(candidate)

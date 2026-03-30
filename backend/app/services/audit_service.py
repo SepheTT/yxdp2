@@ -171,6 +171,7 @@ def list_general_task_audits(
     if date_to:
         where_parts.append("gr.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
+    where_parts.append("gr.parent_run_id IS NULL")
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 

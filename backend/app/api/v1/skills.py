@@ -41,6 +41,7 @@ from app.services.skill_service import (
     rollback_skill,
     validate_version,
 )
+from app.services.workflow_service import list_available_skills_for_workflow
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
@@ -90,6 +91,23 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current
         logger.exception("Unexpected error creating skill")
         raise HTTPException(status_code=500, detail="Internal server error") from exc
     return ok({"skill_id": skill_id})
+
+
+@router.get("/available-for-workflow")
+def get_available_skills_for_workflow(
+    scope: str = Query(default="user"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        items = list_available_skills_for_workflow(
+            conn,
+            scope=scope,
+            user_id=current_user.user_id,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok({"skills": items})
 
 
 def _decode_upload(content: bytes) -> str:

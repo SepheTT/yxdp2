@@ -16,7 +16,7 @@ class CreateSkillRequest(BaseModel):
     execution_profile: ExecutionProfile = "medical_strict"
 
 
-RuntimeMode = Literal["default", "deep_agent"]
+RuntimeMode = Literal["default", "deep_agent", "workflow"]
 ExecutionProtocol = Literal["code_block_v1", "tool_runtime_v1"]
 
 
@@ -32,6 +32,7 @@ class CreateSkillVersionRequest(BaseModel):
     runtime_mode: RuntimeMode = "default"
     execution_protocol: ExecutionProtocol = "code_block_v1"
     agent_policy: Optional[dict] = None
+    workflow_definition: Optional[dict] = None
 
 
 class CompileSkillRequest(BaseModel):

@@ -14,7 +14,7 @@ import re
 import re as _re
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +23,7 @@ from typing import Any, Optional
 import httpx
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 
@@ -73,6 +73,23 @@ _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 200
 
 
+class _RecordedRunError(RuntimeError):
+    """Raised when a run failure has already been persisted."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        run_id: str | None = None,
+        partial_trace: Any | None = None,
+        workflow_trace: Any | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.run_id = run_id
+        self.partial_trace = partial_trace
+        self.workflow_trace = workflow_trace
+
+
 def _normalize_execution_protocol(raw: Any) -> str:
     value = str(raw or _DEFAULT_EXECUTION_PROTOCOL).strip()
     if value not in _SUPPORTED_EXECUTION_PROTOCOLS:
@@ -114,6 +131,18 @@ def _sanitize_text(text: str, max_len: int) -> str:
     if len(cleaned) > max_len:
         cleaned = cleaned[:max_len] + "…"
     return cleaned
+
+
+def _resolve_skill_owner_id(skill: dict[str, Any]) -> str:
+    return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
+
+
+def _system_skill_no_install(skill: dict[str, Any], *, user_id: str, is_admin: bool) -> bool:
+    if is_admin:
+        return True
+    if _resolve_skill_owner_id(skill) == user_id:
+        return True
+    return str(skill.get("visibility_scope") or "user") == "system"
 
 
 def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours: int = 2) -> int:
@@ -202,7 +231,7 @@ def _is_version_runnable(version: dict) -> bool:
 
 
 def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIMIT, offset: int = 0, user_id: str = "system") -> dict:
-    """Return general_flexible + published + installed skills with sanitized metadata.
+    """Return runnable or discoverable general_flexible published skills.
 
     Filters out skills whose published version has runtime_status=failed (deep_agent only).
     """
@@ -215,7 +244,10 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
-        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
                 CASE WHEN si.pin_version THEN si.installed_version_id END,
@@ -227,10 +259,21 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
+          AND (
+                COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+          )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
-    """, (user_id, user_id))
+        ORDER BY s.skill_id,
+                 CASE
+                   WHEN si.user_id = %s THEN 3
+                   WHEN si.user_id = 'system' THEN 2
+                   WHEN si.user_id = 'default' THEN 1
+                   ELSE 0
+                 END DESC,
+                 si.installed_at DESC NULLS LAST
+    """, (user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -284,7 +327,12 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     safe_mode = payload.get("safe_mode", False)
 
     if not skill_id:
-        skill_id, skill_match_method = _resolve_general_skill(conn, input_text=payload.get("input_text", ""), user_id=user_id)
+        skill_id, skill_match_method = _resolve_general_skill(
+            conn,
+            input_text=payload.get("input_text", ""),
+            user_id=user_id,
+            is_admin=is_admin,
+        )
         if not skill_id:
             raise ValueError("NO_MATCHING_SKILL")
 
@@ -301,7 +349,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     if skill.get("status") != "published":
         raise ValueError("skill is not published")
 
-    # Gate 4: installed (check both system-wide and caller's own installs, caller priority)
+    # Gate 4: installed unless owner/admin/system-visible
     install = fetch_one(
         conn,
         """SELECT install_id, installed_version_id, pin_version FROM skill_installs
@@ -309,7 +357,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
            ORDER BY (user_id = %s) DESC LIMIT 1""",
         (skill_id, user_id, user_id),
     )
-    if not install:
+    if not install and not _system_skill_no_install(skill, user_id=user_id, is_admin=is_admin):
         raise ValueError("skill not installed")
 
     # Gate 5: resolve version
@@ -517,6 +565,7 @@ def run_skill_sync(
     run_id_override: str | None = None,
     scheduled_task_id: str | None = None,
     options_override: Optional[dict[str, Any]] = None,
+    parent_run_id: str | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -625,9 +674,11 @@ def run_skill_sync(
                    agent_trace_json = NULL,
                    output_artifacts_json = NULL,
                    warnings_json = NULL,
+                   workflow_trace_json = NULL,
                    error_stage = NULL,
                    department_id = %s,
                    visibility_scope = 'user',
+                   parent_run_id = %s,
                    started_at = %s,
                    ended_at = NULL,
                    duration_ms = NULL
@@ -645,6 +696,7 @@ def run_skill_sync(
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 _run_dept_id,
+                parent_run_id,
                 now,
                 run_id,
             ),
@@ -663,10 +715,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                scheduled_task_id, department_id, visibility_scope, started_at, created_at)
+                scheduled_task_id, department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -683,6 +735,7 @@ def run_skill_sync(
                 scheduled_task_id,
                 _run_dept_id,
                 "user",
+                parent_run_id,
                 now,
                 now,
             ),
@@ -695,10 +748,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                department_id, visibility_scope, started_at, created_at)
+                department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -714,6 +767,7 @@ def run_skill_sync(
                 1 if is_admin else 0,
                 _run_dept_id,
                 "user",
+                parent_run_id,
                 now,
                 now,
             ),
@@ -744,7 +798,26 @@ def run_skill_sync(
 
     start_ts = time.monotonic()
     try:
-        if runtime_mode == "deep_agent":
+        if runtime_mode == "workflow":
+            workflow_definition = (
+                version.get("compiled_dsl")
+                if isinstance(version.get("compiled_dsl"), dict)
+                else loads_json(version.get("compiled_dsl_json"), {})
+            )
+            result = _execute_workflow(
+                conn,
+                workflow_def=workflow_definition,
+                input_text=input_text,
+                user_id=user_id,
+                is_admin=is_admin,
+                parent_run_id=run_id,
+                safe_mode=safe_mode,
+                runtime_file_ids=runtime_file_ids,
+                model_override=model_override,
+                temperature_override=temperature_override,
+                progress_callback=_progress_callback,
+            )
+        elif runtime_mode == "deep_agent":
             result = _execute_deep_agent(
                 run_id,
                 version,
@@ -779,13 +852,54 @@ def run_skill_sync(
         ended_at = utc_now_iso()
 
         warnings = result.get("warnings", [])
+        workflow_trace_json = None
+        if runtime_mode == "workflow":
+            workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+
+        if runtime_mode == "workflow" and result.get("status") != "success":
+            error_text = str(result.get("error") or "workflow execution failed")[:500]
+            execute(
+                conn,
+                """UPDATE general_runs
+                   SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
+                       duration_ms = %s, output_artifacts_json = %s,
+                       warnings_json = %s, workflow_trace_json = %s, error_stage = %s
+                   WHERE run_id = %s""",
+                (
+                    result.get("output", "")[:32000],
+                    error_text,
+                    ended_at,
+                    duration_ms,
+                    dumps_json(result.get("artifacts")),
+                    dumps_json(warnings) if warnings else None,
+                    workflow_trace_json,
+                    "execution",
+                    run_id,
+                ),
+            )
+            conn.commit()
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="failed",
+                status="error",
+                label="执行失败",
+                detail=error_text,
+                payload={"error_stage": "execution"},
+            )
+            conn.commit()
+            raise _RecordedRunError(
+                error_text,
+                run_id=run_id,
+                workflow_trace=result.get("workflow_trace"),
+            )
 
         execute(
             conn,
             """UPDATE general_runs
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
-                   sandbox_session_id = %s, warnings_json = %s
+                   sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s
                WHERE run_id = %s""",
             (
                 result.get("output", "")[:32000],
@@ -795,6 +909,7 @@ def run_skill_sync(
                 dumps_json(result.get("artifacts")),
                 result.get("sandbox_session_id"),
                 dumps_json(warnings) if warnings else None,
+                workflow_trace_json,
                 run_id,
             ),
         )
@@ -819,6 +934,8 @@ def run_skill_sync(
             "run_id": run_id,
         }
 
+    except _RecordedRunError:
+        raise
     except Exception as exc:
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         error_text = str(exc)[:500]
@@ -847,6 +964,7 @@ def run_skill_sync(
             conn.commit()
         except Exception:
             logger.exception("Failed to record sync run failure for %s", run_id)
+        setattr(exc, "run_id", run_id)
         raise
 
 
@@ -885,6 +1003,13 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         except (ValueError, TypeError):
             pass
 
+    workflow_trace = None
+    if row.get("workflow_trace_json"):
+        try:
+            workflow_trace = _json.loads(row["workflow_trace_json"])
+        except (ValueError, TypeError):
+            pass
+
     return {
         "run_id": row["run_id"],
         "skill_id": row["skill_id"],
@@ -899,6 +1024,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "artifacts": _sanitize_artifacts(artifacts),
         "warnings": warnings,
         "trace": trace,
+        "workflow_trace": workflow_trace,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
@@ -907,8 +1033,292 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     }
 
 
-def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "system") -> tuple[Optional[str], str]:
-    """Auto-match: find the best general_flexible + published + installed skill.
+def _resolve_workflow_step_input(
+    node: dict[str, Any],
+    *,
+    incoming: dict[str, list[dict[str, Any]]],
+    step_results: dict[str, dict[str, Any]],
+) -> str:
+    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+    input_mode = str(data.get("input_mode") or "prev_output")
+    in_edges = incoming.get(str(node.get("id") or ""), [])
+    if not in_edges:
+        return ""
+    prev_node_id = str(in_edges[0].get("source") or "")
+    prev_result = step_results.get(prev_node_id) or {}
+    prev_output = str(prev_result.get("output") or "")
+    if input_mode == "template":
+        template = str(data.get("input_template") or "")
+        return template.replace("{{prev_output}}", prev_output)
+    return prev_output
+
+
+def _evaluate_workflow_condition(condition_data: dict[str, Any], prev_step: dict[str, Any]) -> str:
+    condition_type = str(condition_data.get("condition_type") or "").strip()
+    condition_value = str(condition_data.get("condition_value") or "")
+    prev_status = str(prev_step.get("status") or "")
+    prev_output = str(prev_step.get("output") or "")
+
+    if condition_type == "is_success":
+        return "yes" if prev_status == "success" else "no"
+    if condition_type == "contains":
+        return "yes" if condition_value in prev_output else "no"
+    if condition_type == "not_contains":
+        return "yes" if condition_value not in prev_output else "no"
+    return "no"
+
+
+def _execute_workflow(
+    conn: Any,
+    *,
+    workflow_def: dict[str, Any],
+    input_text: str,
+    user_id: str,
+    is_admin: bool,
+    parent_run_id: str,
+    safe_mode: bool = False,
+    runtime_file_ids: list[str] | None = None,
+    model_override: str | None = None,
+    temperature_override: float | None = None,
+    progress_callback: Any | None = None,
+) -> dict[str, Any]:
+    from app.services.workflow_service import assert_child_skill_access, normalize_workflow_definition
+
+    workflow = normalize_workflow_definition(workflow_def)
+    node_map = {
+        str(node.get("id") or ""): node
+        for node in workflow.get("nodes", [])
+        if isinstance(node, dict) and node.get("id")
+    }
+    if not node_map:
+        raise ValueError("workflow definition is empty")
+
+    outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    incoming: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for edge in workflow.get("edges", []):
+        if not isinstance(edge, dict):
+            continue
+        source = str(edge.get("source") or "")
+        target = str(edge.get("target") or "")
+        if source in node_map and target in node_map:
+            outgoing[source].append(edge)
+            incoming[target].append(edge)
+
+    start_nodes = [node for node in node_map.values() if node.get("type") == "start"]
+    if len(start_nodes) != 1:
+        raise ValueError("workflow must contain exactly one start node")
+
+    frozen_versions = workflow.get("frozen_versions")
+    if not isinstance(frozen_versions, dict):
+        raise ValueError("workflow is not frozen; publish the workflow before running")
+
+    for version_info in frozen_versions.values():
+        if isinstance(version_info, dict):
+            assert_child_skill_access(
+                conn,
+                frozen_version=version_info,
+                user_id=user_id,
+                is_admin=is_admin,
+            )
+
+    step_results: dict[str, dict[str, Any]] = {}
+    trace: list[dict[str, Any]] = []
+    start_node_id = str(start_nodes[0]["id"])
+    step_results[start_node_id] = {
+        "node_id": start_node_id,
+        "skill_id": None,
+        "skill_name": None,
+        "status": "success",
+        "output": input_text,
+        "error": None,
+        "child_run_id": None,
+        "artifacts": [],
+        "duration_ms": 0,
+    }
+    trace.append(dict(step_results[start_node_id]))
+
+    current = start_node_id
+    total_skill_nodes = sum(1 for node in node_map.values() if node.get("type") == "skill")
+    completed_skill_nodes = 0
+    last_result = step_results[start_node_id]
+
+    while current:
+        node = node_map[current]
+        node_type = str(node.get("type") or "")
+
+        if node_type == "start":
+            next_edges = outgoing.get(current, [])
+            current = str(next_edges[0].get("target") or "") if next_edges else ""
+            continue
+
+        if node_type == "end":
+            end_result = {
+                "node_id": current,
+                "skill_id": None,
+                "skill_name": None,
+                "status": "success",
+                "output": str(last_result.get("output") or ""),
+                "error": None,
+                "child_run_id": None,
+                "artifacts": [],
+                "duration_ms": 0,
+            }
+            step_results[current] = end_result
+            trace.append(end_result)
+            break
+
+        if node_type == "condition":
+            prev_edges = incoming.get(current, [])
+            prev_node_id = str(prev_edges[0].get("source") or "") if prev_edges else ""
+            prev_result = step_results.get(prev_node_id) or last_result
+            branch = _evaluate_workflow_condition(
+                node.get("data") if isinstance(node.get("data"), dict) else {},
+                prev_result,
+            )
+            condition_result = {
+                "node_id": current,
+                "skill_id": None,
+                "skill_name": None,
+                "status": "success",
+                "output": branch,
+                "error": None,
+                "child_run_id": None,
+                "artifacts": [],
+                "duration_ms": 0,
+            }
+            step_results[current] = condition_result
+            trace.append(condition_result)
+            next_edge = next(
+                (edge for edge in outgoing.get(current, []) if str(edge.get("sourceHandle") or "") == branch),
+                None,
+            )
+            if next_edge is None:
+                raise ValueError(f"workflow condition branch has no matching edge: {branch}")
+            last_result = condition_result
+            current = str(next_edge.get("target") or "") if next_edge else ""
+            continue
+
+        if node_type != "skill":
+            raise ValueError(f"unsupported workflow node type: {node_type}")
+
+        completed_skill_nodes += 1
+        node_data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        skill_name = str(node_data.get("skill_name") or node_data.get("skill_id") or current)
+        if progress_callback:
+            progress_callback({
+                "event_type": "progress",
+                "status": "running",
+                "label": f"步骤 {completed_skill_nodes}/{max(total_skill_nodes, 1)}: {skill_name}",
+                "detail": skill_name,
+                "payload": {"node_id": current, "skill_name": skill_name},
+            })
+
+        version_info = frozen_versions.get(current)
+        if not isinstance(version_info, dict):
+            raise ValueError(f"workflow node is missing frozen version: {current}")
+        child_version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+            (version_info["skill_version_id"],),
+        )
+        if not child_version:
+            raise ValueError(f"workflow child version not found: {version_info['skill_version_id']}")
+
+        child_input = _resolve_workflow_step_input(
+            node,
+            incoming=incoming,
+            step_results=step_results,
+        )
+        started_at = time.monotonic()
+        try:
+            child_result = run_skill_sync(
+                conn,
+                skill_id=version_info["skill_id"],
+                version=child_version,
+                input_text=child_input,
+                user_id=user_id,
+                is_admin=is_admin,
+                safe_mode=safe_mode,
+                runtime_file_ids=runtime_file_ids,
+                model_override=model_override,
+                temperature_override=temperature_override,
+                parent_run_id=parent_run_id,
+                options_override={
+                    "_source": "workflow",
+                    "workflow_parent_run_id": parent_run_id,
+                    "workflow_node_id": current,
+                },
+            )
+            step_result = {
+                "node_id": current,
+                "skill_id": version_info["skill_id"],
+                "skill_name": skill_name,
+                "status": "success",
+                "output": str(child_result.get("output") or ""),
+                "error": None,
+                "child_run_id": child_result.get("run_id"),
+                "artifacts": child_result.get("artifacts", []),
+                "duration_ms": int((time.monotonic() - started_at) * 1000),
+            }
+            step_results[current] = step_result
+            trace.append(step_result)
+            last_result = step_result
+            next_edges = outgoing.get(current, [])
+            current = str(next_edges[0].get("target") or "") if next_edges else ""
+            continue
+        except Exception as exc:
+            step_result = {
+                "node_id": current,
+                "skill_id": version_info["skill_id"],
+                "skill_name": skill_name,
+                "status": "failed",
+                "output": "",
+                "error": str(exc)[:500],
+                "child_run_id": getattr(exc, "run_id", None),
+                "artifacts": [],
+                "duration_ms": int((time.monotonic() - started_at) * 1000),
+            }
+            step_results[current] = step_result
+            trace.append(step_result)
+            last_result = step_result
+            next_edges = outgoing.get(current, [])
+            if next_edges:
+                next_node_id = str(next_edges[0].get("target") or "")
+                next_node = node_map.get(next_node_id)
+                if next_node and next_node.get("type") == "condition":
+                    current = next_node_id
+                    continue
+            return {
+                "status": "failed",
+                "output": "",
+                "error": step_result["error"],
+                "artifacts": [],
+                "warnings": [],
+                "workflow_trace": trace,
+            }
+
+    final_output = str(last_result.get("output") or "")
+    final_artifacts: list[dict[str, Any]] = []
+    for item in trace:
+        if isinstance(item.get("artifacts"), list):
+            final_artifacts.extend(item["artifacts"])
+    return {
+        "status": "success",
+        "output": final_output,
+        "error": None,
+        "artifacts": final_artifacts,
+        "warnings": [],
+        "workflow_trace": trace,
+    }
+
+
+def _resolve_general_skill(
+    conn: Any,
+    input_text: str = "",
+    user_id: str = "system",
+    is_admin: bool = False,
+) -> tuple[Optional[str], str]:
+    """Auto-match: find the best visible general_flexible published skill.
 
     Filters out deep_agent versions with runtime_status != ready.
 
@@ -925,7 +1335,10 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
-        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
                 CASE WHEN si.pin_version THEN si.installed_version_id END,
@@ -937,10 +1350,23 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
+          AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+          )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
-    """, (user_id, user_id))
+        ORDER BY s.skill_id,
+                 CASE
+                   WHEN si.user_id = %s THEN 3
+                   WHEN si.user_id = 'system' THEN 2
+                   WHEN si.user_id = 'default' THEN 1
+                   ELSE 0
+                 END DESC,
+                 s.updated_at DESC,
+                 si.installed_at DESC NULLS LAST
+    """, (user_id, is_admin, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -2182,18 +2608,37 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 )
                 conn.commit()
 
-            if runtime_mode == "deep_agent":
+            runtime_file_ids: list[str] = []
+            input_files_raw = run_row.get("input_files_json") if run_row else None
+            if input_files_raw:
+                try:
+                    parsed_file_ids = _json.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
+                    if isinstance(parsed_file_ids, list):
+                        runtime_file_ids = [str(file_id) for file_id in parsed_file_ids if str(file_id)]
+                except (ValueError, TypeError):
+                    runtime_file_ids = []
+
+            if runtime_mode == "workflow":
+                workflow_definition = loads_json(version.get("compiled_dsl_json"), {})
+                result = _execute_workflow(
+                    conn,
+                    workflow_def=workflow_definition,
+                    input_text=user_message,
+                    user_id=task_user,
+                    is_admin=task_is_admin,
+                    parent_run_id=run_id,
+                    safe_mode=bool(payload.get("safe_mode", False)),
+                    runtime_file_ids=runtime_file_ids,
+                    progress_callback=_progress_callback,
+                )
+            elif runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
                 # Resolve runtime files from input_files_json (file IDs stored at queue time)
                 runtime_files = []
-                input_files_raw = run_row.get("input_files_json") if run_row else None
-                if input_files_raw:
+                if runtime_file_ids:
                     try:
-                        import json as _jmod
-                        file_ids = _jmod.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
-                        if file_ids:
-                            runtime_files = _resolve_runtime_files(
-                                conn, file_ids, task_user, is_admin=task_is_admin,
+                        runtime_files = _resolve_runtime_files(
+                                conn, runtime_file_ids, task_user, is_admin=task_is_admin,
                             )
                     except (ValueError, TypeError):
                         pass
@@ -2227,35 +2672,55 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             ended_at = utc_now_iso()
 
             warnings = result.get("warnings", [])
+            workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+            final_status = "success" if result.get("status") != "failed" else "failed"
 
             execute(
                 conn,
                 """UPDATE general_runs
-                   SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
+                   SET status = %s, output = %s, ended_at = %s, duration_ms = %s,
+                       error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
-                       sandbox_session_id = %s, warnings_json = %s
+                       sandbox_session_id = %s, warnings_json = %s,
+                       workflow_trace_json = %s
                    WHERE run_id = %s""",
                 (
+                    final_status,
                     result.get("output", "")[:32000],
                     ended_at,
                     duration_ms,
+                    str(result.get("error") or "")[:500] or None,
+                    "execution" if final_status == "failed" else None,
                     dumps_json(result.get("trace")),
-                   dumps_json(result.get("artifacts")),
-                   result.get("sandbox_session_id"),
-                   dumps_json(warnings) if warnings else None,
+                    dumps_json(result.get("artifacts")),
+                    result.get("sandbox_session_id"),
+                    dumps_json(warnings) if warnings else None,
+                    workflow_trace_json,
                     run_id,
                 ),
             )
             conn.commit()
-            append_general_run_event(
-                conn,
-                run_id,
-                event_type="completed",
-                status="done",
-                label="执行完成",
-                payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
-            )
+            if final_status == "success":
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="completed",
+                    status="done",
+                    label="执行完成",
+                    payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+                )
+            else:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="failed",
+                    status="error",
+                    label="执行失败",
+                    detail=str(result.get("error") or "")[:500],
+                    payload={"error_stage": "execution"},
+                )
             conn.commit()
+            return
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
@@ -2265,10 +2730,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     err_conn,
                     """UPDATE general_runs
                        SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
-                           agent_trace_json = %s
+                           agent_trace_json = %s, workflow_trace_json = %s
                        WHERE run_id = %s""",
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
+                     dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
                      run_id),
                 )
                 err_conn.commit()

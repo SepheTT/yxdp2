@@ -21,7 +21,7 @@ type TestRunnerProps = {
   modelConfig: ModelConfig;
   skillId?: string;
   skillVersionId?: string;
-  runtimeMode?: "default" | "deep_agent";
+  runtimeMode?: "default" | "deep_agent" | "workflow";
   agentPolicyText?: string;
   runtimeStatus?: string | null;
   runtimeErrorText?: string | null;

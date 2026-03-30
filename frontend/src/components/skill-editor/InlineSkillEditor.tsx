@@ -450,7 +450,7 @@ export default function InlineSkillEditor({
                         onValueChange={(val) =>
                           dispatch({
                             type: "SET_RUNTIME_MODE",
-                            payload: val as "default" | "deep_agent",
+                            payload: val as "default" | "deep_agent" | "workflow",
                           })
                         }
                       >

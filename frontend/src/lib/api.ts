@@ -277,7 +277,7 @@ export type SkillRunConfig = {
   clinical_intent?: string | null;
   selected_version_id?: string | null;
   selected_version_label?: string | null;
-  runtime_mode?: "default" | "deep_agent" | null;
+  runtime_mode?: "default" | "deep_agent" | "workflow" | null;
   runtime_status?: string | null;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   can_run: boolean;
@@ -333,6 +333,7 @@ export type CreateSkillVersionPayload = {
   runtime_mode?: string;
   execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
+  workflow_definition?: Record<string, unknown> | null;
 };
 
 export type ImportMarkdownSkillOptions = {
@@ -1739,7 +1740,7 @@ export type GeneralTaskCreate = {
   run_id: string;
   status: "queued";
   engine_profile: "general_flexible";
-  runtime_mode: "default" | "deep_agent";
+  runtime_mode: "default" | "deep_agent" | "workflow";
   execution_protocol?: string;
 };
 
@@ -1762,13 +1763,25 @@ export type GeneralTaskTrace = {
   total_duration_ms: number;
 };
 
+export type WorkflowTraceStep = {
+  node_id: string;
+  skill_id?: string | null;
+  skill_name?: string | null;
+  status: "success" | "failed" | string;
+  output?: string | null;
+  error?: string | null;
+  child_run_id?: string | null;
+  artifacts?: GeneralTaskArtifact[];
+  duration_ms?: number | null;
+};
+
 export type GeneralTaskDetail = {
   run_id: string;
   skill_id: string;
   user_id: string;
   status: "queued" | "running" | "success" | "failed";
   engine_profile: "general_flexible";
-  runtime_mode: "default" | "deep_agent";
+  runtime_mode: "default" | "deep_agent" | "workflow";
   execution_protocol?: string;
   output?: string | null;
   error?: string | null;
@@ -1776,6 +1789,7 @@ export type GeneralTaskDetail = {
   artifacts: GeneralTaskArtifact[];
   warnings: string[];
   trace?: GeneralTaskTrace | null;
+  workflow_trace?: WorkflowTraceStep[] | null;
   events?: Array<Record<string, unknown>>;
   started_at?: string | null;
   ended_at?: string | null;
@@ -3165,6 +3179,13 @@ export interface SessionRun {
   skill_name: string;
   status: string;
   duration_ms: number | null;
+  runtime_mode?: "default" | "deep_agent" | "workflow" | null;
+  workflow_trace_summary?: Array<{
+    node_id?: string | null;
+    skill_name: string;
+    status: string;
+    duration_ms?: number | null;
+  }>;
   error_text: string | null;
   created_at: string;
   session_id: string;
