@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Boxes,
+  Copy,
   GitBranch,
   Loader2,
   Plus,
@@ -122,6 +123,7 @@ type WorkflowStepCardProps = {
   skillOptions: WorkflowAvailableSkill[];
   availableSkills: WorkflowAvailableSkill[];
   onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
+  onDuplicate: () => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
 };
@@ -134,6 +136,7 @@ function WorkflowStepCard({
   skillOptions,
   availableSkills,
   onUpdate,
+  onDuplicate,
   onMove,
   onRemove,
 }: WorkflowStepCardProps) {
@@ -148,6 +151,16 @@ function WorkflowStepCard({
           {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
           {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
           <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={onDuplicate}
+              title="复制步骤"
+              aria-label="复制步骤"
+            >
+              <Copy className="h-4 w-4" />
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -468,6 +481,24 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     ]);
   }
 
+  function duplicateStep(stepIndex: number) {
+    setSteps((current) => {
+      const source = current[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const duplicate = createWorkflowStep({
+        skillId: source.skillId,
+        skillName: source.skillName,
+        inputMode: source.inputMode,
+        inputTemplate: source.inputTemplate,
+      }, flattenWorkflowSteps(current, conditionDraft));
+      const next = [...current];
+      next.splice(stepIndex + 1, 0, duplicate);
+      return next;
+    });
+  }
+
   function addCatalogSkill(item: WorkflowAvailableSkill) {
     const seed = {
       skillId: item.skill_id,
@@ -518,6 +549,28 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       return branch === "yes"
         ? { ...current, yesSteps: [...branchSteps, nextStep] }
         : { ...current, noSteps: [...branchSteps, nextStep] };
+    });
+  }
+
+  function duplicateBranchStep(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const source = branchSteps[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const duplicate = createWorkflowStep({
+        skillId: source.skillId,
+        skillName: source.skillName,
+        inputMode: source.inputMode,
+        inputTemplate: source.inputTemplate,
+      }, flattenWorkflowSteps(steps, current));
+      const nextBranch = [...branchSteps];
+      nextBranch.splice(stepIndex + 1, 0, duplicate);
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
     });
   }
 
@@ -939,6 +992,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       skillOptions={skillOptions}
                       availableSkills={availableSkills}
                       onUpdate={(patch) => updateStep(index, patch)}
+                      onDuplicate={() => duplicateStep(index)}
                       onMove={(direction) => moveStep(index, direction)}
                       onRemove={() => removeStep(index)}
                     />
@@ -1037,6 +1091,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                 skillOptions={skillOptions}
                                 availableSkills={availableSkills}
                                 onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
+                                onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
                                 onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
                                 onRemove={() => removeBranchStep(branchKey, branchIndex)}
                               />
