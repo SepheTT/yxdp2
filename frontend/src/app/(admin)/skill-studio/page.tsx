@@ -366,7 +366,11 @@ export default function SkillStudioPage() {
           {MODE_CARDS.map((card) => {
             const primaryHref = card.href === "/skill-studio/flow"
               ? withReturnTo("/skill-studio/flow?scope=user", "studio")
-              : card.href;
+              : card.href === "/skill-studio/prompt"
+                ? withReturnTo("/skill-studio/prompt", "studio")
+                : card.href === "/skill-studio/ai-create"
+                  ? withReturnTo("/skill-studio/ai-create", "studio")
+                : card.href;
 
             return (
               <Card
@@ -670,7 +674,7 @@ export default function SkillStudioPage() {
                 description="点击上方任一创建模式，就可以开始建立第一个技能。"
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
-                    <Link href="/skill-studio/prompt">
+                    <Link href={withReturnTo("/skill-studio/prompt", "studio-empty")}>
                       <Button size="sm">创建 Prompt 技能</Button>
                     </Link>
                     <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
@@ -783,7 +787,7 @@ export default function SkillStudioPage() {
                                 </Button>
                               </Link>
                             ) : null}
-                            <Link href={`/skill-studio/prompt/${skill.skill_id}`}>
+                            <Link href={withReturnTo(`/skill-studio/prompt/${skill.skill_id}`, "studio")}>
                               <Button variant="ghost" size="sm" className="h-7 text-xs">Prompt</Button>
                             </Link>
                             {canFlow ? (
