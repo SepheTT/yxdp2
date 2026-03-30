@@ -34,8 +34,10 @@ import {
   AuditItem,
   McpAuditItem,
   GeneralTaskAuditItem,
+  GeneralTaskDetail,
   RunStatus,
   SkillItem,
+  getGeneralTask,
   listAudits,
   listMcpAudits,
   listGeneralTaskAudits,
@@ -44,6 +46,7 @@ import {
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
@@ -413,6 +416,13 @@ function GeneralTaskAuditTab() {
   const [status, setStatus] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, {
+    loaded: boolean;
+    loading: boolean;
+    error: string | null;
+    detail: GeneralTaskDetail | null;
+  }>>({});
   const pageSize = 30;
 
   const load = useCallback(async (p = page) => {
@@ -436,6 +446,51 @@ function GeneralTaskAuditTab() {
   }, [status, dateFrom, dateTo, page]);
 
   useEffect(() => { void load(1); }, []);
+
+  const onExpandRun = useCallback(async (runId: string) => {
+    let shouldFetch = true;
+    setDetails((prev) => {
+      const cached = prev[runId];
+      if (cached?.loaded || cached?.loading) {
+        shouldFetch = false;
+        return prev;
+      }
+      return {
+        ...prev,
+        [runId]: {
+          loaded: false,
+          loading: true,
+          error: null,
+          detail: null,
+        },
+      };
+    });
+
+    if (!shouldFetch) return;
+
+    try {
+      const result = await getGeneralTask(runId);
+      setDetails((prev) => ({
+        ...prev,
+        [runId]: {
+          loaded: true,
+          loading: false,
+          error: null,
+          detail: result,
+        },
+      }));
+    } catch (err) {
+      setDetails((prev) => ({
+        ...prev,
+        [runId]: {
+          loaded: false,
+          loading: false,
+          error: err instanceof Error ? err.message : "加载运行详情失败",
+          detail: null,
+        },
+      }));
+    }
+  }, []);
 
   return (
     <div className="space-y-4">
@@ -473,9 +528,10 @@ function GeneralTaskAuditTab() {
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table>
+            <Table className="min-w-[980px]">
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8" />
                   <TableHead className="w-[100px]">运行 ID</TableHead>
                   <TableHead className="w-[90px]">状态</TableHead>
                   <TableHead className="w-[150px]">技能</TableHead>
@@ -487,19 +543,50 @@ function GeneralTaskAuditTab() {
               </TableHeader>
               <TableBody>
                 {items.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">暂无通用任务记录</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无通用任务记录</TableCell></TableRow>
                 ) : items.map((row) => (
-                  <TableRow key={row.run_id}>
-                    <TableCell className="font-mono text-xs" title={row.run_id}>{shortId(row.run_id)}</TableCell>
-                    <TableCell><StatusBadge value={row.status} /></TableCell>
-                    <TableCell className="text-xs">{row.skill_name || shortId(row.skill_id)}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-[10px]">{row.runtime_mode || "default"}</Badge>
-                    </TableCell>
-                    <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${(row.duration_ms / 1000).toFixed(1)}s` : "-"}</TableCell>
-                    <TableCell className="text-xs text-danger-fg max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
-                    <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
-                  </TableRow>
+                  <Collapsible
+                    key={row.run_id}
+                    asChild
+                    open={expandedId === row.run_id}
+                    onOpenChange={(open) => {
+                      setExpandedId(open ? row.run_id : null);
+                      if (open) void onExpandRun(row.run_id);
+                    }}
+                  >
+                    <>
+                      <TableRow
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => {
+                          const nextOpen = expandedId !== row.run_id;
+                          setExpandedId(nextOpen ? row.run_id : null);
+                          if (nextOpen) void onExpandRun(row.run_id);
+                        }}
+                      >
+                        <TableCell>
+                          <CollapsibleTrigger asChild>
+                            <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === row.run_id ? "rotate-90" : ""}`} />
+                          </CollapsibleTrigger>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs" title={row.run_id}>{shortId(row.run_id)}</TableCell>
+                        <TableCell><StatusBadge value={row.status} /></TableCell>
+                        <TableCell className="text-xs">{row.skill_name || shortId(row.skill_id)}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-[10px]">{row.runtime_mode || "default"}</Badge>
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${(row.duration_ms / 1000).toFixed(1)}s` : "-"}</TableCell>
+                        <TableCell className="text-xs text-danger-fg max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
+                        <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
+                      </TableRow>
+                      <CollapsibleContent asChild>
+                        <TableRow className="bg-muted/40">
+                          <TableCell colSpan={8}>
+                            <GeneralTaskAuditDetail detailState={details[row.run_id]} runId={row.run_id} />
+                          </TableCell>
+                        </TableRow>
+                      </CollapsibleContent>
+                    </>
+                  </Collapsible>
                 ))}
               </TableBody>
             </Table>
@@ -507,6 +594,97 @@ function GeneralTaskAuditTab() {
           <Pagination page={page} total={total} pageSize={pageSize} onChange={(p) => void load(p)} />
         </>
       )}
+    </div>
+  );
+}
+
+function GeneralTaskAuditDetail({
+  runId,
+  detailState,
+}: {
+  runId: string;
+  detailState?: {
+    loaded: boolean;
+    loading: boolean;
+    error: string | null;
+    detail: GeneralTaskDetail | null;
+  };
+}) {
+  if (!detailState || detailState.loading) {
+    return (
+      <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        正在加载运行详情...
+      </div>
+    );
+  }
+
+  if (detailState.error) {
+    return (
+      <div className="py-3 text-sm text-danger-fg">
+        {detailState.error}
+      </div>
+    );
+  }
+
+  const detail = detailState.detail;
+  if (!detail) {
+    return (
+      <div className="py-3 text-sm text-muted-foreground">
+        当前没有可展示的运行详情。
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Badge variant="outline">Run ID {runId}</Badge>
+        {detail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
+        {detail.runtime_mode === "deep_agent" ? <Badge variant="outline">Deep Agent</Badge> : null}
+        {detail.error_stage ? <Badge variant="warning">错误阶段 {detail.error_stage}</Badge> : null}
+        <span>开始于 {fmt(detail.started_at || detail.created_at)}</span>
+        {detail.ended_at ? <span>结束于 {fmt(detail.ended_at)}</span> : null}
+      </div>
+
+      {detail.output ? (
+        <div>
+          <div className="text-xs font-medium text-muted-foreground">输出</div>
+          <pre className="mt-2 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
+            {detail.output}
+          </pre>
+        </div>
+      ) : null}
+
+      {detail.error ? (
+        <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
+          <div className="text-xs font-medium">错误信息</div>
+          <pre className="mt-2 whitespace-pre-wrap text-xs leading-6">{detail.error}</pre>
+        </div>
+      ) : null}
+
+      {detail.workflow_trace && detail.workflow_trace.length > 0 ? (
+        <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />
+      ) : null}
+
+      {detail.artifacts.length > 0 ? (
+        <div>
+          <div className="text-xs font-medium text-muted-foreground">产出文件</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {detail.artifacts.map((artifact) => (
+              <Badge key={`${artifact.name}-${artifact.path}`} variant="secondary">
+                {artifact.name}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {!detail.output && !detail.error && (!detail.workflow_trace || detail.workflow_trace.length === 0) && detail.artifacts.length === 0 ? (
+        <div className="text-sm text-muted-foreground">
+          当前没有可展示的输出、轨迹或产物。
+        </div>
+      ) : null}
     </div>
   );
 }
