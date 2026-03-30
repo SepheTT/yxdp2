@@ -58,7 +58,8 @@ test("tracks downstream node and variable consumers for linear steps", () => {
 
   const merged = mergeStepReferenceConsumers(steps[0], analysis);
   assert(merged.length === 1, `expected one merged consumer, got ${merged.length}`);
-  assert(merged[0]?.tokens.length === 2, "expected merged consumer to keep both node and var tokens");
+  assert(merged[0]?.tokens.length === 3, "expected merged consumer to keep prev_output, node, and var tokens");
+  assert(merged[0]?.tokens.includes("{{prev_output}}"), "expected prev_output token to be tracked");
 });
 
 test("tracks branch consumers with yes/no labels", () => {
@@ -96,6 +97,32 @@ test("tracks branch consumers with yes/no labels", () => {
   assert(merged.length === 2, `expected two downstream consumers, got ${merged.length}`);
   assert(merged.some((item) => item.consumerLabel === "YES 1"), "expected YES branch consumer label");
   assert(merged.some((item) => item.consumerLabel === "NO 1"), "expected NO branch consumer label");
+});
+
+test("tracks first branch step prev_output dependency on the last main step", () => {
+  const steps = [
+    createWorkflowStep({
+      nodeId: "skill_1",
+      skillId: "alpha",
+      skillName: "Alpha",
+    }),
+  ];
+  const condition = createWorkflowCondition();
+  condition.yesSteps = [
+    createWorkflowStep({
+      nodeId: "yes_1",
+      skillId: "yes",
+      skillName: "Yes",
+      inputMode: "prev_output",
+    }),
+  ];
+
+  const analysis = analyzeWorkflowReferenceUsage(steps, condition);
+  const merged = mergeStepReferenceConsumers(steps[0], analysis);
+
+  assert(merged.length === 1, `expected one downstream consumer, got ${merged.length}`);
+  assert(merged[0]?.consumerLabel === "YES 1", "expected branch step to depend on the last main step output");
+  assert(merged[0]?.tokens.includes("{{prev_output}}"), "expected prev_output token for branch dependency");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

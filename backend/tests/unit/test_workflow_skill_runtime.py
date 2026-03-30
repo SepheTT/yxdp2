@@ -318,6 +318,23 @@ class TestWorkflowDefinitionValidation(unittest.TestCase):
         self.assertTrue(any("summary_json" in message for message in messages))
 
 
+class TestWorkflowTemplateRendering(unittest.TestCase):
+    @patch("app.services.general_task_service.logger")
+    def test_unknown_template_expression_logs_warning(self, mock_logger):
+        from app.services.general_task_service import _render_workflow_template
+
+        rendered = _render_workflow_template(
+            "{{vars.summary_json.extra}}",
+            prev_output="",
+            step_results={},
+            output_key_to_node_id={},
+        )
+
+        self.assertEqual(rendered, "")
+        mock_logger.warning.assert_called_once()
+        self.assertIn("vars.summary_json.extra", mock_logger.warning.call_args.args[1])
+
+
 class TestPublishWorkflowVersion(unittest.TestCase):
     @patch("app.services.skill_service.execute")
     @patch("app.services.skill_service.fetch_one")

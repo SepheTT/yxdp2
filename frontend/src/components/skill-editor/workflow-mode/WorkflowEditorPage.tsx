@@ -830,7 +830,7 @@ function WorkflowStepCard({
 
         {directReferenceConsumers.length > 0 ? (
           <div className="rounded-2xl border border-info-border bg-info-bg/25 px-3 py-3 text-xs leading-5 text-info-fg lg:col-span-2">
-            后续 {directReferenceConsumers.length} 个步骤直接引用当前节点：{directReferenceSummary}
+            后续 {directReferenceConsumers.length} 个步骤仍在依赖当前节点输出：{directReferenceSummary}
           </div>
         ) : null}
 

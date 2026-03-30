@@ -1109,6 +1109,10 @@ def _resolve_workflow_template_expression(
     step_results: dict[str, dict[str, Any]],
     output_key_to_node_id: dict[str, str],
 ) -> str:
+    def warn_invalid_expression(reason: str) -> str:
+        logger.warning("workflow template expression fell back to empty string: %s (%s)", expression, reason)
+        return ""
+
     trimmed = expression.strip()
     if trimmed == "prev_output":
         return prev_output
@@ -1123,7 +1127,7 @@ def _resolve_workflow_template_expression(
         if field == "json" and len(parts) >= 4:
             json_value = _load_workflow_json_candidate(result.get("output"))
             return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
-        return ""
+        return warn_invalid_expression("unsupported steps reference")
 
     if len(parts) >= 2 and parts[0] == "vars":
         output_key = parts[1]
@@ -1134,9 +1138,9 @@ def _resolve_workflow_template_expression(
         if len(parts) >= 4 and parts[2] == "json":
             json_value = _load_workflow_json_candidate(result.get("output"))
             return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
-        return ""
+        return warn_invalid_expression("unsupported vars reference")
 
-    return ""
+    return warn_invalid_expression("unknown reference")
 
 
 def _render_workflow_template(

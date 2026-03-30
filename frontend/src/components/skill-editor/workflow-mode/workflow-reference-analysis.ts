@@ -52,14 +52,27 @@ function getStepLabel(branch: "main" | "yes" | "no", index: number): string {
 function registerStepReferences(
   step: WorkflowStepDraft,
   label: string,
+  upstreamNodeId: string | null,
   analysis: WorkflowReferenceAnalysis,
 ) {
   const references = step.inputMode === "template"
     ? extractWorkflowTemplateReferences(step.inputTemplate)
     : [];
   const advancedReferences = references.filter((reference) => reference.kind !== "prev_output" && reference.kind !== "invalid");
+  const hasPrevOutputDependency = step.inputMode === "prev_output"
+    || references.some((reference) => reference.kind === "prev_output");
 
   analysis.advancedReferenceCountByNodeId[step.nodeId] = advancedReferences.length;
+
+  if (hasPrevOutputDependency && upstreamNodeId) {
+    addConsumer(
+      analysis.directNodeConsumersByNodeId,
+      upstreamNodeId,
+      step.nodeId,
+      label,
+      "{{prev_output}}",
+    );
+  }
 
   advancedReferences.forEach((reference) => {
     if (reference.kind === "step" || reference.kind === "step_json") {
@@ -96,7 +109,8 @@ export function analyzeWorkflowReferenceUsage(
   };
 
   steps.forEach((step, index) => {
-    registerStepReferences(step, getStepLabel("main", index), analysis);
+    const upstreamNodeId = index > 0 ? steps[index - 1]?.nodeId ?? null : "start_1";
+    registerStepReferences(step, getStepLabel("main", index), upstreamNodeId, analysis);
   });
 
   if (!condition) {
@@ -104,10 +118,16 @@ export function analyzeWorkflowReferenceUsage(
   }
 
   condition.yesSteps.forEach((step, index) => {
-    registerStepReferences(step, getStepLabel("yes", index), analysis);
+    const upstreamNodeId = index > 0
+      ? condition.yesSteps[index - 1]?.nodeId ?? null
+      : steps[steps.length - 1]?.nodeId ?? "start_1";
+    registerStepReferences(step, getStepLabel("yes", index), upstreamNodeId, analysis);
   });
   condition.noSteps.forEach((step, index) => {
-    registerStepReferences(step, getStepLabel("no", index), analysis);
+    const upstreamNodeId = index > 0
+      ? condition.noSteps[index - 1]?.nodeId ?? null
+      : steps[steps.length - 1]?.nodeId ?? "start_1";
+    registerStepReferences(step, getStepLabel("no", index), upstreamNodeId, analysis);
   });
 
   return analysis;
