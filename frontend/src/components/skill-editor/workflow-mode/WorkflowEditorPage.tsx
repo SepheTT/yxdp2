@@ -1426,7 +1426,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   if (loading) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "Skill Studio", href: "/skill-studio" }, { label: "流程编辑器" }]} />
+        <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "流程编辑器" }]} />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </Main>
@@ -1437,12 +1437,12 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   if (isEditMode && !skill) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "Skill Studio", href: "/skill-studio" }, { label: "流程编辑器" }]} />
+        <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "流程编辑器" }]} />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-3 text-center">
             <p className="text-lg font-medium text-foreground">{error || "Skill 不存在或无权访问"}</p>
-            <Link href="/skill-studio/flow">
-              <Button variant="outline">返回流程编辑器入口</Button>
+            <Link href={studioReturnHref}>
+              <Button variant="outline">返回 Skill Studio</Button>
             </Link>
           </div>
         </Main>
