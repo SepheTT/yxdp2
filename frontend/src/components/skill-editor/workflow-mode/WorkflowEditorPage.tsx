@@ -79,6 +79,24 @@ type WorkflowEditorPageProps = {
 
 type WorkflowInsertTarget = "main" | "yes" | "no";
 
+type PendingDeleteAction =
+  | {
+    kind: "main-step";
+    stepIndex: number;
+    label: string;
+  }
+  | {
+    kind: "branch-step";
+    branch: "yes" | "no";
+    stepIndex: number;
+    label: string;
+  }
+  | {
+    kind: "condition";
+    yesCount: number;
+    noCount: number;
+  };
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -123,6 +141,19 @@ function buildStepOptions(
   }
 
   return merged;
+}
+
+function isStepConfigured(step: WorkflowStepDraft): boolean {
+  return Boolean(step.skillId.trim())
+    || step.inputMode === "template"
+    || Boolean(step.inputTemplate.trim());
+}
+
+function isConditionConfigured(condition: WorkflowConditionDraft): boolean {
+  return condition.conditionType !== "is_success"
+    || Boolean(condition.conditionValue.trim())
+    || condition.yesSteps.length > 0
+    || condition.noSteps.length > 0;
 }
 
 type WorkflowStepCardProps = {
@@ -302,6 +333,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
   const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [pendingDeleteAction, setPendingDeleteAction] = useState<PendingDeleteAction | null>(null);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const catalogScope = isEditMode
@@ -604,6 +637,22 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setConditionDraft(null);
   }
 
+  function requestRemoveCondition() {
+    if (!conditionDraft) {
+      return;
+    }
+    if (!isConditionConfigured(conditionDraft)) {
+      removeCondition();
+      return;
+    }
+    setPendingDeleteAction({
+      kind: "condition",
+      yesCount: conditionDraft.yesSteps.length,
+      noCount: conditionDraft.noSteps.length,
+    });
+    setDeleteConfirmOpen(true);
+  }
+
   function updateBranchStep(branch: "yes" | "no", stepIndex: number, patch: Partial<WorkflowStepDraft>) {
     setConditionDraft((current) => {
       if (!current) return current;
@@ -678,6 +727,25 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function requestRemoveBranchStep(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const step = branchSteps?.[stepIndex];
+    if (!step) {
+      return;
+    }
+    if (!isStepConfigured(step)) {
+      removeBranchStep(branch, stepIndex);
+      return;
+    }
+    setPendingDeleteAction({
+      kind: "branch-step",
+      branch,
+      stepIndex,
+      label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+    });
+    setDeleteConfirmOpen(true);
+  }
+
   function moveStep(stepIndex: number, direction: -1 | 1) {
     setSteps((current) => {
       const nextIndex = stepIndex + direction;
@@ -693,6 +761,41 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
   function removeStep(stepIndex: number) {
     setSteps((current) => current.filter((_, index) => index !== stepIndex));
+  }
+
+  function requestRemoveStep(stepIndex: number) {
+    const step = steps[stepIndex];
+    if (!step) {
+      return;
+    }
+    if (!isStepConfigured(step)) {
+      removeStep(stepIndex);
+      return;
+    }
+    setPendingDeleteAction({
+      kind: "main-step",
+      stepIndex,
+      label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
+    });
+    setDeleteConfirmOpen(true);
+  }
+
+  function confirmDeleteAction() {
+    if (!pendingDeleteAction) {
+      setDeleteConfirmOpen(false);
+      return;
+    }
+
+    if (pendingDeleteAction.kind === "main-step") {
+      removeStep(pendingDeleteAction.stepIndex);
+    } else if (pendingDeleteAction.kind === "branch-step") {
+      removeBranchStep(pendingDeleteAction.branch, pendingDeleteAction.stepIndex);
+    } else {
+      removeCondition();
+    }
+
+    setDeleteConfirmOpen(false);
+    setPendingDeleteAction(null);
   }
 
   function validateDraft(): string | null {
@@ -1074,7 +1177,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       onUpdate={(patch) => updateStep(index, patch)}
                       onDuplicate={() => duplicateStep(index)}
                       onMove={(direction) => moveStep(index, direction)}
-                      onRemove={() => removeStep(index)}
+                      onRemove={() => requestRemoveStep(index)}
                     />
                   );
                 })}
@@ -1090,7 +1193,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-danger-fg hover:text-danger-fg"
-                            onClick={removeCondition}
+                            onClick={requestRemoveCondition}
                           >
                             <X className="h-4 w-4" />
                           </Button>
@@ -1173,7 +1276,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                 onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
                                 onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
                                 onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
-                                onRemove={() => removeBranchStep(branchKey, branchIndex)}
+                                onRemove={() => requestRemoveBranchStep(branchKey, branchIndex)}
                               />
                             ))}
                           </div>
@@ -1406,6 +1509,34 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
           <AlertDialogFooter>
             <AlertDialogCancel>继续留在这里</AlertDialogCancel>
             <AlertDialogAction onClick={confirmLeaveEditor}>放弃修改并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => {
+          setDeleteConfirmOpen(open);
+          if (!open) {
+            setPendingDeleteAction(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认删除当前编排内容</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDeleteAction?.kind === "main-step"
+                ? `即将删除 ${pendingDeleteAction.label}。这个步骤里已经有已选子 Skill 或输入配置，删除后不会自动恢复。`
+                : pendingDeleteAction?.kind === "branch-step"
+                  ? `即将删除 ${pendingDeleteAction.label}。这个分支步骤里的子 Skill 和输入配置会一起被移除。`
+                  : pendingDeleteAction?.kind === "condition"
+                    ? `即将删除当前条件分支，YES 分支 ${pendingDeleteAction.yesCount} 步、NO 分支 ${pendingDeleteAction.noCount} 步都会一起被移除。`
+                    : "即将删除当前编排内容，删除后不会自动恢复。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeleteAction}>确认删除</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
