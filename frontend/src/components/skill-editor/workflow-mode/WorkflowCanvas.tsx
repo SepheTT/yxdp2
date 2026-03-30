@@ -102,6 +102,17 @@ type FocusControlMeta = {
   warningCount: number;
 };
 
+type FocusPathNode = {
+  id: string;
+  label: string;
+  tone: "start" | "skill" | "condition" | "end";
+};
+
+type FocusPathLane = {
+  label: string;
+  nodes: FocusPathNode[];
+};
+
 const START_NODE_ID = "start_1";
 const END_NODE_ID = "end_1";
 const CANVAS_X_GAP = 250;
@@ -848,6 +859,105 @@ function formatFocusControlMeta(meta?: FocusControlMeta): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+function getStepPathNode(
+  step: WorkflowStepDraft,
+  fallbackLabel: string,
+): FocusPathNode {
+  return {
+    id: step.nodeId,
+    label: step.skillName || fallbackLabel,
+    tone: "skill",
+  };
+}
+
+function getMainFocusPathNodes(
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): FocusPathNode[] {
+  return [
+    { id: START_NODE_ID, label: "Start", tone: "start" },
+    ...steps.map((step, index) => getStepPathNode(step, `主流程 ${index + 1}`)),
+    condition
+      ? { id: condition.nodeId, label: "条件", tone: "condition" as const }
+      : { id: END_NODE_ID, label: "End", tone: "end" as const },
+  ];
+}
+
+function getBranchFocusPathNodes(
+  branch: "yes" | "no",
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): FocusPathNode[] {
+  if (!condition) {
+    return [];
+  }
+
+  const branchSteps = branch === "yes" ? condition.yesSteps : condition.noSteps;
+  return [
+    ...getMainFocusPathNodes(steps, condition),
+    ...branchSteps.map((step, index) => getStepPathNode(step, `${branch.toUpperCase()} ${index + 1}`)),
+    { id: END_NODE_ID, label: "End", tone: "end" },
+  ];
+}
+
+function getFocusPathLanes(
+  selectedNodeId: string | null | undefined,
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+  focusMode: CanvasFocusMode,
+): FocusPathLane[] {
+  if (focusMode === "overview") {
+    return [];
+  }
+
+  if (focusMode === "main") {
+    return [{ label: "主流程", nodes: getMainFocusPathNodes(steps, condition) }];
+  }
+
+  if (focusMode === "condition") {
+    if (!condition) {
+      return [];
+    }
+    return [
+      { label: "YES 路径", nodes: getBranchFocusPathNodes("yes", steps, condition) },
+      { label: "NO 路径", nodes: getBranchFocusPathNodes("no", steps, condition) },
+    ];
+  }
+
+  if (focusMode === "yes") {
+    return [{ label: "YES 路径", nodes: getBranchFocusPathNodes("yes", steps, condition) }];
+  }
+
+  if (focusMode === "no") {
+    return [{ label: "NO 路径", nodes: getBranchFocusPathNodes("no", steps, condition) }];
+  }
+
+  if (!selectedNodeId || selectedNodeId === START_NODE_ID || selectedNodeId === END_NODE_ID) {
+    return [];
+  }
+
+  if (steps.some((step) => step.nodeId === selectedNodeId)) {
+    return [{ label: "主流程", nodes: getMainFocusPathNodes(steps, condition) }];
+  }
+
+  if (condition?.nodeId === selectedNodeId) {
+    return [
+      { label: "YES 路径", nodes: getBranchFocusPathNodes("yes", steps, condition) },
+      { label: "NO 路径", nodes: getBranchFocusPathNodes("no", steps, condition) },
+    ];
+  }
+
+  if (condition?.yesSteps.some((step) => step.nodeId === selectedNodeId)) {
+    return [{ label: "YES 路径", nodes: getBranchFocusPathNodes("yes", steps, condition) }];
+  }
+
+  if (condition?.noSteps.some((step) => step.nodeId === selectedNodeId)) {
+    return [{ label: "NO 路径", nodes: getBranchFocusPathNodes("no", steps, condition) }];
+  }
+
+  return [];
+}
+
 function getCanvasFocusState(
   selectedNodeId: string | null | undefined,
   steps: WorkflowStepDraft[],
@@ -899,6 +1009,31 @@ function getCanvasFocusState(
   }
 
   return getEmptyCanvasFocusState();
+}
+
+function getFocusModeForEdge(
+  edgeId: string,
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): CanvasFocusMode | null {
+  if (condition) {
+    if (collectBranchEdgeIds("yes", condition).includes(edgeId)) {
+      return "yes";
+    }
+    if (collectBranchEdgeIds("no", condition).includes(edgeId)) {
+      return "no";
+    }
+    if (collectMainPathEdgeIds(steps, condition).includes(edgeId)) {
+      return "main";
+    }
+    return "condition";
+  }
+
+  if (collectMainPathEdgeIds(steps, null).includes(edgeId)) {
+    return "main";
+  }
+
+  return null;
 }
 
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
@@ -1144,6 +1279,10 @@ export function WorkflowCanvas({
     () => getCanvasFocusState(selectedNodeId, steps, condition, focusMode),
     [condition, focusMode, selectedNodeId, steps],
   );
+  const focusPathLanes = useMemo(
+    () => getFocusPathLanes(selectedNodeId, steps, condition, focusMode),
+    [condition, focusMode, selectedNodeId, steps],
+  );
   const focusedGraph = useMemo<PositionedGraph>(() => ({
     nodes: graph.nodes.map((node) => {
       if (node.data.kind !== "display") {
@@ -1271,6 +1410,7 @@ export function WorkflowCanvas({
         {focusState.label ? <Badge variant="info">{focusState.label}</Badge> : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
           <span>点击节点会同步选中，并在下面打开节点检查器。</span>
+          <span>点击连线可直接聚焦对应路径。</span>
           <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
           <Button type="button" variant="outline" size="sm" onClick={resetCanvasLayout}>
             <RotateCcw className="h-3.5 w-3.5" />
@@ -1301,6 +1441,40 @@ export function WorkflowCanvas({
           手动聚焦会保留当前选中节点，只改变画布强调范围。
         </span>
       </div>
+      {focusPathLanes.length > 0 ? (
+        <div className="space-y-2 rounded-2xl border border-border/70 bg-background/80 px-3 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">当前焦点路径</span>
+            <span className="text-xs text-muted-foreground">点击任意节点可直接切换检查器目标</span>
+          </div>
+          {focusPathLanes.map((lane) => (
+            <div key={lane.label} className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">{lane.label}</Badge>
+              {lane.nodes.map((node, index) => (
+                <div key={`${lane.label}-${node.id}`} className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant={selectedNodeId === node.id ? "secondary" : "ghost"}
+                    size="sm"
+                    className={cn(
+                      "h-8 rounded-full px-3",
+                      node.tone === "start" ? "text-success-fg" : "",
+                      node.tone === "condition" ? "text-info-fg" : "",
+                      node.tone === "end" ? "text-warning-fg" : "",
+                    )}
+                    onClick={() => onSelectNode?.(node.id)}
+                  >
+                    {node.label}
+                  </Button>
+                  {index < lane.nodes.length - 1 ? (
+                    <span className="text-xs text-muted-foreground">→</span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
         <ReactFlow
           nodes={nodes}
@@ -1316,6 +1490,12 @@ export function WorkflowCanvas({
               return;
             }
             onSelectNode?.(node.id);
+          }}
+          onEdgeClick={(_, edge) => {
+            const nextFocusMode = getFocusModeForEdge(edge.id, steps, condition);
+            if (nextFocusMode) {
+              setFocusMode(nextFocusMode);
+            }
           }}
           onPaneClick={() => onSelectNode?.(null)}
           fitView
