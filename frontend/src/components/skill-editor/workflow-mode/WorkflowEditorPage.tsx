@@ -80,6 +80,7 @@ type WorkflowEditorPageProps = {
 };
 
 type WorkflowInsertTarget = "main" | "yes" | "no";
+type CatalogVisibilityFilter = "all" | "user" | "system";
 
 type PendingDestructiveAction =
   | {
@@ -447,6 +448,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogVisibilityFilter, setCatalogVisibilityFilter] = useState<CatalogVisibilityFilter>("all");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
   const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
@@ -462,11 +464,22 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
   const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
   const skillOptions = buildStepOptions(allDraftSteps, availableSkills);
+  const catalogCounts = {
+    all: availableSkills.length,
+    user: availableSkills.filter((item) => item.visibility_scope !== "system").length,
+    system: availableSkills.filter((item) => item.visibility_scope === "system").length,
+  };
   const mainStepFeedback = steps.map((step) => getStepFeedback(step, availableSkills));
   const yesStepFeedback = conditionDraft?.yesSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
   const noStepFeedback = conditionDraft?.noSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
   const filteredCatalog = availableSkills.filter((item) => {
     const query = catalogQuery.trim().toLowerCase();
+    const matchesVisibility = catalogVisibilityFilter === "all"
+      ? true
+      : catalogVisibilityFilter === "system"
+        ? item.visibility_scope === "system"
+        : item.visibility_scope !== "system";
+    if (!matchesVisibility) return false;
     if (!query) return true;
     return (
       item.skill_name.toLowerCase().includes(query) ||
@@ -1782,7 +1795,50 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                     onChange={(event) => setCatalogQuery(event.target.value)}
                     placeholder="搜索子 Skill 名称、code 或用途"
                   />
+                  {catalogQuery ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
+                      onClick={() => setCatalogQuery("")}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
+
+                {catalogScope === "user" ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-muted-foreground">目录过滤</label>
+                      <span className="text-xs text-muted-foreground">
+                        当前结果 {filteredCatalog.length} 项
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        ["all", `全部 ${catalogCounts.all}`],
+                        ["user", `个人 ${catalogCounts.user}`],
+                        ["system", `系统 ${catalogCounts.system}`],
+                      ] as const).map(([value, label]) => (
+                        <Button
+                          key={value}
+                          type="button"
+                          variant={catalogVisibilityFilter === value ? "secondary" : "outline"}
+                          size="sm"
+                          onClick={() => setCatalogVisibilityFilter(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>当前结果 {filteredCatalog.length} 项</span>
+                    <span>系统目录</span>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-muted-foreground">添加位置</label>
