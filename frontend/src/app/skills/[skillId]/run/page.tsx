@@ -6,8 +6,10 @@ import { toast } from "sonner";
 import {
   type ChatSession,
   type ApiChatMessage,
+  type GeneralTaskDetail,
   type SkillRunConfig,
   downloadChatArtifact,
+  getGeneralTask,
   getSkillRunConfig,
   getChatSession,
   resolvePinnedSession,
@@ -26,6 +28,7 @@ import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -705,6 +708,18 @@ function ToolResultCard({
   const hasOutput = !!outputText;
   const downloadArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
+  const [detailState, setDetailState] = useState<{
+    loaded: boolean;
+    loading: boolean;
+    error: string | null;
+    detail: GeneralTaskDetail | null;
+  }>({
+    loaded: false,
+    loading: false,
+    error: null,
+    detail: null,
+  });
+  const detailRequestRef = useRef<string | null>(null);
   const hasDownloadArtifacts = downloadArtifacts.length > 0 && !!resultRunId;
   const panelData = buildRunSkillPanelData(parsedResult, inv.toolCallId);
   const progressEvents = runProgress?.events ?? [];
@@ -712,6 +727,60 @@ function ToolResultCard({
   const showActionStrip = isRunSkill
     && inv.state === "result"
     && (hasDownloadArtifacts || !!panelData);
+  const workflowTrace = detailState.detail?.workflow_trace ?? null;
+  const isWorkflowRun = detailState.detail?.runtime_mode === "workflow";
+
+  useEffect(() => {
+    detailRequestRef.current = null;
+    setDetailState({
+      loaded: false,
+      loading: false,
+      error: null,
+      detail: null,
+    });
+  }, [resultRunId]);
+
+  useEffect(() => {
+    if (
+      !open
+      || !isRunSkill
+      || !resultRunId
+      || detailState.loaded
+      || detailState.loading
+      || detailState.error
+      || detailRequestRef.current === resultRunId
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    detailRequestRef.current = resultRunId;
+    setDetailState((current) => ({ ...current, loading: true, error: null }));
+
+    void getGeneralTask(resultRunId)
+      .then((detail) => {
+        if (cancelled) return;
+        setDetailState({
+          loaded: true,
+          loading: false,
+          error: null,
+          detail,
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setDetailState({
+          loaded: false,
+          loading: false,
+          error: err instanceof Error ? err.message : "加载运行详情失败",
+          detail: null,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [detailState.error, detailState.loaded, detailState.loading, isRunSkill, open, resultRunId]);
 
   return (
     <div className="my-2">
@@ -779,6 +848,60 @@ function ToolResultCard({
               </pre>
             </div>
           )}
+
+          {resultRunId ? (
+            <div className="mt-3 space-y-3 border-t border-border/60 pt-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge variant="outline">Run {resultRunId.slice(0, 8)}</Badge>
+                {detailState.detail?.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
+                {detailState.detail?.runtime_mode === "deep_agent" ? <Badge variant="secondary">Deep Agent</Badge> : null}
+                {detailState.loading ? (
+                  <span className="inline-flex items-center gap-1 text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    正在加载运行详情...
+                  </span>
+                ) : null}
+              </div>
+
+              {detailState.error ? (
+                <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-xs text-danger-fg">
+                  <div>{detailState.error}</div>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="mt-1 h-auto p-0 text-xs text-danger-fg"
+                    onClick={() => {
+                      detailRequestRef.current = null;
+                      setDetailState({
+                        loaded: false,
+                        loading: false,
+                        error: null,
+                        detail: null,
+                      });
+                    }}
+                  >
+                    重试加载运行详情
+                  </Button>
+                </div>
+              ) : null}
+
+              {detailState.detail?.error && detailState.detail.error !== outputText ? (
+                <div className="rounded-lg border border-danger-border/70 bg-danger-bg px-3 py-3 text-xs text-danger-fg">
+                  {detailState.detail.error}
+                </div>
+              ) : null}
+
+              {isWorkflowRun && workflowTrace && workflowTrace.length > 0 ? (
+                <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen />
+              ) : null}
+
+              {isWorkflowRun && detailState.loaded && (!workflowTrace || workflowTrace.length === 0) ? (
+                <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-3 text-xs text-muted-foreground">
+                  当前没有可展示的完整 workflow 轨迹。
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </CollapsibleContent>
       </Collapsible>
     </div>
