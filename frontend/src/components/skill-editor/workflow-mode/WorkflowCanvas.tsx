@@ -888,7 +888,7 @@ export function WorkflowCanvas({
         <Badge variant="secondary">Skill</Badge>
         <Badge variant="info">Condition</Badge>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
-          <span>点击节点可定位到对应编辑表单。</span>
+          <span>点击节点会同步选中，并在下面打开节点检查器。</span>
           <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
           <Button type="button" variant="outline" size="sm" onClick={resetCanvasLayout}>
             <RotateCcw className="h-3.5 w-3.5" />

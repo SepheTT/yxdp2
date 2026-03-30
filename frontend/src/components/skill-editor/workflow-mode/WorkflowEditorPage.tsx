@@ -220,6 +220,8 @@ function getStepFeedback(
   return { errors, warnings };
 }
 
+const DEFAULT_STEP_TEMPLATE = "请基于以下内容继续处理：\n{{prev_output}}";
+
 function resetWorkflowStep(step: WorkflowStepDraft): WorkflowStepDraft {
   return {
     ...step,
@@ -405,7 +407,7 @@ function WorkflowStepCard({
                   inputMode: nextMode,
                   inputTemplate: step.inputTemplate.trim()
                     ? step.inputTemplate
-                    : "请基于以下内容继续处理：\n{{prev_output}}",
+                    : DEFAULT_STEP_TEMPLATE,
                 });
                 return;
               }
@@ -449,7 +451,7 @@ function WorkflowStepCard({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => onUpdate({ inputTemplate: "请基于以下内容继续处理：\n{{prev_output}}" })}
+                  onClick={() => onUpdate({ inputTemplate: DEFAULT_STEP_TEMPLATE })}
                 >
                   <Copy className="h-3.5 w-3.5" />
                   使用推荐模板
@@ -835,6 +837,14 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     section?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function scrollToWorkflowNode(nodeId: string | null) {
+    if (!nodeId) {
+      return;
+    }
+    const target = document.querySelector<HTMLElement>(`[data-workflow-node-id="${nodeId}"]`);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   function confirmLeaveEditor() {
     setLeaveConfirmOpen(false);
     router.push(studioReturnHref);
@@ -970,19 +980,6 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       setSelectedCanvasNodeId(null);
     }
   }, [conditionDraft, selectedCanvasNodeId, steps]);
-
-  useEffect(() => {
-    if (!selectedCanvasNodeId) {
-      return;
-    }
-
-    const target = document.querySelector<HTMLElement>(`[data-workflow-node-id="${selectedCanvasNodeId}"]`);
-    if (!target) {
-      return;
-    }
-
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [selectedCanvasNodeId]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1754,7 +1751,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
             <PageSectionCard
               title="流程画布 Beta"
-              description="用节点和连线快速看主流程、条件节点和 yes / no 分支；点击节点会定位到下面对应的编辑表单。"
+              description="用节点和连线快速看主流程、条件节点和 yes / no 分支；点击节点会同步到下面的节点检查器，必要时再跳到详细表单。"
               action={selectedCanvasNodeId ? (
                 <Button variant="ghost" size="sm" onClick={() => setSelectedCanvasNodeId(null)}>
                   <X className="h-3.5 w-3.5" />
@@ -1792,13 +1789,19 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             </PageSectionCard>
 
             <PageSectionCard
-              title="画布快捷操作"
-              description="选中画布节点后，可以直接做最常见的插入、复制和跨分支操作，不必每次都滚回表单底部。"
+              title="节点检查器"
+              description="选中画布节点后，可以直接在这里编辑 step / condition 配置，并配合最常见的快捷动作，不必每次都滚回下面的详细表单。"
+              action={selectedCanvasNodeId && selectedCanvasNodeId !== "start_1" && selectedCanvasNodeId !== "end_1" ? (
+                <Button variant="ghost" size="sm" onClick={() => scrollToWorkflowNode(selectedCanvasNodeId)}>
+                  <ArrowDown className="h-3.5 w-3.5" />
+                  定位到详细表单
+                </Button>
+              ) : null}
             >
               <div className="space-y-4 px-6 py-5">
                 {!selectedCanvasTarget ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-sm text-muted-foreground">
-                    先在上面的画布里选中一个节点。选中后，这里会显示与当前节点最相关的快捷操作。
+                    先在上面的画布里选中一个节点。选中后，这里会显示对应节点的可编辑配置和最常见的快捷动作。
                   </div>
                 ) : null}
 
@@ -1880,32 +1883,31 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 {selectedCanvasTarget?.kind === "main-step" ? (
                   <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline">主流程 Step {selectedCanvasTarget.index + 1}</Badge>
                         {selectedCanvasTarget.step.skillName ? <Badge variant="secondary">{selectedCanvasTarget.step.skillName}</Badge> : null}
+                        <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => focusCatalogForTarget("main")}>
+                          <Boxes className="h-3.5 w-3.5" />
+                          去目录补主流程
+                        </Button>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        这个节点位于主流程上。你可以直接在这里继续插入、复制，或者在已有条件节点时把它送进某个分支。
+                        这个节点位于主流程上。这里会直接复用详细表单的编辑能力，你可以在不滚动页面的情况下改子 Skill、输入模式和模板内容。
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button type="button" variant="outline" size="sm" onClick={() => insertStepAfter(selectedCanvasTarget.index)}>
-                        <Plus className="h-3.5 w-3.5" />
-                        后面插入空步骤
-                      </Button>
-                      <Button type="button" variant="outline" size="sm" onClick={() => duplicateStep(selectedCanvasTarget.index)}>
-                        <Copy className="h-3.5 w-3.5" />
-                        复制这个步骤
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => focusCatalogForTarget("main")}>
-                        <Boxes className="h-3.5 w-3.5" />
-                        去目录补主流程
-                      </Button>
-                      {conditionDraft ? (
+                    <WorkflowStepCard
+                      label={`主流程 Step ${selectedCanvasTarget.index + 1}`}
+                      step={selectedCanvasTarget.step}
+                      index={selectedCanvasTarget.index}
+                      total={steps.length}
+                      skillOptions={skillOptions}
+                      availableSkills={availableSkills}
+                      errors={mainStepFeedback[selectedCanvasTarget.index]?.errors ?? []}
+                      warnings={mainStepFeedback[selectedCanvasTarget.index]?.warnings ?? []}
+                      headerActions={conditionDraft ? (
                         <>
                           <Button
-                            type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => moveMainStepToBranch("yes", selectedCanvasTarget.index)}
                             disabled={steps.length <= 1}
@@ -1913,8 +1915,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                             送到 YES
                           </Button>
                           <Button
-                            type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => moveMainStepToBranch("no", selectedCanvasTarget.index)}
                             disabled={steps.length <= 1}
@@ -1923,21 +1924,79 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                           </Button>
                         </>
                       ) : null}
-                    </div>
+                      onUpdate={(patch) => updateStep(selectedCanvasTarget.index, patch)}
+                      onInsertAfter={() => insertStepAfter(selectedCanvasTarget.index)}
+                      onDuplicate={() => duplicateStep(selectedCanvasTarget.index)}
+                      onReset={() => requestResetStep(selectedCanvasTarget.index)}
+                      onMove={(direction) => moveStep(selectedCanvasTarget.index, direction)}
+                      onRemove={() => requestRemoveStep(selectedCanvasTarget.index)}
+                    />
                   </div>
                 ) : null}
 
                 {selectedCanvasTarget?.kind === "condition" ? (
                   <div className="space-y-4 rounded-2xl border border-info/30 bg-info-bg/30 px-4 py-4">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="info">条件节点</Badge>
                         <Badge variant="outline">{selectedCanvasTarget.condition.conditionType}</Badge>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto"
+                          onClick={() => scrollToWorkflowNode(selectedCanvasTarget.condition.nodeId)}
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                          查看详细表单
+                        </Button>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        当前条件节点位于主流程末尾。你可以直接在 YES / NO 分支下追加步骤，或交换两条分支。
+                        当前条件节点位于主流程末尾。这里可以直接改判断方式和匹配文本，再配合 YES / NO 的分支动作继续扩展。
                       </p>
                     </div>
+                    <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+                      <div className="space-y-2">
+                        <label className="text-xs font-medium text-muted-foreground">判断方式</label>
+                        <Select
+                          value={selectedCanvasTarget.condition.conditionType}
+                          onValueChange={(value) => updateCondition({ conditionType: value as WorkflowConditionDraft["conditionType"] })}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="is_success">上一节点是否成功</SelectItem>
+                            <SelectItem value="contains">输出包含指定文本</SelectItem>
+                            <SelectItem value="not_contains">输出不包含指定文本</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {selectedCanvasTarget.condition.conditionType !== "is_success" ? (
+                        <div className="space-y-2">
+                          <label className="text-xs font-medium text-muted-foreground">匹配文本</label>
+                          <Input
+                            value={selectedCanvasTarget.condition.conditionValue}
+                            onChange={(event) => updateCondition({ conditionValue: event.target.value })}
+                            placeholder="例如：需要人工复核"
+                          />
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 text-sm text-muted-foreground">
+                          会根据上一主流程节点的执行结果，在成功时进入 yes 分支，失败时进入 no 分支。
+                        </div>
+                      )}
+                    </div>
+
+                    {conditionIssues.length > 0 ? (
+                      <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                        {conditionIssues.map((message) => (
+                          <p key={message}>{message}</p>
+                        ))}
+                      </div>
+                    ) : null}
+
                     <div className="flex flex-wrap gap-2">
                       <Button type="button" variant="outline" size="sm" onClick={() => addBranchStep("yes")}>
                         <Plus className="h-3.5 w-3.5" />
@@ -1959,6 +2018,26 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                         <ArrowLeftRight className="h-3.5 w-3.5" />
                         交换 YES / NO
                       </Button>
+                      <Button type="button" variant="outline" size="sm" onClick={() => copyBranchToOther("yes")}>
+                        <Copy className="h-3.5 w-3.5" />
+                        YES 复制到 NO
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" onClick={() => copyBranchToOther("no")}>
+                        <Copy className="h-3.5 w-3.5" />
+                        NO 复制到 YES
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => requestClearBranch("yes")}>
+                        <Eraser className="h-3.5 w-3.5" />
+                        清空 YES
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => requestClearBranch("no")}>
+                        <Eraser className="h-3.5 w-3.5" />
+                        清空 NO
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" className="text-danger-fg hover:text-danger-fg" onClick={requestRemoveCondition}>
+                        <X className="h-3.5 w-3.5" />
+                        删除条件
+                      </Button>
                     </div>
                   </div>
                 ) : null}
@@ -1966,61 +2045,60 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 {selectedCanvasTarget?.kind === "branch-step" ? (
                   <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={selectedCanvasTarget.branch === "yes" ? "success" : "secondary"}>
                           {selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} {selectedCanvasTarget.index + 1}
                         </Badge>
                         {selectedCanvasTarget.step.skillName ? <Badge variant="secondary">{selectedCanvasTarget.step.skillName}</Badge> : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto"
+                          onClick={() => focusCatalogForTarget(selectedCanvasTarget.branch)}
+                        >
+                          <Boxes className="h-3.5 w-3.5" />
+                          去目录补当前分支
+                        </Button>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        这个节点位于 {selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} 分支上。你可以继续扩展当前分支，或者把它送回主流程 / 另一侧分支。
+                        这个节点位于 {selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} 分支上。这里会复用相同的 step 编辑器，并保留分支间移动与复制能力。
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => insertBranchStepAfter(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        后面插入空步骤
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => duplicateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        复制这个步骤
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => moveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                      >
-                        送回主流程
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => moveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                      >
-                        送到{selectedCanvasTarget.branch === "yes" ? "NO" : "YES"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => focusCatalogForTarget(selectedCanvasTarget.branch)}
-                      >
-                        <Boxes className="h-3.5 w-3.5" />
-                        去目录补当前分支
-                      </Button>
-                    </div>
+                    <WorkflowStepCard
+                      label={`${selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} ${selectedCanvasTarget.index + 1}`}
+                      step={selectedCanvasTarget.step}
+                      index={selectedCanvasTarget.index}
+                      total={(selectedCanvasTarget.branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps)?.length ?? 0}
+                      skillOptions={skillOptions}
+                      availableSkills={availableSkills}
+                      errors={(selectedCanvasTarget.branch === "yes" ? yesStepFeedback : noStepFeedback)[selectedCanvasTarget.index]?.errors ?? []}
+                      warnings={(selectedCanvasTarget.branch === "yes" ? yesStepFeedback : noStepFeedback)[selectedCanvasTarget.index]?.warnings ?? []}
+                      headerActions={(
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                          >
+                            送回主流程
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                          >
+                            送到{selectedCanvasTarget.branch === "yes" ? "NO" : "YES"}
+                          </Button>
+                        </>
+                      )}
+                      onUpdate={(patch) => updateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, patch)}
+                      onInsertAfter={() => insertBranchStepAfter(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                      onDuplicate={() => duplicateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                      onReset={() => requestResetBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                      onMove={(direction) => moveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, direction)}
+                      onRemove={() => requestRemoveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
+                    />
                   </div>
                 ) : null}
               </div>
