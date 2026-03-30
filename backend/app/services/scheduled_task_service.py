@@ -226,7 +226,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
     # Recent runs (last 20)
     runs = fetch_all(
         conn,
-        """SELECT run_id, status, started_at, duration_ms, output, error_text, error_stage, options_json
+        """SELECT run_id, status, runtime_mode, started_at, duration_ms, output, error_text, error_stage, options_json
            FROM general_runs
            WHERE scheduled_task_id = %s
            ORDER BY created_at DESC LIMIT 20""",
@@ -236,6 +236,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
         {
             "run_id": r["run_id"],
             "status": r["status"],
+            "runtime_mode": r.get("runtime_mode"),
             "started_at": r.get("started_at"),
             "duration_ms": r.get("duration_ms"),
             "output_preview": (r.get("output") or "")[:100],

@@ -28,6 +28,7 @@ import {
   triggerScheduledTask,
   deleteScheduledTask,
   type ScheduledTaskDetail,
+  type WorkflowTraceStep,
 } from "@/lib/api";
 import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -49,6 +50,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { toast } from "sonner";
 
 const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
@@ -59,7 +61,10 @@ const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
 };
 
 type RunDetailCache = Record<string, {
+  loaded: boolean;
   loading: boolean;
+  runtimeMode: "default" | "deep_agent" | "workflow" | null;
+  workflowTrace: WorkflowTraceStep[] | null;
   output: string | null;
   error: string | null;
   errorStage: string | null;
@@ -214,21 +219,46 @@ export default function ScheduledTaskDetailPage() {
 
   const onExpandRun = async (runId: string) => {
     const cached = runDetails[runId];
-    if (cached && !cached.error) return;
-    setRunDetails((prev) => ({ ...prev, [runId]: { loading: true, output: null, error: null, errorStage: null } }));
+    if (cached?.loaded || cached?.loading) return;
+    setRunDetails((prev) => ({
+      ...prev,
+      [runId]: {
+        loaded: false,
+        loading: true,
+        runtimeMode: null,
+        workflowTrace: null,
+        output: null,
+        error: null,
+        errorStage: null,
+      },
+    }));
     try {
       const run = await getGeneralTask(runId);
       setRunDetails((prev) => ({
         ...prev,
         [runId]: {
+          loaded: true,
           loading: false,
+          runtimeMode: run.runtime_mode,
+          workflowTrace: run.workflow_trace || null,
           output: run.output || null,
           error: run.error || null,
           errorStage: run.error_stage || null,
         },
       }));
     } catch {
-      setRunDetails((prev) => ({ ...prev, [runId]: { loading: false, output: null, error: "加载失败", errorStage: null } }));
+      setRunDetails((prev) => ({
+        ...prev,
+        [runId]: {
+          loaded: false,
+          loading: false,
+          runtimeMode: null,
+          workflowTrace: null,
+          output: null,
+          error: "加载失败",
+          errorStage: null,
+        },
+      }));
     }
   };
 
@@ -430,6 +460,16 @@ export default function ScheduledTaskDetailPage() {
                             <Badge variant={statusBadgeVariant(run.status)}>
                               {run.status === "success" ? "成功" : run.status === "failed" ? "失败" : run.status}
                             </Badge>
+                            {run.runtime_mode === "workflow" ? (
+                              <Badge variant="info" className="bg-background/80">
+                                Workflow
+                              </Badge>
+                            ) : null}
+                            {run.runtime_mode === "deep_agent" ? (
+                              <Badge variant="outline" className="bg-background/80">
+                                Deep Agent
+                              </Badge>
+                            ) : null}
                             <span className="text-xs text-muted-foreground">
                               {run.started_at ? `${relativeTime(run.started_at)} · ${formatDateTime(run.started_at)}` : "尚未开始"}
                             </span>
@@ -470,19 +510,43 @@ export default function ScheduledTaskDetailPage() {
                               <Loader2 className="h-4 w-4 animate-spin" />
                               正在加载该次运行输出...
                             </div>
-                          ) : detail?.output ? (
-                            <pre className="max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
-                              {detail.output}
-                            </pre>
-                          ) : detail?.error ? (
-                            <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
-                              <p>{detail.error}</p>
-                              {detail.errorStage ? (
-                                <p className="mt-2 text-xs text-muted-foreground">失败阶段: {detail.errorStage}</p>
+                          ) : (
+                            <div className="space-y-4">
+                              {detail?.loaded ? (
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                  <Badge variant="outline" className="bg-background/80">
+                                    Run ID {run.run_id}
+                                  </Badge>
+                                  {detail.runtimeMode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
+                                  {detail.runtimeMode === "deep_agent" ? <Badge variant="outline">Deep Agent</Badge> : null}
+                                </div>
+                              ) : (
+                                <div className="text-sm text-muted-foreground">点击展开后会按需加载该次运行的完整输出。</div>
+                              )}
+
+                              {detail?.output ? (
+                                <pre className="max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
+                                  {detail.output}
+                                </pre>
+                              ) : null}
+
+                              {detail?.error ? (
+                                <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
+                                  <p>{detail.error}</p>
+                                  {detail.errorStage ? (
+                                    <p className="mt-2 text-xs text-muted-foreground">失败阶段: {detail.errorStage}</p>
+                                  ) : null}
+                                </div>
+                              ) : null}
+
+                              {detail?.workflowTrace && detail.workflowTrace.length > 0 ? (
+                                <WorkflowTracePanel trace={detail.workflowTrace} mode="detail" defaultOpen />
+                              ) : null}
+
+                              {detail?.loaded && !detail.output && !detail.error && (!detail.workflowTrace || detail.workflowTrace.length === 0) ? (
+                                <div className="text-sm text-muted-foreground">该次运行没有可展示的输出或工作流轨迹。</div>
                               ) : null}
                             </div>
-                          ) : (
-                            <div className="text-sm text-muted-foreground">点击展开后会按需加载该次运行的完整输出。</div>
                           )}
                         </div>
                       </CollapsibleContent>

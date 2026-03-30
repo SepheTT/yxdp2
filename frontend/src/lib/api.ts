@@ -2967,6 +2967,7 @@ export type ScheduledTaskDetail = ScheduledTask & {
   recent_runs: Array<{
     run_id: string;
     status: string;
+    runtime_mode?: "default" | "deep_agent" | "workflow" | null;
     started_at: string | null;
     duration_ms: number | null;
     output_preview: string;
