@@ -138,6 +138,13 @@ type SelectedCanvasTarget =
   | { kind: "main-step"; index: number; step: WorkflowStepDraft }
   | { kind: "branch-step"; branch: "yes" | "no"; index: number; step: WorkflowStepDraft };
 
+type InspectableCanvasNode = {
+  id: string;
+  label: string;
+  issueCount: number;
+  warningCount: number;
+};
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -734,6 +741,68 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     steps,
     yesStepFeedback,
   ]);
+  const inspectableCanvasNodes = useMemo<InspectableCanvasNode[]>(() => {
+    const nodes: InspectableCanvasNode[] = [
+      {
+        id: "start_1",
+        label: "Start",
+        issueCount: 0,
+        warningCount: 0,
+      },
+      ...steps.map((step, index) => ({
+        id: step.nodeId,
+        label: `主流程 Step ${index + 1}`,
+        issueCount: canvasNodeFeedback[step.nodeId]?.issueCount ?? 0,
+        warningCount: canvasNodeFeedback[step.nodeId]?.warningCount ?? 0,
+      })),
+    ];
+
+    if (conditionDraft) {
+      nodes.push({
+        id: conditionDraft.nodeId,
+        label: "条件节点",
+        issueCount: canvasNodeFeedback[conditionDraft.nodeId]?.issueCount ?? 0,
+        warningCount: canvasNodeFeedback[conditionDraft.nodeId]?.warningCount ?? 0,
+      });
+      nodes.push(
+        ...conditionDraft.yesSteps.map((step, index) => ({
+          id: step.nodeId,
+          label: `YES ${index + 1}`,
+          issueCount: canvasNodeFeedback[step.nodeId]?.issueCount ?? 0,
+          warningCount: canvasNodeFeedback[step.nodeId]?.warningCount ?? 0,
+        })),
+      );
+      nodes.push(
+        ...conditionDraft.noSteps.map((step, index) => ({
+          id: step.nodeId,
+          label: `NO ${index + 1}`,
+          issueCount: canvasNodeFeedback[step.nodeId]?.issueCount ?? 0,
+          warningCount: canvasNodeFeedback[step.nodeId]?.warningCount ?? 0,
+        })),
+      );
+    }
+
+    nodes.push({
+      id: "end_1",
+      label: "End",
+      issueCount: 0,
+      warningCount: 0,
+    });
+    return nodes;
+  }, [canvasNodeFeedback, conditionDraft, steps]);
+  const issueNodeIds = useMemo(
+    () => inspectableCanvasNodes.filter((node) => node.issueCount > 0).map((node) => node.id),
+    [inspectableCanvasNodes],
+  );
+  const warningNodeIds = useMemo(
+    () => inspectableCanvasNodes.filter((node) => node.issueCount === 0 && node.warningCount > 0).map((node) => node.id),
+    [inspectableCanvasNodes],
+  );
+  const selectedInspectableNode = selectedCanvasNodeId
+    ? inspectableCanvasNodes.find((node) => node.id === selectedCanvasNodeId) ?? null
+    : null;
+  const selectedIssueIndex = selectedCanvasNodeId ? issueNodeIds.indexOf(selectedCanvasNodeId) : -1;
+  const selectedWarningIndex = selectedCanvasNodeId ? warningNodeIds.indexOf(selectedCanvasNodeId) : -1;
   const studioReturnHref = returnTo || "/skill-studio";
   const createEntryTitle = !isEditMode
     ? createScope === "system"
@@ -850,6 +919,25 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return;
     }
     setSelectedCanvasNodeId(nodeId);
+  }
+
+  function cycleInspectableNodes(nodeIds: string[], direction: -1 | 1) {
+    if (nodeIds.length === 0) {
+      return;
+    }
+    if (!selectedCanvasNodeId) {
+      setSelectedCanvasNodeId(direction === 1 ? nodeIds[0]! : nodeIds[nodeIds.length - 1]!);
+      return;
+    }
+
+    const currentIndex = nodeIds.indexOf(selectedCanvasNodeId);
+    if (currentIndex === -1) {
+      setSelectedCanvasNodeId(direction === 1 ? nodeIds[0]! : nodeIds[nodeIds.length - 1]!);
+      return;
+    }
+
+    const nextIndex = (currentIndex + direction + nodeIds.length) % nodeIds.length;
+    setSelectedCanvasNodeId(nodeIds[nextIndex]!);
   }
 
   function confirmLeaveEditor() {
@@ -1806,6 +1894,104 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
               ) : null}
             >
               <div className="space-y-4 px-6 py-5">
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/10 px-4 py-3">
+                  <Badge variant="outline">
+                    {selectedInspectableNode ? `当前选中：${selectedInspectableNode.label}` : "当前未选中节点"}
+                  </Badge>
+                  {selectedInspectableNode?.issueCount ? (
+                    <Badge variant="danger">待补齐 {selectedInspectableNode.issueCount}</Badge>
+                  ) : null}
+                  {selectedInspectableNode?.warningCount ? (
+                    <Badge variant="warning">提醒 {selectedInspectableNode.warningCount}</Badge>
+                  ) : null}
+                  {issueNodeIds.length > 0 ? (
+                    <>
+                      <Badge variant="secondary">待补齐节点 {issueNodeIds.length}</Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto"
+                        onClick={() => cycleInspectableNodes(issueNodeIds, -1)}
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                        上一个待补齐
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cycleInspectableNodes(issueNodeIds, 1)}
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                        下一个待补齐
+                      </Button>
+                      {selectedIssueIndex >= 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          第 {selectedIssueIndex + 1} / {issueNodeIds.length} 个
+                        </span>
+                      ) : null}
+                    </>
+                  ) : warningNodeIds.length > 0 ? (
+                    <>
+                      <Badge variant="secondary">提醒节点 {warningNodeIds.length}</Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto"
+                        onClick={() => cycleInspectableNodes(warningNodeIds, -1)}
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                        上一个提醒
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cycleInspectableNodes(warningNodeIds, 1)}
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                        下一个提醒
+                      </Button>
+                      {selectedWarningIndex >= 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          第 {selectedWarningIndex + 1} / {warningNodeIds.length} 个
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      当前草稿没有待补齐节点，检查器可直接用于微调结构。
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary">节点索引</Badge>
+                    <span className="text-xs text-muted-foreground">
+                      可以从这里直接跳到主流程、条件节点或任一分支步骤。
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {inspectableCanvasNodes.map((node) => (
+                      <Button
+                        key={node.id}
+                        type="button"
+                        size="sm"
+                        variant={selectedCanvasNodeId === node.id ? "default" : "outline"}
+                        className="gap-2"
+                        onClick={() => selectCanvasNode(node.id)}
+                      >
+                        <span>{node.label}</span>
+                        {node.issueCount > 0 ? <Badge variant="danger">待补齐 {node.issueCount}</Badge> : null}
+                        {node.issueCount === 0 && node.warningCount > 0 ? <Badge variant="warning">提醒 {node.warningCount}</Badge> : null}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
                 {!selectedCanvasTarget ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-sm text-muted-foreground">
                     先在上面的画布里选中一个节点。选中后，这里会显示对应节点的可编辑配置和最常见的快捷动作。
