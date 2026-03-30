@@ -16,7 +16,9 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play } from "lucide-react";
+import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, RotateCcw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   type WorkflowConditionDraft,
@@ -52,6 +54,7 @@ const CANVAS_X_GAP = 250;
 const CANVAS_MAIN_Y = 165;
 const CANVAS_BRANCH_YES = 56;
 const CANVAS_BRANCH_NO = 302;
+const FIT_VIEW_OPTIONS = { padding: 0.18, maxZoom: 1.05, duration: 250 } as const;
 
 function createNode(
   id: string,
@@ -321,24 +324,34 @@ export function WorkflowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState(graph.edges);
   const reactFlowRef = useRef<ReactFlowInstance<WorkflowCanvasNode, Edge> | null>(null);
 
+  function fitCanvasToGraph() {
+    if (!reactFlowRef.current) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      reactFlowRef.current?.fitView(FIT_VIEW_OPTIONS);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }
+
   useEffect(() => {
     setNodes((current) => mergeNodePositions(current, graph.nodes));
     setEdges(graph.edges);
   }, [graph.edges, graph.nodes, setEdges, setNodes]);
 
   useEffect(() => {
-    if (!reactFlowRef.current) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      reactFlowRef.current?.fitView({ padding: 0.18, maxZoom: 1.05, duration: 250 });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
+    return fitCanvasToGraph();
   }, [topologySignature]);
+
+  function resetCanvasLayout() {
+    setNodes(graph.nodes);
+    setEdges(graph.edges);
+    fitCanvasToGraph();
+  }
 
   useEffect(() => {
     if (!selectedNodeId) {
@@ -350,9 +363,18 @@ export function WorkflowCanvas({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>点击节点可定位到对应编辑表单。</span>
-        <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">Start / End</Badge>
+        <Badge variant="secondary">Skill</Badge>
+        <Badge variant="info">Condition</Badge>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+          <span>点击节点可定位到对应编辑表单。</span>
+          <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
+          <Button type="button" variant="outline" size="sm" onClick={resetCanvasLayout}>
+            <RotateCcw className="h-3.5 w-3.5" />
+            重置布局
+          </Button>
+        </div>
       </div>
       <div className="h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
         <ReactFlow
@@ -367,7 +389,7 @@ export function WorkflowCanvas({
           onNodeClick={(_, node) => onSelectNode?.(node.id)}
           onPaneClick={() => onSelectNode?.(null)}
           fitView
-          fitViewOptions={{ padding: 0.18, maxZoom: 1.05 }}
+          fitViewOptions={FIT_VIEW_OPTIONS}
           proOptions={{ hideAttribution: true }}
           nodesConnectable={false}
           elementsSelectable
