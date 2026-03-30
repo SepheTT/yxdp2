@@ -1,9 +1,12 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import WorkflowEditorPage from "@/components/skill-editor/workflow-mode/WorkflowEditorPage";
 
 export default function WorkflowEditPage() {
   const { skillId } = useParams<{ skillId: string }>();
-  return <WorkflowEditorPage skillId={skillId} />;
+  const searchParams = useSearchParams();
+  const returnTo = searchParams.get("returnTo");
+  const entrySource = searchParams.get("from");
+  return <WorkflowEditorPage skillId={skillId} returnTo={returnTo} entrySource={entrySource} />;
 }

@@ -77,6 +77,9 @@ import { WorkflowStructurePreview } from "./WorkflowStructurePreview";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
+  initialCreateScope?: WorkflowCatalogScope;
+  entrySource?: string | null;
+  returnTo?: string | null;
 };
 
 type WorkflowInsertTarget = "main" | "yes" | "no";
@@ -476,7 +479,7 @@ function WorkflowStepCard({
   );
 }
 
-export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
+export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entrySource = null, returnTo = null }: WorkflowEditorPageProps) {
   const router = useRouter();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -492,7 +495,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
   const [workflowIntent, setWorkflowIntent] = useState("");
-  const [createScope, setCreateScope] = useState<WorkflowCatalogScope>("user");
+  const [createScope, setCreateScope] = useState<WorkflowCatalogScope>(initialCreateScope);
   const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
   const [conditionDraft, setConditionDraft] = useState<WorkflowConditionDraft | null>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
@@ -648,6 +651,24 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const yesBranchWarningCount = yesStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
   const noBranchErrorCount = noStepFeedback.reduce((count, feedback) => count + feedback.errors.length, 0);
   const noBranchWarningCount = noStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
+  const studioReturnHref = returnTo || "/skill-studio";
+  const createEntryTitle = !isEditMode
+    ? createScope === "system"
+      ? "当前按系统 workflow 起草"
+      : "当前按个人 workflow 起草"
+    : null;
+  const createEntryDescription = !isEditMode
+    ? createScope === "system"
+      ? "系统 workflow 会直接使用 system 子 Skill 目录，适合沉淀给全体成员复用的流程。"
+      : "个人 workflow 可以引用自己、已安装和 system 技能，适合先快速试做一版再逐步发布。"
+    : null;
+  const createEntryHint = !isEditMode
+    ? entrySource === "studio"
+      ? "这次是从 Skill Studio 入口进入的，下面的创建范围和子 Skill 目录已经按当前入口预设好了。"
+      : entrySource === "studio-empty"
+        ? "当前从空状态快捷入口进入，可以直接起草第一条 workflow。"
+        : null
+    : null;
 
   async function loadCatalog(scope: WorkflowCatalogScope) {
     setCatalogLoading(true);
@@ -720,12 +741,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       setLeaveConfirmOpen(true);
       return;
     }
-    router.push("/skill-studio");
+    router.push(studioReturnHref);
   }
 
   function confirmLeaveEditor() {
     setLeaveConfirmOpen(false);
-    router.push("/skill-studio");
+    router.push(studioReturnHref);
   }
 
   function revertDraftToSelectedVersion() {
@@ -790,6 +811,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setUnsupportedReason(null);
     setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([], null), null, 2));
   }, [isEditMode, skillId]);
+
+  useEffect(() => {
+    if (!isEditMode && !isAdmin && createScope === "system") {
+      setCreateScope("user");
+    }
+  }, [createScope, isAdmin, isEditMode]);
 
   useEffect(() => {
     void loadCatalog(catalogScope);
@@ -1400,7 +1427,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : "/skill-studio" },
+          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "流程编辑器", href: hasUnsavedDraftChanges ? undefined : "/skill-studio/flow" },
           ...(isEditMode && skill ? [{ label: skill.skill_name }] : []),
         ]}
@@ -1490,6 +1517,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                 <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-xs">{selectedVersion.runtime_mode ?? "default"}</code>
                 版本。先添加至少一个 workflow 步骤后，才会以新版本形式保存，不会直接覆盖当前非 workflow 版本。
               </p>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {!isEditMode && createEntryTitle && createEntryDescription ? (
+          <Alert>
+            <Boxes className="h-4 w-4" />
+            <AlertTitle>{createEntryTitle}</AlertTitle>
+            <AlertDescription>
+              <p>{createEntryDescription}</p>
+              {createEntryHint ? <p>{createEntryHint}</p> : null}
             </AlertDescription>
           </Alert>
         ) : null}

@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import { Play, Search, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -48,11 +50,13 @@ type StudioSkillFilter = "all" | "workflow" | "flow-ready" | "other";
 type StudioSortMode = "recent" | "workflow-first" | "name";
 type StudioStatusFilter = "all" | "draft" | "published" | "archived";
 type StudioVisibilityFilter = "all" | "personal" | "shared" | "system";
+type StudioRunFilter = "all" | "runnable" | "blocked";
 
 const STUDIO_SKILL_FILTERS: StudioSkillFilter[] = ["all", "workflow", "flow-ready", "other"];
 const STUDIO_SORT_MODES: StudioSortMode[] = ["recent", "workflow-first", "name"];
 const STUDIO_STATUS_FILTERS: StudioStatusFilter[] = ["all", "draft", "published", "archived"];
 const STUDIO_VISIBILITY_FILTERS: StudioVisibilityFilter[] = ["all", "personal", "shared", "system"];
+const STUDIO_RUN_FILTERS: StudioRunFilter[] = ["all", "runnable", "blocked"];
 
 function isWorkflowSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
@@ -129,6 +133,8 @@ function getRunStateMeta(skill: SkillItem): {
 }
 
 export default function SkillStudioPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -139,6 +145,7 @@ export default function SkillStudioPage() {
   const [sortMode, setSortMode] = useState<StudioSortMode>(() => parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent"));
   const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>(() => parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all"));
   const [visibilityFilter, setVisibilityFilter] = useState<StudioVisibilityFilter>(() => parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all"));
+  const [runFilter, setRunFilter] = useState<StudioRunFilter>(() => parseFilterValue(searchParams.get("run"), STUDIO_RUN_FILTERS, "all"));
 
   useEffect(() => {
     listSkills({ include_run_summary: true })
@@ -153,13 +160,15 @@ export default function SkillStudioPage() {
     const nextSortMode = parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent");
     const nextStatusFilter = parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all");
     const nextVisibilityFilter = parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all");
+    const nextRunFilter = parseFilterValue(searchParams.get("run"), STUDIO_RUN_FILTERS, "all");
 
     if (query !== nextQuery) setQuery(nextQuery);
     if (filter !== nextFilter) setFilter(nextFilter);
     if (sortMode !== nextSortMode) setSortMode(nextSortMode);
     if (statusFilter !== nextStatusFilter) setStatusFilter(nextStatusFilter);
     if (visibilityFilter !== nextVisibilityFilter) setVisibilityFilter(nextVisibilityFilter);
-  }, [filter, query, searchParams, sortMode, statusFilter, visibilityFilter]);
+    if (runFilter !== nextRunFilter) setRunFilter(nextRunFilter);
+  }, [filter, query, runFilter, searchParams, sortMode, statusFilter, visibilityFilter]);
 
   useEffect(() => {
     const nextParams = new URLSearchParams();
@@ -169,6 +178,7 @@ export default function SkillStudioPage() {
     if (sortMode !== "recent") nextParams.set("sort", sortMode);
     if (statusFilter !== "all") nextParams.set("status", statusFilter);
     if (visibilityFilter !== "all") nextParams.set("visibility", visibilityFilter);
+    if (runFilter !== "all") nextParams.set("run", runFilter);
 
     const nextQueryString = nextParams.toString();
     const currentQueryString = searchParams.toString();
@@ -176,7 +186,7 @@ export default function SkillStudioPage() {
       return;
     }
     router.replace(nextQueryString ? `${pathname}?${nextQueryString}` : pathname, { scroll: false });
-  }, [filter, pathname, query, router, searchParams, sortMode, statusFilter, visibilityFilter]);
+  }, [filter, pathname, query, router, runFilter, searchParams, sortMode, statusFilter, visibilityFilter]);
 
   const sortedSkills = [...skills].sort((left, right) => {
     const leftTs = left.updated_at ? new Date(left.updated_at).getTime() : 0;
@@ -189,6 +199,7 @@ export default function SkillStudioPage() {
   const draftCount = skills.filter((skill) => skill.status === "draft").length;
   const archivedCount = skills.filter((skill) => skill.status === "archived").length;
   const runnableCount = skills.filter((skill) => skill.can_run).length;
+  const blockedRunCount = skills.filter((skill) => typeof skill.can_run === "boolean" && !skill.can_run).length;
   const personalCount = skills.filter((skill) => (skill.visibility_scope ?? "private") === "private").length;
   const sharedCount = skills.filter((skill) => skill.visibility_scope === "shared").length;
   const systemCount = skills.filter((skill) => skill.visibility_scope === "system").length;
@@ -212,6 +223,11 @@ export default function SkillStudioPage() {
     shared: sharedCount,
     system: systemCount,
   };
+  const runCounts = {
+    all: skills.length,
+    runnable: runnableCount,
+    blocked: blockedRunCount,
+  };
   const normalizedQuery = query.trim().toLowerCase();
   const filteredSkills = sortedSkills.filter((skill) => {
     const matchesFilter = filter === "all"
@@ -228,7 +244,12 @@ export default function SkillStudioPage() {
       : visibilityFilter === "personal"
         ? visibilityScope === "private"
         : visibilityScope === visibilityFilter;
-    if (!matchesFilter || !matchesStatus || !matchesVisibility) {
+    const matchesRun = runFilter === "all"
+      ? true
+      : runFilter === "runnable"
+        ? skill.can_run === true
+        : skill.can_run === false;
+    if (!matchesFilter || !matchesStatus || !matchesVisibility || !matchesRun) {
       return false;
     }
     if (!normalizedQuery) {
@@ -259,12 +280,14 @@ export default function SkillStudioPage() {
   });
   const latestWorkflowSkill = sortedSkills.find(isWorkflowSkill) ?? null;
   const latestFlowReadySkill = sortedSkills.find((skill) => isFlowReadySkill(skill) && !isWorkflowSkill(skill)) ?? null;
+  const currentStudioView = searchParams.toString() ? `${pathname}?${searchParams.toString()}` : pathname;
   const hasActiveListControls = Boolean(
     query
     || filter !== "all"
     || sortMode !== "recent"
     || statusFilter !== "all"
-    || visibilityFilter !== "all",
+    || visibilityFilter !== "all"
+    || runFilter !== "all"
   );
 
   function resetListControls() {
@@ -273,6 +296,25 @@ export default function SkillStudioPage() {
     setSortMode("recent");
     setStatusFilter("all");
     setVisibilityFilter("all");
+    setRunFilter("all");
+  }
+
+  async function copyCurrentView() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success("已复制当前筛选视图链接");
+    } catch {
+      toast.error("复制失败，请稍后重试");
+    }
+  }
+
+  function withReturnTo(href: string, source: string): string {
+    const [base, rawQuery = ""] = href.split("?");
+    const nextParams = new URLSearchParams(rawQuery);
+    nextParams.set("from", source);
+    nextParams.set("returnTo", currentStudioView);
+    const nextQuery = nextParams.toString();
+    return nextQuery ? `${base}?${nextQuery}` : base;
   }
 
   return (
@@ -321,47 +363,65 @@ export default function SkillStudioPage() {
         </section>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {MODE_CARDS.map((card) => (
-            <Card
-              key={card.title}
-              className={`gap-0 overflow-hidden border-border/70 shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
-            >
-              <CardHeader className="border-b border-border/70 bg-muted/20">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
-                  {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
-                </div>
-                <CardTitle className="mt-3 text-base">{card.title}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4 pt-4">
-                <p className="text-sm text-muted-foreground">{card.description}</p>
+          {MODE_CARDS.map((card) => {
+            const primaryHref = card.href === "/skill-studio/flow"
+              ? withReturnTo("/skill-studio/flow?scope=user", "studio")
+              : card.href;
 
-                {card.href === "/skill-studio/flow" ? (
-                  <div className="rounded-2xl border border-border/70 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
-                    {latestWorkflowSkill
-                      ? `最近更新的 workflow：${latestWorkflowSkill.skill_name}`
-                      : latestFlowReadySkill
-                        ? `最近可转 Flow 的技能：${latestFlowReadySkill.skill_name}`
-                        : "现在就创建第一条 workflow，后续这里会显示最近入口。"}
+            return (
+              <Card
+                key={card.title}
+                className={`gap-0 overflow-hidden border-border/70 shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
+              >
+                <CardHeader className="border-b border-border/70 bg-muted/20">
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
+                    {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
                   </div>
-                ) : null}
+                  <CardTitle className="mt-3 text-base">{card.title}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 pt-4">
+                  <p className="text-sm text-muted-foreground">{card.description}</p>
 
-                <div className="flex flex-wrap gap-2">
-                  <Link href={card.enabled ? card.href : "#"} className={card.enabled ? "" : "pointer-events-none"}>
-                    <Button variant="outline" size="sm">
-                      进入{card.title}
-                    </Button>
-                  </Link>
-
-                  {card.href === "/skill-studio/flow" && latestWorkflowSkill ? (
-                    <Link href={`/skill-studio/flow/${latestWorkflowSkill.skill_id}`}>
-                      <Button size="sm">继续最近 workflow</Button>
-                    </Link>
+                  {card.href === "/skill-studio/flow" ? (
+                    <div className="rounded-2xl border border-border/70 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
+                      {latestWorkflowSkill
+                        ? `最近更新的 workflow：${latestWorkflowSkill.skill_name}`
+                        : latestFlowReadySkill
+                          ? `最近可转 Flow 的技能：${latestFlowReadySkill.skill_name}`
+                          : "现在就创建第一条 workflow，后续这里会显示最近入口。"}
+                    </div>
                   ) : null}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={card.enabled ? primaryHref : "#"} className={card.enabled ? "" : "pointer-events-none"}>
+                      <Button variant="outline" size="sm">
+                        进入{card.title}
+                      </Button>
+                    </Link>
+
+                    {card.href === "/skill-studio/flow" && latestWorkflowSkill ? (
+                      <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio")}>
+                        <Button size="sm">继续最近 workflow</Button>
+                      </Link>
+                    ) : null}
+
+                    {card.href === "/skill-studio/flow" && !latestWorkflowSkill ? (
+                      <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio")}>
+                        <Button size="sm">新建个人 workflow</Button>
+                      </Link>
+                    ) : null}
+
+                    {card.href === "/skill-studio/flow" && isAdmin ? (
+                      <Link href={withReturnTo("/skill-studio/flow?scope=system", "studio")}>
+                        <Button variant="secondary" size="sm">新建系统 workflow</Button>
+                      </Link>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
 
         <PageSectionCard
@@ -450,6 +510,24 @@ export default function SkillStudioPage() {
 
                 <div className="flex flex-wrap gap-2">
                   {([
+                    ["all", `全部运行态 ${runCounts.all}`],
+                    ["runnable", `可运行 ${runCounts.runnable}`],
+                    ["blocked", `运行受阻 ${runCounts.blocked}`],
+                  ] as const).map(([value, label]) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      variant={runFilter === value ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setRunFilter(value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {([
                     ["recent", "最近更新"],
                     ["workflow-first", "workflow 优先"],
                     ["name", "按名称"],
@@ -469,6 +547,9 @@ export default function SkillStudioPage() {
                       重置列表
                     </Button>
                   ) : null}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void copyCurrentView()}>
+                    复制当前视图
+                  </Button>
                 </div>
 
                 <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/10 px-4 py-3">
@@ -510,6 +591,26 @@ export default function SkillStudioPage() {
                         系统 workflow {systemWorkflowCount}
                       </Button>
                     ) : null}
+                    {runnableCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRunFilter("runnable")}
+                      >
+                        可运行技能 {runnableCount}
+                      </Button>
+                    ) : null}
+                    {blockedRunCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRunFilter("blocked")}
+                      >
+                        运行受阻 {blockedRunCount}
+                      </Button>
+                    ) : null}
                     {sharedCount > 0 ? (
                       <Button
                         type="button"
@@ -536,7 +637,7 @@ export default function SkillStudioPage() {
                       : "创建第一条 workflow 后，这里会出现快捷入口。"}
                   </div>
                   {latestWorkflowSkill ? (
-                    <Link href={`/skill-studio/flow/${latestWorkflowSkill.skill_id}`} className="mt-3 inline-flex">
+                    <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio")} className="mt-3 inline-flex">
                       <Button variant="outline" size="sm">继续编辑</Button>
                     </Link>
                   ) : null}
@@ -553,7 +654,7 @@ export default function SkillStudioPage() {
                       : "当前没有新的通用技能可转成 Flow。"}
                   </div>
                   {latestFlowReadySkill ? (
-                    <Link href={`/skill-studio/flow/${latestFlowReadySkill.skill_id}`} className="mt-3 inline-flex">
+                    <Link href={withReturnTo(`/skill-studio/flow/${latestFlowReadySkill.skill_id}`, "studio")} className="mt-3 inline-flex">
                       <Button variant="outline" size="sm">创建 Flow 版本</Button>
                     </Link>
                   ) : null}
@@ -572,9 +673,14 @@ export default function SkillStudioPage() {
                     <Link href="/skill-studio/prompt">
                       <Button size="sm">创建 Prompt 技能</Button>
                     </Link>
-                    <Link href="/skill-studio/flow">
+                    <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
                       <Button variant="outline" size="sm">创建 Workflow</Button>
                     </Link>
+                    {isAdmin ? (
+                      <Link href={withReturnTo("/skill-studio/flow?scope=system", "studio-empty")}>
+                        <Button variant="secondary" size="sm">创建系统 Workflow</Button>
+                      </Link>
+                    ) : null}
                   </div>
                 )}
               />
@@ -585,7 +691,7 @@ export default function SkillStudioPage() {
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button size="sm" onClick={resetListControls}>重置列表</Button>
-                    <Link href="/skill-studio/flow">
+                    <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
                       <Button variant="outline" size="sm">新建 Workflow</Button>
                     </Link>
                   </div>
@@ -681,7 +787,7 @@ export default function SkillStudioPage() {
                               <Button variant="ghost" size="sm" className="h-7 text-xs">Prompt</Button>
                             </Link>
                             {canFlow ? (
-                              <Link href={`/skill-studio/flow/${skill.skill_id}`}>
+                              <Link href={withReturnTo(`/skill-studio/flow/${skill.skill_id}`, "studio")}>
                                 <Button variant="ghost" size="sm" className="h-7 text-xs">
                                   {isWorkflow ? "继续 Flow" : "创建 Flow 版本"}
                                 </Button>
