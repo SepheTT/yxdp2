@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Play, Search, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -48,6 +49,11 @@ type StudioSortMode = "recent" | "workflow-first" | "name";
 type StudioStatusFilter = "all" | "draft" | "published" | "archived";
 type StudioVisibilityFilter = "all" | "personal" | "shared" | "system";
 
+const STUDIO_SKILL_FILTERS: StudioSkillFilter[] = ["all", "workflow", "flow-ready", "other"];
+const STUDIO_SORT_MODES: StudioSortMode[] = ["recent", "workflow-first", "name"];
+const STUDIO_STATUS_FILTERS: StudioStatusFilter[] = ["all", "draft", "published", "archived"];
+const STUDIO_VISIBILITY_FILTERS: StudioVisibilityFilter[] = ["all", "personal", "shared", "system"];
+
 function isWorkflowSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
 }
@@ -80,6 +86,10 @@ function formatUpdatedAt(value: string | undefined): { primary: string; secondar
     primary: date.toLocaleDateString("zh-CN"),
     secondary: diffDays <= 0 ? "今天更新" : diffDays === 1 ? "昨天更新" : `${diffDays} 天前更新`,
   };
+}
+
+function parseFilterValue<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
+  return value && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
 const RUN_BLOCK_REASON_LABELS: Record<string, string> = {
@@ -119,13 +129,16 @@ function getRunStateMeta(skill: SkillItem): {
 }
 
 export default function SkillStudioPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<StudioSkillFilter>("all");
-  const [sortMode, setSortMode] = useState<StudioSortMode>("recent");
-  const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>("all");
-  const [visibilityFilter, setVisibilityFilter] = useState<StudioVisibilityFilter>("all");
+  const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
+  const [filter, setFilter] = useState<StudioSkillFilter>(() => parseFilterValue(searchParams.get("type"), STUDIO_SKILL_FILTERS, "all"));
+  const [sortMode, setSortMode] = useState<StudioSortMode>(() => parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent"));
+  const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>(() => parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all"));
+  const [visibilityFilter, setVisibilityFilter] = useState<StudioVisibilityFilter>(() => parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all"));
 
   useEffect(() => {
     listSkills({ include_run_summary: true })
@@ -133,6 +146,37 @@ export default function SkillStudioPage() {
       .catch(() => setSkills([]))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    const nextQuery = searchParams.get("q") ?? "";
+    const nextFilter = parseFilterValue(searchParams.get("type"), STUDIO_SKILL_FILTERS, "all");
+    const nextSortMode = parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent");
+    const nextStatusFilter = parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all");
+    const nextVisibilityFilter = parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all");
+
+    if (query !== nextQuery) setQuery(nextQuery);
+    if (filter !== nextFilter) setFilter(nextFilter);
+    if (sortMode !== nextSortMode) setSortMode(nextSortMode);
+    if (statusFilter !== nextStatusFilter) setStatusFilter(nextStatusFilter);
+    if (visibilityFilter !== nextVisibilityFilter) setVisibilityFilter(nextVisibilityFilter);
+  }, [filter, query, searchParams, sortMode, statusFilter, visibilityFilter]);
+
+  useEffect(() => {
+    const nextParams = new URLSearchParams();
+    const normalizedQuery = query.trim();
+    if (normalizedQuery) nextParams.set("q", normalizedQuery);
+    if (filter !== "all") nextParams.set("type", filter);
+    if (sortMode !== "recent") nextParams.set("sort", sortMode);
+    if (statusFilter !== "all") nextParams.set("status", statusFilter);
+    if (visibilityFilter !== "all") nextParams.set("visibility", visibilityFilter);
+
+    const nextQueryString = nextParams.toString();
+    const currentQueryString = searchParams.toString();
+    if (nextQueryString === currentQueryString) {
+      return;
+    }
+    router.replace(nextQueryString ? `${pathname}?${nextQueryString}` : pathname, { scroll: false });
+  }, [filter, pathname, query, router, searchParams, sortMode, statusFilter, visibilityFilter]);
 
   const sortedSkills = [...skills].sort((left, right) => {
     const leftTs = left.updated_at ? new Date(left.updated_at).getTime() : 0;
