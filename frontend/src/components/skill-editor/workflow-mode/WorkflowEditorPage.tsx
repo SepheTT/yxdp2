@@ -301,6 +301,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
   const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
   const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const catalogScope = isEditMode
@@ -435,6 +436,19 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     }
   }
 
+  function requestLeaveEditor() {
+    if (hasUnsavedDraftChanges) {
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    router.push("/skill-studio");
+  }
+
+  function confirmLeaveEditor() {
+    setLeaveConfirmOpen(false);
+    router.push("/skill-studio");
+  }
+
   async function loadEditorData(nextVersionId?: string) {
     if (!skillId) {
       return;
@@ -506,6 +520,21 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       setCatalogInsertTarget("main");
     }
   }, [catalogInsertTarget, conditionDraft]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   function updateStep(stepIndex: number, patch: Partial<WorkflowStepDraft>) {
     setSteps((current) =>
@@ -838,11 +867,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
-          { label: "流程编辑器", href: "/skill-studio/flow" },
+          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : "/skill-studio" },
+          { label: "流程编辑器", href: hasUnsavedDraftChanges ? undefined : "/skill-studio/flow" },
           ...(isEditMode && skill ? [{ label: skill.skill_name }] : []),
         ]}
-      />
+      >
+        <div className="ml-auto">
+          <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"}>
+            {hasUnsavedDraftChanges ? "有未保存修改" : "已同步"}
+          </Badge>
+        </div>
+      </Header>
       <Main className="space-y-6">
         <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr] xl:items-end">
@@ -932,12 +967,10 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
               title="基础信息"
               description="先定义 workflow 名称、用途和创建范围，再开始搭积木。"
               action={(
-                <Link href="/skill-studio">
-                  <Button variant="ghost" size="sm">
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    返回 Studio
-                  </Button>
-                </Link>
+                <Button variant="ghost" size="sm" onClick={requestLeaveEditor}>
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  返回 Studio
+                </Button>
               )}
             >
               <div className="grid gap-4 px-6 py-5 lg:grid-cols-[1fr_1fr]">
@@ -1359,6 +1392,20 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
           <AlertDialogFooter>
             <AlertDialogCancel>继续留在当前版本</AlertDialogCancel>
             <AlertDialogAction onClick={confirmVersionSwitch}>放弃修改并切换</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开编辑器会丢失当前未保存的 workflow 修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前草稿里还有未保存的改动。如果现在返回 Skill Studio，这些修改不会自动保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeaveEditor}>放弃修改并离开</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
