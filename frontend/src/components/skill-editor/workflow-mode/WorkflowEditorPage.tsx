@@ -2862,6 +2862,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                           <Badge variant={getWorkflowRunStatusVariant(selectedRuntimeStep.status)}>
                             {getWorkflowRunStatusLabel(selectedRuntimeStep.status)}
                           </Badge>
+                          {selectedRuntimeStep.output_key ? (
+                            <Badge variant="outline">变量 {selectedRuntimeStep.output_key}</Badge>
+                          ) : null}
                           {formatWorkflowRunDuration(selectedRuntimeStep.duration_ms) ? (
                             <span className="text-xs text-muted-foreground">
                               {formatWorkflowRunDuration(selectedRuntimeStep.duration_ms)}

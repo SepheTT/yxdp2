@@ -181,6 +181,14 @@ function toCatalogSeed(skill: CanvasCatalogSkill): Partial<WorkflowStepDraft> {
   };
 }
 
+function getStepCanvasSubtitle(step: WorkflowStepDraft): string {
+  const parts = [step.inputMode === "template" ? "模板输入" : "prev_output"];
+  if (step.outputKey.trim()) {
+    parts.push(`变量 ${step.outputKey.trim()}`);
+  }
+  return parts.join(" · ");
+}
+
 function getRuntimeVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
   switch (status) {
     case "success":
@@ -314,12 +322,12 @@ function getPositionedGraph(
     currentX += CANVAS_X_GAP;
   }
   for (const [index, step] of steps.entries()) {
-    const feedback = nodeFeedback[step.nodeId];
-    nodes.push(createNode(step.nodeId, { x: currentX, y: CANVAS_MAIN_Y }, {
-      kind: "display",
-      label: step.skillName || `主流程 Step ${index + 1}`,
-      subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
-      tone: "skill",
+      const feedback = nodeFeedback[step.nodeId];
+      nodes.push(createNode(step.nodeId, { x: currentX, y: CANVAS_MAIN_Y }, {
+        kind: "display",
+        label: step.skillName || `主流程 Step ${index + 1}`,
+        subtitle: getStepCanvasSubtitle(step),
+        tone: "skill",
       issueCount: feedback?.issueCount ?? 0,
       warningCount: feedback?.warningCount ?? 0,
       actions: [
@@ -540,7 +548,7 @@ function getPositionedGraph(
       nodes.push(createNode(step.nodeId, { x: yesX, y: CANVAS_BRANCH_YES }, {
         kind: "display",
         label: step.skillName || `YES ${index + 1}`,
-        subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
+        subtitle: getStepCanvasSubtitle(step),
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
@@ -654,7 +662,7 @@ function getPositionedGraph(
       nodes.push(createNode(step.nodeId, { x: noX, y: CANVAS_BRANCH_NO }, {
         kind: "display",
         label: step.skillName || `NO ${index + 1}`,
-        subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
+        subtitle: getStepCanvasSubtitle(step),
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
