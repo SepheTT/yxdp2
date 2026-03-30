@@ -164,18 +164,40 @@ export default function SkillStudioPage() {
               key={card.title}
               className={`gap-0 overflow-hidden border-border/70 shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
             >
-              <Link href={card.enabled ? card.href : "#"} className={card.enabled ? "" : "pointer-events-none"}>
-                <CardHeader className="border-b border-border/70 bg-muted/20">
-                  <div className="flex items-center justify-between">
-                    <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
-                    {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
+              <CardHeader className="border-b border-border/70 bg-muted/20">
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
+                  {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
+                </div>
+                <CardTitle className="mt-3 text-base">{card.title}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-4">
+                <p className="text-sm text-muted-foreground">{card.description}</p>
+
+                {card.href === "/skill-studio/flow" ? (
+                  <div className="rounded-2xl border border-border/70 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
+                    {latestWorkflowSkill
+                      ? `最近更新的 workflow：${latestWorkflowSkill.skill_name}`
+                      : latestFlowReadySkill
+                        ? `最近可转 Flow 的技能：${latestFlowReadySkill.skill_name}`
+                        : "现在就创建第一条 workflow，后续这里会显示最近入口。"}
                   </div>
-                  <CardTitle className="mt-3 text-base">{card.title}</CardTitle>
-                </CardHeader>
-                <CardContent className="pt-4">
-                  <p className="text-sm text-muted-foreground">{card.description}</p>
-                </CardContent>
-              </Link>
+                ) : null}
+
+                <div className="flex flex-wrap gap-2">
+                  <Link href={card.enabled ? card.href : "#"} className={card.enabled ? "" : "pointer-events-none"}>
+                    <Button variant="outline" size="sm">
+                      进入{card.title}
+                    </Button>
+                  </Link>
+
+                  {card.href === "/skill-studio/flow" && latestWorkflowSkill ? (
+                    <Link href={`/skill-studio/flow/${latestWorkflowSkill.skill_id}`}>
+                      <Button size="sm">继续最近 workflow</Button>
+                    </Link>
+                  ) : null}
+                </div>
+              </CardContent>
             </Card>
           ))}
         </div>
