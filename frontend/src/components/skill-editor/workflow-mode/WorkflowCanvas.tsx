@@ -66,6 +66,7 @@ type DisplayCanvasNodeData = {
   issueCount?: number;
   warningCount?: number;
   actions?: CanvasAction[];
+  emphasis?: "default" | "muted";
 };
 
 type ActionCanvasNodeData = {
@@ -73,6 +74,7 @@ type ActionCanvasNodeData = {
   label: string;
   subtitle?: string;
   actions: CanvasAction[];
+  emphasis?: "default" | "muted";
 };
 
 type CanvasNodeData = DisplayCanvasNodeData | ActionCanvasNodeData;
@@ -82,6 +84,14 @@ type WorkflowCanvasNode = Node<CanvasNodeData>;
 type PositionedGraph = {
   nodes: WorkflowCanvasNode[];
   edges: Array<Edge>;
+};
+
+type CanvasFocusState = {
+  activeEdgeIds: Set<string>;
+  dimmedNodeIds: Set<string>;
+  dimmedActionIds: Set<string>;
+  dimNonActiveEdges: boolean;
+  label: string | null;
 };
 
 const START_NODE_ID = "start_1";
@@ -600,6 +610,183 @@ function mergeNodePositions(
   }));
 }
 
+function collectMainPathEdgeIds(
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): string[] {
+  const edgeIds: string[] = [];
+
+  if (steps.length === 0 && !condition) {
+    edgeIds.push(
+      createEdge(START_NODE_ID, "action_main_terminal").id,
+      createEdge("action_main_terminal", END_NODE_ID).id,
+    );
+    return edgeIds;
+  }
+
+  if (steps.length === 0 && condition) {
+    edgeIds.push(createEdge(START_NODE_ID, condition.nodeId).id);
+    return edgeIds;
+  }
+
+  edgeIds.push(createEdge(START_NODE_ID, steps[0]!.nodeId).id);
+  for (let index = 1; index < steps.length; index += 1) {
+    const previous = steps[index - 1]!;
+    const current = steps[index]!;
+    const actionId = `action_main_after_${previous.nodeId}`;
+    edgeIds.push(
+      createEdge(previous.nodeId, actionId).id,
+      createEdge(actionId, current.nodeId).id,
+    );
+  }
+
+  if (!condition) {
+    edgeIds.push(
+      createEdge(steps[steps.length - 1]!.nodeId, "action_main_terminal").id,
+      createEdge("action_main_terminal", END_NODE_ID).id,
+    );
+    return edgeIds;
+  }
+
+  edgeIds.push(
+    createEdge(steps[steps.length - 1]!.nodeId, "action_main_before_condition").id,
+    createEdge("action_main_before_condition", condition.nodeId).id,
+  );
+  return edgeIds;
+}
+
+function collectBranchEdgeIds(
+  branch: "yes" | "no",
+  condition: WorkflowConditionDraft,
+): string[] {
+  const steps = branch === "yes" ? condition.yesSteps : condition.noSteps;
+  const edgeIds: string[] = [];
+  const handle = branch;
+  const terminalActionId = branch === "yes" ? "action_yes_terminal" : "action_no_terminal";
+
+  if (steps.length === 0) {
+    edgeIds.push(
+      createEdge(condition.nodeId, terminalActionId, handle).id,
+      createEdge(terminalActionId, END_NODE_ID).id,
+    );
+    return edgeIds;
+  }
+
+  edgeIds.push(createEdge(condition.nodeId, steps[0]!.nodeId, handle).id);
+  for (let index = 1; index < steps.length; index += 1) {
+    const previous = steps[index - 1]!;
+    const current = steps[index]!;
+    const actionId = `action_${branch}_after_${previous.nodeId}`;
+    edgeIds.push(
+      createEdge(previous.nodeId, actionId).id,
+      createEdge(actionId, current.nodeId).id,
+    );
+  }
+
+  edgeIds.push(
+    createEdge(steps[steps.length - 1]!.nodeId, terminalActionId).id,
+    createEdge(terminalActionId, END_NODE_ID).id,
+  );
+  return edgeIds;
+}
+
+function collectBranchActionIds(
+  branch: "yes" | "no",
+  condition: WorkflowConditionDraft,
+): string[] {
+  const steps = branch === "yes" ? condition.yesSteps : condition.noSteps;
+  const actionIds = [`action_${branch}_terminal`];
+
+  for (let index = 1; index < steps.length; index += 1) {
+    actionIds.push(`action_${branch}_after_${steps[index - 1]!.nodeId}`);
+  }
+
+  return actionIds;
+}
+
+function getCanvasFocusState(
+  selectedNodeId: string | null | undefined,
+  steps: WorkflowStepDraft[],
+  condition: WorkflowConditionDraft | null,
+): CanvasFocusState {
+  if (!selectedNodeId || selectedNodeId === START_NODE_ID || selectedNodeId === END_NODE_ID) {
+    return {
+      activeEdgeIds: new Set(),
+      dimmedNodeIds: new Set(),
+      dimmedActionIds: new Set(),
+      dimNonActiveEdges: false,
+      label: null,
+    };
+  }
+
+  const yesNodeIds = new Set(condition?.yesSteps.map((step) => step.nodeId) ?? []);
+  const noNodeIds = new Set(condition?.noSteps.map((step) => step.nodeId) ?? []);
+  const mainNodeIds = new Set(steps.map((step) => step.nodeId));
+
+  if (mainNodeIds.has(selectedNodeId)) {
+    return {
+      activeEdgeIds: new Set(collectMainPathEdgeIds(steps, condition)),
+      dimmedNodeIds: new Set([...(condition?.yesSteps.map((step) => step.nodeId) ?? []), ...(condition?.noSteps.map((step) => step.nodeId) ?? [])]),
+      dimmedActionIds: condition
+        ? new Set([
+          ...collectBranchActionIds("yes", condition),
+          ...collectBranchActionIds("no", condition),
+        ])
+        : new Set(),
+      dimNonActiveEdges: Boolean(condition),
+      label: "聚焦主流程",
+    };
+  }
+
+  if (condition?.nodeId === selectedNodeId) {
+    return {
+      activeEdgeIds: new Set([
+        ...collectMainPathEdgeIds(steps, condition),
+        ...collectBranchEdgeIds("yes", condition),
+        ...collectBranchEdgeIds("no", condition),
+      ]),
+      dimmedNodeIds: new Set(),
+      dimmedActionIds: new Set(),
+      dimNonActiveEdges: false,
+      label: "聚焦条件分支",
+    };
+  }
+
+  if (yesNodeIds.has(selectedNodeId) && condition) {
+    return {
+      activeEdgeIds: new Set([
+        ...collectMainPathEdgeIds(steps, condition),
+        ...collectBranchEdgeIds("yes", condition),
+      ]),
+      dimmedNodeIds: new Set(condition.noSteps.map((step) => step.nodeId)),
+      dimmedActionIds: new Set(collectBranchActionIds("no", condition)),
+      dimNonActiveEdges: true,
+      label: "聚焦 YES 分支",
+    };
+  }
+
+  if (noNodeIds.has(selectedNodeId) && condition) {
+    return {
+      activeEdgeIds: new Set([
+        ...collectMainPathEdgeIds(steps, condition),
+        ...collectBranchEdgeIds("no", condition),
+      ]),
+      dimmedNodeIds: new Set(condition.yesSteps.map((step) => step.nodeId)),
+      dimmedActionIds: new Set(collectBranchActionIds("yes", condition)),
+      dimNonActiveEdges: true,
+      label: "聚焦 NO 分支",
+    };
+  }
+
+  return {
+    activeEdgeIds: new Set(),
+    dimmedNodeIds: new Set(),
+    dimmedActionIds: new Set(),
+    dimNonActiveEdges: false,
+    label: null,
+  };
+}
+
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
   start: "border-success-border bg-success-bg text-success-fg",
   skill: "border-border/80 bg-background text-foreground",
@@ -619,6 +806,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
       className={cn(
         "min-w-[170px] rounded-2xl border px-4 py-3 shadow-sm transition-all",
         toneClasses[data.tone],
+        data.emphasis === "muted" ? "opacity-40 saturate-50" : "",
         selected ? "ring-2 ring-info/40 shadow-md" : "ring-0",
       )}
     >
@@ -719,7 +907,10 @@ const FlowActionNode = memo(function FlowActionNode({
   }
 
   return (
-    <div className="min-w-[150px] rounded-2xl border border-dashed border-border/80 bg-background/95 px-3 py-3 shadow-sm">
+    <div className={cn(
+      "min-w-[150px] rounded-2xl border border-dashed border-border/80 bg-background/95 px-3 py-3 shadow-sm transition-all",
+      data.emphasis === "muted" ? "opacity-35 saturate-50" : "",
+    )}>
       <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
       <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
       <div className="space-y-3">
@@ -827,6 +1018,47 @@ export function WorkflowCanvas({
       steps,
     ],
   );
+  const focusState = useMemo(
+    () => getCanvasFocusState(selectedNodeId, steps, condition),
+    [condition, selectedNodeId, steps],
+  );
+  const focusedGraph = useMemo<PositionedGraph>(() => ({
+    nodes: graph.nodes.map((node) => {
+      if (node.data.kind !== "display") {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            emphasis: focusState.dimmedActionIds.has(node.id) ? "muted" : "default",
+          },
+        };
+      }
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          emphasis: focusState.dimmedNodeIds.has(node.id) ? "muted" : "default",
+        },
+      };
+    }),
+    edges: graph.edges.map((edge) => {
+      const isActive = focusState.activeEdgeIds.has(edge.id);
+      const isDimmed = focusState.dimNonActiveEdges && !isActive;
+      return {
+        ...edge,
+        animated: isActive,
+        style: {
+          stroke: isActive ? "hsl(var(--info))" : "rgba(82, 82, 91, 0.55)",
+          strokeWidth: isActive ? 2.5 : 1.5,
+          opacity: isDimmed ? 0.22 : 1,
+        },
+        labelStyle: {
+          fill: isActive ? "hsl(var(--info-fg))" : "rgba(82, 82, 91, 0.78)",
+          fontWeight: isActive ? 700 : 500,
+        },
+      };
+    }),
+  }), [focusState.activeEdgeIds, focusState.dimNonActiveEdges, focusState.dimmedActionIds, focusState.dimmedNodeIds, graph.edges, graph.nodes]);
   const topologySignature = useMemo(
     () => JSON.stringify({
       main: steps.map((step) => step.nodeId),
@@ -840,8 +1072,8 @@ export function WorkflowCanvas({
     }),
     [condition, steps],
   );
-  const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowCanvasNode>(graph.nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(graph.edges);
+  const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowCanvasNode>(focusedGraph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(focusedGraph.edges);
   const reactFlowRef = useRef<ReactFlowInstance<WorkflowCanvasNode, Edge> | null>(null);
 
   function fitCanvasToGraph() {
@@ -859,17 +1091,17 @@ export function WorkflowCanvas({
   }
 
   useEffect(() => {
-    setNodes((current) => mergeNodePositions(current, graph.nodes));
-    setEdges(graph.edges);
-  }, [graph.edges, graph.nodes, setEdges, setNodes]);
+    setNodes((current) => mergeNodePositions(current, focusedGraph.nodes));
+    setEdges(focusedGraph.edges);
+  }, [focusedGraph.edges, focusedGraph.nodes, setEdges, setNodes]);
 
   useEffect(() => {
     return fitCanvasToGraph();
   }, [topologySignature]);
 
   function resetCanvasLayout() {
-    setNodes(graph.nodes);
-    setEdges(graph.edges);
+    setNodes(focusedGraph.nodes);
+    setEdges(focusedGraph.edges);
     fitCanvasToGraph();
   }
 
@@ -887,6 +1119,7 @@ export function WorkflowCanvas({
         <Badge variant="outline">Start / End</Badge>
         <Badge variant="secondary">Skill</Badge>
         <Badge variant="info">Condition</Badge>
+        {focusState.label ? <Badge variant="info">{focusState.label}</Badge> : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
           <span>点击节点会同步选中，并在下面打开节点检查器。</span>
           <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
