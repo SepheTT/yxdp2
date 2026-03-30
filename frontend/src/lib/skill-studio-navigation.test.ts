@@ -106,6 +106,19 @@ test("withStudioEvalContext preserves the target path while adding sanitized par
   );
 });
 
+test("withStudioEvalContext preserves existing target query params", () => {
+  const href = withStudioEvalContext(
+    "/skill-studio/eval/skill-1?tab=compare",
+    "skill-1",
+    "/skill-studio?view=workflow",
+    "/skill-studio/prompt/skill-1",
+  );
+  assert(
+    href
+    === "/skill-studio/eval/skill-1?tab=compare&returnTo=%2Fskill-studio%3Fview%3Dworkflow&editorHref=%2Fskill-studio%2Fprompt%2Fskill-1",
+  );
+});
+
 test("buildStudioReturnView strips studio context params but keeps list controls", () => {
   const href = buildStudioReturnView(
     "/skill-studio",

@@ -76,7 +76,7 @@ export function withStudioEvalContext(
   editorHref: string | null | undefined,
 ): string {
   const url = new URL(href, "https://codex.local");
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(url.search);
   params.set("returnTo", normalizeStudioReturnHref(studioReturnHref));
   params.set("editorHref", normalizeStudioEditorHref(skillId, editorHref));
   url.search = params.toString();
