@@ -1,3 +1,4 @@
+import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";

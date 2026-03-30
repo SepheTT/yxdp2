@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -73,7 +73,9 @@ import {
   type WorkflowCatalogScope,
   type WorkflowStepDraft,
 } from "./workflow-definition";
+import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowStructurePreview } from "./WorkflowStructurePreview";
+import { cn } from "@/lib/utils";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
@@ -498,6 +500,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const [createScope, setCreateScope] = useState<WorkflowCatalogScope>(initialCreateScope);
   const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
   const [conditionDraft, setConditionDraft] = useState<WorkflowConditionDraft | null>(null);
+  const [selectedCanvasNodeId, setSelectedCanvasNodeId] = useState<string | null>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -652,6 +655,49 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const yesBranchWarningCount = yesStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
   const noBranchErrorCount = noStepFeedback.reduce((count, feedback) => count + feedback.errors.length, 0);
   const noBranchWarningCount = noStepFeedback.reduce((count, feedback) => count + feedback.warnings.length, 0);
+  const canvasNodeFeedback = useMemo(() => {
+    const feedbackMap: Record<string, { issueCount: number; warningCount: number }> = {};
+
+    steps.forEach((step, index) => {
+      const feedback = mainStepFeedback[index];
+      feedbackMap[step.nodeId] = {
+        issueCount: feedback?.errors.length ?? 0,
+        warningCount: feedback?.warnings.length ?? 0,
+      };
+    });
+
+    if (conditionDraft) {
+      feedbackMap[conditionDraft.nodeId] = {
+        issueCount: conditionIssues.length,
+        warningCount: 0,
+      };
+
+      conditionDraft.yesSteps.forEach((step, index) => {
+        const feedback = yesStepFeedback[index];
+        feedbackMap[step.nodeId] = {
+          issueCount: feedback?.errors.length ?? 0,
+          warningCount: feedback?.warnings.length ?? 0,
+        };
+      });
+
+      conditionDraft.noSteps.forEach((step, index) => {
+        const feedback = noStepFeedback[index];
+        feedbackMap[step.nodeId] = {
+          issueCount: feedback?.errors.length ?? 0,
+          warningCount: feedback?.warnings.length ?? 0,
+        };
+      });
+    }
+
+    return feedbackMap;
+  }, [
+    conditionDraft,
+    conditionIssues.length,
+    mainStepFeedback,
+    noStepFeedback,
+    steps,
+    yesStepFeedback,
+  ]);
   const studioReturnHref = returnTo || "/skill-studio";
   const createEntryTitle = !isEditMode
     ? createScope === "system"
@@ -686,6 +732,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   function applyVersion(version: SkillVersion) {
     setSelectedVersionId(version.skill_version_id);
     setWorkflowIntent(version.clinical_intent ?? "");
+    setSelectedCanvasNodeId(null);
 
     if (version.runtime_mode !== "workflow") {
       setSteps([]);
@@ -863,6 +910,38 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   }, [catalogInsertTarget, conditionDraft]);
 
   useEffect(() => {
+    if (!selectedCanvasNodeId) {
+      return;
+    }
+
+    const supportedNodeIds = new Set<string>([
+      ...steps.map((step) => step.nodeId),
+      ...(conditionDraft ? [conditionDraft.nodeId, ...conditionDraft.yesSteps.map((step) => step.nodeId), ...conditionDraft.noSteps.map((step) => step.nodeId)] : []),
+    ]);
+
+    if (
+      selectedCanvasNodeId !== "start_1"
+      && selectedCanvasNodeId !== "end_1"
+      && !supportedNodeIds.has(selectedCanvasNodeId)
+    ) {
+      setSelectedCanvasNodeId(null);
+    }
+  }, [conditionDraft, selectedCanvasNodeId, steps]);
+
+  useEffect(() => {
+    if (!selectedCanvasNodeId) {
+      return;
+    }
+
+    const target = document.querySelector<HTMLElement>(`[data-workflow-node-id="${selectedCanvasNodeId}"]`);
+    if (!target) {
+      return;
+    }
+
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [selectedCanvasNodeId]);
+
+  useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!hasUnsavedDraftChanges) {
         return;
@@ -892,28 +971,28 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   }
 
   function addStep(seed?: Partial<WorkflowStepDraft>) {
-    setSteps((current) => [
-      ...current,
-      createWorkflowStep(seed, flattenWorkflowSteps(current, conditionDraft)),
-    ]);
+    const nextStep = createWorkflowStep(seed, allDraftSteps);
+    setSteps((current) => [...current, nextStep]);
+    setSelectedCanvasNodeId(nextStep.nodeId);
   }
 
   function duplicateStep(stepIndex: number) {
+    const source = steps[stepIndex];
+    if (!source) {
+      return;
+    }
+    const duplicate = createWorkflowStep({
+      skillId: source.skillId,
+      skillName: source.skillName,
+      inputMode: source.inputMode,
+      inputTemplate: source.inputTemplate,
+    }, allDraftSteps);
     setSteps((current) => {
-      const source = current[stepIndex];
-      if (!source) {
-        return current;
-      }
-      const duplicate = createWorkflowStep({
-        skillId: source.skillId,
-        skillName: source.skillName,
-        inputMode: source.inputMode,
-        inputTemplate: source.inputTemplate,
-      }, flattenWorkflowSteps(current, conditionDraft));
       const next = [...current];
       next.splice(stepIndex + 1, 0, duplicate);
       return next;
     });
+    setSelectedCanvasNodeId(duplicate.nodeId);
   }
 
   function moveMainStepToBranch(branch: "yes" | "no", stepIndex: number) {
@@ -932,18 +1011,20 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         ? { ...current, yesSteps: [...current.yesSteps, source] }
         : { ...current, noSteps: [...current.noSteps, source] };
     });
+    setSelectedCanvasNodeId(source.nodeId);
   }
 
   function insertStepAfter(stepIndex: number) {
+    if (!steps[stepIndex]) {
+      return;
+    }
+    const nextStep = createWorkflowStep({}, allDraftSteps);
     setSteps((current) => {
-      const source = current[stepIndex];
-      if (!source) {
-        return current;
-      }
       const next = [...current];
-      next.splice(stepIndex + 1, 0, createWorkflowStep({}, flattenWorkflowSteps(current, conditionDraft)));
+      next.splice(stepIndex + 1, 0, nextStep);
       return next;
     });
+    setSelectedCanvasNodeId(nextStep.nodeId);
   }
 
   function addCatalogSkill(item: WorkflowAvailableSkill) {
@@ -964,7 +1045,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     if (!canAddCondition) {
       return;
     }
-    setConditionDraft((current) => current ?? createWorkflowCondition());
+    const nextCondition = conditionDraft ?? createWorkflowCondition();
+    setConditionDraft((current) => current ?? nextCondition);
+    setSelectedCanvasNodeId(nextCondition.nodeId);
   }
 
   function updateCondition(patch: Partial<WorkflowConditionDraft>) {
@@ -1005,55 +1088,62 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   }
 
   function addBranchStep(branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) {
+    if (!conditionDraft) {
+      return;
+    }
+    const nextStep = createWorkflowStep(seed, allDraftSteps);
     setConditionDraft((current) => {
       if (!current) return current;
       const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
-      const nextStep = createWorkflowStep(seed, flattenWorkflowSteps(steps, current));
       return branch === "yes"
         ? { ...current, yesSteps: [...branchSteps, nextStep] }
         : { ...current, noSteps: [...branchSteps, nextStep] };
     });
+    setSelectedCanvasNodeId(nextStep.nodeId);
   }
 
   function insertBranchStepAfter(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    if (!branchSteps?.[stepIndex]) {
+      return;
+    }
+    const nextStep = createWorkflowStep({}, allDraftSteps);
     setConditionDraft((current) => {
       if (!current) return current;
-      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
-      const source = branchSteps[stepIndex];
-      if (!source) {
-        return current;
-      }
-      const nextBranch = [...branchSteps];
-      nextBranch.splice(stepIndex + 1, 0, createWorkflowStep({}, flattenWorkflowSteps(steps, current)));
+      const nextBranch = [...(branch === "yes" ? current.yesSteps : current.noSteps)];
+      nextBranch.splice(stepIndex + 1, 0, nextStep);
       return branch === "yes"
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
+    setSelectedCanvasNodeId(nextStep.nodeId);
   }
 
   function duplicateBranchStep(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const source = branchSteps?.[stepIndex];
+    if (!source) {
+      return;
+    }
+    const duplicate = createWorkflowStep({
+      skillId: source.skillId,
+      skillName: source.skillName,
+      inputMode: source.inputMode,
+      inputTemplate: source.inputTemplate,
+    }, allDraftSteps);
     setConditionDraft((current) => {
       if (!current) return current;
-      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
-      const source = branchSteps[stepIndex];
-      if (!source) {
-        return current;
-      }
-      const duplicate = createWorkflowStep({
-        skillId: source.skillId,
-        skillName: source.skillName,
-        inputMode: source.inputMode,
-        inputTemplate: source.inputTemplate,
-      }, flattenWorkflowSteps(steps, current));
-      const nextBranch = [...branchSteps];
+      const nextBranch = [...(branch === "yes" ? current.yesSteps : current.noSteps)];
       nextBranch.splice(stepIndex + 1, 0, duplicate);
       return branch === "yes"
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
+    setSelectedCanvasNodeId(duplicate.nodeId);
   }
 
   function copyBranchToOther(branch: "yes" | "no") {
+    let lastCopiedNodeId: string | null = null;
     setConditionDraft((current) => {
       if (!current) return current;
       const sourceSteps = branch === "yes" ? current.yesSteps : current.noSteps;
@@ -1070,6 +1160,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           inputTemplate: source.inputTemplate,
         }, usedSteps);
         usedSteps = [...usedSteps, copied];
+        lastCopiedNodeId = copied.nodeId;
         return copied;
       });
 
@@ -1077,6 +1168,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         ? { ...current, noSteps: [...current.noSteps, ...copiedSteps] }
         : { ...current, yesSteps: [...current.yesSteps, ...copiedSteps] };
     });
+    if (lastCopiedNodeId) {
+      setSelectedCanvasNodeId(lastCopiedNodeId);
+    }
   }
 
   function moveBranchStepToMain(branch: "yes" | "no", stepIndex: number) {
@@ -1094,23 +1188,25 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: nextBranch };
     });
     setSteps((current) => [...current, source]);
+    setSelectedCanvasNodeId(source.nodeId);
   }
 
   function moveBranchStepToOtherBranch(branch: "yes" | "no", stepIndex: number) {
+    const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const source = sourceBranch?.[stepIndex];
+    if (!source) {
+      return;
+    }
     setConditionDraft((current) => {
       if (!current) return current;
-      const sourceBranch = branch === "yes" ? current.yesSteps : current.noSteps;
+      const nextSourceBranch = (branch === "yes" ? current.yesSteps : current.noSteps).filter((_, index) => index !== stepIndex);
       const targetBranch = branch === "yes" ? current.noSteps : current.yesSteps;
-      const source = sourceBranch[stepIndex];
-      if (!source) {
-        return current;
-      }
-      const nextSourceBranch = sourceBranch.filter((_, index) => index !== stepIndex);
       const nextTargetBranch = [...targetBranch, source];
       return branch === "yes"
         ? { ...current, yesSteps: nextSourceBranch, noSteps: nextTargetBranch }
         : { ...current, noSteps: nextSourceBranch, yesSteps: nextTargetBranch };
     });
+    setSelectedCanvasNodeId(source.nodeId);
   }
 
   function swapConditionBranches() {
@@ -1614,6 +1710,21 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             </PageSectionCard>
 
             <PageSectionCard
+              title="流程画布 Beta"
+              description="用节点和连线快速看主流程、条件节点和 yes / no 分支；点击节点会定位到下面对应的编辑表单。"
+            >
+              <div className="px-6 py-5">
+                <WorkflowCanvas
+                  steps={steps}
+                  condition={conditionDraft}
+                  nodeFeedback={canvasNodeFeedback}
+                  selectedNodeId={selectedCanvasNodeId}
+                  onSelectNode={setSelectedCanvasNodeId}
+                />
+              </div>
+            </PageSectionCard>
+
+            <PageSectionCard
               title="步骤编排"
               description="当前 beta 支持主流程线性 skill 串联，并在末尾追加一个 yes / no 条件块。"
               action={(
@@ -1684,48 +1795,65 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
                 {steps.map((step, index) => {
                   return (
-                    <WorkflowStepCard
+                    <div
                       key={step.nodeId}
-                      label={`Step ${index + 1}`}
-                      step={step}
-                      index={index}
-                      total={steps.length}
-                      skillOptions={skillOptions}
-                      availableSkills={availableSkills}
-                      errors={mainStepFeedback[index]?.errors ?? []}
-                      warnings={mainStepFeedback[index]?.warnings ?? []}
-                      headerActions={conditionDraft ? (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => moveMainStepToBranch("yes", index)}
-                            disabled={steps.length <= 1}
-                          >
-                            送到 YES
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => moveMainStepToBranch("no", index)}
-                            disabled={steps.length <= 1}
-                          >
-                            送到 NO
-                          </Button>
-                        </>
-                      ) : null}
-                      onUpdate={(patch) => updateStep(index, patch)}
-                      onInsertAfter={() => insertStepAfter(index)}
-                      onDuplicate={() => duplicateStep(index)}
-                      onReset={() => requestResetStep(index)}
-                      onMove={(direction) => moveStep(index, direction)}
-                      onRemove={() => requestRemoveStep(index)}
-                    />
+                      data-workflow-node-id={step.nodeId}
+                      className={cn(
+                        "scroll-mt-24 rounded-[28px] transition-all",
+                        selectedCanvasNodeId === step.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
+                      )}
+                      onClick={() => setSelectedCanvasNodeId(step.nodeId)}
+                    >
+                      <WorkflowStepCard
+                        label={`Step ${index + 1}`}
+                        step={step}
+                        index={index}
+                        total={steps.length}
+                        skillOptions={skillOptions}
+                        availableSkills={availableSkills}
+                        errors={mainStepFeedback[index]?.errors ?? []}
+                        warnings={mainStepFeedback[index]?.warnings ?? []}
+                        headerActions={conditionDraft ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => moveMainStepToBranch("yes", index)}
+                              disabled={steps.length <= 1}
+                            >
+                              送到 YES
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => moveMainStepToBranch("no", index)}
+                              disabled={steps.length <= 1}
+                            >
+                              送到 NO
+                            </Button>
+                          </>
+                        ) : null}
+                        onUpdate={(patch) => updateStep(index, patch)}
+                        onInsertAfter={() => insertStepAfter(index)}
+                        onDuplicate={() => duplicateStep(index)}
+                        onReset={() => requestResetStep(index)}
+                        onMove={(direction) => moveStep(index, direction)}
+                        onRemove={() => requestRemoveStep(index)}
+                      />
+                    </div>
                   );
                 })}
 
                 {conditionDraft ? (
-                  <Card className="border-info/30 shadow-sm">
+                  <div
+                    data-workflow-node-id={conditionDraft.nodeId}
+                    className={cn(
+                      "scroll-mt-24 rounded-[28px] transition-all",
+                      selectedCanvasNodeId === conditionDraft.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
+                    )}
+                    onClick={() => setSelectedCanvasNodeId(conditionDraft.nodeId)}
+                  >
+                    <Card className="border-info/30 shadow-sm">
                     <CardHeader className="pb-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="info">条件分支</Badge>
@@ -1856,47 +1984,57 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                             ) : null}
 
                             {branchSteps.map((step, branchIndex) => (
-                              <WorkflowStepCard
+                              <div
                                 key={step.nodeId}
-                                label={`${branchLabel} ${branchIndex + 1}`}
-                                step={step}
-                                index={branchIndex}
-                                total={branchSteps.length}
-                                skillOptions={skillOptions}
-                                availableSkills={availableSkills}
-                                errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
-                                warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
-                                headerActions={(
-                                  <>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => moveBranchStepToMain(branchKey, branchIndex)}
-                                    >
-                                      送回主流程
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => moveBranchStepToOtherBranch(branchKey, branchIndex)}
-                                    >
-                                      送到{branchKey === "yes" ? "NO" : "YES"}
-                                    </Button>
-                                  </>
+                                data-workflow-node-id={step.nodeId}
+                                className={cn(
+                                  "scroll-mt-24 rounded-[28px] transition-all",
+                                  selectedCanvasNodeId === step.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
                                 )}
-                                onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
-                                onInsertAfter={() => insertBranchStepAfter(branchKey, branchIndex)}
-                                onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
-                                onReset={() => requestResetBranchStep(branchKey, branchIndex)}
-                                onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
-                                onRemove={() => requestRemoveBranchStep(branchKey, branchIndex)}
-                              />
+                                onClick={() => setSelectedCanvasNodeId(step.nodeId)}
+                              >
+                                <WorkflowStepCard
+                                  label={`${branchLabel} ${branchIndex + 1}`}
+                                  step={step}
+                                  index={branchIndex}
+                                  total={branchSteps.length}
+                                  skillOptions={skillOptions}
+                                  availableSkills={availableSkills}
+                                  errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
+                                  warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
+                                  headerActions={(
+                                    <>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => moveBranchStepToMain(branchKey, branchIndex)}
+                                      >
+                                        送回主流程
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => moveBranchStepToOtherBranch(branchKey, branchIndex)}
+                                      >
+                                        送到{branchKey === "yes" ? "NO" : "YES"}
+                                      </Button>
+                                    </>
+                                  )}
+                                  onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
+                                  onInsertAfter={() => insertBranchStepAfter(branchKey, branchIndex)}
+                                  onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
+                                  onReset={() => requestResetBranchStep(branchKey, branchIndex)}
+                                  onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
+                                  onRemove={() => requestRemoveBranchStep(branchKey, branchIndex)}
+                                />
+                              </div>
                             ))}
                           </div>
                         ))}
                       </div>
                     </CardContent>
-                  </Card>
+                    </Card>
+                  </div>
                 ) : null}
               </div>
             </PageSectionCard>
