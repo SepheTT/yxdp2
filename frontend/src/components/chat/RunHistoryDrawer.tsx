@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   Check,
   CheckCircle2,
@@ -26,6 +25,7 @@ import type { ArtifactPanelData } from "./ArtifactPanel";
 import { fetchChatArtifactText } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "./useSavedArtifacts";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { toast } from "sonner";
 
 interface RunHistoryDrawerProps {
@@ -58,10 +58,18 @@ function formatDuration(ms?: number | null): string {
   return `${(ms / 1000).toFixed(0)}s`;
 }
 
+function getRunBadgeVariant(status: string): "success" | "destructive" | "secondary" {
+  if (status === "success") return "success";
+  if (status === "failed" || status === "error") return "destructive";
+  return "secondary";
+}
+
 const STATUS_CONFIG: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
   success: { icon: CheckCircle2, color: "text-green-600", label: "成功" },
+  failed: { icon: XCircle, color: "text-red-500", label: "失败" },
   error: { icon: XCircle, color: "text-red-500", label: "失败" },
   running: { icon: Loader2, color: "text-blue-500", label: "执行中" },
+  queued: { icon: Loader2, color: "text-muted-foreground", label: "排队中" },
 };
 
 export function RunHistoryDrawer({
@@ -200,9 +208,11 @@ function RunItem({
 
       {/* Status line */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground pl-6">
-        <Badge variant={run.status === "success" ? "success" : run.status === "error" ? "destructive" : "secondary"} className="text-[10px]">
+        <Badge variant={getRunBadgeVariant(run.status)} className="text-[10px]">
           {statusCfg.label}
         </Badge>
+        {run.runtime_mode === "workflow" ? <Badge variant="info" className="text-[10px]">Workflow</Badge> : null}
+        {run.runtime_mode === "deep_agent" ? <Badge variant="outline" className="text-[10px]">Deep Agent</Badge> : null}
         {run.duration_ms != null && (
           <span>{formatDuration(run.duration_ms)}</span>
         )}
@@ -215,6 +225,12 @@ function RunItem({
           </button>
         )}
       </div>
+
+      {run.workflow_trace_summary && run.workflow_trace_summary.length > 0 ? (
+        <div className="pl-6">
+          <WorkflowTracePanel trace={run.workflow_trace_summary} mode="summary" />
+        </div>
+      ) : null}
 
       {/* Artifacts */}
       {run.artifacts.length > 0 && (

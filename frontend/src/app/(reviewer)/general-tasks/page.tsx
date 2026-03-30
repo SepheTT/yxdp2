@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 
 const STATUS_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "danger"> = {
   queued: "secondary",
@@ -236,6 +237,7 @@ export default function GeneralTasksPage(): JSX.Element {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}>{taskDetail.status}</Badge>
                 {taskDetail.runtime_mode === "deep_agent" ? <Badge variant="info">Deep Agent</Badge> : null}
+                {taskDetail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
                 {taskDetail.runtime_mode === "deep_agent" ? (
                   <Badge variant="outline">{taskDetail.execution_protocol || "code_block_v1"}</Badge>
                 ) : null}
@@ -302,6 +304,10 @@ export default function GeneralTasksPage(): JSX.Element {
                     {taskDetail.error}
                   </pre>
                 </div>
+              ) : null}
+
+              {taskDetail.workflow_trace && taskDetail.workflow_trace.length > 0 ? (
+                <WorkflowTracePanel trace={taskDetail.workflow_trace} mode="detail" defaultOpen />
               ) : null}
 
               {taskDetail.trace ? (
