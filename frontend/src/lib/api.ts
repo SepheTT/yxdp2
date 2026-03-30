@@ -336,6 +336,17 @@ export type CreateSkillVersionPayload = {
   workflow_definition?: Record<string, unknown> | null;
 };
 
+export type WorkflowAvailableSkill = {
+  skill_id: string;
+  skill_name: string;
+  skill_code: string;
+  visibility_scope: "system" | "user" | "shared" | string;
+  runtime_mode?: "default" | "deep_agent" | "workflow" | string | null;
+  latest_published_version_id: string;
+  latest_version_label: string;
+  clinical_intent?: string | null;
+};
+
 export type ImportMarkdownSkillOptions = {
   skill_name?: string;
   skill_code?: string;
@@ -877,6 +888,15 @@ export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export async function listAvailableSkillsForWorkflow(
+  scope: "system" | "user" = "user",
+): Promise<WorkflowAvailableSkill[]> {
+  const data = await requestJson<{ skills: WorkflowAvailableSkill[] }>(
+    withQuery("/skills/available-for-workflow", { scope }),
+  );
+  return data.skills ?? [];
 }
 
 export async function importSkillFromMarkdown(
