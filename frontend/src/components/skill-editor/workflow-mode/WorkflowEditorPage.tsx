@@ -65,6 +65,8 @@ type WorkflowEditorPageProps = {
   skillId?: string;
 };
 
+type WorkflowInsertTarget = "main" | "yes" | "no";
+
 function slugifySkillCode(name: string): string {
   return name
     .trim()
@@ -272,6 +274,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
+  const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const catalogScope = isEditMode
@@ -290,6 +293,16 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     );
   });
   const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps, conditionDraft);
+  const canAddCondition = steps.length > 0;
+  const conditionGateMessage = !conditionDraft && !canAddCondition
+    ? "Beta 版的条件节点会读取上一主流程节点的输出或状态，因此请先添加至少一个主流程步骤。"
+    : null;
+  const effectiveCatalogInsertTarget: WorkflowInsertTarget = conditionDraft ? catalogInsertTarget : "main";
+  const catalogTargetLabel = effectiveCatalogInsertTarget === "main"
+    ? "主流程"
+    : effectiveCatalogInsertTarget === "yes"
+      ? "YES 分支"
+      : "NO 分支";
   const normalizedSelectedWorkflowDefinition = selectedVersion?.runtime_mode === "workflow"
     ? canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
     : null;
@@ -427,6 +440,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setRawWorkflowPreview(JSON.stringify(draftWorkflowDefinition, null, 2));
   }, [draftWorkflowDefinition, unsupportedReason]);
 
+  useEffect(() => {
+    if (!conditionDraft && catalogInsertTarget !== "main") {
+      setCatalogInsertTarget("main");
+    }
+  }, [catalogInsertTarget, conditionDraft]);
+
   function updateStep(stepIndex: number, patch: Partial<WorkflowStepDraft>) {
     setSteps((current) =>
       current.map((step, index) => {
@@ -448,7 +467,24 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     ]);
   }
 
+  function addCatalogSkill(item: WorkflowAvailableSkill) {
+    const seed = {
+      skillId: item.skill_id,
+      skillName: item.skill_name,
+    };
+
+    if (effectiveCatalogInsertTarget === "yes" || effectiveCatalogInsertTarget === "no") {
+      addBranchStep(effectiveCatalogInsertTarget, seed);
+      return;
+    }
+
+    addStep(seed);
+  }
+
   function addCondition() {
+    if (!canAddCondition) {
+      return;
+    }
     setConditionDraft((current) => current ?? createWorkflowCondition());
   }
 
@@ -849,16 +885,28 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
               title="步骤编排"
               description="当前 beta 支持主流程线性 skill 串联，并在末尾追加一个 yes / no 条件块。"
               action={(
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => addStep()}>
-                    <Plus className="h-3.5 w-3.5" />
-                    添加主流程步骤
-                  </Button>
-                  {!conditionDraft ? (
-                    <Button variant="outline" size="sm" onClick={addCondition}>
-                      <GitBranch className="h-3.5 w-3.5" />
-                      添加条件分支
+                <div className="flex flex-col items-end gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button variant="outline" size="sm" onClick={() => addStep()}>
+                      <Plus className="h-3.5 w-3.5" />
+                      添加主流程步骤
                     </Button>
+                    {!conditionDraft ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={addCondition}
+                        disabled={!canAddCondition}
+                      >
+                        <GitBranch className="h-3.5 w-3.5" />
+                        添加条件分支
+                      </Button>
+                    ) : null}
+                  </div>
+                  {conditionGateMessage ? (
+                    <p className="max-w-[280px] text-right text-xs leading-5 text-muted-foreground">
+                      {conditionGateMessage}
+                    </p>
                   ) : null}
                 </div>
               )}
@@ -872,6 +920,9 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                     <h3 className="mt-4 text-base font-semibold text-foreground">还没有步骤</h3>
                     <p className="mt-2 text-sm text-muted-foreground">
                       先从右侧目录选一个可编排的子 Skill，或者手动添加主流程步骤与条件分支。
+                    </p>
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                      条件分支会基于上一主流程节点的输出或执行结果做判断，所以 beta 版需要先有一个主流程步骤，再把 condition 接在末尾。
                     </p>
                   </div>
                 ) : null}
@@ -1081,7 +1132,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
             <PageSectionCard
               title="可编排子 Skill"
-              description="目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。"
+              description="目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。可直接添加到主流程或当前条件分支。"
             >
               <div className="space-y-4 px-6 py-5">
                 <div className="relative">
@@ -1092,6 +1143,29 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                     onChange={(event) => setCatalogQuery(event.target.value)}
                     placeholder="搜索子 Skill 名称、code 或用途"
                   />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-muted-foreground">添加位置</label>
+                  <Select
+                    value={effectiveCatalogInsertTarget}
+                    onValueChange={(value) => setCatalogInsertTarget(value as WorkflowInsertTarget)}
+                    disabled={!conditionDraft}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="main">主流程</SelectItem>
+                      {conditionDraft ? <SelectItem value="yes">YES 分支</SelectItem> : null}
+                      {conditionDraft ? <SelectItem value="no">NO 分支</SelectItem> : null}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {conditionDraft
+                      ? "当前目录会把选中的子 Skill 直接追加到所选分支的末尾。"
+                      : "还没有条件分支时，目录里的子 Skill 会默认追加到主流程。"}
+                  </p>
                 </div>
 
                 {catalogLoading ? (
@@ -1131,13 +1205,10 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                           variant="outline"
                           size="sm"
                           className="w-full"
-                          onClick={() => addStep({
-                            skillId: item.skill_id,
-                            skillName: item.skill_name,
-                          })}
+                          onClick={() => addCatalogSkill(item)}
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          添加到主流程
+                          添加到{catalogTargetLabel}
                         </Button>
                       </CardContent>
                     </Card>
