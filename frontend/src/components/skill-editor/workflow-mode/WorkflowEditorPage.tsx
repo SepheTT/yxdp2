@@ -383,7 +383,19 @@ function WorkflowStepCard({
           <label className="text-xs font-medium text-muted-foreground">输入模式</label>
           <Select
             value={step.inputMode}
-            onValueChange={(value) => onUpdate({ inputMode: value as WorkflowStepDraft["inputMode"] })}
+            onValueChange={(value) => {
+              const nextMode = value as WorkflowStepDraft["inputMode"];
+              if (nextMode === "template") {
+                onUpdate({
+                  inputMode: nextMode,
+                  inputTemplate: step.inputTemplate.trim()
+                    ? step.inputTemplate
+                    : "请基于以下内容继续处理：\n{{prev_output}}",
+                });
+                return;
+              }
+              onUpdate({ inputMode: nextMode });
+            }}
           >
             <SelectTrigger>
               <SelectValue />
@@ -1868,9 +1880,25 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-medium text-muted-foreground">目录过滤</label>
-                      <span className="text-xs text-muted-foreground">
-                        当前结果 {filteredCatalog.length} 项
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          当前结果 {filteredCatalog.length} 项
+                        </span>
+                        {(catalogQuery || catalogVisibilityFilter !== "all" || catalogUsageFilter !== "all") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setCatalogQuery("");
+                              setCatalogVisibilityFilter("all");
+                              setCatalogUsageFilter("all");
+                            }}
+                          >
+                            重置筛选
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {([
