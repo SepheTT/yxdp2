@@ -16,9 +16,11 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import {
+  type WorkflowTraceStep,
   type SessionRun,
   type SessionRunsResponse,
   getSessionRuns,
+  getGeneralTask,
   downloadChatArtifact,
 } from "@/lib/api";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -38,6 +40,13 @@ interface RunHistoryDrawerProps {
   onOpenArtifact?: (data: ArtifactPanelData) => void;
   onScrollToToolCall?: (toolCallId: string) => void;
 }
+
+type WorkflowTraceDetailState = {
+  loaded: boolean;
+  loading: boolean;
+  error: string | null;
+  trace: WorkflowTraceStep[] | null;
+};
 
 function formatTime(value?: string | null): string {
   if (!value) return "-";
@@ -86,11 +95,13 @@ export function RunHistoryDrawer({
   const [data, setData] = useState<SessionRunsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workflowDetails, setWorkflowDetails] = useState<Record<string, WorkflowTraceDetailState>>({});
 
   useEffect(() => {
     if (!open) return;
     setLoading(true);
     setError(null);
+    setWorkflowDetails({});
     getSessionRuns(sessionId, scope)
       .then(setData)
       .catch((err) => setError(err?.message || "加载失败"))
@@ -121,6 +132,51 @@ export function RunHistoryDrawer({
       // ignore
     }
   }, [onOpenArtifact, onClose]);
+
+  const handleLoadWorkflowTrace = useCallback(async (runId: string) => {
+    let shouldFetch = true;
+    setWorkflowDetails((prev) => {
+      const cached = prev[runId];
+      if (cached?.loaded || cached?.loading) {
+        shouldFetch = false;
+        return prev;
+      }
+      return {
+        ...prev,
+        [runId]: {
+          loaded: false,
+          loading: true,
+          error: null,
+          trace: null,
+        },
+      };
+    });
+
+    if (!shouldFetch) return;
+
+    try {
+      const detail = await getGeneralTask(runId);
+      setWorkflowDetails((prev) => ({
+        ...prev,
+        [runId]: {
+          loaded: true,
+          loading: false,
+          error: null,
+          trace: detail.workflow_trace || null,
+        },
+      }));
+    } catch (err) {
+      setWorkflowDetails((prev) => ({
+        ...prev,
+        [runId]: {
+          loaded: false,
+          loading: false,
+          error: err instanceof Error ? err.message : "加载完整轨迹失败",
+          trace: null,
+        },
+      }));
+    }
+  }, []);
 
   if (!open) return null;
 
@@ -153,6 +209,8 @@ export function RunHistoryDrawer({
               <RunItem
                 key={run.run_id}
                 run={run}
+                workflowDetail={workflowDetails[run.run_id]}
+                onLoadWorkflowTrace={() => void handleLoadWorkflowTrace(run.run_id)}
                 onDownload={handleDownload}
                 onView={(filename) => handleView(run.run_id, filename, run.skill_name)}
                 onLocate={onScrollToToolCall && run.tool_call_id && run.session_id === locatableSessionId ? () => {
@@ -180,11 +238,15 @@ export function RunHistoryDrawer({
 
 function RunItem({
   run,
+  workflowDetail,
+  onLoadWorkflowTrace,
   onDownload,
   onView,
   onLocate,
 }: {
   run: SessionRun;
+  workflowDetail?: WorkflowTraceDetailState;
+  onLoadWorkflowTrace?: () => void;
   onDownload: (runId: string, filename: string) => void;
   onView: (filename: string) => void;
   onLocate?: () => void;
@@ -196,6 +258,8 @@ function RunItem({
   );
   const statusCfg = STATUS_CONFIG[run.status] || STATUS_CONFIG.error;
   const StatusIcon = statusCfg.icon;
+  const hasWorkflowSummary = !!(run.workflow_trace_summary && run.workflow_trace_summary.length > 0);
+  const hasWorkflowDetail = !!(workflowDetail?.trace && workflowDetail.trace.length > 0);
 
   return (
     <div className="px-4 py-3 space-y-2">
@@ -226,9 +290,51 @@ function RunItem({
         )}
       </div>
 
-      {run.workflow_trace_summary && run.workflow_trace_summary.length > 0 ? (
+      {hasWorkflowSummary && !hasWorkflowDetail ? (
         <div className="pl-6">
-          <WorkflowTracePanel trace={run.workflow_trace_summary} mode="summary" />
+          <WorkflowTracePanel trace={run.workflow_trace_summary!} mode="summary" />
+        </div>
+      ) : null}
+
+      {hasWorkflowSummary ? (
+        <div className="pl-6 space-y-2">
+          {workflowDetail?.loading ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              正在加载完整工作流轨迹...
+            </div>
+          ) : hasWorkflowDetail ? (
+            <WorkflowTracePanel trace={workflowDetail!.trace!} mode="detail" defaultOpen />
+          ) : workflowDetail?.error ? (
+            <div className="rounded-xl border border-danger-border/70 bg-danger-bg/40 px-3 py-3 text-xs text-danger-fg">
+              <div>{workflowDetail.error}</div>
+              {onLoadWorkflowTrace ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 h-7 px-2.5 text-[11px]"
+                  onClick={onLoadWorkflowTrace}
+                >
+                  重试加载完整轨迹
+                </Button>
+              ) : null}
+            </div>
+          ) : workflowDetail?.loaded ? (
+            <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+              当前没有可展示的完整工作流轨迹。
+            </div>
+          ) : onLoadWorkflowTrace ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={onLoadWorkflowTrace}
+            >
+              查看完整轨迹
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
