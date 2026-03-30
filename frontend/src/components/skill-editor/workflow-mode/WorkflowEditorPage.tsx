@@ -1185,7 +1185,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(duplicate.nodeId);
   }, [allDraftSteps, conditionDraft]);
 
-  function copyBranchToOther(branch: "yes" | "no") {
+  const copyBranchToOther = useCallback((branch: "yes" | "no") => {
     let lastCopiedNodeId: string | null = null;
     setConditionDraft((current) => {
       if (!current) return current;
@@ -1214,7 +1214,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     if (lastCopiedNodeId) {
       setSelectedCanvasNodeId(lastCopiedNodeId);
     }
-  }
+  }, [steps]);
 
   const moveBranchStepToMain = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
@@ -1412,7 +1412,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     });
   }
 
-  function requestClearBranch(branch: "yes" | "no") {
+  const requestClearBranch = useCallback((branch: "yes" | "no") => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps ?? [] : conditionDraft?.noSteps ?? [];
     if (branchSteps.length === 0) {
       return;
@@ -1427,7 +1427,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       stepCount: branchSteps.length,
     });
     setDestructiveConfirmOpen(true);
-  }
+  }, [conditionDraft]);
 
   function requestRevertDraft() {
     if (!selectedVersion || !hasUnsavedDraftChanges) {
@@ -1783,6 +1783,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   onMoveBranchStep={moveBranchStep}
                   onMoveBranchStepToMain={moveBranchStepToMain}
                   onMoveBranchStepToOtherBranch={moveBranchStepToOtherBranch}
+                  onCopyBranchToOther={copyBranchToOther}
+                  onClearBranch={requestClearBranch}
                   onSwapConditionBranches={swapConditionBranches}
                   onRemoveCondition={requestRemoveCondition}
                 />

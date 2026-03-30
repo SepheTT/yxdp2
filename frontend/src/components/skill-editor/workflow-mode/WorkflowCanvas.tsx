@@ -45,6 +45,8 @@ type WorkflowCanvasProps = {
   onMoveBranchStep?: (branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => void;
   onMoveBranchStepToMain?: (branch: "yes" | "no", stepIndex: number) => void;
   onMoveBranchStepToOtherBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+  onCopyBranchToOther?: (branch: "yes" | "no") => void;
+  onClearBranch?: (branch: "yes" | "no") => void;
   onSwapConditionBranches?: () => void;
   onRemoveCondition?: () => void;
 };
@@ -157,6 +159,8 @@ function getPositionedGraph(
     onMoveBranchStep?: (branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => void;
     onMoveBranchStepToMain?: (branch: "yes" | "no", stepIndex: number) => void;
     onMoveBranchStepToOtherBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+    onCopyBranchToOther?: (branch: "yes" | "no") => void;
+    onClearBranch?: (branch: "yes" | "no") => void;
     onSwapConditionBranches?: () => void;
     onRemoveCondition?: () => void;
   },
@@ -332,6 +336,28 @@ function getPositionedGraph(
         id: "condition-add-no",
         label: "NO 加一步",
         onClick: () => callbacks.onAddBranchStep?.("no"),
+      },
+      {
+        id: "condition-copy-yes-to-no",
+        label: "YES 复制到 NO",
+        onClick: () => callbacks.onCopyBranchToOther?.("yes"),
+      },
+      {
+        id: "condition-copy-no-to-yes",
+        label: "NO 复制到 YES",
+        onClick: () => callbacks.onCopyBranchToOther?.("no"),
+      },
+      {
+        id: "condition-clear-yes",
+        label: "清空 YES",
+        tone: "danger",
+        onClick: () => callbacks.onClearBranch?.("yes"),
+      },
+      {
+        id: "condition-clear-no",
+        label: "清空 NO",
+        tone: "danger",
+        onClick: () => callbacks.onClearBranch?.("no"),
       },
       {
         id: "condition-swap",
@@ -751,6 +777,8 @@ export function WorkflowCanvas({
   onMoveBranchStep,
   onMoveBranchStepToMain,
   onMoveBranchStepToOtherBranch,
+  onCopyBranchToOther,
+  onClearBranch,
   onSwapConditionBranches,
   onRemoveCondition,
 }: WorkflowCanvasProps) {
@@ -770,6 +798,8 @@ export function WorkflowCanvas({
       onMoveBranchStep,
       onMoveBranchStepToMain,
       onMoveBranchStepToOtherBranch,
+      onCopyBranchToOther,
+      onClearBranch,
       onSwapConditionBranches,
       onRemoveCondition,
     }),
@@ -786,6 +816,8 @@ export function WorkflowCanvas({
       onMoveBranchStep,
       onMoveBranchStepToMain,
       onMoveBranchStepToOtherBranch,
+      onCopyBranchToOther,
+      onClearBranch,
       onMoveMainStep,
       onMoveMainStepToBranch,
       onRemoveBranchStep,
