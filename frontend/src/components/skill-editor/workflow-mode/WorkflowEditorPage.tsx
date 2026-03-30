@@ -36,6 +36,16 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -289,6 +299,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [catalogQuery, setCatalogQuery] = useState("");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
+  const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
+  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const catalogScope = isEditMode
@@ -350,6 +362,10 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     || Boolean(unsupportedReason)
     || selectedVersion?.runtime_mode !== "workflow"
   );
+  const hasUnsavedDraftChanges = Boolean(isEditMode && (hasSkillNameChange || hasVersionChanges));
+  const pendingVersion = pendingVersionId
+    ? versions.find((item) => item.skill_version_id === pendingVersionId) ?? null
+    : null;
 
   async function loadCatalog(scope: WorkflowCatalogScope) {
     setCatalogLoading(true);
@@ -386,6 +402,35 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       setUnsupportedReason(parsed.reason ?? "当前 workflow 无法在 beta 编辑器中修改");
     }
     setRawWorkflowPreview(JSON.stringify(version.compiled_dsl ?? {}, null, 2));
+  }
+
+  function requestVersionSwitch(nextVersionId: string) {
+    if (nextVersionId === selectedVersionId) {
+      return;
+    }
+    const next = versions.find((item) => item.skill_version_id === nextVersionId);
+    if (!next) {
+      return;
+    }
+    if (hasUnsavedDraftChanges) {
+      setPendingVersionId(nextVersionId);
+      setVersionSwitchConfirmOpen(true);
+      return;
+    }
+    applyVersion(next);
+  }
+
+  function confirmVersionSwitch() {
+    if (!pendingVersionId) {
+      setVersionSwitchConfirmOpen(false);
+      return;
+    }
+    const next = versions.find((item) => item.skill_version_id === pendingVersionId);
+    setVersionSwitchConfirmOpen(false);
+    setPendingVersionId(null);
+    if (next) {
+      applyVersion(next);
+    }
   }
 
   async function loadEditorData(nextVersionId?: string) {
@@ -1118,12 +1163,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       <label className="text-xs font-medium text-muted-foreground">选中版本</label>
                       <Select
                         value={selectedVersionId || undefined}
-                        onValueChange={(value) => {
-                          const next = versions.find((item) => item.skill_version_id === value);
-                          if (next) {
-                            applyVersion(next);
-                          }
-                        }}
+                        onValueChange={requestVersionSwitch}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="选择版本" />
@@ -1290,6 +1330,30 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
           </div>
         </section>
       </Main>
+      <AlertDialog
+        open={versionSwitchConfirmOpen}
+        onOpenChange={(open) => {
+          setVersionSwitchConfirmOpen(open);
+          if (!open) {
+            setPendingVersionId(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>切换版本会丢失当前未保存的编排修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingVersion
+                ? `当前草稿里还有未保存的 workflow 改动。继续切到 ${pendingVersion.version_label} 后，当前编辑区的修改会被放弃。`
+                : "当前草稿里还有未保存的 workflow 改动，继续切换会放弃这些修改。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在当前版本</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmVersionSwitch}>放弃修改并切换</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
