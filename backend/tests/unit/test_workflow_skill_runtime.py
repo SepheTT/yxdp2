@@ -177,6 +177,146 @@ class TestExecuteWorkflow(unittest.TestCase):
                 parent_run_id="parent-run-3",
             )
 
+    @patch("app.services.workflow_service.assert_child_skill_access")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service.fetch_one")
+    def test_template_input_resolves_named_vars_and_json_fields(
+        self,
+        mock_fetch_one,
+        mock_run_skill_sync,
+        _mock_assert_child_skill_access,
+    ):
+        from app.services.general_task_service import _execute_workflow
+
+        workflow_def = {
+            "format": "workflow_v1",
+            "nodes": [
+                {"id": "start_1", "type": "start"},
+                {
+                    "id": "skill_1",
+                    "type": "skill",
+                    "data": {
+                        "skill_id": "extractor",
+                        "skill_name": "Extractor",
+                        "output_key": "summary_json",
+                    },
+                },
+                {
+                    "id": "skill_2",
+                    "type": "skill",
+                    "data": {
+                        "skill_id": "formatter",
+                        "skill_name": "Formatter",
+                        "input_mode": "template",
+                        "input_template": "患者={{vars.summary_json.json.patient.name}}\n状态={{steps.skill_1.status}}\n原文={{steps.skill_1.output}}",
+                    },
+                },
+                {"id": "end_1", "type": "end"},
+            ],
+            "edges": [
+                {"source": "start_1", "target": "skill_1"},
+                {"source": "skill_1", "target": "skill_2"},
+                {"source": "skill_2", "target": "end_1"},
+            ],
+            "frozen_versions": {
+                "skill_1": {"skill_id": "extractor", "skill_version_id": "extractor-v1"},
+                "skill_2": {"skill_id": "formatter", "skill_version_id": "formatter-v1"},
+            },
+        }
+
+        mock_fetch_one.side_effect = [
+            {"skill_version_id": "extractor-v1", "runtime_mode": "default"},
+            {"skill_version_id": "formatter-v1", "runtime_mode": "default"},
+        ]
+
+        def run_skill_side_effect(*args, **kwargs):
+            if kwargs["skill_id"] == "extractor":
+                return {
+                    "status": "success",
+                    "output": json.dumps({"patient": {"name": "张三"}}),
+                    "run_id": "child-run-extractor",
+                    "artifacts": [],
+                }
+            return {
+                "status": "success",
+                "output": kwargs["input_text"],
+                "run_id": "child-run-formatter",
+                "artifacts": [],
+            }
+
+        mock_run_skill_sync.side_effect = run_skill_side_effect
+
+        result = _execute_workflow(
+            MagicMock(),
+            workflow_def=workflow_def,
+            input_text="hello",
+            user_id="user-1",
+            is_admin=False,
+            parent_run_id="parent-run-vars",
+        )
+
+        formatter_input = mock_run_skill_sync.call_args_list[1].kwargs["input_text"]
+        self.assertIn("患者=张三", formatter_input)
+        self.assertIn("状态=success", formatter_input)
+        self.assertIn('"patient": {"name": "\\u5f20\\u4e09"}', formatter_input)
+        formatter_step = next(step for step in result["workflow_trace"] if step["node_id"] == "skill_2")
+        self.assertEqual(formatter_step["status"], "success")
+        self.assertEqual(formatter_step["output_key"], None)
+
+
+class TestWorkflowDefinitionValidation(unittest.TestCase):
+    @patch("app.services.workflow_service._get_latest_published_child")
+    def test_validate_workflow_definition_rejects_unknown_named_variable(
+        self,
+        mock_get_latest_published_child,
+    ):
+        from app.services.workflow_service import validate_workflow_definition
+
+        mock_get_latest_published_child.return_value = {
+            "skill_id": "child-skill",
+            "skill_version_id": "child-v1",
+            "status": "published",
+            "runtime_mode": "default",
+            "visibility_scope": "user",
+        }
+
+        workflow_def = {
+            "format": "workflow_v1",
+            "nodes": [
+                {"id": "start_1", "type": "start"},
+                {
+                    "id": "skill_1",
+                    "type": "skill",
+                    "data": {"skill_id": "child-skill", "skill_name": "Child"},
+                },
+                {
+                    "id": "skill_2",
+                    "type": "skill",
+                    "data": {
+                        "skill_id": "child-skill",
+                        "skill_name": "Child 2",
+                        "input_mode": "template",
+                        "input_template": "{{vars.summary_json}}",
+                    },
+                },
+                {"id": "end_1", "type": "end"},
+            ],
+            "edges": [
+                {"source": "start_1", "target": "skill_1"},
+                {"source": "skill_1", "target": "skill_2"},
+                {"source": "skill_2", "target": "end_1"},
+            ],
+        }
+
+        result, messages, _normalized = validate_workflow_definition(
+            MagicMock(),
+            parent_skill={"visibility_scope": "user"},
+            workflow_definition=workflow_def,
+        )
+
+        self.assertEqual(result, "error")
+        self.assertTrue(any("summary_json" in message for message in messages))
+
 
 class TestPublishWorkflowVersion(unittest.TestCase):
     @patch("app.services.skill_service.execute")
