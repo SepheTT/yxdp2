@@ -81,6 +81,7 @@ type WorkflowEditorPageProps = {
 
 type WorkflowInsertTarget = "main" | "yes" | "no";
 type CatalogVisibilityFilter = "all" | "user" | "system";
+type CatalogUsageFilter = "all" | "used" | "unused";
 
 type PendingDestructiveAction =
   | {
@@ -215,6 +216,18 @@ function resetWorkflowStep(step: WorkflowStepDraft): WorkflowStepDraft {
     inputMode: "prev_output",
     inputTemplate: "",
   };
+}
+
+function appendPrevOutputToken(template: string): string {
+  if (template.includes("{{prev_output}}")) {
+    return template;
+  }
+  if (!template.trim()) {
+    return "{{prev_output}}";
+  }
+  return template.endsWith("\n")
+    ? `${template}{{prev_output}}`
+    : `${template}\n{{prev_output}}`;
 }
 
 type WorkflowStepCardProps = {
@@ -394,6 +407,28 @@ function WorkflowStepCard({
               onChange={(event) => onUpdate({ inputTemplate: event.target.value })}
               placeholder={"请基于以下内容继续分析：\n{{prev_output}}"}
             />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onUpdate({ inputTemplate: appendPrevOutputToken(step.inputTemplate) })}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                插入 {"{{prev_output}}"}
+              </Button>
+              {!step.inputTemplate.trim() ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onUpdate({ inputTemplate: "请基于以下内容继续处理：\n{{prev_output}}" })}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  使用推荐模板
+                </Button>
+              ) : null}
+            </div>
             <p className="text-xs text-muted-foreground">
               使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
             </p>
@@ -449,6 +484,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogVisibilityFilter, setCatalogVisibilityFilter] = useState<CatalogVisibilityFilter>("all");
+  const [catalogUsageFilter, setCatalogUsageFilter] = useState<CatalogUsageFilter>("all");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
   const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
@@ -464,10 +500,23 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
   const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
   const skillOptions = buildStepOptions(allDraftSteps, availableSkills);
+  const usedSkillCounts = allDraftSteps.reduce<Record<string, number>>((acc, step) => {
+    const skillId = step.skillId.trim();
+    if (!skillId) {
+      return acc;
+    }
+    acc[skillId] = (acc[skillId] ?? 0) + 1;
+    return acc;
+  }, {});
   const catalogCounts = {
     all: availableSkills.length,
     user: availableSkills.filter((item) => item.visibility_scope !== "system").length,
     system: availableSkills.filter((item) => item.visibility_scope === "system").length,
+  };
+  const catalogUsageCounts = {
+    all: availableSkills.length,
+    used: availableSkills.filter((item) => Boolean(usedSkillCounts[item.skill_id])).length,
+    unused: availableSkills.filter((item) => !usedSkillCounts[item.skill_id]).length,
   };
   const mainStepFeedback = steps.map((step) => getStepFeedback(step, availableSkills));
   const yesStepFeedback = conditionDraft?.yesSteps.map((step) => getStepFeedback(step, availableSkills)) ?? [];
@@ -480,6 +529,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
         ? item.visibility_scope === "system"
         : item.visibility_scope !== "system";
     if (!matchesVisibility) return false;
+    const matchesUsage = catalogUsageFilter === "all"
+      ? true
+      : catalogUsageFilter === "used"
+        ? Boolean(usedSkillCounts[item.skill_id])
+        : !usedSkillCounts[item.skill_id];
+    if (!matchesUsage) return false;
     if (!query) return true;
     return (
       item.skill_name.toLowerCase().includes(query) ||
@@ -1801,6 +1856,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       size="icon"
                       className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
                       onClick={() => setCatalogQuery("")}
+                      title="清空搜索"
+                      aria-label="清空搜索"
                     >
                       <X className="h-3.5 w-3.5" />
                     </Button>
@@ -1827,6 +1884,23 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                           variant={catalogVisibilityFilter === value ? "secondary" : "outline"}
                           size="sm"
                           onClick={() => setCatalogVisibilityFilter(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        ["all", `全部 ${catalogUsageCounts.all}`],
+                        ["used", `已使用 ${catalogUsageCounts.used}`],
+                        ["unused", `未使用 ${catalogUsageCounts.unused}`],
+                      ] as const).map(([value, label]) => (
+                        <Button
+                          key={value}
+                          type="button"
+                          variant={catalogUsageFilter === value ? "secondary" : "outline"}
+                          size="sm"
+                          onClick={() => setCatalogUsageFilter(value)}
                         >
                           {label}
                         </Button>
@@ -1887,9 +1961,14 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                               {item.skill_code} · latest {item.latest_version_label}
                             </p>
                           </div>
-                          <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
-                            {item.visibility_scope === "system" ? "系统" : "个人"}
-                          </Badge>
+                          <div className="flex flex-col items-end gap-2">
+                            <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
+                              {item.visibility_scope === "system" ? "系统" : "个人"}
+                            </Badge>
+                            {usedSkillCounts[item.skill_id] ? (
+                              <Badge variant="outline">已用 {usedSkillCounts[item.skill_id]} 次</Badge>
+                            ) : null}
+                          </div>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3 pt-0">
