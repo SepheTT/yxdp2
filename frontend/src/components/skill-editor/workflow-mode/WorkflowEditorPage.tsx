@@ -51,8 +51,12 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   buildLinearWorkflowDefinition,
   canonicalizeLinearWorkflowDefinition,
+  countWorkflowSkillSteps,
+  createWorkflowCondition,
   createWorkflowStep,
+  flattenWorkflowSteps,
   parseLinearWorkflowDefinition,
+  type WorkflowConditionDraft,
   type WorkflowCatalogScope,
   type WorkflowStepDraft,
 } from "./workflow-definition";
@@ -107,6 +111,144 @@ function buildStepOptions(
   return merged;
 }
 
+type WorkflowStepCardProps = {
+  label: string;
+  step: WorkflowStepDraft;
+  index: number;
+  total: number;
+  skillOptions: WorkflowAvailableSkill[];
+  availableSkills: WorkflowAvailableSkill[];
+  onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
+  onMove: (direction: -1 | 1) => void;
+  onRemove: () => void;
+};
+
+function WorkflowStepCard({
+  label,
+  step,
+  index,
+  total,
+  skillOptions,
+  availableSkills,
+  onUpdate,
+  onMove,
+  onRemove,
+}: WorkflowStepCardProps) {
+  const skillOption = skillOptions.find((item) => item.skill_id === step.skillId) ?? null;
+  const missingFromCatalog = Boolean(step.skillId && !availableSkills.some((item) => item.skill_id === step.skillId));
+
+  return (
+    <Card className="border-border/70 shadow-sm">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{label}</Badge>
+          {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
+          {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => onMove(-1)}
+              disabled={index === 0}
+            >
+              <ArrowUp className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => onMove(1)}
+              disabled={index === total - 1}
+            >
+              <ArrowDown className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-danger-fg hover:text-danger-fg"
+              onClick={onRemove}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-muted-foreground">子 Skill</label>
+          <Select
+            value={step.skillId || undefined}
+            onValueChange={(value) => {
+              const selected = skillOptions.find((item) => item.skill_id === value);
+              onUpdate({
+                skillId: value,
+                skillName: selected?.skill_name ?? value,
+              });
+            }}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="选择一个可编排的 Skill" />
+            </SelectTrigger>
+            <SelectContent>
+              {skillOptions.map((item) => (
+                <SelectItem key={item.skill_id} value={item.skill_id}>
+                  {item.skill_name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {skillOption
+              ? `${skillOption.skill_code} · latest ${skillOption.latest_version_label || "-"}`
+              : "选择后会显示最新发布版本和用途说明。"}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-muted-foreground">输入模式</label>
+          <Select
+            value={step.inputMode}
+            onValueChange={(value) => onUpdate({ inputMode: value as WorkflowStepDraft["inputMode"] })}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="prev_output">直接传递上一步全文输出</SelectItem>
+              <SelectItem value="template">模板拼接输入</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            当前 beta 默认不做字段映射，只支持全文本串联。
+          </p>
+        </div>
+
+        {step.inputMode === "template" ? (
+          <div className="space-y-2 lg:col-span-2">
+            <label className="text-xs font-medium text-muted-foreground">输入模板</label>
+            <Textarea
+              rows={4}
+              value={step.inputTemplate}
+              onChange={(event) => onUpdate({ inputTemplate: event.target.value })}
+              placeholder={"请基于以下内容继续分析：\n{{prev_output}}"}
+            />
+            <p className="text-xs text-muted-foreground">
+              使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
+            </p>
+          </div>
+        ) : null}
+
+        {skillOption?.clinical_intent ? (
+          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground lg:col-span-2">
+            {skillOption.clinical_intent}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const router = useRouter();
   const { user } = useAuth();
@@ -125,6 +267,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const [workflowIntent, setWorkflowIntent] = useState("");
   const [createScope, setCreateScope] = useState<WorkflowCatalogScope>("user");
   const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
+  const [conditionDraft, setConditionDraft] = useState<WorkflowConditionDraft | null>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -134,7 +277,9 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   const catalogScope = isEditMode
     ? visibilityToCatalogScope(skill?.visibility_scope)
     : createScope;
-  const skillOptions = buildStepOptions(steps, availableSkills);
+  const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
+  const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
+  const skillOptions = buildStepOptions(allDraftSteps, availableSkills);
   const filteredCatalog = availableSkills.filter((item) => {
     const query = catalogQuery.trim().toLowerCase();
     if (!query) return true;
@@ -144,7 +289,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       (item.clinical_intent ?? "").toLowerCase().includes(query)
     );
   });
-  const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps);
+  const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps, conditionDraft);
   const normalizedSelectedWorkflowDefinition = selectedVersion?.runtime_mode === "workflow"
     ? canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
     : null;
@@ -161,14 +306,15 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
             workflowIntent.trim() !== (selectedVersion?.clinical_intent ?? "").trim()
             || JSON.stringify(draftWorkflowDefinition) !== JSON.stringify(normalizedSelectedWorkflowDefinition)
           )
-          : steps.length > 0
+          : totalSkillSteps > 0 || Boolean(conditionDraft)
       ),
   );
   const editingNonWorkflowSeed = Boolean(
     isEditMode &&
     selectedVersion &&
     selectedVersion.runtime_mode !== "workflow" &&
-    steps.length === 0,
+    totalSkillSteps === 0 &&
+    !conditionDraft,
   );
   const saveDisabled = saving || Boolean(unsupportedReason) || (editingNonWorkflowSeed && !hasSkillNameChange);
   const publishDisabled = (
@@ -196,6 +342,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
     if (version.runtime_mode !== "workflow") {
       setSteps([]);
+      setConditionDraft(null);
       setUnsupportedReason(null);
       setRawWorkflowPreview("{}");
       return;
@@ -204,9 +351,11 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     const parsed = parseLinearWorkflowDefinition(version.compiled_dsl);
     if (parsed.supported) {
       setSteps(parsed.steps);
+      setConditionDraft(parsed.condition);
       setUnsupportedReason(null);
     } else {
       setSteps([]);
+      setConditionDraft(null);
       setUnsupportedReason(parsed.reason ?? "当前 workflow 无法在 beta 编辑器中修改");
     }
     setRawWorkflowPreview(JSON.stringify(version.compiled_dsl ?? {}, null, 2));
@@ -241,6 +390,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
         setSelectedVersionId("");
         setWorkflowIntent("");
         setSteps([]);
+        setConditionDraft(null);
         setUnsupportedReason(null);
         setRawWorkflowPreview("{}");
       }
@@ -261,8 +411,9 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setSkill(null);
     setVersions([]);
     setSelectedVersionId("");
+    setConditionDraft(null);
     setUnsupportedReason(null);
-    setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([]), null, 2));
+    setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([], null), null, 2));
   }, [isEditMode, skillId]);
 
   useEffect(() => {
@@ -293,8 +444,72 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
   function addStep(seed?: Partial<WorkflowStepDraft>) {
     setSteps((current) => [
       ...current,
-      createWorkflowStep(seed, current),
+      createWorkflowStep(seed, flattenWorkflowSteps(current, conditionDraft)),
     ]);
+  }
+
+  function addCondition() {
+    setConditionDraft((current) => current ?? createWorkflowCondition());
+  }
+
+  function updateCondition(patch: Partial<WorkflowConditionDraft>) {
+    setConditionDraft((current) => (current ? { ...current, ...patch } : current));
+  }
+
+  function removeCondition() {
+    setConditionDraft(null);
+  }
+
+  function updateBranchStep(branch: "yes" | "no", stepIndex: number, patch: Partial<WorkflowStepDraft>) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const nextBranch = branchSteps.map((step, index) => (
+        index === stepIndex ? { ...step, ...patch } : step
+      ));
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+  }
+
+  function addBranchStep(branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const nextStep = createWorkflowStep(seed, flattenWorkflowSteps(steps, current));
+      return branch === "yes"
+        ? { ...current, yesSteps: [...branchSteps, nextStep] }
+        : { ...current, noSteps: [...branchSteps, nextStep] };
+    });
+  }
+
+  function moveBranchStep(branch: "yes" | "no", stepIndex: number, direction: -1 | 1) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const nextIndex = stepIndex + direction;
+      if (nextIndex < 0 || nextIndex >= branchSteps.length) {
+        return current;
+      }
+      const nextBranch = [...branchSteps];
+      const [step] = nextBranch.splice(stepIndex, 1);
+      nextBranch.splice(nextIndex, 0, step);
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+  }
+
+  function removeBranchStep(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
+      const nextBranch = branchSteps.filter((_, index) => index !== stepIndex);
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
   }
 
   function moveStep(stepIndex: number, direction: -1 | 1) {
@@ -318,7 +533,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     if (!skillName.trim()) {
       return "请输入 workflow 名称";
     }
-    if (steps.length === 0) {
+    if (totalSkillSteps === 0) {
       return "至少添加一个子 Skill 步骤";
     }
     for (const [index, step] of steps.entries()) {
@@ -327,6 +542,30 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       }
       if (step.inputMode === "template" && !step.inputTemplate.trim()) {
         return `第 ${index + 1} 步启用了模板输入，但模板内容为空`;
+      }
+    }
+    if (conditionDraft) {
+      if (steps.length === 0) {
+        return "条件分支前至少需要一个主流程步骤";
+      }
+      if ((conditionDraft.conditionType === "contains" || conditionDraft.conditionType === "not_contains") && !conditionDraft.conditionValue.trim()) {
+        return "条件分支使用文本匹配时，必须填写匹配内容";
+      }
+      for (const [index, step] of conditionDraft.yesSteps.entries()) {
+        if (!step.skillId.trim()) {
+          return `YES 分支第 ${index + 1} 步还没有选择子 Skill`;
+        }
+        if (step.inputMode === "template" && !step.inputTemplate.trim()) {
+          return `YES 分支第 ${index + 1} 步启用了模板输入，但模板内容为空`;
+        }
+      }
+      for (const [index, step] of conditionDraft.noSteps.entries()) {
+        if (!step.skillId.trim()) {
+          return `NO 分支第 ${index + 1} 步还没有选择子 Skill`;
+        }
+        if (step.inputMode === "template" && !step.inputTemplate.trim()) {
+          return `NO 分支第 ${index + 1} 步启用了模板输入，但模板内容为空`;
+        }
       }
     }
     if (unsupportedReason) {
@@ -477,7 +716,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   {isEditMode ? "Workflow 版本编辑" : "新建 Workflow"}
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
-                  线性串联
+                  {conditionDraft ? "条件分支 beta" : "线性串联"}
                 </Badge>
               </div>
 
@@ -486,7 +725,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   {isEditMode ? "Workflow 编辑器" : "新建 Workflow Skill"}
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  这一版先支持 start → skill* → end 的线性工作流，子 Skill 之间默认传递上一步全文输出，也支持用
+                  当前 beta 支持主流程线性串联，并可在末尾追加一个 yes / no 条件分支。子 Skill 之间默认传递上一步全文输出，也支持用
                   <code className="mx-1 rounded bg-background/80 px-1.5 py-0.5 text-xs">{"{{prev_output}}"}</code>
                   模板自定义下一步输入。
                 </p>
@@ -496,7 +735,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">步骤数</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{steps.length}</div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{totalSkillSteps}</div>
                 <div className="mt-1 text-xs text-muted-foreground">发布时会冻结每个子 Skill 的版本。</div>
               </div>
               <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
@@ -608,141 +847,154 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
             <PageSectionCard
               title="步骤编排"
-              description="当前 beta 只支持线性 skill 串联；点击右侧卡片可快速添加子 Skill。"
+              description="当前 beta 支持主流程线性 skill 串联，并在末尾追加一个 yes / no 条件块。"
               action={(
-                <Button variant="outline" size="sm" onClick={() => addStep()}>
-                  <Plus className="h-3.5 w-3.5" />
-                  添加步骤
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => addStep()}>
+                    <Plus className="h-3.5 w-3.5" />
+                    添加主流程步骤
+                  </Button>
+                  {!conditionDraft ? (
+                    <Button variant="outline" size="sm" onClick={addCondition}>
+                      <GitBranch className="h-3.5 w-3.5" />
+                      添加条件分支
+                    </Button>
+                  ) : null}
+                </div>
               )}
             >
               <div className="space-y-4 px-6 py-5">
-                {steps.length === 0 ? (
+                {steps.length === 0 && !conditionDraft ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-5 py-10 text-center">
                     <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-border/70 bg-background/80">
                       <Boxes className="h-6 w-6 text-muted-foreground" />
                     </div>
                     <h3 className="mt-4 text-base font-semibold text-foreground">还没有步骤</h3>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      先从右侧目录选一个可编排的子 Skill，或者手动添加空步骤再配置。
+                      先从右侧目录选一个可编排的子 Skill，或者手动添加主流程步骤与条件分支。
                     </p>
                   </div>
                 ) : null}
 
                 {steps.map((step, index) => {
-                  const skillOption = skillOptions.find((item) => item.skill_id === step.skillId) ?? null;
-                  const missingFromCatalog = Boolean(step.skillId && !availableSkills.some((item) => item.skill_id === step.skillId));
                   return (
-                    <Card key={step.nodeId} className="border-border/70 shadow-sm">
-                      <CardHeader className="pb-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline">Step {index + 1}</Badge>
-                          {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
-                          {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
-                          <div className="ml-auto flex items-center gap-2">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => moveStep(index, -1)}
-                              disabled={index === 0}
-                            >
-                              <ArrowUp className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => moveStep(index, 1)}
-                              disabled={index === steps.length - 1}
-                            >
-                              <ArrowDown className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-danger-fg hover:text-danger-fg"
-                              onClick={() => removeStep(index)}
-                            >
-                              <X className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-                        <div className="space-y-2">
-                          <label className="text-xs font-medium text-muted-foreground">子 Skill</label>
-                          <Select
-                            value={step.skillId || undefined}
-                            onValueChange={(value) => {
-                              const selected = skillOptions.find((item) => item.skill_id === value);
-                              updateStep(index, {
-                                skillId: value,
-                                skillName: selected?.skill_name ?? value,
-                              });
-                            }}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="选择一个可编排的 Skill" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {skillOptions.map((item) => (
-                                <SelectItem key={item.skill_id} value={item.skill_id}>
-                                  {item.skill_name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <p className="text-xs text-muted-foreground">
-                            {skillOption
-                              ? `${skillOption.skill_code} · latest ${skillOption.latest_version_label || "-"}`
-                              : "选择后会显示最新发布版本和用途说明。"}
-                          </p>
-                        </div>
+                    <WorkflowStepCard
+                      key={step.nodeId}
+                      label={`Step ${index + 1}`}
+                      step={step}
+                      index={index}
+                      total={steps.length}
+                      skillOptions={skillOptions}
+                      availableSkills={availableSkills}
+                      onUpdate={(patch) => updateStep(index, patch)}
+                      onMove={(direction) => moveStep(index, direction)}
+                      onRemove={() => removeStep(index)}
+                    />
+                  );
+                })}
 
+                {conditionDraft ? (
+                  <Card className="border-info/30 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="info">条件分支</Badge>
+                        <Badge variant="outline">yes / no</Badge>
+                        <div className="ml-auto">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-danger-fg hover:text-danger-fg"
+                            onClick={removeCondition}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
                         <div className="space-y-2">
-                          <label className="text-xs font-medium text-muted-foreground">输入模式</label>
+                          <label className="text-xs font-medium text-muted-foreground">判断方式</label>
                           <Select
-                            value={step.inputMode}
-                            onValueChange={(value) => updateStep(index, { inputMode: value as WorkflowStepDraft["inputMode"] })}
+                            value={conditionDraft.conditionType}
+                            onValueChange={(value) => updateCondition({ conditionType: value as WorkflowConditionDraft["conditionType"] })}
                           >
                             <SelectTrigger>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="prev_output">直接传递上一步全文输出</SelectItem>
-                              <SelectItem value="template">模板拼接输入</SelectItem>
+                              <SelectItem value="is_success">上一节点是否成功</SelectItem>
+                              <SelectItem value="contains">输出包含指定文本</SelectItem>
+                              <SelectItem value="not_contains">输出不包含指定文本</SelectItem>
                             </SelectContent>
                           </Select>
-                          <p className="text-xs text-muted-foreground">
-                            线性 workflow 默认不做字段映射，只支持全文本串联。
-                          </p>
                         </div>
 
-                        {step.inputMode === "template" ? (
-                          <div className="space-y-2 lg:col-span-2">
-                            <label className="text-xs font-medium text-muted-foreground">输入模板</label>
-                            <Textarea
-                              rows={4}
-                              value={step.inputTemplate}
-                              onChange={(event) => updateStep(index, { inputTemplate: event.target.value })}
-                              placeholder={"请基于以下内容继续分析：\n{{prev_output}}"}
+                        {conditionDraft.conditionType !== "is_success" ? (
+                          <div className="space-y-2">
+                            <label className="text-xs font-medium text-muted-foreground">匹配文本</label>
+                            <Input
+                              value={conditionDraft.conditionValue}
+                              onChange={(event) => updateCondition({ conditionValue: event.target.value })}
+                              placeholder="例如：需要人工复核"
                             />
-                            <p className="text-xs text-muted-foreground">
-                              使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
-                            </p>
                           </div>
-                        ) : null}
+                        ) : (
+                          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+                            会根据上一主流程节点的执行结果，在成功时进入 yes 分支，失败时进入 no 分支。
+                          </div>
+                        )}
+                      </div>
 
-                        {skillOption?.clinical_intent ? (
-                          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground lg:col-span-2">
-                            {skillOption.clinical_intent}
+                      <div className="grid gap-4 xl:grid-cols-2">
+                        {([
+                          ["yes", "YES 分支", conditionDraft.yesSteps],
+                          ["no", "NO 分支", conditionDraft.noSteps],
+                        ] as const).map(([branchKey, branchLabel, branchSteps]) => (
+                          <div key={branchKey} className="space-y-3 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <Badge variant={branchKey === "yes" ? "success" : "secondary"}>{branchLabel}</Badge>
+                                <span className="text-xs text-muted-foreground">
+                                  {branchSteps.length > 0 ? `${branchSteps.length} 步` : "可直接结束"}
+                                </span>
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => addBranchStep(branchKey)}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                添加步骤
+                              </Button>
+                            </div>
+
+                            {branchSteps.length === 0 ? (
+                              <div className="rounded-2xl border border-dashed border-border/70 bg-background/70 px-4 py-6 text-center text-sm text-muted-foreground">
+                                当前分支为空，命中后会直接流向 end。
+                              </div>
+                            ) : null}
+
+                            {branchSteps.map((step, branchIndex) => (
+                              <WorkflowStepCard
+                                key={step.nodeId}
+                                label={`${branchLabel} ${branchIndex + 1}`}
+                                step={step}
+                                index={branchIndex}
+                                total={branchSteps.length}
+                                skillOptions={skillOptions}
+                                availableSkills={availableSkills}
+                                onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
+                                onMove={(direction) => moveBranchStep(branchKey, branchIndex, direction)}
+                                onRemove={() => removeBranchStep(branchKey, branchIndex)}
+                              />
+                            ))}
                           </div>
-                        ) : null}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
               </div>
             </PageSectionCard>
           </div>
@@ -885,7 +1137,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                           })}
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          添加到 workflow
+                          添加到主流程
                         </Button>
                       </CardContent>
                     </Card>
@@ -896,7 +1148,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
             <PageSectionCard
               title="结构预览"
-              description="当前是线性 beta，所以右侧先展示 DSL 预览，方便核对保存内容。"
+              description="beta 版先提供结构摘要和 DSL 预览，方便核对主流程与条件分支。"
             >
               <div className="space-y-4 px-6 py-5">
                 <div className="flex flex-wrap gap-2">
@@ -904,6 +1156,17 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                   {steps.map((step, index) => (
                     <Badge key={step.nodeId} variant="secondary">
                       {index + 1}. {step.skillName || "未选择"}
+                    </Badge>
+                  ))}
+                  {conditionDraft ? <Badge variant="info">condition</Badge> : null}
+                  {conditionDraft?.yesSteps.map((step, index) => (
+                    <Badge key={step.nodeId} variant="success">
+                      yes.{index + 1} {step.skillName || "未选择"}
+                    </Badge>
+                  ))}
+                  {conditionDraft?.noSteps.map((step, index) => (
+                    <Badge key={step.nodeId} variant="secondary">
+                      no.{index + 1} {step.skillName || "未选择"}
                     </Badge>
                   ))}
                   <Badge variant="outline">end</Badge>
