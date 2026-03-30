@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,12 +17,22 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Save, Loader2 } from "lucide-react";
-import Link from "next/link";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { createSkill, createSkillVersion } from "@/lib/api";
 import {
+  createEmptyEditorDraft,
   useSkillEditorState,
   editorDraftToPayload,
 } from "@/components/skill-editor/useSkillEditorState";
@@ -38,12 +48,21 @@ export default function PromptNewPage() {
   const searchParams = useSearchParams();
   const { draft, dispatch } = useSkillEditorState();
   const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const leaveIntentRef = useRef<"studio" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
 
   const [skillName, setSkillName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
+  );
+  const emptyDraft = useMemo(() => createEmptyEditorDraft(), []);
+  const hasUnsavedDraftChanges = Boolean(
+    skillName.trim()
+    || JSON.stringify(draft) !== JSON.stringify(emptyDraft),
   );
 
   const variables = draft.input_schema.map((f) => ({
@@ -96,13 +115,76 @@ export default function PromptNewPage() {
     } finally {
       setSaving(false);
     }
-  }, [skillName, draft, router]);
+  }, [skillName, draft, router, studioReturnHref]);
+
+  function requestLeavePage() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "studio";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  function confirmLeavePage() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   return (
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: studioReturnHref },
+          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "新建技能" },
         ]}
       />
@@ -172,11 +254,9 @@ export default function PromptNewPage() {
 
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
           <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
-            <Link href={studioReturnHref} className="shrink-0">
-              <Button variant="ghost" size="icon" className="h-8 w-8">
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={requestLeavePage}>
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
 
             <Input
               className="h-8 w-56 border-transparent text-sm font-semibold transition-colors hover:border-border focus:border-border"
@@ -191,6 +271,10 @@ export default function PromptNewPage() {
 
             <Badge variant="outline" className="shrink-0 text-xs">
               新建
+            </Badge>
+
+            <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="shrink-0 text-xs">
+              {hasUnsavedDraftChanges ? "有未保存修改" : "草稿未开始"}
             </Badge>
 
             <div className="ml-auto flex items-center gap-2">
@@ -368,6 +452,28 @@ export default function PromptNewPage() {
           </div>
         </section>
       </Main>
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开创建页会丢失当前未保存的 Prompt 草稿</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前草稿里还有未保存的名称、Prompt 或字段配置。如果现在离开，这些内容不会自动保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeavePage}>放弃修改并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

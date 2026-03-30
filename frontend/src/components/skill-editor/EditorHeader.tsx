@@ -37,6 +37,7 @@ type EditorHeaderProps = {
   skillName: string;
   onNameChange: (name: string) => void;
   backHref?: string;
+  onBackClick?: () => void;
 };
 
 // ─── Component ───────────────────────────────────────────────────────
@@ -54,6 +55,7 @@ export default function EditorHeader({
   skillName,
   onNameChange,
   backHref = "/skills",
+  onBackClick,
 }: EditorHeaderProps) {
   const [rollingBack, setRollingBack] = useState(false);
 
@@ -102,11 +104,17 @@ export default function EditorHeader({
       <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
 
       {/* Back button */}
-      <Link href={backHref} className="shrink-0">
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="返回">
+      {onBackClick ? (
+        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="返回" onClick={onBackClick}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-      </Link>
+      ) : (
+        <Link href={backHref} className="shrink-0">
+          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="返回">
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+        </Link>
+      )}
 
       {/* Editable name */}
       <Input

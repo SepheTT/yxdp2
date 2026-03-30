@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
@@ -10,6 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Select,
   SelectContent,
@@ -51,6 +61,9 @@ type SkillEditorPageProps = {
 // ─── Component ───────────────────────────────────────────────────────
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
+  const leaveIntentRef = useRef<"back" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -58,6 +71,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
+  const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
+  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
@@ -114,19 +130,37 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     void loadData();
   }, [loadData]);
 
+  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const selectedVersionDraft = useMemo(
+    () => (selectedVersion ? versionToEditorDraft(selectedVersion) : null),
+    [selectedVersion],
+  );
+  const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
+  const hasDraftChanges = Boolean(
+    selectedVersionDraft && JSON.stringify(draft) !== JSON.stringify(selectedVersionDraft),
+  );
+  const hasUnsavedDraftChanges = hasSkillNameChange || hasDraftChanges;
+
   // ─── Version Switch ──────────────────────────────────────────────
 
   const handleVersionChange = useCallback(
     (versionId: string) => {
-      setSelectedVersionId(versionId);
-      const version = versions.find(
-        (v) => v.skill_version_id === versionId
-      );
-      if (version) {
-        dispatch({ type: "LOAD_FROM_VERSION", payload: version });
+      if (versionId === selectedVersionId) {
+        return;
       }
+      const version = versions.find((v) => v.skill_version_id === versionId);
+      if (!version) {
+        return;
+      }
+      if (hasUnsavedDraftChanges) {
+        setPendingVersionId(versionId);
+        setVersionSwitchConfirmOpen(true);
+        return;
+      }
+      setSelectedVersionId(versionId);
+      dispatch({ type: "LOAD_FROM_VERSION", payload: version });
     },
-    [versions, dispatch]
+    [dispatch, hasUnsavedDraftChanges, selectedVersionId, versions]
   );
 
   // ─── Save ────────────────────────────────────────────────────────
@@ -200,7 +234,84 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
-  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+
+  function confirmVersionSwitch() {
+    if (!pendingVersionId) {
+      setVersionSwitchConfirmOpen(false);
+      return;
+    }
+    const nextVersion = versions.find((version) => version.skill_version_id === pendingVersionId);
+    setVersionSwitchConfirmOpen(false);
+    setPendingVersionId(null);
+    if (!nextVersion) {
+      return;
+    }
+    setSelectedVersionId(nextVersion.skill_version_id);
+    dispatch({ type: "LOAD_FROM_VERSION", payload: nextVersion });
+  }
+
+  function requestLeaveEditor() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "back";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    window.location.href = backHref;
+  }
+
+  function confirmLeaveEditor() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    window.location.href = backHref;
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   // ─── Loading / Error States ──────────────────────────────────────
 
@@ -209,7 +320,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: backHref },
+            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -225,7 +336,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: backHref },
+            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -247,7 +358,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: backHref },
+          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
           { label: "Prompt 编辑" },
         ]}
       />
@@ -273,6 +384,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     当前 {selectedVersion.version_label}
                   </Badge>
                 ) : null}
+                <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="bg-background/80">
+                  {hasUnsavedDraftChanges ? "有未保存修改" : "已同步"}
+                </Badge>
               </div>
 
               <div className="space-y-2">
@@ -339,6 +453,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             skillName={skillName}
             onNameChange={setSkillName}
             backHref={backHref}
+            onBackClick={requestLeaveEditor}
           />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -661,6 +776,50 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           </div>
         </section>
       </Main>
+      <AlertDialog
+        open={versionSwitchConfirmOpen}
+        onOpenChange={(open) => {
+          setVersionSwitchConfirmOpen(open);
+          if (!open) {
+            setPendingVersionId(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>切换版本会丢失当前未保存的 Prompt 修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前编辑区里还有未保存的 Prompt、字段或运行时修改。继续切换版本后，这些改动会被放弃。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在当前版本</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmVersionSwitch}>放弃修改并切换</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开编辑器会丢失当前未保存的 Prompt 修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前编辑区里还有未保存的 Prompt、字段或运行时修改。如果现在离开，这些内容不会自动保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeaveEditor}>放弃修改并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

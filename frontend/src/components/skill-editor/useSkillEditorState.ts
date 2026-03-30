@@ -43,7 +43,7 @@ const DEFAULT_AGENT_POLICY_TEXT = JSON.stringify(
   2
 );
 
-function createInitialDraft(): EditorDraft {
+export function createEmptyEditorDraft(): EditorDraft {
   return {
     prompt_template: "",
     input_schema: [],
@@ -256,6 +256,6 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 // ─── Hook ────────────────────────────────────────────────────────────
 
 export function useSkillEditorState() {
-  const [draft, dispatch] = useReducer(reducer, undefined, createInitialDraft);
+  const [draft, dispatch] = useReducer(reducer, undefined, createEmptyEditorDraft);
   return { draft, dispatch };
 }

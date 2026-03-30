@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -508,6 +508,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const isEditMode = Boolean(skillId);
+  const leaveIntentRef = useRef<"studio" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
 
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
@@ -982,9 +985,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
   function requestLeaveEditor() {
     if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "studio";
       setLeaveConfirmOpen(true);
       return;
     }
+    leaveIntentRef.current = null;
     router.push(studioReturnHref);
   }
 
@@ -1033,6 +1038,13 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
   function confirmLeaveEditor() {
     setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
     router.push(studioReturnHref);
   }
 
@@ -1179,6 +1191,34 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
     };
   }, [hasUnsavedDraftChanges]);
 
@@ -3197,7 +3237,15 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <AlertDialog open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>离开编辑器会丢失当前未保存的 workflow 修改</AlertDialogTitle>
