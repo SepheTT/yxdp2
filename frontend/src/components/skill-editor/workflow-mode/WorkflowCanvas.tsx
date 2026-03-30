@@ -31,15 +31,34 @@ type WorkflowCanvasProps = {
   nodeFeedback?: Record<string, { issueCount: number; warningCount: number }>;
   selectedNodeId?: string | null;
   onSelectNode?: (nodeId: string | null) => void;
+  onAddMainStep?: () => void;
+  onInsertMainStepAfter?: (stepIndex: number) => void;
+  onAddCondition?: () => void;
+  onAddBranchStep?: (branch: "yes" | "no") => void;
+  onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
 };
 
-type CanvasNodeData = {
+type DisplayCanvasNodeData = {
+  kind: "display";
   label: string;
   subtitle?: string;
   tone: "start" | "skill" | "condition" | "end";
   issueCount?: number;
   warningCount?: number;
 };
+
+type ActionCanvasNodeData = {
+  kind: "action";
+  label: string;
+  subtitle?: string;
+  actions: Array<{
+    id: string;
+    label: string;
+    onClick?: () => void;
+  }>;
+};
+
+type CanvasNodeData = DisplayCanvasNodeData | ActionCanvasNodeData;
 
 type WorkflowCanvasNode = Node<CanvasNodeData>;
 
@@ -59,7 +78,7 @@ const FIT_VIEW_OPTIONS = { padding: 0.18, maxZoom: 1.05, duration: 250 } as cons
 function createNode(
   id: string,
   position: { x: number; y: number },
-  data: CanvasNodeData,
+  data: DisplayCanvasNodeData,
 ): WorkflowCanvasNode {
   return {
     id,
@@ -67,6 +86,23 @@ function createNode(
     position,
     data,
     draggable: true,
+  };
+}
+
+function createActionNode(
+  id: string,
+  position: { x: number; y: number },
+  data: ActionCanvasNodeData,
+): WorkflowCanvasNode {
+  return {
+    id,
+    type: "action",
+    position,
+    data,
+    draggable: false,
+    selectable: false,
+    connectable: false,
+    focusable: false,
   };
 }
 
@@ -91,43 +127,129 @@ function getPositionedGraph(
   steps: WorkflowStepDraft[],
   condition: WorkflowConditionDraft | null,
   nodeFeedback: Record<string, { issueCount: number; warningCount: number }>,
+  callbacks: {
+    onAddMainStep?: () => void;
+    onInsertMainStepAfter?: (stepIndex: number) => void;
+    onAddCondition?: () => void;
+    onAddBranchStep?: (branch: "yes" | "no") => void;
+    onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
+  },
 ): PositionedGraph {
   const nodes: WorkflowCanvasNode[] = [];
   const edges: Array<Edge> = [];
 
   const startX = 40;
   nodes.push(createNode(START_NODE_ID, { x: startX, y: CANVAS_MAIN_Y }, {
+    kind: "display",
     label: "Start",
     subtitle: "工作流输入",
     tone: "start",
   }));
 
   let currentX = startX + CANVAS_X_GAP;
+  if (steps.length === 0 && !condition) {
+    const terminalActionX = startX + CANVAS_X_GAP;
+    nodes.push(createActionNode("action_main_terminal", { x: terminalActionX, y: CANVAS_MAIN_Y }, {
+      kind: "action",
+      label: "从这里开始搭主流程",
+      subtitle: "先添加第一步，后面才能在末尾挂条件分支。",
+      actions: [
+        {
+          id: "add-main-step",
+          label: "添加主流程步骤",
+          onClick: callbacks.onAddMainStep,
+        },
+      ],
+    }));
+    edges.push(createEdge(START_NODE_ID, "action_main_terminal"));
+    currentX += CANVAS_X_GAP;
+  }
   for (const [index, step] of steps.entries()) {
     const feedback = nodeFeedback[step.nodeId];
     nodes.push(createNode(step.nodeId, { x: currentX, y: CANVAS_MAIN_Y }, {
+      kind: "display",
       label: step.skillName || `主流程 Step ${index + 1}`,
       subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
       tone: "skill",
       issueCount: feedback?.issueCount ?? 0,
       warningCount: feedback?.warningCount ?? 0,
     }));
-    edges.push(createEdge(index === 0 ? START_NODE_ID : steps[index - 1]!.nodeId, step.nodeId));
+    if (index === 0) {
+      edges.push(createEdge(START_NODE_ID, step.nodeId));
+    } else {
+      const actionId = `action_main_after_${steps[index - 1]!.nodeId}`;
+      nodes.push(createActionNode(actionId, { x: currentX - CANVAS_X_GAP / 2, y: CANVAS_MAIN_Y }, {
+        kind: "action",
+        label: "在这里插入主流程步骤",
+        actions: [
+          {
+            id: `insert-main-${index - 1}`,
+            label: "插入步骤",
+            onClick: () => callbacks.onInsertMainStepAfter?.(index - 1),
+          },
+        ],
+      }));
+      edges.push(createEdge(steps[index - 1]!.nodeId, actionId));
+      edges.push(createEdge(actionId, step.nodeId));
+    }
     currentX += CANVAS_X_GAP;
   }
 
   if (!condition) {
+    if (steps.length > 0) {
+      const terminalActionId = "action_main_terminal";
+      nodes.push(createActionNode(terminalActionId, { x: currentX, y: CANVAS_MAIN_Y }, {
+        kind: "action",
+        label: "主流程末尾",
+        subtitle: "可以继续追加步骤，或在这里挂一个条件分支。",
+        actions: [
+          {
+            id: "append-main-step",
+            label: "加一步",
+            onClick: callbacks.onAddMainStep,
+          },
+          {
+            id: "append-condition",
+            label: "加条件",
+            onClick: callbacks.onAddCondition,
+          },
+        ],
+      }));
+      edges.push(createEdge(steps[steps.length - 1]!.nodeId, terminalActionId));
+      currentX += CANVAS_X_GAP;
+    }
     nodes.push(createNode(END_NODE_ID, { x: currentX, y: CANVAS_MAIN_Y }, {
+      kind: "display",
       label: "End",
       subtitle: steps.length > 0 ? "主流程结束" : "等待编排",
       tone: "end",
     }));
-    edges.push(createEdge(steps.length > 0 ? steps[steps.length - 1]!.nodeId : START_NODE_ID, END_NODE_ID));
+    edges.push(createEdge(steps.length > 0 ? "action_main_terminal" : "action_main_terminal", END_NODE_ID));
     return { nodes, edges };
   }
 
   const conditionFeedback = nodeFeedback[condition.nodeId];
+  if (steps.length > 0) {
+    const beforeConditionActionId = "action_main_before_condition";
+    nodes.push(createActionNode(beforeConditionActionId, { x: currentX, y: CANVAS_MAIN_Y }, {
+      kind: "action",
+      label: "在条件前追加主流程步骤",
+      actions: [
+        {
+          id: "append-main-before-condition",
+          label: "加一步",
+          onClick: callbacks.onAddMainStep,
+        },
+      ],
+    }));
+    edges.push(createEdge(steps[steps.length - 1]!.nodeId, beforeConditionActionId));
+    currentX += CANVAS_X_GAP / 1.35;
+    edges.push(createEdge(beforeConditionActionId, condition.nodeId));
+  } else {
+    edges.push(createEdge(START_NODE_ID, condition.nodeId));
+  }
   nodes.push(createNode(condition.nodeId, { x: currentX, y: CANVAS_MAIN_Y }, {
+    kind: "display",
     label: "条件判断",
     subtitle: condition.conditionType === "is_success"
       ? "按执行结果分流"
@@ -136,11 +258,11 @@ function getPositionedGraph(
     issueCount: conditionFeedback?.issueCount ?? 0,
     warningCount: conditionFeedback?.warningCount ?? 0,
   }));
-  edges.push(createEdge(steps.length > 0 ? steps[steps.length - 1]!.nodeId : START_NODE_ID, condition.nodeId));
 
   const longestBranch = Math.max(condition.yesSteps.length, condition.noSteps.length, 1);
-  const endX = currentX + CANVAS_X_GAP * (longestBranch + 1);
+  const endX = currentX + CANVAS_X_GAP * (longestBranch + 1.35);
   nodes.push(createNode(END_NODE_ID, { x: endX, y: CANVAS_MAIN_Y }, {
+    kind: "display",
     label: "End",
     subtitle: "分支汇总结束",
     tone: "end",
@@ -149,43 +271,131 @@ function getPositionedGraph(
   let yesPrev = condition.nodeId;
   let yesX = currentX + CANVAS_X_GAP;
   if (condition.yesSteps.length === 0) {
-    edges.push(createEdge(condition.nodeId, END_NODE_ID, "yes"));
+    const actionId = "action_yes_terminal";
+    nodes.push(createActionNode(actionId, { x: yesX, y: CANVAS_BRANCH_YES }, {
+      kind: "action",
+      label: "YES 分支还没有步骤",
+      actions: [
+        {
+          id: "append-yes-step",
+          label: "YES 加一步",
+          onClick: () => callbacks.onAddBranchStep?.("yes"),
+        },
+      ],
+    }));
+    edges.push(createEdge(condition.nodeId, actionId, "yes"));
+    edges.push(createEdge(actionId, END_NODE_ID));
   } else {
     for (const [index, step] of condition.yesSteps.entries()) {
       const feedback = nodeFeedback[step.nodeId];
       nodes.push(createNode(step.nodeId, { x: yesX, y: CANVAS_BRANCH_YES }, {
+        kind: "display",
         label: step.skillName || `YES ${index + 1}`,
         subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
       }));
-      edges.push(createEdge(yesPrev, step.nodeId, yesPrev === condition.nodeId ? "yes" : undefined));
+      if (index === 0) {
+        edges.push(createEdge(yesPrev, step.nodeId, "yes"));
+      } else {
+        const actionId = `action_yes_after_${condition.yesSteps[index - 1]!.nodeId}`;
+        nodes.push(createActionNode(actionId, { x: yesX - CANVAS_X_GAP / 2, y: CANVAS_BRANCH_YES }, {
+          kind: "action",
+          label: "在 YES 分支这里插入步骤",
+          actions: [
+            {
+              id: `insert-yes-${index - 1}`,
+              label: "插入步骤",
+              onClick: () => callbacks.onInsertBranchStepAfter?.("yes", index - 1),
+            },
+          ],
+        }));
+        edges.push(createEdge(yesPrev, actionId));
+        edges.push(createEdge(actionId, step.nodeId));
+      }
       yesPrev = step.nodeId;
       yesX += CANVAS_X_GAP;
     }
-    edges.push(createEdge(yesPrev, END_NODE_ID));
+    const actionId = "action_yes_terminal";
+    nodes.push(createActionNode(actionId, { x: yesX, y: CANVAS_BRANCH_YES }, {
+      kind: "action",
+      label: "继续扩展 YES 分支",
+      actions: [
+        {
+          id: "append-yes-step",
+          label: "YES 加一步",
+          onClick: () => callbacks.onAddBranchStep?.("yes"),
+        },
+      ],
+    }));
+    edges.push(createEdge(yesPrev, actionId));
+    edges.push(createEdge(actionId, END_NODE_ID));
   }
 
   let noPrev = condition.nodeId;
   let noX = currentX + CANVAS_X_GAP;
   if (condition.noSteps.length === 0) {
-    edges.push(createEdge(condition.nodeId, END_NODE_ID, "no"));
+    const actionId = "action_no_terminal";
+    nodes.push(createActionNode(actionId, { x: noX, y: CANVAS_BRANCH_NO }, {
+      kind: "action",
+      label: "NO 分支还没有步骤",
+      actions: [
+        {
+          id: "append-no-step",
+          label: "NO 加一步",
+          onClick: () => callbacks.onAddBranchStep?.("no"),
+        },
+      ],
+    }));
+    edges.push(createEdge(condition.nodeId, actionId, "no"));
+    edges.push(createEdge(actionId, END_NODE_ID));
   } else {
     for (const [index, step] of condition.noSteps.entries()) {
       const feedback = nodeFeedback[step.nodeId];
       nodes.push(createNode(step.nodeId, { x: noX, y: CANVAS_BRANCH_NO }, {
+        kind: "display",
         label: step.skillName || `NO ${index + 1}`,
         subtitle: step.inputMode === "template" ? "模板输入" : "prev_output",
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
       }));
-      edges.push(createEdge(noPrev, step.nodeId, noPrev === condition.nodeId ? "no" : undefined));
+      if (index === 0) {
+        edges.push(createEdge(noPrev, step.nodeId, "no"));
+      } else {
+        const actionId = `action_no_after_${condition.noSteps[index - 1]!.nodeId}`;
+        nodes.push(createActionNode(actionId, { x: noX - CANVAS_X_GAP / 2, y: CANVAS_BRANCH_NO }, {
+          kind: "action",
+          label: "在 NO 分支这里插入步骤",
+          actions: [
+            {
+              id: `insert-no-${index - 1}`,
+              label: "插入步骤",
+              onClick: () => callbacks.onInsertBranchStepAfter?.("no", index - 1),
+            },
+          ],
+        }));
+        edges.push(createEdge(noPrev, actionId));
+        edges.push(createEdge(actionId, step.nodeId));
+      }
       noPrev = step.nodeId;
       noX += CANVAS_X_GAP;
     }
-    edges.push(createEdge(noPrev, END_NODE_ID));
+    const actionId = "action_no_terminal";
+    nodes.push(createActionNode(actionId, { x: noX, y: CANVAS_BRANCH_NO }, {
+      kind: "action",
+      label: "继续扩展 NO 分支",
+      actions: [
+        {
+          id: "append-no-step",
+          label: "NO 加一步",
+          onClick: () => callbacks.onAddBranchStep?.("no"),
+        },
+      ],
+    }));
+    edges.push(createEdge(noPrev, actionId));
+    edges.push(createEdge(actionId, END_NODE_ID));
   }
 
   return { nodes, edges };
@@ -202,7 +412,7 @@ function mergeNodePositions(
   }));
 }
 
-const toneClasses: Record<CanvasNodeData["tone"], string> = {
+const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
   start: "border-success-border bg-success-bg text-success-fg",
   skill: "border-border/80 bg-background text-foreground",
   condition: "border-info-border bg-info-bg text-info-fg",
@@ -213,6 +423,9 @@ const FlowNodeCard = memo(function FlowNodeCard({
   data,
   selected,
 }: NodeProps<WorkflowCanvasNode>) {
+  if (data.kind !== "display") {
+    return null;
+  }
   return (
     <div
       className={cn(
@@ -289,11 +502,50 @@ const FlowNodeCard = memo(function FlowNodeCard({
   );
 });
 
+const FlowActionNode = memo(function FlowActionNode({
+  data,
+}: NodeProps<WorkflowCanvasNode>) {
+  if (data.kind !== "action") {
+    return null;
+  }
+
+  return (
+    <div className="min-w-[150px] rounded-2xl border border-dashed border-border/80 bg-background/95 px-3 py-3 shadow-sm">
+      <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
+      <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-foreground">{data.label}</div>
+          {data.subtitle ? <div className="text-[11px] leading-5 text-muted-foreground">{data.subtitle}</div> : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {data.actions.map((action) => (
+            <Button
+              key={action.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                action.onClick?.();
+              }}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 const nodeTypes = {
   start: FlowNodeCard,
   skill: FlowNodeCard,
   condition: FlowNodeCard,
   end: FlowNodeCard,
+  action: FlowActionNode,
 };
 
 export function WorkflowCanvas({
@@ -302,10 +554,21 @@ export function WorkflowCanvas({
   nodeFeedback = {},
   selectedNodeId,
   onSelectNode,
+  onAddMainStep,
+  onInsertMainStepAfter,
+  onAddCondition,
+  onAddBranchStep,
+  onInsertBranchStepAfter,
 }: WorkflowCanvasProps) {
   const graph = useMemo(
-    () => getPositionedGraph(steps, condition, nodeFeedback),
-    [condition, nodeFeedback, steps],
+    () => getPositionedGraph(steps, condition, nodeFeedback, {
+      onAddMainStep,
+      onInsertMainStepAfter,
+      onAddCondition,
+      onAddBranchStep,
+      onInsertBranchStepAfter,
+    }),
+    [condition, nodeFeedback, onAddBranchStep, onAddCondition, onAddMainStep, onInsertBranchStepAfter, onInsertMainStepAfter, steps],
   );
   const topologySignature = useMemo(
     () => JSON.stringify({
@@ -386,7 +649,12 @@ export function WorkflowCanvas({
           }}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onNodeClick={(_, node) => onSelectNode?.(node.id)}
+          onNodeClick={(_, node) => {
+            if (node.type === "action") {
+              return;
+            }
+            onSelectNode?.(node.id);
+          }}
           onPaneClick={() => onSelectNode?.(null)}
           fitView
           fitViewOptions={FIT_VIEW_OPTIONS}

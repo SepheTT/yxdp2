@@ -1769,6 +1769,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   nodeFeedback={canvasNodeFeedback}
                   selectedNodeId={selectedCanvasNodeId}
                   onSelectNode={setSelectedCanvasNodeId}
+                  onAddMainStep={() => addStep()}
+                  onInsertMainStepAfter={insertStepAfter}
+                  onAddCondition={addCondition}
+                  onAddBranchStep={addBranchStep}
+                  onInsertBranchStepAfter={insertBranchStepAfter}
                 />
               </div>
             </PageSectionCard>
