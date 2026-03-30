@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -239,6 +239,7 @@ type WorkflowStepCardProps = {
   availableSkills: WorkflowAvailableSkill[];
   errors: string[];
   warnings: string[];
+  headerActions?: ReactNode;
   onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
   onInsertAfter: () => void;
   onDuplicate: () => void;
@@ -256,6 +257,7 @@ function WorkflowStepCard({
   availableSkills,
   errors,
   warnings,
+  headerActions,
   onUpdate,
   onInsertAfter,
   onDuplicate,
@@ -283,6 +285,7 @@ function WorkflowStepCard({
           {hasErrors ? <Badge variant="danger">待补齐 {errors.length}</Badge> : null}
           {hasWarnings ? <Badge variant="warning">提醒 {warnings.length}</Badge> : null}
           <div className="ml-auto flex items-center gap-2">
+            {headerActions}
             <Button
               variant="ghost"
               size="icon"
@@ -859,6 +862,24 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     });
   }
 
+  function moveMainStepToBranch(branch: "yes" | "no", stepIndex: number) {
+    if (!conditionDraft || steps.length <= 1) {
+      return;
+    }
+    const source = steps[stepIndex];
+    if (!source) {
+      return;
+    }
+
+    setSteps((current) => current.filter((_, index) => index !== stepIndex));
+    setConditionDraft((current) => {
+      if (!current) return current;
+      return branch === "yes"
+        ? { ...current, yesSteps: [...current.yesSteps, source] }
+        : { ...current, noSteps: [...current.noSteps, source] };
+    });
+  }
+
   function insertStepAfter(stepIndex: number) {
     setSteps((current) => {
       const source = current[stepIndex];
@@ -1001,6 +1022,40 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       return branch === "yes"
         ? { ...current, noSteps: [...current.noSteps, ...copiedSteps] }
         : { ...current, yesSteps: [...current.yesSteps, ...copiedSteps] };
+    });
+  }
+
+  function moveBranchStepToMain(branch: "yes" | "no", stepIndex: number) {
+    const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
+    const source = branchSteps?.[stepIndex];
+    if (!source) {
+      return;
+    }
+
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const nextBranch = (branch === "yes" ? current.yesSteps : current.noSteps).filter((_, index) => index !== stepIndex);
+      return branch === "yes"
+        ? { ...current, yesSteps: nextBranch }
+        : { ...current, noSteps: nextBranch };
+    });
+    setSteps((current) => [...current, source]);
+  }
+
+  function moveBranchStepToOtherBranch(branch: "yes" | "no", stepIndex: number) {
+    setConditionDraft((current) => {
+      if (!current) return current;
+      const sourceBranch = branch === "yes" ? current.yesSteps : current.noSteps;
+      const targetBranch = branch === "yes" ? current.noSteps : current.yesSteps;
+      const source = sourceBranch[stepIndex];
+      if (!source) {
+        return current;
+      }
+      const nextSourceBranch = sourceBranch.filter((_, index) => index !== stepIndex);
+      const nextTargetBranch = [...targetBranch, source];
+      return branch === "yes"
+        ? { ...current, yesSteps: nextSourceBranch, noSteps: nextTargetBranch }
+        : { ...current, noSteps: nextSourceBranch, yesSteps: nextTargetBranch };
     });
   }
 
@@ -1551,6 +1606,26 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       availableSkills={availableSkills}
                       errors={mainStepFeedback[index]?.errors ?? []}
                       warnings={mainStepFeedback[index]?.warnings ?? []}
+                      headerActions={conditionDraft ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveMainStepToBranch("yes", index)}
+                            disabled={steps.length <= 1}
+                          >
+                            送到 YES
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => moveMainStepToBranch("no", index)}
+                            disabled={steps.length <= 1}
+                          >
+                            送到 NO
+                          </Button>
+                        </>
+                      ) : null}
                       onUpdate={(patch) => updateStep(index, patch)}
                       onInsertAfter={() => insertStepAfter(index)}
                       onDuplicate={() => duplicateStep(index)}
@@ -1703,6 +1778,24 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                                 availableSkills={availableSkills}
                                 errors={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.errors ?? []}
                                 warnings={(branchKey === "yes" ? yesStepFeedback : noStepFeedback)[branchIndex]?.warnings ?? []}
+                                headerActions={(
+                                  <>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => moveBranchStepToMain(branchKey, branchIndex)}
+                                    >
+                                      送回主流程
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => moveBranchStepToOtherBranch(branchKey, branchIndex)}
+                                    >
+                                      送到{branchKey === "yes" ? "NO" : "YES"}
+                                    </Button>
+                                  </>
+                                )}
                                 onUpdate={(patch) => updateBranchStep(branchKey, branchIndex, patch)}
                                 onInsertAfter={() => insertBranchStepAfter(branchKey, branchIndex)}
                                 onDuplicate={() => duplicateBranchStep(branchKey, branchIndex)}
