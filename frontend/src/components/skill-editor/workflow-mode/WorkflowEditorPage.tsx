@@ -60,6 +60,7 @@ import {
   type WorkflowCatalogScope,
   type WorkflowStepDraft,
 } from "./workflow-definition";
+import { WorkflowStructurePreview } from "./WorkflowStructurePreview";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
@@ -1219,29 +1220,10 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
 
             <PageSectionCard
               title="结构预览"
-              description="beta 版先提供结构摘要和 DSL 预览，方便核对主流程与条件分支。"
+              description="先看可读的流程走向，再对照底层 DSL，方便核对主流程与条件分支。"
             >
               <div className="space-y-4 px-6 py-5">
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="outline">start</Badge>
-                  {steps.map((step, index) => (
-                    <Badge key={step.nodeId} variant="secondary">
-                      {index + 1}. {step.skillName || "未选择"}
-                    </Badge>
-                  ))}
-                  {conditionDraft ? <Badge variant="info">condition</Badge> : null}
-                  {conditionDraft?.yesSteps.map((step, index) => (
-                    <Badge key={step.nodeId} variant="success">
-                      yes.{index + 1} {step.skillName || "未选择"}
-                    </Badge>
-                  ))}
-                  {conditionDraft?.noSteps.map((step, index) => (
-                    <Badge key={step.nodeId} variant="secondary">
-                      no.{index + 1} {step.skillName || "未选择"}
-                    </Badge>
-                  ))}
-                  <Badge variant="outline">end</Badge>
-                </div>
+                <WorkflowStructurePreview steps={steps} condition={conditionDraft} />
                 <Separator />
                 <Textarea
                   className="min-h-[260px] font-mono text-xs"
