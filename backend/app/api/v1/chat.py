@@ -369,6 +369,7 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         WHERE user_id = %s
           AND skill_id = %s
           AND created_at >= %s
+          AND parent_run_id IS NULL
         ORDER BY created_at ASC
         """,
         (user_id, skill_id, oldest_created_at),
@@ -1986,9 +1987,10 @@ def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
         conn,
         """SELECT run_id, skill_id, status, duration_ms,
                   output_artifacts_json, error_text, created_at,
-                  skill_snapshot_json
+                  skill_snapshot_json, runtime_mode, workflow_trace_json
            FROM general_runs
            WHERE options_json LIKE %s
+             AND parent_run_id IS NULL
            ORDER BY created_at DESC""",
         (pattern,),
     )
@@ -2036,6 +2038,32 @@ def _parse_run_artifacts(run: dict) -> list[dict]:
             "downloadable": artifact_path.is_file(),
         })
     return result
+
+
+def _parse_workflow_trace_summary(run: dict) -> list[dict]:
+    raw = run.get("workflow_trace_json")
+    if not raw:
+        return []
+    try:
+        trace = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return []
+    if not isinstance(trace, list):
+        return []
+    items: list[dict] = []
+    for step in trace:
+        if not isinstance(step, dict):
+            continue
+        skill_name = step.get("skill_name")
+        if not skill_name:
+            continue
+        items.append({
+            "node_id": step.get("node_id"),
+            "skill_name": skill_name,
+            "status": step.get("status", "unknown"),
+            "duration_ms": step.get("duration_ms"),
+        })
+    return items
 
 
 @router.get("/sessions/{session_id}/runs")
@@ -2120,6 +2148,8 @@ def api_get_session_runs(
             "skill_name": _get_skill_name_from_run(run, skills_cache),
             "status": run.get("status", "unknown"),
             "duration_ms": run.get("duration_ms"),
+            "runtime_mode": run.get("runtime_mode", "default"),
+            "workflow_trace_summary": _parse_workflow_trace_summary(run),
             "error_text": run.get("error_text"),
             "created_at": run.get("created_at"),
             "session_id": run.get("_session_id"),

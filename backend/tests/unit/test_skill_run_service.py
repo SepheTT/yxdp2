@@ -45,6 +45,34 @@ class TestResolvePublicRunTarget(unittest.TestCase):
         self.assertIsNone(result["skill"])
         self.assertFalse(result["can_run"])
 
+    def test_system_skill_can_run_without_install(self):
+        conn = MagicMock()
+        skill = {
+            "skill_id": "sk-system",
+            "skill_name": "System Skill",
+            "skill_code": "system_skill",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        version = {
+            "skill_version_id": "v-system",
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+        }
+
+        with patch(
+            "app.services.skill_run_service.fetch_one",
+            side_effect=[skill, None, version],
+        ):
+            result = resolve_public_run_target(conn, "sk-system", user_id=_TEST_USER_ID, is_admin=False)
+
+        self.assertTrue(result["can_run"])
+        self.assertFalse(result["is_installed"])
+        self.assertIsNone(result["effective_install_source"])
+
 
 class TestSkillRunApiVisibility(unittest.TestCase):
     def setUp(self):
@@ -81,6 +109,34 @@ class TestSkillRunApiVisibility(unittest.TestCase):
 
 
 class TestBatchRunSummary(unittest.TestCase):
+    def test_system_visible_skill_is_runnable_without_install(self):
+        conn = MagicMock()
+        skill_rows = [{
+            "skill_id": "sk-system",
+            "status": "published",
+            "execution_profile": "general_flexible",
+            "owner_user_id": "system",
+            "updated_by": "system",
+            "visibility_scope": "system",
+        }]
+        latest_pub_rows = [{
+            "skill_id": "sk-system",
+            "skill_version_id": "v-system",
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "bundle_root_path": None,
+        }]
+
+        with patch(
+            "app.services.skill_run_service.fetch_all",
+            side_effect=[skill_rows, [], latest_pub_rows],
+        ):
+            result = batch_run_summary(conn, ["sk-system"], user_id=_TEST_USER_ID)
+
+        self.assertTrue(result["sk-system"]["can_run"])
+        self.assertIsNone(result["sk-system"]["run_block_reason"])
+        self.assertIsNone(result["sk-system"]["effective_install_source"])
+
     def test_pinned_system_install_uses_pinned_version(self):
         conn = MagicMock()
         skill_rows = [{
@@ -89,6 +145,7 @@ class TestBatchRunSummary(unittest.TestCase):
             "execution_profile": "general_flexible",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
+            "visibility_scope": "user",
         }]
         install_rows = [{
             "installed_skill_id": "sk-1",
@@ -129,6 +186,7 @@ class TestBatchRunSummary(unittest.TestCase):
             "execution_profile": "general_flexible",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
+            "visibility_scope": "user",
         }]
         install_rows = [{
             "installed_skill_id": "sk-1",

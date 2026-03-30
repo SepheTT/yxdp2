@@ -16,7 +16,7 @@ type Action =
   | { type: "LOAD_FROM_VERSION"; payload: SkillVersion }
   | { type: "SET_CLINICAL_INTENT"; payload: string }
   | { type: "SET_CONTRAINDICATION"; payload: string }
-  | { type: "SET_RUNTIME_MODE"; payload: "default" | "deep_agent" }
+  | { type: "SET_RUNTIME_MODE"; payload: "default" | "deep_agent" | "workflow" }
   | { type: "SET_AGENT_POLICY_TEXT"; payload: string }
   | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null }
   | { type: "SET_EXECUTION_PROTOCOL"; payload: string };
@@ -131,7 +131,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     contraindication_notes: version.contraindication_notes ?? "",
     rule_templates,
     risk_mapping_rules,
-    runtime_mode: (version.runtime_mode as "default" | "deep_agent") ?? "default",
+    runtime_mode: (version.runtime_mode as "default" | "deep_agent" | "workflow") ?? "default",
     execution_protocol: version.execution_protocol ?? "code_block_v1",
     agent_policy,
     agent_policy_text: JSON.stringify(

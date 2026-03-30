@@ -28,6 +28,29 @@ def create_listing(conn, payload: dict) -> dict:
     if not skill:
         raise ValueError(f"skill not found: {payload['skill_id']}")
 
+    version = None
+    version_id = payload.get("version_id")
+    if version_id:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+            (payload["skill_id"], version_id),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            """
+            SELECT runtime_mode
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC
+            LIMIT 1
+            """,
+            (payload["skill_id"],),
+        )
+    if version and (version.get("runtime_mode") or "default") == "workflow":
+        raise ValueError("WORKFLOW_SKILL_CANNOT_BE_LISTED")
+
     now = utc_now_iso()
     listing_id = str(uuid.uuid4())
     tags_json = dumps_json(payload.get("tags", []))

@@ -92,7 +92,7 @@ def resolve_public_run_target(
         result["block_message"] = "该技能尚未发布"
         return result
 
-    # Gate 4: install check (owner/admin bypass)
+    # Gate 4: install check (owner/admin/system scope bypass, but still honor installs if present)
     if not result["is_owner"]:
         install = fetch_one(
             conn,
@@ -105,19 +105,19 @@ def resolve_public_run_target(
                ORDER BY (user_id = %s) DESC LIMIT 1""",
             (skill_id, user_id, user_id),
         )
-        if not install:
+        if install:
+            result["is_installed"] = True
+            install_uid = install.get("install_user_id", "")
+            if install_uid == user_id:
+                result["effective_install_source"] = "user"
+            elif install_uid == "system":
+                result["effective_install_source"] = "system"
+            else:
+                result["effective_install_source"] = "default"
+        elif str(skill.get("visibility_scope") or "user") != "system":
             result["block_reason"] = "install_required"
             result["block_message"] = "请先安装该技能后再运行"
             return result
-        result["is_installed"] = True
-        # Determine install source
-        install_uid = install.get("install_user_id", "")
-        if install_uid == user_id:
-            result["effective_install_source"] = "user"
-        elif install_uid == "system":
-            result["effective_install_source"] = "system"
-        else:
-            result["effective_install_source"] = "default"
     else:
         result["effective_install_source"] = "owner"
 
@@ -366,6 +366,30 @@ async def stream_skill_run(
 
     async def generate() -> AsyncGenerator[str, None]:
         try:
+            if runtime_mode == "workflow":
+                from app.services.general_task_service import run_skill_sync
+
+                def _run_workflow_sync() -> dict:
+                    with get_conn() as workflow_conn:
+                        return run_skill_sync(
+                            workflow_conn,
+                            skill_id=skill_id,
+                            version=version,
+                            input_text=input_text,
+                            user_id=user_id,
+                            is_admin=is_admin,
+                            run_id_override=run_id,
+                            options_override={"_source": "public_run"},
+                        )
+
+                result = await asyncio.to_thread(
+                    _run_workflow_sync,
+                )
+                output = result.get("output", "")
+                if output:
+                    yield format_text_delta(output)
+                yield format_finish(finish_reason="stop")
+                return
             if runtime_mode == "deep_agent":
                 result = await asyncio.to_thread(
                     _execute_deep_agent,
@@ -625,7 +649,7 @@ def batch_run_summary(
     # Batch: all skills
     skill_rows = fetch_all(
         conn,
-        "SELECT skill_id, status, execution_profile, owner_user_id, updated_by FROM skills WHERE skill_id = ANY(%s)",
+        "SELECT skill_id, status, execution_profile, owner_user_id, updated_by, visibility_scope FROM skills WHERE skill_id = ANY(%s)",
         (skill_ids,),
     )
     skill_map = {r["skill_id"]: r for r in skill_rows}
@@ -698,7 +722,8 @@ def batch_run_summary(
 
         # Install check
         install = install_map.get(sid)
-        if not is_owner and not install:
+        is_system_visible = str(skill.get("visibility_scope") or "user") == "system"
+        if not is_owner and not install and not is_system_visible:
             results[sid] = {"can_run": False, "run_block_reason": "install_required", "effective_install_source": None}
             continue
 

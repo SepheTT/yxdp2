@@ -279,7 +279,7 @@ export default function PromptNewPage() {
                             onValueChange={(val) =>
                               dispatch({
                                 type: "SET_RUNTIME_MODE",
-                                payload: val as "default" | "deep_agent",
+                                payload: val as "default" | "deep_agent" | "workflow",
                               })
                             }
                           >
