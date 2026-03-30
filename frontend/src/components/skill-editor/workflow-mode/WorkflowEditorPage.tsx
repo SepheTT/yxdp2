@@ -1019,7 +1019,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(nextStep.nodeId);
   }, [allDraftSteps]);
 
-  function duplicateStep(stepIndex: number) {
+  const duplicateStep = useCallback((stepIndex: number) => {
     const source = steps[stepIndex];
     if (!source) {
       return;
@@ -1036,9 +1036,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       return next;
     });
     setSelectedCanvasNodeId(duplicate.nodeId);
-  }
+  }, [allDraftSteps, steps]);
 
-  function moveMainStepToBranch(branch: "yes" | "no", stepIndex: number) {
+  const moveMainStepToBranch = useCallback((branch: "yes" | "no", stepIndex: number) => {
     if (!conditionDraft || steps.length <= 1) {
       return;
     }
@@ -1055,7 +1055,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: [...current.noSteps, source] };
     });
     setSelectedCanvasNodeId(source.nodeId);
-  }
+  }, [conditionDraft, steps]);
 
   const insertStepAfter = useCallback((stepIndex: number) => {
     if (!steps[stepIndex]) {
@@ -1101,7 +1101,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setConditionDraft(null);
   }
 
-  function requestRemoveCondition() {
+  const requestRemoveCondition = useCallback(() => {
     if (!conditionDraft) {
       return;
     }
@@ -1115,7 +1115,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       noCount: conditionDraft.noSteps.length,
     });
     setDestructiveConfirmOpen(true);
-  }
+  }, [conditionDraft]);
 
   function updateBranchStep(branch: "yes" | "no", stepIndex: number, patch: Partial<WorkflowStepDraft>) {
     setConditionDraft((current) => {
@@ -1162,7 +1162,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setSelectedCanvasNodeId(nextStep.nodeId);
   }, [allDraftSteps, conditionDraft]);
 
-  function duplicateBranchStep(branch: "yes" | "no", stepIndex: number) {
+  const duplicateBranchStep = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = branchSteps?.[stepIndex];
     if (!source) {
@@ -1183,7 +1183,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: nextBranch };
     });
     setSelectedCanvasNodeId(duplicate.nodeId);
-  }
+  }, [allDraftSteps, conditionDraft]);
 
   function copyBranchToOther(branch: "yes" | "no") {
     let lastCopiedNodeId: string | null = null;
@@ -1216,7 +1216,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     }
   }
 
-  function moveBranchStepToMain(branch: "yes" | "no", stepIndex: number) {
+  const moveBranchStepToMain = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = branchSteps?.[stepIndex];
     if (!source) {
@@ -1232,9 +1232,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     });
     setSteps((current) => [...current, source]);
     setSelectedCanvasNodeId(source.nodeId);
-  }
+  }, [conditionDraft]);
 
-  function moveBranchStepToOtherBranch(branch: "yes" | "no", stepIndex: number) {
+  const moveBranchStepToOtherBranch = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = sourceBranch?.[stepIndex];
     if (!source) {
@@ -1250,9 +1250,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         : { ...current, noSteps: nextSourceBranch, yesSteps: nextTargetBranch };
     });
     setSelectedCanvasNodeId(source.nodeId);
-  }
+  }, [conditionDraft]);
 
-  function swapConditionBranches() {
+  const swapConditionBranches = useCallback(() => {
     setConditionDraft((current) => {
       if (!current) return current;
       return {
@@ -1261,9 +1261,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         noSteps: current.yesSteps,
       };
     });
-  }
+  }, []);
 
-  function moveBranchStep(branch: "yes" | "no", stepIndex: number, direction: -1 | 1) {
+  const moveBranchStep = useCallback((branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => {
     setConditionDraft((current) => {
       if (!current) return current;
       const branchSteps = branch === "yes" ? current.yesSteps : current.noSteps;
@@ -1278,7 +1278,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
-  }
+  }, []);
 
   function removeBranchStep(branch: "yes" | "no", stepIndex: number) {
     setConditionDraft((current) => {
@@ -1308,7 +1308,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     });
   }
 
-  function requestRemoveBranchStep(branch: "yes" | "no", stepIndex: number) {
+  const requestRemoveBranchStep = useCallback((branch: "yes" | "no", stepIndex: number) => {
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const step = branchSteps?.[stepIndex];
     if (!step) {
@@ -1325,9 +1325,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       label: `${branch === "yes" ? "YES" : "NO"} ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
     });
     setDestructiveConfirmOpen(true);
-  }
+  }, [conditionDraft]);
 
-  function moveStep(stepIndex: number, direction: -1 | 1) {
+  const moveStep = useCallback((stepIndex: number, direction: -1 | 1) => {
     setSteps((current) => {
       const nextIndex = stepIndex + direction;
       if (nextIndex < 0 || nextIndex >= current.length) {
@@ -1338,7 +1338,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       next.splice(nextIndex, 0, step);
       return next;
     });
-  }
+  }, []);
 
   function removeStep(stepIndex: number) {
     setSteps((current) => current.filter((_, index) => index !== stepIndex));
@@ -1350,7 +1350,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     )));
   }
 
-  function requestRemoveStep(stepIndex: number) {
+  const requestRemoveStep = useCallback((stepIndex: number) => {
     const step = steps[stepIndex];
     if (!step) {
       return;
@@ -1365,7 +1365,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       label: `Step ${stepIndex + 1}${step.skillName ? ` · ${step.skillName}` : ""}`,
     });
     setDestructiveConfirmOpen(true);
-  }
+  }, [steps]);
 
   function requestResetStep(stepIndex: number) {
     const step = steps[stepIndex];
@@ -1774,6 +1774,17 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   onAddCondition={addCondition}
                   onAddBranchStep={addBranchStep}
                   onInsertBranchStepAfter={insertBranchStepAfter}
+                  onDuplicateMainStep={duplicateStep}
+                  onRemoveMainStep={requestRemoveStep}
+                  onMoveMainStep={moveStep}
+                  onMoveMainStepToBranch={moveMainStepToBranch}
+                  onDuplicateBranchStep={duplicateBranchStep}
+                  onRemoveBranchStep={requestRemoveBranchStep}
+                  onMoveBranchStep={moveBranchStep}
+                  onMoveBranchStepToMain={moveBranchStepToMain}
+                  onMoveBranchStepToOtherBranch={moveBranchStepToOtherBranch}
+                  onSwapConditionBranches={swapConditionBranches}
+                  onRemoveCondition={requestRemoveCondition}
                 />
               </div>
             </PageSectionCard>

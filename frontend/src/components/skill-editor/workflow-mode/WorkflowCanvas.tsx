@@ -36,6 +36,24 @@ type WorkflowCanvasProps = {
   onAddCondition?: () => void;
   onAddBranchStep?: (branch: "yes" | "no") => void;
   onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
+  onDuplicateMainStep?: (stepIndex: number) => void;
+  onRemoveMainStep?: (stepIndex: number) => void;
+  onMoveMainStep?: (stepIndex: number, direction: -1 | 1) => void;
+  onMoveMainStepToBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+  onDuplicateBranchStep?: (branch: "yes" | "no", stepIndex: number) => void;
+  onRemoveBranchStep?: (branch: "yes" | "no", stepIndex: number) => void;
+  onMoveBranchStep?: (branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => void;
+  onMoveBranchStepToMain?: (branch: "yes" | "no", stepIndex: number) => void;
+  onMoveBranchStepToOtherBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+  onSwapConditionBranches?: () => void;
+  onRemoveCondition?: () => void;
+};
+
+type CanvasAction = {
+  id: string;
+  label: string;
+  onClick?: () => void;
+  tone?: "default" | "danger";
 };
 
 type DisplayCanvasNodeData = {
@@ -45,17 +63,14 @@ type DisplayCanvasNodeData = {
   tone: "start" | "skill" | "condition" | "end";
   issueCount?: number;
   warningCount?: number;
+  actions?: CanvasAction[];
 };
 
 type ActionCanvasNodeData = {
   kind: "action";
   label: string;
   subtitle?: string;
-  actions: Array<{
-    id: string;
-    label: string;
-    onClick?: () => void;
-  }>;
+  actions: CanvasAction[];
 };
 
 type CanvasNodeData = DisplayCanvasNodeData | ActionCanvasNodeData;
@@ -133,6 +148,17 @@ function getPositionedGraph(
     onAddCondition?: () => void;
     onAddBranchStep?: (branch: "yes" | "no") => void;
     onInsertBranchStepAfter?: (branch: "yes" | "no", stepIndex: number) => void;
+    onDuplicateMainStep?: (stepIndex: number) => void;
+    onRemoveMainStep?: (stepIndex: number) => void;
+    onMoveMainStep?: (stepIndex: number, direction: -1 | 1) => void;
+    onMoveMainStepToBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+    onDuplicateBranchStep?: (branch: "yes" | "no", stepIndex: number) => void;
+    onRemoveBranchStep?: (branch: "yes" | "no", stepIndex: number) => void;
+    onMoveBranchStep?: (branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => void;
+    onMoveBranchStepToMain?: (branch: "yes" | "no", stepIndex: number) => void;
+    onMoveBranchStepToOtherBranch?: (branch: "yes" | "no", stepIndex: number) => void;
+    onSwapConditionBranches?: () => void;
+    onRemoveCondition?: () => void;
   },
 ): PositionedGraph {
   const nodes: WorkflowCanvasNode[] = [];
@@ -173,6 +199,45 @@ function getPositionedGraph(
       tone: "skill",
       issueCount: feedback?.issueCount ?? 0,
       warningCount: feedback?.warningCount ?? 0,
+      actions: [
+        ...(index > 0 ? [
+          {
+            id: `move-main-up-${index}`,
+            label: "上移",
+            onClick: () => callbacks.onMoveMainStep?.(index, -1 as const),
+          },
+        ] : []),
+        ...(index < steps.length - 1 ? [
+          {
+            id: `move-main-down-${index}`,
+            label: "下移",
+            onClick: () => callbacks.onMoveMainStep?.(index, 1 as const),
+          },
+        ] : []),
+        {
+          id: `duplicate-main-${index}`,
+          label: "复制",
+          onClick: () => callbacks.onDuplicateMainStep?.(index),
+        },
+        ...(condition && steps.length > 1 ? [
+          {
+            id: `move-main-yes-${index}`,
+            label: "送到 YES",
+            onClick: () => callbacks.onMoveMainStepToBranch?.("yes", index),
+          },
+          {
+            id: `move-main-no-${index}`,
+            label: "送到 NO",
+            onClick: () => callbacks.onMoveMainStepToBranch?.("no", index),
+          },
+        ] : []),
+        {
+          id: `remove-main-${index}`,
+          label: "删除",
+          tone: "danger",
+          onClick: () => callbacks.onRemoveMainStep?.(index),
+        },
+      ],
     }));
     if (index === 0) {
       edges.push(createEdge(START_NODE_ID, step.nodeId));
@@ -257,6 +322,29 @@ function getPositionedGraph(
     tone: "condition",
     issueCount: conditionFeedback?.issueCount ?? 0,
     warningCount: conditionFeedback?.warningCount ?? 0,
+    actions: [
+      {
+        id: "condition-add-yes",
+        label: "YES 加一步",
+        onClick: () => callbacks.onAddBranchStep?.("yes"),
+      },
+      {
+        id: "condition-add-no",
+        label: "NO 加一步",
+        onClick: () => callbacks.onAddBranchStep?.("no"),
+      },
+      {
+        id: "condition-swap",
+        label: "交换分支",
+        onClick: callbacks.onSwapConditionBranches,
+      },
+      {
+        id: "condition-remove",
+        label: "删除条件",
+        tone: "danger",
+        onClick: callbacks.onRemoveCondition,
+      },
+    ],
   }));
 
   const longestBranch = Math.max(condition.yesSteps.length, condition.noSteps.length, 1);
@@ -295,6 +383,43 @@ function getPositionedGraph(
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
+        actions: [
+          ...(index > 0 ? [
+            {
+              id: `move-yes-up-${index}`,
+              label: "上移",
+              onClick: () => callbacks.onMoveBranchStep?.("yes", index, -1 as const),
+            },
+          ] : []),
+          ...(index < condition.yesSteps.length - 1 ? [
+            {
+              id: `move-yes-down-${index}`,
+              label: "下移",
+              onClick: () => callbacks.onMoveBranchStep?.("yes", index, 1 as const),
+            },
+          ] : []),
+          {
+            id: `duplicate-yes-${index}`,
+            label: "复制",
+            onClick: () => callbacks.onDuplicateBranchStep?.("yes", index),
+          },
+          {
+            id: `move-yes-main-${index}`,
+            label: "回主流程",
+            onClick: () => callbacks.onMoveBranchStepToMain?.("yes", index),
+          },
+          {
+            id: `move-yes-no-${index}`,
+            label: "送到 NO",
+            onClick: () => callbacks.onMoveBranchStepToOtherBranch?.("yes", index),
+          },
+          {
+            id: `remove-yes-${index}`,
+            label: "删除",
+            tone: "danger",
+            onClick: () => callbacks.onRemoveBranchStep?.("yes", index),
+          },
+        ],
       }));
       if (index === 0) {
         edges.push(createEdge(yesPrev, step.nodeId, "yes"));
@@ -360,6 +485,43 @@ function getPositionedGraph(
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
         warningCount: feedback?.warningCount ?? 0,
+        actions: [
+          ...(index > 0 ? [
+            {
+              id: `move-no-up-${index}`,
+              label: "上移",
+              onClick: () => callbacks.onMoveBranchStep?.("no", index, -1 as const),
+            },
+          ] : []),
+          ...(index < condition.noSteps.length - 1 ? [
+            {
+              id: `move-no-down-${index}`,
+              label: "下移",
+              onClick: () => callbacks.onMoveBranchStep?.("no", index, 1 as const),
+            },
+          ] : []),
+          {
+            id: `duplicate-no-${index}`,
+            label: "复制",
+            onClick: () => callbacks.onDuplicateBranchStep?.("no", index),
+          },
+          {
+            id: `move-no-main-${index}`,
+            label: "回主流程",
+            onClick: () => callbacks.onMoveBranchStepToMain?.("no", index),
+          },
+          {
+            id: `move-no-yes-${index}`,
+            label: "送到 YES",
+            onClick: () => callbacks.onMoveBranchStepToOtherBranch?.("no", index),
+          },
+          {
+            id: `remove-no-${index}`,
+            label: "删除",
+            tone: "danger",
+            onClick: () => callbacks.onRemoveBranchStep?.("no", index),
+          },
+        ],
       }));
       if (index === 0) {
         edges.push(createEdge(noPrev, step.nodeId, "no"));
@@ -498,6 +660,27 @@ const FlowNodeCard = memo(function FlowNodeCard({
           结束节点
         </div>
       ) : null}
+
+      {selected && data.actions?.length ? (
+        <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
+          {data.actions.map((action) => (
+            <Button
+              key={action.id}
+              type="button"
+              variant={action.tone === "danger" ? "ghost" : "outline"}
+              size="sm"
+              className={action.tone === "danger" ? "text-danger-fg hover:text-danger-fg" : ""}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                action.onClick?.();
+              }}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 });
@@ -559,6 +742,17 @@ export function WorkflowCanvas({
   onAddCondition,
   onAddBranchStep,
   onInsertBranchStepAfter,
+  onDuplicateMainStep,
+  onRemoveMainStep,
+  onMoveMainStep,
+  onMoveMainStepToBranch,
+  onDuplicateBranchStep,
+  onRemoveBranchStep,
+  onMoveBranchStep,
+  onMoveBranchStepToMain,
+  onMoveBranchStepToOtherBranch,
+  onSwapConditionBranches,
+  onRemoveCondition,
 }: WorkflowCanvasProps) {
   const graph = useMemo(
     () => getPositionedGraph(steps, condition, nodeFeedback, {
@@ -567,8 +761,39 @@ export function WorkflowCanvas({
       onAddCondition,
       onAddBranchStep,
       onInsertBranchStepAfter,
+      onDuplicateMainStep,
+      onRemoveMainStep,
+      onMoveMainStep,
+      onMoveMainStepToBranch,
+      onDuplicateBranchStep,
+      onRemoveBranchStep,
+      onMoveBranchStep,
+      onMoveBranchStepToMain,
+      onMoveBranchStepToOtherBranch,
+      onSwapConditionBranches,
+      onRemoveCondition,
     }),
-    [condition, nodeFeedback, onAddBranchStep, onAddCondition, onAddMainStep, onInsertBranchStepAfter, onInsertMainStepAfter, steps],
+    [
+      condition,
+      nodeFeedback,
+      onAddBranchStep,
+      onAddCondition,
+      onAddMainStep,
+      onDuplicateBranchStep,
+      onDuplicateMainStep,
+      onInsertBranchStepAfter,
+      onInsertMainStepAfter,
+      onMoveBranchStep,
+      onMoveBranchStepToMain,
+      onMoveBranchStepToOtherBranch,
+      onMoveMainStep,
+      onMoveMainStepToBranch,
+      onRemoveBranchStep,
+      onRemoveCondition,
+      onRemoveMainStep,
+      onSwapConditionBranches,
+      steps,
+    ],
   );
   const topologySignature = useMemo(
     () => JSON.stringify({
