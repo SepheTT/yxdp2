@@ -355,14 +355,16 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     totalSkillSteps === 0 &&
     !conditionDraft,
   );
+  const hasUnsavedDraftChanges = Boolean(isEditMode && (hasSkillNameChange || hasVersionChanges));
   const saveDisabled = saving || Boolean(unsupportedReason) || (editingNonWorkflowSeed && !hasSkillNameChange);
+  const publishBlockedByUnsavedChanges = Boolean(isEditMode && hasUnsavedDraftChanges);
   const publishDisabled = (
     publishing
     || !selectedVersionId
     || Boolean(unsupportedReason)
+    || publishBlockedByUnsavedChanges
     || selectedVersion?.runtime_mode !== "workflow"
   );
-  const hasUnsavedDraftChanges = Boolean(isEditMode && (hasSkillNameChange || hasVersionChanges));
   const pendingVersion = pendingVersionId
     ? versions.find((item) => item.skill_version_id === pendingVersionId) ?? null
     : null;
@@ -1223,6 +1225,12 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                     </Button>
                   ) : null}
                 </div>
+
+                {isEditMode && publishBlockedByUnsavedChanges ? (
+                  <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+                    当前编辑区还有未保存的 workflow 修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
+                  </div>
+                ) : null}
               </div>
             </PageSectionCard>
 
