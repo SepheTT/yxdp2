@@ -560,6 +560,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       (item.clinical_intent ?? "").toLowerCase().includes(query)
     );
   });
+  const quickStartSkills = availableSkills.slice(0, 4);
   const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps, conditionDraft);
   const canAddCondition = steps.length > 0;
   const conditionGateMessage = !conditionDraft && !canAddCondition
@@ -817,6 +818,32 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       setCreateScope("user");
     }
   }, [createScope, isAdmin, isEditMode]);
+
+  useEffect(() => {
+    if (isEditMode) {
+      return;
+    }
+    if (hasUnsavedDraftChanges) {
+      return;
+    }
+    if (skillName.trim() || workflowIntent.trim() || totalSkillSteps > 0 || conditionDraft) {
+      return;
+    }
+    const nextScope = initialCreateScope === "system" && !isAdmin ? "user" : initialCreateScope;
+    if (createScope !== nextScope) {
+      setCreateScope(nextScope);
+    }
+  }, [
+    conditionDraft,
+    createScope,
+    hasUnsavedDraftChanges,
+    initialCreateScope,
+    isAdmin,
+    isEditMode,
+    skillName,
+    totalSkillSteps,
+    workflowIntent,
+  ]);
 
   useEffect(() => {
     void loadCatalog(catalogScope);
@@ -1629,6 +1656,29 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">
                       条件分支会基于上一主流程节点的输出或执行结果做判断，所以 beta 版需要先有一个主流程步骤，再把 condition 接在末尾。
                     </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <Button variant="outline" size="sm" onClick={() => addStep()}>
+                        <Plus className="h-3.5 w-3.5" />
+                        添加空白主流程步骤
+                      </Button>
+                      {quickStartSkills.length > 0
+                        ? quickStartSkills.map((item) => (
+                          <Button
+                            key={item.skill_id}
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => addStep({ skillId: item.skill_id, skillName: item.skill_name })}
+                          >
+                            从 {item.skill_name} 开始
+                          </Button>
+                        ))
+                        : null}
+                    </div>
+                    {quickStartSkills.length > 0 ? (
+                      <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                        这些起步按钮会直接把当前目录里的子 Skill 放进主流程第一步，后面你仍然可以继续插入、复制或改成条件分支。
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 
