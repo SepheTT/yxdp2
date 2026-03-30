@@ -49,6 +49,12 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+  withStudioEvalContext,
+} from "@/lib/skill-studio-navigation";
 
 type AssertionDraft = { text: string; weight: number };
 
@@ -92,14 +98,11 @@ export default function EvalConfigPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const skillId = params.skillId as string;
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
-  const editorHref = searchParams.get("editorHref") || `/skill-studio/prompt/${skillId}`;
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const editorHref = normalizeStudioEditorHref(skillId, searchParams.get("editorHref"));
 
   function buildEvalHref(path: string): string {
-    const nextParams = new URLSearchParams();
-    nextParams.set("returnTo", studioReturnHref);
-    nextParams.set("editorHref", editorHref);
-    return `${path}?${nextParams.toString()}`;
+    return withStudioEvalContext(path, skillId, studioReturnHref, editorHref);
   }
 
   const [skill, setSkill] = useState<SkillItem | null>(null);

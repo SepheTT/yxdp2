@@ -31,6 +31,11 @@ import {
   Sparkles,
   CheckCheck,
 } from "lucide-react";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+} from "@/lib/skill-studio-navigation";
 
 function IterationStatCard({
   label,
@@ -73,9 +78,9 @@ export default function IterationDetailPage() {
   const searchParams = useSearchParams();
   const skillId = params.skillId as string;
   const iterationId = params.iterationId as string;
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
-  const editorHref = searchParams.get("editorHref") || `/skill-studio/prompt/${skillId}`;
-  const evalWorkbenchHref = `/skill-studio/eval/${skillId}?${new URLSearchParams({ returnTo: studioReturnHref, editorHref }).toString()}`;
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const editorHref = normalizeStudioEditorHref(skillId, searchParams.get("editorHref"));
+  const evalWorkbenchHref = buildEvalWorkbenchHref(skillId, studioReturnHref, editorHref);
 
   const [iteration, setIteration] = useState<EvalIteration | null>(null);
   const [loading, setLoading] = useState(true);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -231,9 +232,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-2 text-center">
             <p className="text-lg text-foreground">{error || "Skill 不存在"}</p>
-            <a href="/skills" className="text-sm text-info-fg hover:underline">
-              返回 Skill 列表
-            </a>
+            <Link href={backHref} className="text-sm text-info-fg hover:underline">
+              返回上一级
+            </Link>
           </div>
         </Main>
       </>

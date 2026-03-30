@@ -16,6 +16,11 @@ import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw } from "lucid
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import { rollbackSkillVersion } from "@/lib/api";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioReturnHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -86,13 +91,11 @@ export default function EditorHeader({
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
   const profileVariant =
     skill.execution_profile === "medical_strict" ? "destructive" : "secondary";
-  const evalParams = new URLSearchParams();
-  evalParams.set("returnTo", backHref);
-  evalParams.set(
-    "editorHref",
-    `/skill-studio/prompt/${skill.skill_id}?returnTo=${encodeURIComponent(backHref)}`,
-  );
-  const evalHref = `/skill-studio/eval/${skill.skill_id}?${evalParams.toString()}`;
+  const studioReturnHref = normalizeStudioReturnHref(backHref);
+  const editorHref = backHref.startsWith("/skill-studio")
+    ? withStudioReturnTo(`/skill-studio/prompt/${skill.skill_id}`, studioReturnHref)
+    : `/skills/${skill.skill_id}/edit`;
+  const evalHref = buildEvalWorkbenchHref(skill.skill_id, studioReturnHref, editorHref);
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card sticky top-0 z-10">

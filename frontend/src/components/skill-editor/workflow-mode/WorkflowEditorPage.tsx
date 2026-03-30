@@ -76,6 +76,7 @@ import {
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowStructurePreview } from "./WorkflowStructurePreview";
 import { cn } from "@/lib/utils";
+import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
@@ -893,7 +894,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       next: asJump(branchSteps[selectedCanvasTarget.index + 1]?.nodeId ?? "end_1"),
     };
   }, [conditionDraft, inspectableNodeLabelMap, selectedCanvasTarget, steps]);
-  const studioReturnHref = returnTo || "/skill-studio";
+  const studioReturnHref = normalizeStudioReturnHref(returnTo);
   const createEntryTitle = !isEditMode
     ? createScope === "system"
       ? "当前按系统 workflow 起草"

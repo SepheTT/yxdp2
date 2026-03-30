@@ -34,6 +34,11 @@ import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/co
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import {
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -91,12 +96,8 @@ function loadCreateSession(): StoredCreateSession | null {
 }
 
 function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue: string, editorUrl?: string | null): string {
-  const baseHref = editorUrl || `/skill-studio/prompt/${skillIdValue}`;
-  const [basePath, rawQuery = ""] = baseHref.split("?");
-  const nextParams = new URLSearchParams(rawQuery);
-  nextParams.set("returnTo", studioReturnHref);
-  const nextQuery = nextParams.toString();
-  return nextQuery ? `${basePath}?${nextQuery}` : basePath;
+  const baseHref = normalizeStudioEditorHref(skillIdValue, editorUrl);
+  return withStudioReturnTo(baseHref, studioReturnHref);
 }
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -182,14 +183,14 @@ export default function AICreatePage() {
 
 function AICreatePageHeader() {
   const searchParams = useSearchParams();
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
   return <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "AI 创建" }]} />;
 }
 
 function AICreatePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);

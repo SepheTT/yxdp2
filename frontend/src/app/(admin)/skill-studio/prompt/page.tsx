@@ -31,12 +31,13 @@ import SchemaEditor from "@/components/skill-editor/SchemaEditor";
 import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
 import FormPreview from "@/components/skill-editor/FormPreview";
 import TestRunner from "@/components/skill-editor/TestRunner";
+import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function PromptNewPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { draft, dispatch } = useSkillEditorState();
-  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
 
   const [skillName, setSkillName] = useState("");
   const [saving, setSaving] = useState(false);
