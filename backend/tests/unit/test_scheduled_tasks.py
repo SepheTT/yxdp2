@@ -376,5 +376,51 @@ class TestRetryAttemptParsing(unittest.TestCase):
         self.assertEqual(_get_retry_attempt({"options_json": "invalid"}), 0)
 
 
+class TestScheduledTaskDetail(unittest.TestCase):
+
+    @patch(f"{_SVC}.fetch_all")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}._check_task_config")
+    @patch(f"{_SVC}._require_owner")
+    def test_detail_includes_recent_run_runtime_mode(
+        self,
+        mock_require_owner,
+        mock_check_config,
+        mock_fetch_one,
+        mock_fetch_all,
+    ):
+        from app.services.scheduled_task_service import get_scheduled_task_detail
+
+        mock_conn = MagicMock()
+        mock_require_owner.return_value = {
+            "task_id": "task-1",
+            "skill_id": "skill-1",
+            "user_id": "user-1",
+        }
+        mock_check_config.return_value = None
+        mock_fetch_one.return_value = {"skill_name": "Workflow Skill"}
+        mock_fetch_all.return_value = [
+            {
+                "run_id": "run-1",
+                "status": "success",
+                "runtime_mode": "workflow",
+                "started_at": "2026-03-30T10:00:00Z",
+                "duration_ms": 3200,
+                "output": "workflow output",
+                "error_text": None,
+                "error_stage": None,
+                "options_json": json.dumps({"retry_attempt": 1}),
+            }
+        ]
+
+        result = get_scheduled_task_detail(mock_conn, "task-1", "user-1")
+
+        self.assertEqual(result["skill_name"], "Workflow Skill")
+        self.assertIsNone(result["config_error_reason"])
+        self.assertEqual(result["recent_runs"][0]["runtime_mode"], "workflow")
+        self.assertEqual(result["recent_runs"][0]["output_preview"], "workflow output")
+        self.assertEqual(result["recent_runs"][0]["retry_attempt"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
