@@ -1,7 +1,13 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import WorkflowEditorPage from "@/components/skill-editor/workflow-mode/WorkflowEditorPage";
 
 export default function WorkflowCreatePage() {
-  return <WorkflowEditorPage />;
+  const searchParams = useSearchParams();
+  const scope = searchParams.get("scope") === "system" ? "system" : "user";
+  const entrySource = searchParams.get("from");
+  const returnTo = searchParams.get("returnTo");
+
+  return <WorkflowEditorPage initialCreateScope={scope} entrySource={entrySource} returnTo={returnTo} />;
 }

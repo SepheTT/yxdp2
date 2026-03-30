@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
@@ -70,8 +70,12 @@ function IterationStatCard({
 export default function IterationDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const skillId = params.skillId as string;
   const iterationId = params.iterationId as string;
+  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const editorHref = searchParams.get("editorHref") || `/skill-studio/prompt/${skillId}`;
+  const evalWorkbenchHref = `/skill-studio/eval/${skillId}?${new URLSearchParams({ returnTo: studioReturnHref, editorHref }).toString()}`;
 
   const [iteration, setIteration] = useState<EvalIteration | null>(null);
   const [loading, setLoading] = useState(true);
@@ -181,8 +185,8 @@ export default function IterationDetailPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "Skill Studio", href: studioReturnHref },
+            { label: "评测工作台", href: evalWorkbenchHref },
             { label: "迭代详情" },
           ]}
         />
@@ -198,8 +202,8 @@ export default function IterationDetailPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "Skill Studio", href: studioReturnHref },
+            { label: "评测工作台", href: evalWorkbenchHref },
             { label: "迭代详情" },
           ]}
         />
@@ -216,7 +220,7 @@ export default function IterationDetailPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                    onClick={() => router.push(evalWorkbenchHref)}
                   >
                     返回评测工作台
                   </Button>
@@ -239,8 +243,8 @@ export default function IterationDetailPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
-          { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+          { label: "Skill Studio", href: studioReturnHref },
+          { label: "评测工作台", href: evalWorkbenchHref },
           { label: `迭代 #${iteration.iteration_number}` },
         ]}
       />
@@ -253,7 +257,7 @@ export default function IterationDetailPage() {
                   variant="ghost"
                   size="icon"
                   className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
-                  onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                  onClick={() => router.push(evalWorkbenchHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>

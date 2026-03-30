@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
@@ -90,7 +90,17 @@ function EvalStatCard({
 export default function EvalConfigPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const skillId = params.skillId as string;
+  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  const editorHref = searchParams.get("editorHref") || `/skill-studio/prompt/${skillId}`;
+
+  function buildEvalHref(path: string): string {
+    const nextParams = new URLSearchParams();
+    nextParams.set("returnTo", studioReturnHref);
+    nextParams.set("editorHref", editorHref);
+    return `${path}?${nextParams.toString()}`;
+  }
 
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
@@ -239,7 +249,7 @@ export default function EvalConfigPage() {
       setIterations(its);
       // Navigate to the iteration detail
       router.push(
-        `/skill-studio/eval/${skillId}/iterations/${result.iteration_id}`
+        buildEvalHref(`/skill-studio/eval/${skillId}/iterations/${result.iteration_id}`)
       );
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "启动评测失败");
@@ -253,7 +263,7 @@ export default function EvalConfigPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "Skill Studio", href: studioReturnHref },
             { label: "评测工作台" },
           ]}
         />
@@ -276,7 +286,7 @@ export default function EvalConfigPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "Skill Studio", href: studioReturnHref },
           { label: "评测工作台" },
         ]}
       />
@@ -289,7 +299,7 @@ export default function EvalConfigPage() {
                   variant="ghost"
                   size="icon"
                   className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
-                  onClick={() => router.push(`/skill-studio/prompt/${skillId}`)}
+                  onClick={() => router.push(editorHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
@@ -340,7 +350,7 @@ export default function EvalConfigPage() {
                   <Button
                     variant="outline"
                     onClick={() =>
-                      router.push(`/skill-studio/eval/${skillId}/benchmark`)
+                      router.push(buildEvalHref(`/skill-studio/eval/${skillId}/benchmark`))
                     }
                   >
                     <BarChart3 className="mr-1.5 h-4 w-4" />
@@ -532,7 +542,7 @@ export default function EvalConfigPage() {
                           className="h-8"
                           onClick={() =>
                             router.push(
-                              `/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`,
+                              buildEvalHref(`/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`),
                             )
                           }
                         >

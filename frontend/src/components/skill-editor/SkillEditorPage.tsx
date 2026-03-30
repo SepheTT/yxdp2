@@ -208,7 +208,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "Skill Studio", href: backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -224,7 +224,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "Skill Studio", href: backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -246,7 +246,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "Skill Studio", href: backHref },
           { label: "Prompt 编辑" },
         ]}
       />

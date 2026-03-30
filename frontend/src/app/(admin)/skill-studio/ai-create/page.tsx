@@ -90,6 +90,15 @@ function loadCreateSession(): StoredCreateSession | null {
   return null;
 }
 
+function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue: string, editorUrl?: string | null): string {
+  const baseHref = editorUrl || `/skill-studio/prompt/${skillIdValue}`;
+  const [basePath, rawQuery = ""] = baseHref.split("?");
+  const nextParams = new URLSearchParams(rawQuery);
+  nextParams.set("returnTo", studioReturnHref);
+  const nextQuery = nextParams.toString();
+  return nextQuery ? `${basePath}?${nextQuery}` : basePath;
+}
+
 // ─── Types ──────────────────────────────────────────────────────────
 
 type StudioToolInvocationPayload = {
@@ -155,7 +164,6 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
 export default function AICreatePage() {
   return (
     <>
-      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: 'AI 创建' }]} />
       <Main fixed className="gap-6">
         <Suspense
           fallback={
@@ -164,6 +172,7 @@ export default function AICreatePage() {
             </div>
           }
         >
+          <AICreatePageHeader />
           <AICreatePageInner />
         </Suspense>
       </Main>
@@ -171,9 +180,16 @@ export default function AICreatePage() {
   );
 }
 
+function AICreatePageHeader() {
+  const searchParams = useSearchParams();
+  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
+  return <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "AI 创建" }]} />;
+}
+
 function AICreatePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
@@ -225,13 +241,15 @@ function AICreatePageInner() {
   const updateSkillSession = useCallback(
     (newSkillId: string, newToken?: string) => {
       setSkillId(newSkillId);
-      router.replace(`?skill=${newSkillId}`, { scroll: false });
+      const nextParams = new URLSearchParams(searchParams.toString());
+      nextParams.set("skill", newSkillId);
+      router.replace(`?${nextParams.toString()}`, { scroll: false });
       if (newToken) {
         setCreationToken(newToken);
         saveCreateSession(newSkillId, newToken);
       }
     },
-    [router]
+    [router, searchParams]
   );
 
   // ─── useChat ───────────────────────────────────────────────────
@@ -503,7 +521,7 @@ function AICreatePageInner() {
         <div className="flex h-full min-h-0 overflow-hidden">
           <div className="flex h-full min-w-[360px] w-[45%] flex-col">
             <div className="flex items-center gap-3 border-b border-zinc-200 bg-card px-4 py-3">
-              <Link href="/skill-studio">
+              <Link href={studioReturnHref}>
                 <Button variant="ghost" size="icon" className="h-8 w-8">
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
@@ -530,6 +548,7 @@ function AICreatePageInner() {
                   message={message}
                   onOpenArtifact={openArtifact}
                   hasEditor={hasEditor}
+                  studioReturnHref={studioReturnHref}
                 />
               ))}
 
@@ -689,10 +708,12 @@ function MessageBubble({
   message,
   onOpenArtifact,
   hasEditor,
+  studioReturnHref,
 }: {
   message: Message;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
+  studioReturnHref: string;
 }) {
   const isUser = message.role === "user";
 
@@ -726,6 +747,7 @@ function MessageBubble({
                     inv={part.toolInvocation}
                     onOpenArtifact={onOpenArtifact}
                     hasEditor={hasEditor}
+                    studioReturnHref={studioReturnHref}
                   />
                 );
               }
@@ -747,6 +769,7 @@ function ToolResultCard({
   inv,
   onOpenArtifact,
   hasEditor,
+  studioReturnHref,
 }: {
   inv: {
     toolCallId: string;
@@ -757,6 +780,7 @@ function ToolResultCard({
   };
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
+  studioReturnHref: string;
 }) {
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
@@ -929,7 +953,7 @@ function ToolResultCard({
               <span>右侧编辑器已就绪</span>
               <span>·</span>
               <a
-                href={parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`}
+                href={buildPromptEditorHrefWithReturn(studioReturnHref, parsedResult.skill_id, parsedResult.editor_url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-zinc-600 hover:text-zinc-800 underline"
@@ -941,10 +965,7 @@ function ToolResultCard({
             <Button
               size="sm"
               className="h-7 text-xs mt-1"
-              onClick={() => window.open(
-                parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`,
-                "_blank"
-              )}
+              onClick={() => window.open(buildPromptEditorHrefWithReturn(studioReturnHref, parsedResult.skill_id, parsedResult.editor_url), "_blank")}
             >
               进入编辑器
             </Button>

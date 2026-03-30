@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
@@ -34,7 +34,9 @@ import TestRunner from "@/components/skill-editor/TestRunner";
 
 export default function PromptNewPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { draft, dispatch } = useSkillEditorState();
+  const studioReturnHref = searchParams.get("returnTo") || "/skill-studio";
 
   const [skillName, setSkillName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -84,7 +86,10 @@ export default function PromptNewPage() {
       await createSkillVersion(skill_id, payload);
 
       // Navigate to edit page
-      router.replace(`/skill-studio/prompt/${skill_id}`);
+      const nextParams = new URLSearchParams();
+      nextParams.set("returnTo", studioReturnHref);
+      const nextQuery = nextParams.toString();
+      router.replace(nextQuery ? `/skill-studio/prompt/${skill_id}?${nextQuery}` : `/skill-studio/prompt/${skill_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建失败");
     } finally {
@@ -96,7 +101,7 @@ export default function PromptNewPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "Skill Studio", href: studioReturnHref },
           { label: "新建技能" },
         ]}
       />
@@ -166,7 +171,7 @@ export default function PromptNewPage() {
 
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
           <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
-            <Link href="/skill-studio" className="shrink-0">
+            <Link href={studioReturnHref} className="shrink-0">
               <Button variant="ghost" size="icon" className="h-8 w-8">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
