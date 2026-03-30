@@ -14,6 +14,7 @@ export type WorkflowNode = {
 };
 
 export type WorkflowEdge = {
+  id?: string;
   source: string;
   target: string;
 };
@@ -35,6 +36,14 @@ export type ParsedLinearWorkflow = {
 const WORKFLOW_FORMAT = "workflow_v1";
 const START_NODE_ID = "start_1";
 const END_NODE_ID = "end_1";
+
+function createEdge(source: string, target: string): WorkflowEdge {
+  return {
+    id: `${source}__${target}`,
+    source,
+    target,
+  };
+}
 
 function createSkillNode(step: WorkflowStepDraft): WorkflowNode {
   const data: Record<string, unknown> = {
@@ -68,10 +77,10 @@ export function buildLinearWorkflowDefinition(steps: WorkflowStepDraft[]): Workf
   const edges: WorkflowEdge[] = [];
   let previous = START_NODE_ID;
   for (const step of steps) {
-    edges.push({ source: previous, target: step.nodeId });
+    edges.push(createEdge(previous, step.nodeId));
     previous = step.nodeId;
   }
-  edges.push({ source: previous, target: END_NODE_ID });
+  edges.push(createEdge(previous, END_NODE_ID));
 
   return {
     format: WORKFLOW_FORMAT,
@@ -79,6 +88,14 @@ export function buildLinearWorkflowDefinition(steps: WorkflowStepDraft[]): Workf
     edges,
     frozen_versions: null,
   };
+}
+
+export function canonicalizeLinearWorkflowDefinition(raw: unknown): WorkflowDefinition | null {
+  const parsed = parseLinearWorkflowDefinition(raw);
+  if (!parsed.supported) {
+    return null;
+  }
+  return buildLinearWorkflowDefinition(parsed.steps);
 }
 
 export function createWorkflowStep(
@@ -228,4 +245,3 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
 
   return { steps, supported: true };
 }
-

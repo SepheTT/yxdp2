@@ -50,6 +50,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
   buildLinearWorkflowDefinition,
+  canonicalizeLinearWorkflowDefinition,
   createWorkflowStep,
   parseLinearWorkflowDefinition,
   type WorkflowCatalogScope,
@@ -95,7 +96,7 @@ function buildStepOptions(
       skill_name: step.skillName || step.skillId,
       skill_code: step.skillId,
       visibility_scope: "user",
-      runtime_mode: "default",
+      runtime_mode: null,
       latest_published_version_id: "",
       latest_version_label: "当前目录中不可用",
       clinical_intent: "该子技能当前不在可选目录中，可能已卸载、下架或权限发生变化。",
@@ -143,6 +144,39 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       (item.clinical_intent ?? "").toLowerCase().includes(query)
     );
   });
+  const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps);
+  const normalizedSelectedWorkflowDefinition = selectedVersion?.runtime_mode === "workflow"
+    ? canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
+    : null;
+  const hasSkillNameChange = Boolean(
+    isEditMode &&
+    skill &&
+    skillName.trim() !== skill.skill_name,
+  );
+  const hasVersionChanges = Boolean(
+    !isEditMode
+      || (
+        selectedVersion?.runtime_mode === "workflow"
+          ? (
+            workflowIntent.trim() !== (selectedVersion?.clinical_intent ?? "").trim()
+            || JSON.stringify(draftWorkflowDefinition) !== JSON.stringify(normalizedSelectedWorkflowDefinition)
+          )
+          : steps.length > 0
+      ),
+  );
+  const editingNonWorkflowSeed = Boolean(
+    isEditMode &&
+    selectedVersion &&
+    selectedVersion.runtime_mode !== "workflow" &&
+    steps.length === 0,
+  );
+  const saveDisabled = saving || Boolean(unsupportedReason) || (editingNonWorkflowSeed && !hasSkillNameChange);
+  const publishDisabled = (
+    publishing
+    || !selectedVersionId
+    || Boolean(unsupportedReason)
+    || selectedVersion?.runtime_mode !== "workflow"
+  );
 
   async function loadCatalog(scope: WorkflowCatalogScope) {
     setCatalogLoading(true);
@@ -239,8 +273,8 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     if (unsupportedReason) {
       return;
     }
-    setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition(steps), null, 2));
-  }, [steps, unsupportedReason]);
+    setRawWorkflowPreview(JSON.stringify(draftWorkflowDefinition, null, 2));
+  }, [draftWorkflowDefinition, unsupportedReason]);
 
   function updateStep(stepIndex: number, patch: Partial<WorkflowStepDraft>) {
     setSteps((current) =>
@@ -313,6 +347,18 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
     setError(null);
 
     try {
+      if (isEditMode && hasSkillNameChange && !hasVersionChanges && skillId) {
+        await updateSkillMeta(skillId, { skill_name: skillName.trim() });
+        toast.success("技能名称已更新，无需新建版本");
+        await loadEditorData(selectedVersionId || undefined);
+        return;
+      }
+
+      if (isEditMode && !hasSkillNameChange && !hasVersionChanges) {
+        toast.success("当前没有修改");
+        return;
+      }
+
       let nextSkillId = skillId;
 
       if (!nextSkillId) {
@@ -340,7 +386,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
       const result = await createSkillVersion(nextSkillId, {
         runtime_mode: "workflow",
         clinical_intent: workflowIntent.trim() || undefined,
-        workflow_definition: buildLinearWorkflowDefinition(steps),
+        workflow_definition: draftWorkflowDefinition,
       });
 
       if (!skillId) {
@@ -498,7 +544,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
               <p>
                 现在选中的是
                 <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-xs">{selectedVersion.runtime_mode ?? "default"}</code>
-                版本。你可以直接在这里起草新的 workflow 版本，已有发布版本不会被覆盖。
+                版本。先添加至少一个 workflow 步骤后，才会以新版本形式保存，不会直接覆盖当前非 workflow 版本。
               </p>
             </AlertDescription>
           </Alert>
@@ -762,7 +808,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                 ) : null}
 
                 <div className="flex gap-2">
-                  <Button className="flex-1" onClick={handleSave} disabled={saving || Boolean(unsupportedReason)}>
+                  <Button className="flex-1" onClick={handleSave} disabled={saveDisabled}>
                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {isEditMode ? "保存版本" : "保存并创建"}
                   </Button>
@@ -771,7 +817,7 @@ export function WorkflowEditorPage({ skillId }: WorkflowEditorPageProps) {
                       variant="outline"
                       className="flex-1"
                       onClick={handlePublish}
-                      disabled={publishing || !selectedVersionId || Boolean(unsupportedReason)}
+                      disabled={publishDisabled}
                     >
                       {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                       发布
