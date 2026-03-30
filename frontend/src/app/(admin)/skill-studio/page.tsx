@@ -96,6 +96,10 @@ function parseFilterValue<T extends string>(value: string | null, allowed: reado
   return value && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+function getSkillVisibilityScope(skill: SkillItem): string {
+  return skill.visibility_scope ?? "user";
+}
+
 const RUN_BLOCK_REASON_LABELS: Record<string, string> = {
   install_required: "请先安装后再运行",
   no_published_version: "没有已发布版本",
@@ -171,7 +175,13 @@ export default function SkillStudioPage() {
   }, [filter, query, runFilter, searchParams, sortMode, statusFilter, visibilityFilter]);
 
   useEffect(() => {
-    const nextParams = new URLSearchParams();
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("q");
+    nextParams.delete("type");
+    nextParams.delete("sort");
+    nextParams.delete("status");
+    nextParams.delete("visibility");
+    nextParams.delete("run");
     const normalizedQuery = query.trim();
     if (normalizedQuery) nextParams.set("q", normalizedQuery);
     if (filter !== "all") nextParams.set("type", filter);
@@ -200,7 +210,7 @@ export default function SkillStudioPage() {
   const archivedCount = skills.filter((skill) => skill.status === "archived").length;
   const runnableCount = skills.filter((skill) => skill.can_run).length;
   const blockedRunCount = skills.filter((skill) => typeof skill.can_run === "boolean" && !skill.can_run).length;
-  const personalCount = skills.filter((skill) => (skill.visibility_scope ?? "private") === "private").length;
+  const personalCount = skills.filter((skill) => getSkillVisibilityScope(skill) === "user").length;
   const sharedCount = skills.filter((skill) => skill.visibility_scope === "shared").length;
   const systemCount = skills.filter((skill) => skill.visibility_scope === "system").length;
   const workflowDraftCount = skills.filter((skill) => isWorkflowSkill(skill) && skill.status === "draft").length;
@@ -238,11 +248,11 @@ export default function SkillStudioPage() {
           ? isFlowReadySkill(skill) && !isWorkflowSkill(skill)
           : !isFlowReadySkill(skill);
     const matchesStatus = statusFilter === "all" ? true : skill.status === statusFilter;
-    const visibilityScope = skill.visibility_scope ?? "private";
+    const visibilityScope = getSkillVisibilityScope(skill);
     const matchesVisibility = visibilityFilter === "all"
       ? true
       : visibilityFilter === "personal"
-        ? visibilityScope === "private"
+        ? visibilityScope === "user"
         : visibilityScope === visibilityFilter;
     const matchesRun = runFilter === "all"
       ? true
