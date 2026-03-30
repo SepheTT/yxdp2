@@ -77,6 +77,12 @@ const BLOCK_REASON_LABELS: Record<string, string> = {
   not_published: "该技能尚未发布",
 };
 
+function getRuntimeModeLabel(runtimeMode?: string | null): string {
+  if (runtimeMode === "workflow") return "Workflow";
+  if (runtimeMode === "deep_agent") return "Deep Agent";
+  return runtimeMode || "default";
+}
+
 // ─── Page ────────────────────────────────────────────────────────────
 
 export default function SkillRunPage(): JSX.Element {
@@ -482,6 +488,9 @@ export default function SkillRunPage(): JSX.Element {
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <Badge variant="outline" className="bg-background/70">Skill Run</Badge>
+                {config.runtime_mode === "workflow" ? (
+                  <Badge variant="info" className="bg-background/80">Workflow</Badge>
+                ) : null}
                 {config.runtime_mode === "deep_agent" ? (
                   <Badge variant="secondary" className="bg-background/80">Deep Agent</Badge>
                 ) : null}
@@ -503,7 +512,7 @@ export default function SkillRunPage(): JSX.Element {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">运行模式</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{config.runtime_mode || "default"}</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{getRuntimeModeLabel(config.runtime_mode)}</div>
                 <div className="mt-1 text-xs text-muted-foreground">由 skill 运行时配置决定。</div>
               </div>
               <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
@@ -528,6 +537,9 @@ export default function SkillRunPage(): JSX.Element {
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   {config.skill_name}
+                  {config.runtime_mode === "workflow" && (
+                    <Badge variant="info" className="text-[10px]">Workflow</Badge>
+                  )}
                   {config.runtime_mode === "deep_agent" && (
                     <Badge variant="secondary" className="text-[10px]">Deep Agent</Badge>
                   )}

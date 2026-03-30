@@ -56,6 +56,9 @@ export function SkillRunBar({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h1 className="text-sm font-semibold truncate">{skillName}</h1>
+            {runtimeMode === "workflow" && (
+              <Badge variant="info" className="text-[10px] shrink-0">Workflow</Badge>
+            )}
             {runtimeMode === "deep_agent" && (
               <Badge variant="secondary" className="text-[10px] shrink-0">Deep Agent</Badge>
             )}
