@@ -86,6 +86,13 @@ export default function EditorHeader({
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
   const profileVariant =
     skill.execution_profile === "medical_strict" ? "destructive" : "secondary";
+  const evalParams = new URLSearchParams();
+  evalParams.set("returnTo", backHref);
+  evalParams.set(
+    "editorHref",
+    `/skill-studio/prompt/${skill.skill_id}?returnTo=${encodeURIComponent(backHref)}`,
+  );
+  const evalHref = `/skill-studio/eval/${skill.skill_id}?${evalParams.toString()}`;
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card sticky top-0 z-10">
@@ -163,7 +170,7 @@ export default function EditorHeader({
         )}
 
         {/* Eval button */}
-        <Link href={`/skill-studio/eval/${skill.skill_id}`}>
+        <Link href={evalHref}>
           <Button variant="outline" size="sm" className="h-8">
             <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
             评测
