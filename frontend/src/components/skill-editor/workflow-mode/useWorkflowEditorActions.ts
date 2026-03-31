@@ -23,6 +23,8 @@ type UseWorkflowEditorActionsOptions = {
   selectedVersionLabel: string | null;
   hasUnsavedDraftChanges: boolean;
   onRevertDraft: () => void;
+  onBeforeMutate?: () => void;
+  onBeforeDebouncedMutate?: () => void;
   setSteps: Dispatch<SetStateAction<WorkflowStepDraft[]>>;
   setConditionDraft: Dispatch<SetStateAction<WorkflowConditionDraft | null>>;
   setSelectedCanvasNodeId: Dispatch<SetStateAction<string | null>>;
@@ -97,11 +99,14 @@ export function useWorkflowEditorActions({
   selectedVersionLabel,
   hasUnsavedDraftChanges,
   onRevertDraft,
+  onBeforeMutate,
+  onBeforeDebouncedMutate,
   setSteps,
   setConditionDraft,
   setSelectedCanvasNodeId,
 }: UseWorkflowEditorActionsOptions): UseWorkflowEditorActionsResult {
   const updateStep = useCallback((stepIndex: number, patch: Partial<WorkflowStepDraft>) => {
+    onBeforeDebouncedMutate?.();
     setSteps((current) =>
       current.map((step, index) => (
         index === stepIndex
@@ -109,15 +114,17 @@ export function useWorkflowEditorActions({
           : step
       )),
     );
-  }, [setSteps]);
+  }, [onBeforeDebouncedMutate, setSteps]);
 
   const addStep = useCallback((seed?: Partial<WorkflowStepDraft>) => {
+    onBeforeMutate?.();
     const nextStep = createWorkflowStep(seed, allDraftSteps);
     setSteps((current) => [...current, nextStep]);
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }, [allDraftSteps, setSelectedCanvasNodeId, setSteps]);
+  }, [allDraftSteps, onBeforeMutate, setSelectedCanvasNodeId, setSteps]);
 
   const duplicateStep = useCallback((stepIndex: number) => {
+    onBeforeMutate?.();
     const source = steps[stepIndex];
     if (!source) {
       return;
@@ -135,9 +142,10 @@ export function useWorkflowEditorActions({
       return next;
     });
     setSelectedCanvasNodeId(duplicate.nodeId);
-  }, [allDraftSteps, setSelectedCanvasNodeId, setSteps, steps]);
+  }, [allDraftSteps, onBeforeMutate, setSelectedCanvasNodeId, setSteps, steps]);
 
   const insertStepAfter = useCallback((stepIndex: number, seed?: Partial<WorkflowStepDraft>) => {
+    onBeforeMutate?.();
     if (!steps[stepIndex]) {
       return;
     }
@@ -148,26 +156,30 @@ export function useWorkflowEditorActions({
       return next;
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }, [allDraftSteps, setSelectedCanvasNodeId, setSteps, steps]);
+  }, [allDraftSteps, onBeforeMutate, setSelectedCanvasNodeId, setSteps, steps]);
 
   const addCondition = useCallback(() => {
+    onBeforeMutate?.();
     if (!canAddCondition) {
       return;
     }
     const nextCondition = conditionDraft ?? createWorkflowCondition();
     setConditionDraft((current) => current ?? nextCondition);
     setSelectedCanvasNodeId(nextCondition.nodeId);
-  }, [canAddCondition, conditionDraft, setConditionDraft, setSelectedCanvasNodeId]);
+  }, [canAddCondition, conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId]);
 
   const updateCondition = useCallback((patch: Partial<WorkflowConditionDraft>) => {
+    onBeforeDebouncedMutate?.();
     setConditionDraft((current) => (current ? { ...current, ...patch } : current));
-  }, [setConditionDraft]);
+  }, [onBeforeDebouncedMutate, setConditionDraft]);
 
   const removeCondition = useCallback(() => {
+    onBeforeMutate?.();
     setConditionDraft(null);
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const updateBranchStep = useCallback((branch: "yes" | "no", stepIndex: number, patch: Partial<WorkflowStepDraft>) => {
+    onBeforeDebouncedMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -180,9 +192,10 @@ export function useWorkflowEditorActions({
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeDebouncedMutate, setConditionDraft]);
 
   const addBranchStep = useCallback((branch: "yes" | "no", seed?: Partial<WorkflowStepDraft>) => {
+    onBeforeMutate?.();
     if (!conditionDraft) {
       return;
     }
@@ -197,9 +210,10 @@ export function useWorkflowEditorActions({
         : { ...current, noSteps: [...branchSteps, nextStep] };
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }, [allDraftSteps, conditionDraft, setConditionDraft, setSelectedCanvasNodeId]);
+  }, [allDraftSteps, conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId]);
 
   const insertBranchStepAfter = useCallback((branch: "yes" | "no", stepIndex: number, seed?: Partial<WorkflowStepDraft>) => {
+    onBeforeMutate?.();
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     if (!branchSteps?.[stepIndex]) {
       return;
@@ -216,9 +230,10 @@ export function useWorkflowEditorActions({
         : { ...current, noSteps: nextBranch };
     });
     setSelectedCanvasNodeId(nextStep.nodeId);
-  }, [allDraftSteps, conditionDraft, setConditionDraft, setSelectedCanvasNodeId]);
+  }, [allDraftSteps, conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId]);
 
   const duplicateBranchStep = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = branchSteps?.[stepIndex];
     if (!source) {
@@ -242,9 +257,10 @@ export function useWorkflowEditorActions({
         : { ...current, noSteps: nextBranch };
     });
     setSelectedCanvasNodeId(duplicate.nodeId);
-  }, [allDraftSteps, conditionDraft, setConditionDraft, setSelectedCanvasNodeId]);
+  }, [allDraftSteps, conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId]);
 
   const copyBranchToOther = useCallback((branch: "yes" | "no") => {
+    onBeforeMutate?.();
     let lastCopiedNodeId: string | null = null;
     setConditionDraft((current) => {
       if (!current) {
@@ -276,9 +292,10 @@ export function useWorkflowEditorActions({
     if (lastCopiedNodeId) {
       setSelectedCanvasNodeId(lastCopiedNodeId);
     }
-  }, [setConditionDraft, setSelectedCanvasNodeId, steps]);
+  }, [onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId, steps]);
 
   const moveMainStepToBranch = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     if (!conditionDraft || steps.length <= 1) {
       return;
     }
@@ -297,9 +314,10 @@ export function useWorkflowEditorActions({
         : { ...current, noSteps: [...current.noSteps, source] };
     });
     setSelectedCanvasNodeId(source.nodeId);
-  }, [conditionDraft, setConditionDraft, setSelectedCanvasNodeId, setSteps, steps]);
+  }, [conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId, setSteps, steps]);
 
   const moveBranchStepToMain = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     const branchSteps = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = branchSteps?.[stepIndex];
     if (!source) {
@@ -317,9 +335,10 @@ export function useWorkflowEditorActions({
     });
     setSteps((current) => [...current, source]);
     setSelectedCanvasNodeId(source.nodeId);
-  }, [conditionDraft, setConditionDraft, setSelectedCanvasNodeId, setSteps]);
+  }, [conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId, setSteps]);
 
   const moveBranchStepToOtherBranch = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     const sourceBranch = branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps;
     const source = sourceBranch?.[stepIndex];
     if (!source) {
@@ -337,9 +356,10 @@ export function useWorkflowEditorActions({
         : { ...current, noSteps: nextSourceBranch, yesSteps: nextTargetBranch };
     });
     setSelectedCanvasNodeId(source.nodeId);
-  }, [conditionDraft, setConditionDraft, setSelectedCanvasNodeId]);
+  }, [conditionDraft, onBeforeMutate, setConditionDraft, setSelectedCanvasNodeId]);
 
   const swapConditionBranches = useCallback(() => {
+    onBeforeMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -350,9 +370,10 @@ export function useWorkflowEditorActions({
         noSteps: current.yesSteps,
       };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const moveBranchStep = useCallback((branch: "yes" | "no", stepIndex: number, direction: -1 | 1) => {
+    onBeforeMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -369,9 +390,10 @@ export function useWorkflowEditorActions({
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const removeBranchStep = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -382,9 +404,10 @@ export function useWorkflowEditorActions({
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const resetBranchStep = useCallback((branch: "yes" | "no", stepIndex: number) => {
+    onBeforeMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -401,9 +424,10 @@ export function useWorkflowEditorActions({
         ? { ...current, yesSteps: nextBranch }
         : { ...current, noSteps: nextBranch };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const moveStep = useCallback((stepIndex: number, direction: -1 | 1) => {
+    onBeforeMutate?.();
     setSteps((current) => {
       const nextIndex = stepIndex + direction;
       if (nextIndex < 0 || nextIndex >= current.length) {
@@ -414,19 +438,22 @@ export function useWorkflowEditorActions({
       next.splice(nextIndex, 0, step);
       return next;
     });
-  }, [setSteps]);
+  }, [onBeforeMutate, setSteps]);
 
   const removeStep = useCallback((stepIndex: number) => {
+    onBeforeMutate?.();
     setSteps((current) => current.filter((_, index) => index !== stepIndex));
-  }, [setSteps]);
+  }, [onBeforeMutate, setSteps]);
 
   const resetStep = useCallback((stepIndex: number) => {
+    onBeforeMutate?.();
     setSteps((current) => current.map((step, index) => (
       index === stepIndex ? resetWorkflowStep(step) : step
     )));
-  }, [setSteps]);
+  }, [onBeforeMutate, setSteps]);
 
   const clearBranch = useCallback((branch: "yes" | "no") => {
+    onBeforeMutate?.();
     setConditionDraft((current) => {
       if (!current) {
         return current;
@@ -435,7 +462,7 @@ export function useWorkflowEditorActions({
         ? { ...current, yesSteps: [] }
         : { ...current, noSteps: [] };
     });
-  }, [setConditionDraft]);
+  }, [onBeforeMutate, setConditionDraft]);
 
   const destructiveConfirm = useWorkflowDestructiveConfirm({
     onDeleteMainStep: removeStep,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Bug, Loader2, Play, Save, Settings2, Upload } from "lucide-react";
+import { ArrowLeft, Bug, Loader2, Play, Redo2, Save, Settings2, Undo2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,6 +50,10 @@ type WorkflowToolbarProps = {
   debugDisabled?: boolean;
   debugHint?: string | null;
   onOpenRuntimePanel?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
   settingsHint?: string | null;
   onOpenSettings?: () => void;
   onBackClick: () => void;
@@ -110,6 +114,10 @@ export function WorkflowToolbar({
   debugDisabled = false,
   debugHint,
   onOpenRuntimePanel,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   settingsHint,
   onOpenSettings,
   onBackClick,
@@ -177,6 +185,17 @@ export function WorkflowToolbar({
           <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"}>
             {hasUnsavedDraftChanges ? "有未保存修改" : "已同步"}
           </Badge>
+
+          <ToolbarAction tooltip="撤销 (Ctrl+Z)">
+            <Button type="button" variant="ghost" size="icon" className="h-10 w-10" onClick={onUndo} disabled={!canUndo}>
+              <Undo2 className="h-4 w-4" />
+            </Button>
+          </ToolbarAction>
+          <ToolbarAction tooltip="重做 (Ctrl+Shift+Z)">
+            <Button type="button" variant="ghost" size="icon" className="h-10 w-10" onClick={onRedo} disabled={!canRedo}>
+              <Redo2 className="h-4 w-4" />
+            </Button>
+          </ToolbarAction>
 
           <ToolbarAction tooltip={saveHint}>
             <Button type="button" variant="outline" size="sm" className="h-10" onClick={onSave} disabled={saveDisabled}>

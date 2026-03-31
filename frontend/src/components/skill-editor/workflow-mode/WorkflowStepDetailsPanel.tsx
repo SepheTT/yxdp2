@@ -222,26 +222,10 @@ export function WorkflowStepDetailsPanel({
               advancedReferenceCount={mainStepAdvancedReferenceCounts[index] ?? 0}
               directReferenceConsumers={directNodeConsumersByNodeId[step.nodeId] ?? []}
               outputKeyConsumers={getOutputKeyConsumers(step, outputKeyConsumersByOutputKey)}
-              headerActions={conditionDraft ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveMainStepToBranch("yes", index)}
-                    disabled={steps.length <= 1}
-                  >
-                    送到 YES
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveMainStepToBranch("no", index)}
-                    disabled={steps.length <= 1}
-                  >
-                    送到 NO
-                  </Button>
-                </>
-              ) : null}
+              overflowActions={conditionDraft ? [
+                { key: "to-yes", label: "送到 YES", onClick: () => onRequestMoveMainStepToBranch("yes", index), disabled: steps.length <= 1 },
+                { key: "to-no", label: "送到 NO", onClick: () => onRequestMoveMainStepToBranch("no", index), disabled: steps.length <= 1 },
+              ] : undefined}
               onUpdate={(patch) => onUpdateStep(index, patch)}
               onInsertAfter={() => onInsertStepAfter(index)}
               onDuplicate={() => onDuplicateStep(index)}
@@ -414,24 +398,10 @@ export function WorkflowStepDetailsPanel({
                             advancedReferenceCount={(branchKey === "yes" ? yesStepAdvancedReferenceCounts : noStepAdvancedReferenceCounts)[branchIndex] ?? 0}
                             directReferenceConsumers={directNodeConsumersByNodeId[step.nodeId] ?? []}
                             outputKeyConsumers={getOutputKeyConsumers(step, outputKeyConsumersByOutputKey)}
-                            headerActions={(
-                              <>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => onRequestMoveBranchStepToMain(branchKey, branchIndex)}
-                                >
-                                  送回主流程
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => onRequestMoveBranchStepToOtherBranch(branchKey, branchIndex)}
-                                >
-                                  送到{branchKey === "yes" ? "NO" : "YES"}
-                                </Button>
-                              </>
-                            )}
+                            overflowActions={[
+                              { key: "to-main", label: "送回主流程", onClick: () => onRequestMoveBranchStepToMain(branchKey, branchIndex) },
+                              { key: "to-other", label: `送到${branchKey === "yes" ? "NO" : "YES"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(branchKey, branchIndex) },
+                            ]}
                             onUpdate={(patch) => onUpdateBranchStep(branchKey, branchIndex, patch)}
                             onInsertAfter={() => onInsertBranchStepAfter(branchKey, branchIndex)}
                             onDuplicate={() => onDuplicateBranchStep(branchKey, branchIndex)}

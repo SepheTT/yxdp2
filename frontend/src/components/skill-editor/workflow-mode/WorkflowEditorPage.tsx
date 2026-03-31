@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Boxes,
   GitBranch,
@@ -42,6 +42,8 @@ import {
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowDraftStatusPanel } from "./WorkflowDraftStatusPanel";
 import { WorkflowFullDetailDrawer } from "./WorkflowFullDetailDrawer";
+import { WorkflowCanvasContextMenu, type ContextMenuState } from "./WorkflowCanvasContextMenu";
+import { WorkflowNodeEditPanel } from "./WorkflowNodeEditPanel";
 import { WorkflowNodePanel } from "./WorkflowNodePanel";
 import { WorkflowNodeInspector } from "./WorkflowNodeInspector";
 import { WorkflowPropertyPanel } from "./WorkflowPropertyPanel";
@@ -60,6 +62,7 @@ import { useWorkflowEditorSession } from "./useWorkflowEditorSession";
 import { useWorkflowInspectorState } from "./useWorkflowInspectorState";
 import { useWorkflowRunOverlay } from "./useWorkflowRunOverlay";
 import { useWorkflowToolbarActions } from "./useWorkflowToolbarActions";
+import { useWorkflowHistory } from "./useWorkflowHistory";
 import { useWorkflowWorkspaceInteractions } from "./useWorkflowWorkspaceInteractions";
 import { cn } from "@/lib/utils";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
@@ -136,6 +139,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const [pendingDetailNodeId, setPendingDetailNodeId] = useState<string | null>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [rawWorkflowPreview, setRawWorkflowPreview] = useState("{}");
+  const [contextMenuState, setContextMenuState] = useState<ContextMenuState>(null);
 
   const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
   const latestPublishedVersion = versions.find((item) => item.is_published) ?? null;
@@ -410,6 +414,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     }
     setError(null);
     applyVersion(selectedVersion);
+    resetHistory();
   }
 
   const {
@@ -492,6 +497,64 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       ? "当前选中的版本不是 workflow，不能查看 workflow 调试覆盖层。"
       : "查看当前选中版本的历史运行，并把轨迹覆盖到画布。";
   const {
+    pushSnapshot: pushHistorySnapshot,
+    undo: historyUndo,
+    redo: historyRedo,
+    canUndo,
+    canRedo,
+    undoCount,
+    resetHistory,
+  } = useWorkflowHistory();
+
+  const snapshotBeforeMutate = useCallback(() => {
+    pushHistorySnapshot({ steps, conditionDraft }, false);
+  }, [conditionDraft, pushHistorySnapshot, steps]);
+
+  const snapshotBeforeDebouncedMutate = useCallback(() => {
+    pushHistorySnapshot({ steps, conditionDraft }, true);
+  }, [conditionDraft, pushHistorySnapshot, steps]);
+
+  const applyHistorySnapshot = useCallback((snapshot: { steps: WorkflowStepDraft[]; conditionDraft: WorkflowConditionDraft | null }) => {
+    setSteps(snapshot.steps);
+    setConditionDraft(snapshot.conditionDraft);
+  }, [setConditionDraft, setSteps]);
+
+  const handleUndo = useCallback(() => {
+    historyUndo(() => ({ steps, conditionDraft }), applyHistorySnapshot);
+  }, [applyHistorySnapshot, conditionDraft, historyUndo, steps]);
+
+  const handleRedo = useCallback(() => {
+    historyRedo(() => ({ steps, conditionDraft }), applyHistorySnapshot);
+  }, [applyHistorySnapshot, conditionDraft, historyRedo, steps]);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      const el = document.activeElement;
+      if (el) {
+        const tag = el.tagName.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || (el as HTMLElement).isContentEditable) return;
+        // Don't fire when focus is inside a dialog, dropdown, or popover overlay
+        if (el.closest("[role='dialog']") || el.closest("[role='menu']") || el.closest("[role='listbox']")) return;
+      }
+      // Only fire when focus is within the canvas region or the quick-edit overlay — not toolbar or right panel
+      if (el) {
+        const inCanvas = (el as HTMLElement).closest?.("[data-testid='workflow-canvas-region']");
+        const inEditPanel = (el as HTMLElement).closest?.("[data-testid='workflow-node-edit-panel']");
+        if (!inCanvas && !inEditPanel) return;
+      }
+      e.preventDefault();
+      if (e.shiftKey) {
+        handleRedo();
+      } else {
+        handleUndo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [handleRedo, handleUndo]);
+
+  const {
     updateStep,
     addStep,
     duplicateStep,
@@ -533,10 +596,26 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     selectedVersionLabel: selectedVersion?.version_label ?? null,
     hasUnsavedDraftChanges,
     onRevertDraft: revertDraftToSelectedVersion,
+    onBeforeMutate: snapshotBeforeMutate,
+    onBeforeDebouncedMutate: snapshotBeforeDebouncedMutate,
     setSteps,
     setConditionDraft,
     setSelectedCanvasNodeId,
   });
+
+  function resolveCanvasTarget(nodeId: string | null): import("./workflow-editor-types").SelectedCanvasTarget | null {
+    if (!nodeId) return null;
+    if (nodeId === "start_1") return { kind: "start" };
+    if (nodeId === "end_1") return { kind: "end" };
+    const mainIdx = steps.findIndex((s) => s.nodeId === nodeId);
+    if (mainIdx >= 0) return { kind: "main-step", index: mainIdx, step: steps[mainIdx]! };
+    if (conditionDraft?.nodeId === nodeId) return { kind: "condition", condition: conditionDraft };
+    const yesIdx = conditionDraft?.yesSteps.findIndex((s) => s.nodeId === nodeId) ?? -1;
+    if (yesIdx >= 0 && conditionDraft) return { kind: "branch-step", branch: "yes", index: yesIdx, step: conditionDraft.yesSteps[yesIdx]! };
+    const noIdx = conditionDraft?.noSteps.findIndex((s) => s.nodeId === nodeId) ?? -1;
+    if (noIdx >= 0 && conditionDraft) return { kind: "branch-step", branch: "no", index: noIdx, step: conditionDraft.noSteps[noIdx]! };
+    return null;
+  }
 
   function openFullDetail(nodeId?: string | null) {
     if (nodeId) {
@@ -545,6 +624,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     }
     setDetailDrawerOpen(true);
   }
+
+  useEffect(() => {
+    resetHistory();
+  }, [resetHistory, selectedVersionId]);
 
   useEffect(() => {
     if (!detailDrawerOpen || !pendingDetailNodeId) {
@@ -643,6 +726,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             void loadRecentWorkflowRuns();
             setRuntimeSheetOpen(true);
           }}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           settingsHint="查看用途说明、当前范围和 DSL 预览。"
           onOpenSettings={() => setSettingsDialogOpen(true)}
           onBackClick={requestLeaveEditor}
@@ -729,6 +816,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
               <div
                 className={cn("flex min-h-0 flex-1 flex-col px-6 pb-5", selectedCanvasNodeId ? "pt-3" : "pt-5")}
                 data-testid="workflow-canvas-region"
+                tabIndex={-1}
               >
                 {unsupportedReason ? (
                   <div className="flex h-full min-h-[320px] items-center justify-center rounded-[24px] border border-dashed border-warning-border bg-warning-bg/40 px-6 text-center text-sm leading-6 text-warning-fg">
@@ -775,10 +863,76 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       onClearBranch={requestClearBranch}
                       onSwapConditionBranches={swapConditionBranches}
                       onRemoveCondition={requestRemoveCondition}
+                      onDeleteSelectedNode={() => {
+                        if (!selectedCanvasTarget) return;
+                        if (selectedCanvasTarget.kind === "main-step") requestRemoveStep(selectedCanvasTarget.index);
+                        else if (selectedCanvasTarget.kind === "branch-step") requestRemoveBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index);
+                        else if (selectedCanvasTarget.kind === "condition") requestRemoveCondition();
+                      }}
+                      onDuplicateSelectedNode={() => {
+                        if (!selectedCanvasTarget) return;
+                        if (selectedCanvasTarget.kind === "main-step") duplicateStep(selectedCanvasTarget.index);
+                        else if (selectedCanvasTarget.kind === "branch-step") duplicateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index);
+                      }}
+                      onDeselectAll={() => setSelectedCanvasNodeId(null)}
+                      onCycleSelectedNode={(direction) => cycleInspectableNodes(inspectableCanvasNodes.map((n) => n.id), direction)}
+                      onContextMenu={(event, nodeId) => {
+                        setContextMenuState({
+                          x: event.clientX,
+                          y: event.clientY,
+                          target: resolveCanvasTarget(nodeId),
+                        });
+                      }}
                     />
                   </>
                 )}
               </div>
+              <WorkflowNodeEditPanel
+                open={Boolean(selectedCanvasNodeId && selectedCanvasTarget)}
+                selectedCanvasTarget={selectedCanvasTarget}
+                steps={steps}
+                conditionDraft={conditionDraft}
+                conditionIssues={conditionIssues}
+                canAddCondition={canAddCondition}
+                skillOptions={skillOptions}
+                availableSkills={availableSkills}
+                mainStepTemplateReferenceOptions={mainStepTemplateReferenceOptions}
+                yesStepTemplateReferenceOptions={yesStepTemplateReferenceOptions}
+                noStepTemplateReferenceOptions={noStepTemplateReferenceOptions}
+                mainStepFeedback={mainStepFeedback}
+                yesStepFeedback={yesStepFeedback}
+                noStepFeedback={noStepFeedback}
+                mainStepAdvancedReferenceCounts={mainStepAdvancedReferenceCounts}
+                yesStepAdvancedReferenceCounts={yesStepAdvancedReferenceCounts}
+                noStepAdvancedReferenceCounts={noStepAdvancedReferenceCounts}
+                directNodeConsumersByNodeId={referenceAnalysis.directNodeConsumersByNodeId}
+                outputKeyConsumersByOutputKey={referenceAnalysis.outputKeyConsumersByOutputKey}
+                onClose={() => setSelectedCanvasNodeId(null)}
+                onOpenFullDetail={openFullDetail}
+                onUpdateStep={updateStep}
+                onInsertStepAfter={insertStepAfter}
+                onDuplicateStep={duplicateStep}
+                onRequestResetStep={requestResetStep}
+                onRequestMoveStep={requestMoveStep}
+                onRequestRemoveStep={requestRemoveStep}
+                onRequestMoveMainStepToBranch={requestMoveMainStepToBranch}
+                onUpdateCondition={updateCondition}
+                onSwapConditionBranches={swapConditionBranches}
+                onCopyBranchToOther={copyBranchToOther}
+                onRequestClearBranch={requestClearBranch}
+                onRequestRemoveCondition={requestRemoveCondition}
+                onUpdateBranchStep={updateBranchStep}
+                onInsertBranchStepAfter={insertBranchStepAfter}
+                onDuplicateBranchStep={duplicateBranchStep}
+                onRequestResetBranchStep={requestResetBranchStep}
+                onRequestMoveBranchStep={requestMoveBranchStep}
+                onRequestRemoveBranchStep={requestRemoveBranchStep}
+                onRequestMoveBranchStepToMain={requestMoveBranchStepToMain}
+                onRequestMoveBranchStepToOtherBranch={requestMoveBranchStepToOtherBranch}
+                onAddBranchStep={addBranchStep}
+                onFocusCatalogForTarget={focusCatalogForTarget}
+                onSelectCanvasNode={selectCanvasNode}
+              />
             </div>
           </div>
 
@@ -965,6 +1119,23 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           onRequestMoveBranchStepToOtherBranch={requestMoveBranchStepToOtherBranch}
         />
       </WorkflowFullDetailDrawer>
+      <WorkflowCanvasContextMenu
+        state={contextMenuState}
+        onClose={() => setContextMenuState(null)}
+        steps={steps}
+        conditionDraft={conditionDraft}
+        canAddCondition={canAddCondition}
+        onAddStep={() => addStep()}
+        onAddCondition={addCondition}
+        onDuplicateStep={duplicateStep}
+        onRemoveStep={requestRemoveStep}
+        onMoveStep={requestMoveStep}
+        onDuplicateBranchStep={duplicateBranchStep}
+        onRemoveBranchStep={requestRemoveBranchStep}
+        onRemoveCondition={requestRemoveCondition}
+        onSwapConditionBranches={swapConditionBranches}
+        onOpenFullDetail={openFullDetail}
+      />
       <WorkflowRuntimeSheet
         open={runtimeSheetOpen}
         onOpenChange={(open) => {
