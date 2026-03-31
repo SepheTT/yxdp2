@@ -1,10 +1,17 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Copy, Eraser, Plus, X } from "lucide-react";
+import { useState } from "react";
+import { Copy, Info, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -14,10 +21,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { WorkflowAvailableSkill } from "@/lib/api";
 import type { WorkflowStepDraft } from "./workflow-definition";
 import type { WorkflowReferenceConsumer } from "./workflow-reference-analysis";
 import type { WorkflowTemplateReferenceOption } from "./workflow-editor-types";
+
+export type WorkflowCardActionItem = {
+  key: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  tone?: "default" | "danger";
+};
 
 type WorkflowStepCardProps = {
   label: string;
@@ -34,7 +50,7 @@ type WorkflowStepCardProps = {
   outputKeyConsumers?: WorkflowReferenceConsumer[];
   detailLevel?: "quick" | "full";
   onOpenFullDetail?: () => void;
-  headerActions?: ReactNode;
+  overflowActions?: WorkflowCardActionItem[];
   onUpdate: (patch: Partial<WorkflowStepDraft>) => void;
   onInsertAfter: () => void;
   onDuplicate: () => void;
@@ -104,7 +120,7 @@ function TemplateReferenceInsertMenu({
         setResetKey((current) => current + 1);
       }}
     >
-      <SelectTrigger className="h-8 w-[240px]">
+      <SelectTrigger className="h-8 w-full">
         <SelectValue placeholder="插入上游变量或字段" />
       </SelectTrigger>
       <SelectContent>
@@ -136,7 +152,7 @@ export function WorkflowStepCard({
   outputKeyConsumers = [],
   detailLevel = "full",
   onOpenFullDetail,
-  headerActions,
+  overflowActions,
   onUpdate,
   onInsertAfter,
   onDuplicate,
@@ -156,6 +172,15 @@ export function WorkflowStepCard({
       ? "border-warning-border bg-warning-bg/20 shadow-sm"
       : "border-border/70 shadow-sm";
 
+  const defaultOverflowItems: WorkflowCardActionItem[] = [
+    { key: "reset", label: "清空配置", onClick: onReset },
+    { key: "move-up", label: "上移", onClick: () => onMove(-1), disabled: index === 0 },
+    { key: "move-down", label: "下移", onClick: () => onMove(1), disabled: index === total - 1 },
+  ];
+  const allOverflowItems = overflowActions
+    ? [...defaultOverflowItems, ...overflowActions]
+    : defaultOverflowItems;
+
   return (
     <Card className={cardClassName}>
       <CardHeader className="pb-3">
@@ -163,86 +188,47 @@ export function WorkflowStepCard({
           <Badge variant="outline">{label}</Badge>
           {step.skillName ? <Badge variant="secondary">{step.skillName}</Badge> : null}
           {step.outputKey.trim() ? <Badge variant="outline">变量 {step.outputKey.trim()}</Badge> : null}
-          {missingFromCatalog ? <Badge variant="warning">当前目录中不可用</Badge> : null}
-          {hasErrors ? <Badge variant="danger">待补齐 {errors.length}</Badge> : null}
-          {hasWarnings ? <Badge variant="warning">提醒 {warnings.length}</Badge> : null}
-            <div className="ml-auto flex items-center gap-2">
-              {headerActions}
-              {detailLevel === "quick" && onOpenFullDetail ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onOpenFullDetail}
-                >
-                  展开完整编辑
+          {missingFromCatalog ? <Badge variant="warning">不可用</Badge> : null}
+          {hasErrors ? <Badge variant="danger">{errors.length}</Badge> : null}
+          {hasWarnings ? <Badge variant="warning">{warnings.length}</Badge> : null}
+          <div className="ml-auto flex items-center gap-1">
+            {detailLevel === "quick" && onOpenFullDetail ? (
+              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={onOpenFullDetail}>
+                完整编辑
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onInsertAfter} title="插入">
+              <Plus className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onDuplicate} title="复制">
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" className="h-7 w-7 text-danger-fg hover:text-danger-fg" onClick={onRemove} title="删除">
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-7 w-7">
+                  <MoreHorizontal className="h-3.5 w-3.5" />
                 </Button>
-              ) : null}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-              onClick={onInsertAfter}
-              title="在后面插入空步骤"
-              aria-label="在后面插入空步骤"
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={onDuplicate}
-              title="复制步骤"
-              aria-label="复制步骤"
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={onReset}
-              title="清空当前步骤配置"
-              aria-label="清空当前步骤配置"
-            >
-              <Eraser className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => onMove(-1)}
-              disabled={index === 0}
-              title="上移一步"
-              aria-label="上移一步"
-            >
-              <ArrowUp className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => onMove(1)}
-              disabled={index === total - 1}
-              title="下移一步"
-              aria-label="下移一步"
-            >
-              <ArrowDown className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-danger-fg hover:text-danger-fg"
-              onClick={onRemove}
-              title="删除步骤"
-              aria-label="删除步骤"
-            >
-              <X className="h-4 w-4" />
-            </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {allOverflowItems.map((item, i) => (
+                  <DropdownMenuItem
+                    key={item.key}
+                    disabled={item.disabled}
+                    className={item.tone === "danger" ? "text-danger-fg focus:text-danger-fg" : ""}
+                    onSelect={item.onClick}
+                  >
+                    {item.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+      <CardContent className="space-y-4">
         <div className="space-y-2">
           <label className="text-xs font-medium text-muted-foreground">子 Skill</label>
           <Select
@@ -266,11 +252,26 @@ export function WorkflowStepCard({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            {skillOption
-              ? `${skillOption.skill_code} · latest ${skillOption.latest_version_label || "-"}`
-              : "选择后会显示最新发布版本和用途说明。"}
-          </p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="truncate">
+              {skillOption
+                ? `${skillOption.skill_code} · latest ${skillOption.latest_version_label || "-"}`
+                : "选择后会显示最新发布版本和用途说明。"}
+            </span>
+            {skillOption?.clinical_intent ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/70 bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted/50">
+                    <Info className="h-3 w-3" />
+                    详情
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="max-w-[360px]">
+                  <p className="text-xs leading-5">{skillOption.clinical_intent}</p>
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -299,32 +300,28 @@ export function WorkflowStepCard({
               <SelectItem value="template">模板拼接输入</SelectItem>
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-muted-foreground">输出变量名（可选）</label>
+          <Input
+            value={step.outputKey}
+            onChange={(event) => onUpdate({ outputKey: event.target.value })}
+            placeholder="例如：summary_json"
+          />
           <p className="text-xs text-muted-foreground">
-            默认可直接传递上一步全文输出，也支持模板里引用上游节点输出、运行状态和 JSON 字段。
+            后续步骤可用 <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{"{{vars.summary_json}}"}</code> 引用。
           </p>
-          <div className="space-y-2 pt-1">
-            <label className="text-xs font-medium text-muted-foreground">输出变量名（可选）</label>
-            <Input
-              value={step.outputKey}
-              onChange={(event) => onUpdate({ outputKey: event.target.value })}
-              placeholder="例如：summary_json"
-            />
-            <p className="text-xs text-muted-foreground">
-              保存后可在后续步骤模板里使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json}}"}</code> 或
-              <code className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json.json.field}}"}</code>
-              引用这个节点输出。
-            </p>
-            {step.outputKey.trim() && outputKeyConsumers.length > 0 ? (
-              <div className="rounded-2xl border border-info-border bg-info-bg/25 px-3 py-3 text-xs leading-5 text-info-fg">
-                变量 <code className="rounded bg-background/70 px-1.5 py-0.5 text-[11px]">{step.outputKey.trim()}</code>
-                已被后续 {outputKeyConsumers.length} 个步骤引用：{outputKeyReferenceSummary}
-              </div>
-            ) : null}
-          </div>
+          {step.outputKey.trim() && outputKeyConsumers.length > 0 ? (
+            <div className="rounded-xl border border-info-border bg-info-bg/25 px-3 py-2 text-xs leading-5 text-info-fg">
+              变量 <code className="rounded bg-background/70 px-1 py-0.5 text-[11px]">{step.outputKey.trim()}</code>
+              {" "}已被 {outputKeyConsumers.length} 处引用：{outputKeyReferenceSummary}
+            </div>
+          ) : null}
         </div>
 
         {step.inputMode === "template" && detailLevel === "full" ? (
-          <div className="space-y-2 lg:col-span-2">
+          <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">输入模板</label>
             <Textarea
               rows={4}
@@ -337,75 +334,62 @@ export function WorkflowStepCard({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="h-7 text-xs"
                 onClick={() => onUpdate({ inputTemplate: appendPrevOutputToken(step.inputTemplate) })}
               >
-                <Plus className="h-3.5 w-3.5" />
-                插入 {"{{prev_output}}"}
+                <Plus className="h-3 w-3" />
+                {"{{prev_output}}"}
               </Button>
-              <TemplateReferenceInsertMenu
-                options={templateReferenceOptions}
-                onInsert={(token) => onUpdate({ inputTemplate: appendTemplateToken(step.inputTemplate, token) })}
-              />
               {!step.inputTemplate.trim() ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="h-7 text-xs"
                   onClick={() => onUpdate({ inputTemplate: DEFAULT_STEP_TEMPLATE })}
                 >
-                  <Copy className="h-3.5 w-3.5" />
-                  使用推荐模板
+                  <Copy className="h-3 w-3" />
+                  推荐模板
                 </Button>
               ) : null}
             </div>
-            <p className="text-xs text-muted-foreground">
-              使用 <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{prev_output}}"}</code> 引用上一节点输出。
-              也支持 <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{steps.skill_1.output}}"}</code>、
-              <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{steps.skill_1.status}}"}</code>、
-              <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">{"{{vars.summary_json.json.field}}"}</code> 这类上游变量与字段引用。
-            </p>
+            <TemplateReferenceInsertMenu
+              options={templateReferenceOptions}
+              onInsert={(token) => onUpdate({ inputTemplate: appendTemplateToken(step.inputTemplate, token) })}
+            />
             {advancedReferenceCount > 0 ? (
-              <div className="rounded-2xl border border-info-border bg-info-bg/25 px-3 py-3 text-xs leading-5 text-info-fg">
-                <p>当前模板显式引用了 {advancedReferenceCount} 个上游变量或字段。</p>
+              <div className="rounded-xl border border-info-border bg-info-bg/25 px-3 py-2 text-xs leading-5 text-info-fg">
+                当前模板引用了 {advancedReferenceCount} 个上游变量/字段。
               </div>
             ) : null}
           </div>
         ) : null}
 
         {step.inputMode === "template" && detailLevel === "quick" ? (
-          <div className="space-y-2 lg:col-span-2">
+          <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">输入模板摘要</label>
-            <div className="rounded-2xl border border-border/70 bg-muted/15 px-3 py-3">
+            <div className="rounded-xl border border-border/70 bg-muted/15 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">模板模式</Badge>
                 {advancedReferenceCount > 0 ? (
                   <Badge variant="info">引用 {advancedReferenceCount}</Badge>
                 ) : null}
               </div>
-              <pre className="mt-3 whitespace-pre-wrap text-xs leading-5 text-foreground">
+              <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-foreground">
                 {clipTemplatePreview(step.inputTemplate || DEFAULT_STEP_TEMPLATE)}
               </pre>
-              <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                完整模板编辑、变量引用插入和高级依赖分析已收进完整编辑抽屉，避免右侧 quick edit 过长。
-              </p>
             </div>
           </div>
         ) : null}
 
-        {skillOption?.clinical_intent ? (
-          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground lg:col-span-2">
-            {skillOption.clinical_intent}
-          </div>
-        ) : null}
-
         {directReferenceConsumers.length > 0 ? (
-          <div className="rounded-2xl border border-info-border bg-info-bg/25 px-3 py-3 text-xs leading-5 text-info-fg lg:col-span-2">
-            后续 {directReferenceConsumers.length} 个步骤仍在依赖当前节点输出：{directReferenceSummary}
+          <div className="rounded-xl border border-info-border bg-info-bg/25 px-3 py-2 text-xs leading-5 text-info-fg">
+            后续 {directReferenceConsumers.length} 步依赖当前输出：{directReferenceSummary}
           </div>
         ) : null}
 
         {hasErrors ? (
-          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-xs leading-5 text-danger-fg lg:col-span-2">
+          <div className="rounded-xl border border-danger-border bg-danger-bg px-3 py-2 text-xs leading-5 text-danger-fg">
             {errors.map((message) => (
               <p key={message}>{message}</p>
             ))}
@@ -413,7 +397,7 @@ export function WorkflowStepCard({
         ) : null}
 
         {hasWarnings ? (
-          <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-xs leading-5 text-warning-fg lg:col-span-2">
+          <div className="rounded-xl border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
             {warnings.map((message) => (
               <p key={message}>{message}</p>
             ))}

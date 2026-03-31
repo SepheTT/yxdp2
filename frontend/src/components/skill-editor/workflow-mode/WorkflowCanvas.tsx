@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -16,7 +16,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, RotateCcw, X } from "lucide-react";
+import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { WorkflowTraceStep } from "@/lib/api";
@@ -67,6 +67,11 @@ type WorkflowCanvasProps = {
     trace: WorkflowTraceStep[];
   } | null;
   onClearRuntimeOverlay?: () => void;
+  onDeleteSelectedNode?: () => void;
+  onDuplicateSelectedNode?: () => void;
+  onDeselectAll?: () => void;
+  onCycleSelectedNode?: (direction: 1 | -1) => void;
+  onContextMenu?: (event: React.MouseEvent, nodeId: string | null) => void;
 };
 
 type CanvasAction = {
@@ -98,6 +103,9 @@ type DisplayCanvasNodeData = {
   actions?: CanvasAction[];
   emphasis?: "default" | "muted";
   runtime?: CanvasNodeRuntime | null;
+  onInsertAfter?: () => void;
+  dragCatalogSkill?: CanvasCatalogSkill | null;
+  onDropCatalogSkill?: (skill: CanvasCatalogSkill) => void;
 };
 
 type ActionCanvasNodeData = {
@@ -298,6 +306,9 @@ function getPositionedGraph(
     label: "Start",
     subtitle: "工作流输入",
     tone: "start",
+    onInsertAfter: () => callbacks.onAddMainStep?.(),
+    dragCatalogSkill: callbacks.draggedCatalogSkill,
+    onDropCatalogSkill: (skill) => callbacks.onAddMainStep?.(toCatalogSeed(skill)),
   }));
 
   let currentX = startX + CANVAS_X_GAP;
@@ -370,6 +381,9 @@ function getPositionedGraph(
           onClick: () => callbacks.onRemoveMainStep?.(index),
         },
       ],
+      onInsertAfter: () => callbacks.onInsertMainStepAfter?.(index),
+      dragCatalogSkill: callbacks.draggedCatalogSkill,
+      onDropCatalogSkill: (skill) => callbacks.onInsertMainStepAfter?.(index, toCatalogSeed(skill)),
     }));
     if (index === 0) {
       edges.push(createEdge(START_NODE_ID, step.nodeId));
@@ -590,6 +604,9 @@ function getPositionedGraph(
             onClick: () => callbacks.onRemoveBranchStep?.("yes", index),
           },
         ],
+        onInsertAfter: () => callbacks.onInsertBranchStepAfter?.("yes", index),
+        dragCatalogSkill: callbacks.draggedCatalogSkill,
+        onDropCatalogSkill: (skill) => callbacks.onInsertBranchStepAfter?.("yes", index, toCatalogSeed(skill)),
       }));
       if (index === 0) {
         edges.push(createEdge(yesPrev, step.nodeId, "yes"));
@@ -704,6 +721,9 @@ function getPositionedGraph(
             onClick: () => callbacks.onRemoveBranchStep?.("no", index),
           },
         ],
+        onInsertAfter: () => callbacks.onInsertBranchStepAfter?.("no", index),
+        dragCatalogSkill: callbacks.draggedCatalogSkill,
+        onDropCatalogSkill: (skill) => callbacks.onInsertBranchStepAfter?.("no", index, toCatalogSeed(skill)),
       }));
       if (index === 0) {
         edges.push(createEdge(noPrev, step.nodeId, "no"));
@@ -870,24 +890,32 @@ const FlowNodeCard = memo(function FlowNodeCard({
         </div>
       ) : null}
 
-      {selected && data.actions?.length ? (
-        <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
-          {data.actions.map((action) => (
-            <Button
-              key={action.id}
-              type="button"
-              variant={action.tone === "danger" ? "ghost" : "outline"}
-              size="sm"
-              className={action.tone === "danger" ? "text-danger-fg hover:text-danger-fg" : ""}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                action.onClick?.();
-              }}
-            >
-              {action.label}
-            </Button>
-          ))}
+      {data.tone !== "end" && data.onInsertAfter ? (
+        <div
+          className="mt-3 flex items-center justify-center border-t border-border/60 pt-2"
+          onDragOver={(event) => {
+            if (!data.dragCatalogSkill || !data.onDropCatalogSkill) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(event) => {
+            if (!data.dragCatalogSkill || !data.onDropCatalogSkill) return;
+            event.preventDefault();
+            event.stopPropagation();
+            data.onDropCatalogSkill(data.dragCatalogSkill);
+          }}
+        >
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border/70 text-muted-foreground transition-colors hover:border-info hover:bg-info-bg/40 hover:text-info-fg"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              data.onInsertAfter?.();
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
         </div>
       ) : null}
     </div>
@@ -903,70 +931,48 @@ const FlowActionNode = memo(function FlowActionNode({
 
   const [dragOver, setDragOver] = useState(false);
   const canDropCatalogSkill = Boolean(data.dragCatalogSkill && data.onDropCatalogSkill);
+  const primaryAction = data.actions[0];
 
   return (
-    <div className={cn(
-      "min-w-[150px] rounded-2xl border border-dashed border-border/80 bg-background/95 px-3 py-3 shadow-sm transition-all",
-      data.emphasis === "muted" ? "opacity-35 saturate-50" : "",
-      canDropCatalogSkill ? "border-info-border/70" : "",
-      dragOver ? "border-info bg-info-bg/40 shadow-md" : "",
-    )}>
-      <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
-      <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
-      <div className="space-y-3">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-foreground">{data.label}</div>
-          {data.subtitle ? <div className="text-[11px] leading-5 text-muted-foreground">{data.subtitle}</div> : null}
-          {canDropCatalogSkill ? (
-            <div className="text-[11px] leading-5 text-info-fg">
-              {dragOver
-                ? `松手后把 ${data.dragCatalogSkill?.skillName} 放到这里`
-                : "也可以把右侧目录里的子 Skill 直接拖到这里"}
-            </div>
-          ) : null}
-        </div>
-        <div
-          className="flex flex-wrap gap-2"
-          onDragOver={(event) => {
-            if (!canDropCatalogSkill) {
-              return;
-            }
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-            setDragOver(true);
-          }}
-          onDragLeave={() => {
-            if (dragOver) {
-              setDragOver(false);
-            }
-          }}
-          onDrop={(event) => {
-            if (!canDropCatalogSkill || !data.dragCatalogSkill) {
-              return;
-            }
+    <div
+      className={cn(
+        "flex h-8 w-8 items-center justify-center rounded-full border border-dashed transition-all",
+        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border/60 bg-background/80" : "border-border/70 bg-background/95 shadow-sm",
+        dragOver ? "border-info bg-info-bg/40 shadow-md scale-125" : "",
+        !dragOver && canDropCatalogSkill ? "border-info-border/70" : "",
+      )}
+      onDragOver={(event) => {
+        if (!canDropCatalogSkill) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        if (!canDropCatalogSkill || !data.dragCatalogSkill) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDragOver(false);
+        data.onDropCatalogSkill?.(data.dragCatalogSkill);
+      }}
+    >
+      <Handle type="target" position={Position.Left} className="!h-0 !w-0 !border-0 !bg-transparent" />
+      <Handle type="source" position={Position.Right} className="!h-0 !w-0 !border-0 !bg-transparent" />
+      {primaryAction ? (
+        <button
+          type="button"
+          className="flex h-full w-full items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-info-fg"
+          onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            setDragOver(false);
-            data.onDropCatalogSkill?.(data.dragCatalogSkill);
+            primaryAction.onClick?.();
           }}
         >
-          {data.actions.map((action) => (
-            <Button
-              key={action.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                action.onClick?.();
-              }}
-            >
-              {action.label}
-            </Button>
-          ))}
-        </div>
-      </div>
+          <Plus className="h-4 w-4" />
+        </button>
+      ) : (
+        <Plus className="h-4 w-4 text-muted-foreground" />
+      )}
     </div>
   );
 });
@@ -1007,6 +1013,11 @@ export function WorkflowCanvas({
   draggedCatalogSkill,
   runtimeOverlay,
   onClearRuntimeOverlay,
+  onDeleteSelectedNode,
+  onDuplicateSelectedNode,
+  onDeselectAll,
+  onCycleSelectedNode,
+  onContextMenu,
 }: WorkflowCanvasProps) {
   const [focusMode, setFocusMode] = useState<CanvasFocusMode>("auto");
   const graph = useMemo(
@@ -1236,8 +1247,32 @@ export function WorkflowCanvas({
     ] : []),
   ];
 
+  const handleCanvasKeyDown = useCallback((event: React.KeyboardEvent) => {
+    const el = document.activeElement;
+    if (el) {
+      const tag = el.tagName.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || tag === "button" || (el as HTMLElement).isContentEditable) return;
+      // Don't hijack keys when focus is inside the edit overlay, a dropdown, or a dialog
+      if ((el as HTMLElement).closest?.("[data-testid='workflow-node-edit-panel']")) return;
+      if ((el as HTMLElement).closest?.("[role='menu']") || (el as HTMLElement).closest?.("[role='dialog']") || (el as HTMLElement).closest?.("[role='listbox']")) return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      onDeleteSelectedNode?.();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onDeselectAll?.();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      onCycleSelectedNode?.(event.shiftKey ? -1 : 1);
+    } else if ((event.metaKey || event.ctrlKey) && event.key === "d") {
+      event.preventDefault();
+      onDuplicateSelectedNode?.();
+    }
+  }, [onCycleSelectedNode, onDeleteSelectedNode, onDeselectAll, onDuplicateSelectedNode]);
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" tabIndex={0} onKeyDown={handleCanvasKeyDown}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">Start / End</Badge>
         <Badge variant="secondary">Skill</Badge>
@@ -1351,6 +1386,17 @@ export function WorkflowCanvas({
             }
           }}
           onPaneClick={() => onSelectNode?.(null)}
+          onNodeContextMenu={(event, node) => {
+            event.preventDefault();
+            if (node.type !== "action") {
+              onSelectNode?.(node.id);
+              onContextMenu?.(event, node.id);
+            }
+          }}
+          onPaneContextMenu={(event) => {
+            event.preventDefault();
+            onContextMenu?.(event as unknown as React.MouseEvent, null);
+          }}
           fitView
           fitViewOptions={FIT_VIEW_OPTIONS}
           proOptions={{ hideAttribution: true }}

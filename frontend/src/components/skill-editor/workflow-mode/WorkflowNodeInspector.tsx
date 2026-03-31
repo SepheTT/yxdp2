@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Boxes, GitBranch, Loader2, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Boxes, ChevronDown, GitBranch, Loader2, Plus } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -252,84 +253,80 @@ export function WorkflowNodeInspector({
           )}
         </div>
 
-        <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">节点索引</Badge>
-            <span className="text-xs text-muted-foreground">
-              可以从这里直接跳到主流程、条件节点或任一分支步骤。
-            </span>
+        <Collapsible defaultOpen={false}>
+          <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+            <CollapsibleTrigger asChild>
+              <button type="button" className="flex w-full items-center gap-2 text-left">
+                <Badge variant="secondary">节点索引</Badge>
+                <span className="text-xs text-muted-foreground">跳转到任一节点</span>
+                <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {inspectableCanvasNodes.map((node) => (
+                  <Button
+                    key={node.id}
+                    type="button"
+                    size="sm"
+                    variant={selectedCanvasNodeId === node.id ? "default" : "outline"}
+                    className="gap-2"
+                    onClick={() => onSelectCanvasNode(node.id)}
+                  >
+                    <span>{node.label}</span>
+                    {node.issueCount > 0 ? <Badge variant="danger">{node.issueCount}</Badge> : null}
+                    {node.issueCount === 0 && node.warningCount > 0 ? <Badge variant="warning">{node.warningCount}</Badge> : null}
+                  </Button>
+                ))}
+              </div>
+            </CollapsibleContent>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {inspectableCanvasNodes.map((node) => (
-              <Button
-                key={node.id}
-                type="button"
-                size="sm"
-                variant={selectedCanvasNodeId === node.id ? "default" : "outline"}
-                className="gap-2"
-                onClick={() => onSelectCanvasNode(node.id)}
-              >
-                <span>{node.label}</span>
-                {node.issueCount > 0 ? <Badge variant="danger">待补齐 {node.issueCount}</Badge> : null}
-                {node.issueCount === 0 && node.warningCount > 0 ? <Badge variant="warning">提醒 {node.warningCount}</Badge> : null}
-              </Button>
-            ))}
-          </div>
-        </div>
+        </Collapsible>
 
         {selectedCanvasTarget ? (
-          <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">上下文路径</Badge>
-              <span className="text-xs text-muted-foreground">
-                这里展示当前节点前后接着谁，方便沿着流程连续巡检。
-              </span>
-            </div>
-            <div className="mt-3 grid gap-3 lg:grid-cols-2">
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">前序节点</div>
-                {selectedCanvasContext.previous.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedCanvasContext.previous.map((node) => (
-                      <Button
-                        key={`prev-${node.id}`}
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onSelectCanvasNode(node.id)}
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                        {node.label}
-                      </Button>
-                    ))}
+          <Collapsible defaultOpen={false}>
+            <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+              <CollapsibleTrigger asChild>
+                <button type="button" className="flex w-full items-center gap-2 text-left">
+                  <Badge variant="outline">上下文路径</Badge>
+                  <span className="text-xs text-muted-foreground">前后节点</span>
+                  <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
+                </button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="mt-3 space-y-3">
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">前序</div>
+                    {selectedCanvasContext.previous.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedCanvasContext.previous.map((node) => (
+                          <Button key={`prev-${node.id}`} type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => onSelectCanvasNode(node.id)}>
+                            {node.label}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">起点</p>
+                    )}
                   </div>
-                ) : (
-                  <div className="text-xs text-muted-foreground">当前节点已经是这条路径的起点。</div>
-                )}
-              </div>
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">后续节点</div>
-                {selectedCanvasContext.next.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedCanvasContext.next.map((node) => (
-                      <Button
-                        key={`next-${node.id}`}
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onSelectCanvasNode(node.id)}
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                        {node.label}
-                      </Button>
-                    ))}
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">后续</div>
+                    {selectedCanvasContext.next.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedCanvasContext.next.map((node) => (
+                          <Button key={`next-${node.id}`} type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => onSelectCanvasNode(node.id)}>
+                            {node.label}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">终点</p>
+                    )}
                   </div>
-                ) : (
-                  <div className="text-xs text-muted-foreground">当前节点已经是这条路径的终点。</div>
-                )}
-              </div>
+                </div>
+              </CollapsibleContent>
             </div>
-          </div>
+          </Collapsible>
         ) : null}
 
         {selectedRunOverlayId && selectedCanvasTarget ? (
@@ -551,26 +548,10 @@ export function WorkflowNodeInspector({
               outputKeyConsumers={getOutputKeyConsumers(selectedCanvasTarget.step, outputKeyConsumersByOutputKey)}
               detailLevel="quick"
               onOpenFullDetail={() => onOpenFullDetail(selectedCanvasTarget.step.nodeId)}
-              headerActions={conditionDraft ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveMainStepToBranch("yes", selectedCanvasTarget.index)}
-                    disabled={steps.length <= 1}
-                  >
-                    送到 YES
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveMainStepToBranch("no", selectedCanvasTarget.index)}
-                    disabled={steps.length <= 1}
-                  >
-                    送到 NO
-                  </Button>
-                </>
-              ) : null}
+              overflowActions={conditionDraft ? [
+                { key: "to-yes", label: "送到 YES", onClick: () => onRequestMoveMainStepToBranch("yes", selectedCanvasTarget.index), disabled: steps.length <= 1 },
+                { key: "to-no", label: "送到 NO", onClick: () => onRequestMoveMainStepToBranch("no", selectedCanvasTarget.index), disabled: steps.length <= 1 },
+              ] : undefined}
               onUpdate={(patch) => onUpdateStep(selectedCanvasTarget.index, patch)}
               onInsertAfter={() => onInsertStepAfter(selectedCanvasTarget.index)}
               onDuplicate={() => onDuplicateStep(selectedCanvasTarget.index)}
@@ -675,24 +656,10 @@ export function WorkflowNodeInspector({
               outputKeyConsumers={getOutputKeyConsumers(selectedCanvasTarget.step, outputKeyConsumersByOutputKey)}
               detailLevel="quick"
               onOpenFullDetail={() => onOpenFullDetail(selectedCanvasTarget.step.nodeId)}
-              headerActions={(
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                  >
-                    送回主流程
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRequestMoveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
-                  >
-                    送到{selectedCanvasTarget.branch === "yes" ? "NO" : "YES"}
-                  </Button>
-                </>
-              )}
+              overflowActions={[
+                { key: "to-main", label: "送回主流程", onClick: () => onRequestMoveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index) },
+                { key: "to-other", label: `送到${selectedCanvasTarget.branch === "yes" ? "NO" : "YES"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index) },
+              ]}
               onUpdate={(patch) => onUpdateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, patch)}
               onInsertAfter={() => onInsertBranchStepAfter(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
               onDuplicate={() => onDuplicateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
