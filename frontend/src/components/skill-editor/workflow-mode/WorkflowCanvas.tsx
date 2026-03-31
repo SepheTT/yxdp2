@@ -37,7 +37,6 @@ import {
 type WorkflowCanvasProps = {
   steps: WorkflowStepDraft[];
   condition: WorkflowConditionDraft | null;
-  canvasHeightClassName?: string;
   nodeFeedback?: Record<string, { issueCount: number; warningCount: number }>;
   selectedNodeId?: string | null;
   onSelectNode?: (nodeId: string | null) => void;
@@ -784,6 +783,64 @@ function mergeNodePositions(
   }));
 }
 
+function buildVisualSignature(graph: PositionedGraph): string {
+  return JSON.stringify({
+    nodes: graph.nodes.map((node) => {
+      if (node.data.kind !== "display") {
+        return {
+          id: node.id,
+          kind: node.data.kind,
+          label: node.data.label,
+          subtitle: node.data.subtitle ?? null,
+          emphasis: node.data.emphasis ?? "default",
+          dragCatalogSkillId: node.data.dragCatalogSkill?.skillId ?? null,
+          actionIds: node.data.actions.map((action) => action.id),
+        };
+      }
+
+      return {
+        id: node.id,
+        kind: node.data.kind,
+        label: node.data.label,
+        subtitle: node.data.subtitle ?? null,
+        emphasis: node.data.emphasis ?? "default",
+        issueCount: node.data.issueCount ?? 0,
+        warningCount: node.data.warningCount ?? 0,
+        runtime: node.data.runtime
+          ? {
+            label: node.data.runtime.label,
+            status: node.data.runtime.status,
+            durationMs: node.data.runtime.durationMs ?? null,
+            current: Boolean(node.data.runtime.current),
+          }
+          : null,
+      };
+    }),
+    edges: graph.edges.map((edge) => {
+      const edgeStyle = edge.style as {
+        stroke?: string;
+        strokeWidth?: number;
+        opacity?: number;
+      } | undefined;
+      const edgeLabelStyle = edge.labelStyle as {
+        fill?: string;
+        fontWeight?: number | string;
+      } | undefined;
+
+      return {
+        id: edge.id,
+        label: typeof edge.label === "string" ? edge.label : null,
+        animated: edge.animated,
+        stroke: edgeStyle?.stroke ?? null,
+        strokeWidth: edgeStyle?.strokeWidth ?? null,
+        opacity: edgeStyle?.opacity ?? null,
+        labelFill: edgeLabelStyle?.fill ?? null,
+        labelWeight: edgeLabelStyle?.fontWeight ?? null,
+      };
+    }),
+  });
+}
+
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
   start: "border-success-border bg-success-bg text-success-fg",
   skill: "border-border/80 bg-background text-foreground",
@@ -988,7 +1045,6 @@ const nodeTypes = {
 export function WorkflowCanvas({
   steps,
   condition,
-  canvasHeightClassName,
   nodeFeedback = {},
   selectedNodeId,
   onSelectNode,
@@ -1179,9 +1235,15 @@ export function WorkflowCanvas({
     }),
     [condition, steps],
   );
+  const visualSignature = useMemo(
+    () => buildVisualSignature(focusedGraph),
+    [focusedGraph],
+  );
   const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowCanvasNode>(focusedGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(focusedGraph.edges);
   const reactFlowRef = useRef<ReactFlowInstance<WorkflowCanvasNode, Edge> | null>(null);
+  const syncedTopologySignatureRef = useRef<string | null>(null);
+  const syncedVisualSignatureRef = useRef<string | null>(null);
 
   function fitCanvasToGraph() {
     if (!reactFlowRef.current) {
@@ -1198,9 +1260,25 @@ export function WorkflowCanvas({
   }
 
   useEffect(() => {
+    const topologyChanged = syncedTopologySignatureRef.current !== topologySignature;
+    const visualsChanged = syncedVisualSignatureRef.current !== visualSignature;
+
+    if (!topologyChanged && !visualsChanged) {
+      return;
+    }
+
+    syncedTopologySignatureRef.current = topologySignature;
+    syncedVisualSignatureRef.current = visualSignature;
+
+    if (topologyChanged) {
+      setNodes(focusedGraph.nodes);
+      setEdges(focusedGraph.edges);
+      return;
+    }
+
     setNodes((current) => mergeNodePositions(current, focusedGraph.nodes));
     setEdges(focusedGraph.edges);
-  }, [focusedGraph.edges, focusedGraph.nodes, setEdges, setNodes]);
+  }, [focusedGraph.edges, focusedGraph.nodes, setEdges, setNodes, topologySignature, visualSignature]);
 
   useEffect(() => {
     return fitCanvasToGraph();
@@ -1272,8 +1350,8 @@ export function WorkflowCanvas({
   }, [onCycleSelectedNode, onDeleteSelectedNode, onDeselectAll, onDuplicateSelectedNode]);
 
   return (
-    <div className="space-y-3" tabIndex={0} onKeyDown={handleCanvasKeyDown}>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex h-full flex-col gap-3" tabIndex={0} onKeyDown={handleCanvasKeyDown}>
+      <div className="shrink-0 flex flex-wrap items-center gap-2">
         <Badge variant="outline">Start / End</Badge>
         <Badge variant="secondary">Skill</Badge>
         <Badge variant="info">Condition</Badge>
@@ -1303,7 +1381,7 @@ export function WorkflowCanvas({
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/20 px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/20 px-3 py-2">
         <span className="text-xs font-medium text-muted-foreground">路径聚焦</span>
         {focusControls.map((control) => (
           <Button
@@ -1360,10 +1438,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : null}
-      <div className={cn(
-        "h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]",
-        canvasHeightClassName,
-      )}>
+      <div className="min-h-0 flex-1 overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
         <ReactFlow
           nodes={nodes}
           edges={edges}

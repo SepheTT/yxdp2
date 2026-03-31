@@ -80,6 +80,11 @@ export function WorkflowNodePanel({
   addCatalogSkill,
   resetCatalogFilters,
 }: WorkflowNodePanelProps) {
+  const filtersDirty = Boolean(
+    catalogQuery || catalogVisibilityFilter !== "all" || catalogUsageFilter !== "all",
+  );
+  const showCatalogRefreshHint = catalogLoading && filteredCatalog.length > 0;
+
   if (collapsed) {
     return (
       <div data-workflow-section-id="catalog" className="h-full">
@@ -138,7 +143,7 @@ export function WorkflowNodePanel({
         className="flex h-full flex-col"
         contentClassName="min-h-0 flex-1"
       >
-        <div className="flex h-full flex-col gap-4 px-6 py-5">
+        <div className="flex h-full min-w-0 flex-col gap-4 px-6 py-5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -162,58 +167,56 @@ export function WorkflowNodePanel({
           </div>
 
           {catalogScope === "user" ? (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-medium text-muted-foreground">目录过滤</label>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">
-                    当前结果 {filteredCatalog.length} 项
-                  </span>
-                  {(catalogQuery || catalogVisibilityFilter !== "all" || catalogUsageFilter !== "all") ? (
-                    <Button type="button" variant="ghost" size="sm" onClick={resetCatalogFilters}>
-                      重置筛选
-                    </Button>
-                  ) : null}
+            <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/15 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">目录筛选</p>
+                  <p className="text-xs text-muted-foreground">
+                    当前显示 {filteredCatalog.length} / {catalogCounts.all} 项
+                  </p>
                 </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {([
-                  ["all", `全部 ${catalogCounts.all}`],
-                  ["user", `个人 ${catalogCounts.user}`],
-                  ["system", `系统 ${catalogCounts.system}`],
-                ] as const).map(([value, label]) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    variant={catalogVisibilityFilter === value ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => onCatalogVisibilityFilterChange(value)}
-                  >
-                    {label}
+                {filtersDirty ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={resetCatalogFilters}>
+                    重置
                   </Button>
-                ))}
+                ) : null}
               </div>
-              <div className="flex flex-wrap gap-2">
-                {([
-                  ["all", `全部 ${catalogUsageCounts.all}`],
-                  ["used", `已使用 ${catalogUsageCounts.used}`],
-                  ["unused", `未使用 ${catalogUsageCounts.unused}`],
-                ] as const).map(([value, label]) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    variant={catalogUsageFilter === value ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => onCatalogUsageFilterChange(value)}
-                  >
-                    {label}
-                  </Button>
-                ))}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground">目录范围</label>
+                <Select
+                  value={catalogVisibilityFilter}
+                  onValueChange={(value) => onCatalogVisibilityFilterChange(value as CatalogVisibilityFilter)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部目录 ({catalogCounts.all})</SelectItem>
+                    <SelectItem value="system">仅系统 ({catalogCounts.system})</SelectItem>
+                    <SelectItem value="user">仅个人 ({catalogCounts.user})</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground">使用状态</label>
+                <Select
+                  value={catalogUsageFilter}
+                  onValueChange={(value) => onCatalogUsageFilterChange(value as CatalogUsageFilter)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部状态 ({catalogUsageCounts.all})</SelectItem>
+                    <SelectItem value="used">已添加 ({catalogUsageCounts.used})</SelectItem>
+                    <SelectItem value="unused">未添加 ({catalogUsageCounts.unused})</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           ) : (
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>当前结果 {filteredCatalog.length} 项</span>
+              <span>当前显示 {filteredCatalog.length} / {catalogCounts.all} 项</span>
               <span>系统目录</span>
             </div>
           )}
@@ -241,7 +244,14 @@ export function WorkflowNodePanel({
             </p>
           </div>
 
-          {catalogLoading ? (
+          {showCatalogRefreshHint ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              正在刷新目录
+            </div>
+          ) : null}
+
+          {catalogLoading && filteredCatalog.length === 0 ? (
             <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               正在加载可编排技能...
@@ -254,50 +264,82 @@ export function WorkflowNodePanel({
             </div>
           ) : null}
 
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            <div className="space-y-3">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pr-1">
+            <div className="space-y-2.5">
               {filteredCatalog.map((item) => (
-                <Card
-                  key={item.skill_id}
-                  className="cursor-grab border-border/70 active:cursor-grabbing"
-                  draggable
-                  onDragStart={(event) => beginCatalogDrag(event, item)}
-                  onDragEnd={endCatalogDrag}
-                >
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <CardTitle className="truncate text-sm">{item.skill_name}</CardTitle>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {item.skill_code} · latest {item.latest_version_label}
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-2">
-                        <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
-                          {item.visibility_scope === "system" ? "系统" : "个人"}
-                        </Badge>
-                        {usedSkillCounts[item.skill_id] ? (
-                          <Badge variant="outline">已用 {usedSkillCounts[item.skill_id]} 次</Badge>
-                        ) : null}
-                        <Badge variant="outline">可拖到画布</Badge>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3 pt-0">
-                    <p className="line-clamp-3 text-sm text-muted-foreground">
-                      {item.clinical_intent || "未填写用途说明"}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
+                <Tooltip key={item.skill_id}>
+                  <TooltipTrigger asChild>
+                    <div
                       className="w-full"
-                      onClick={() => addCatalogSkill(item)}
+                      draggable
+                      onDragStart={(event) => beginCatalogDrag(event, item)}
+                      onDragEnd={endCatalogDrag}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      添加到{catalogTargetLabel}
-                    </Button>
-                  </CardContent>
-                </Card>
+                      <Card className="w-full cursor-grab gap-0 overflow-hidden rounded-2xl border-border/70 bg-background/90 py-0 transition-colors hover:border-info/40 active:cursor-grabbing">
+                        <CardHeader className="gap-2 px-4 pb-2 pt-3">
+                          <div className="min-w-0 space-y-1.5">
+                            <CardTitle className="truncate text-[13px] leading-5">{item.skill_name}</CardTitle>
+                            <div className="flex flex-wrap gap-1.5">
+                              <Badge
+                                variant={item.visibility_scope === "system" ? "info" : "secondary"}
+                                className="h-5 rounded-md px-2 text-[11px]"
+                              >
+                                {item.visibility_scope === "system" ? "系统" : "个人"}
+                              </Badge>
+                              {usedSkillCounts[item.skill_id] ? (
+                                <Badge variant="outline" className="h-5 rounded-md px-2 text-[11px]">
+                                  已用 {usedSkillCounts[item.skill_id]} 次
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="h-5 rounded-md px-2 text-[11px]">
+                                  未使用
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="px-4 pb-3 pt-0">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 w-full rounded-lg px-3 text-xs"
+                            onClick={() => addCatalogSkill(item)}
+                          >
+                            <Plus className="h-3 w-3" />
+                            添加到{catalogTargetLabel}
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="right"
+                    align="start"
+                    sideOffset={10}
+                    className="max-w-[320px] rounded-xl border border-border bg-popover px-4 py-3 text-left text-xs leading-5 text-popover-foreground shadow-lg"
+                  >
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">{item.skill_name}</p>
+                        <p className="text-xs text-muted-foreground">ID: {item.skill_code}</p>
+                        <p className="text-xs text-muted-foreground">版本: latest {item.latest_version_label}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"}>
+                          {item.visibility_scope === "system" ? "系统目录" : "个人目录"}
+                        </Badge>
+                        <Badge variant="outline">
+                          {usedSkillCounts[item.skill_id]
+                            ? `已使用 ${usedSkillCounts[item.skill_id]} 次`
+                            : "当前 workflow 未使用"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        {item.clinical_intent || "未填写用途说明"}
+                      </p>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
               ))}
             </div>
           </div>

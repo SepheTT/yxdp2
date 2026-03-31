@@ -773,7 +773,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
 
         <section className="grid min-h-0 flex-1 gap-4" style={workspaceGridStyle}>
           {showCatalogPanel ? (
-            <div className="min-h-0">
+            <div className="h-full min-h-0 overflow-hidden">
               <WorkflowNodePanel
                 collapsed={catalogPanelCollapsed}
                 onCollapsedChange={setCatalogPanelCollapsed}
@@ -801,20 +801,18 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             </div>
           ) : null}
 
-          <div className="min-h-0 flex flex-col gap-4">
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+          <div className="h-full min-h-0 overflow-hidden">
+            <div className="relative h-full overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
               {selectedCanvasNodeId ? (
-                <div className="shrink-0 px-4 pt-4">
-                  <div className="flex justify-end">
-                    <Button variant="ghost" size="sm" onClick={() => setSelectedCanvasNodeId(null)}>
-                      <X className="h-3.5 w-3.5" />
-                      清除选中
-                    </Button>
-                  </div>
+                <div className="absolute right-4 top-4 z-10">
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedCanvasNodeId(null)}>
+                    <X className="h-3.5 w-3.5" />
+                    清除选中
+                  </Button>
                 </div>
               ) : null}
               <div
-                className={cn("flex min-h-0 flex-1 flex-col px-6 pb-5", selectedCanvasNodeId ? "pt-3" : "pt-5")}
+                className="absolute inset-0 flex flex-col p-5"
                 data-testid="workflow-canvas-region"
                 tabIndex={-1}
               >
@@ -833,7 +831,6 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                     <WorkflowCanvas
                       steps={steps}
                       condition={conditionDraft}
-                      canvasHeightClassName="h-full min-h-[520px]"
                       nodeFeedback={canvasNodeFeedback}
                       selectedNodeId={selectedCanvasNodeId}
                       draggedCatalogSkill={draggedCatalogSkill}
