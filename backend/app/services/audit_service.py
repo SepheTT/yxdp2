@@ -142,6 +142,7 @@ def list_general_task_audits(
     *,
     status: Optional[str] = None,
     skill_id: Optional[str] = None,
+    skill_version_id: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     page: int = 1,
@@ -149,7 +150,7 @@ def list_general_task_audits(
 ) -> dict:
     """List general task runs for audit purposes."""
     query = """
-    SELECT gr.run_id, gr.skill_id, gr.user_id, gr.status, gr.runtime_mode,
+    SELECT gr.run_id, gr.skill_id, gr.skill_version_id, gr.user_id, gr.status, gr.runtime_mode,
            gr.error_text, gr.error_stage, gr.duration_ms,
            gr.started_at, gr.ended_at, gr.created_at,
            s.skill_name, s.skill_code
@@ -165,6 +166,9 @@ def list_general_task_audits(
     if skill_id:
         where_parts.append("gr.skill_id = %s")
         params.append(skill_id)
+    if skill_version_id:
+        where_parts.append("gr.skill_version_id = %s")
+        params.append(skill_version_id)
     if date_from:
         where_parts.append("gr.created_at >= %s")
         params.append(_normalize_date_filter(date_from, is_end=False) or date_from)

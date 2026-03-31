@@ -13,6 +13,8 @@ backend/*.egg-info/
 node_modules/
 .next/
 .next-dev/
+.auth/
+frontend/tests/e2e/.auth/
 .next-build/
 *.tsbuildinfo
 

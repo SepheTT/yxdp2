@@ -37,6 +37,7 @@ import {
 type WorkflowCanvasProps = {
   steps: WorkflowStepDraft[];
   condition: WorkflowConditionDraft | null;
+  canvasHeightClassName?: string;
   nodeFeedback?: Record<string, { issueCount: number; warningCount: number }>;
   selectedNodeId?: string | null;
   onSelectNode?: (nodeId: string | null) => void;
@@ -981,6 +982,7 @@ const nodeTypes = {
 export function WorkflowCanvas({
   steps,
   condition,
+  canvasHeightClassName,
   nodeFeedback = {},
   selectedNodeId,
   onSelectNode,
@@ -1251,7 +1253,7 @@ export function WorkflowCanvas({
         ) : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
           {draggedCatalogSkill ? <span>正在拖拽：{draggedCatalogSkill.skillName}</span> : null}
-          <span>点击节点会同步选中，并在下面打开节点检查器。</span>
+          <span>点击节点会同步选中，并在右侧打开 quick edit。</span>
           <span>点击连线可直接聚焦对应路径。</span>
           <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
           {runtimeOverlay && onClearRuntimeOverlay ? (
@@ -1323,7 +1325,10 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : null}
-      <div className="h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
+      <div className={cn(
+        "h-[460px] overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]",
+        canvasHeightClassName,
+      )}>
         <ReactFlow
           nodes={nodes}
           edges={edges}

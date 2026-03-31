@@ -7,6 +7,7 @@
     "dev:clean": "rm -rf .next .next-dev && NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
     "build": "rm -rf .next .next-build && NEXT_DIST_DIR=.next-build next build",
     "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000",
+    "test:e2e": "playwright test",
     "test:artifacts": "tsx src/components/chat/parseArtifacts.test.ts && tsx src/components/chat/__tests__/detectExternalResources.test.ts && tsx src/components/chat/__tests__/wrapHtmlArtifact.test.ts && tsx src/lib/run-skill-artifacts.test.ts && tsx src/components/kb/__tests__/classifyChunkContent.test.ts",
     "test:workflow": "tsx src/lib/skill-studio-navigation.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-definition.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-canvas-focus.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-reference-analysis.test.ts"
   },
@@ -62,6 +63,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.41.2",
     "@tailwindcss/typography": "^0.5.19",
     "@types/node": "^22.10.1",
     "@types/react": "^18.3.11",

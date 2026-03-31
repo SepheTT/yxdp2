@@ -1869,6 +1869,7 @@ export async function listMcpAudits(
 export type GeneralTaskAuditItem = {
   run_id: string;
   skill_id?: string | null;
+  skill_version_id?: string | null;
   user_id: string;
   status: string;
   runtime_mode?: string | null;
@@ -1883,7 +1884,7 @@ export type GeneralTaskAuditItem = {
 };
 
 export async function listGeneralTaskAudits(
-  query?: { status?: string; skill_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
+  query?: { status?: string; skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
 ): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
 }

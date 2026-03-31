@@ -49,6 +49,7 @@ def get_mcp_audits(
 def get_general_task_audits(
     status: Optional[str] = Query(default=None),
     skill_id: Optional[str] = Query(default=None),
+    skill_version_id: Optional[str] = Query(default=None),
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
@@ -56,7 +57,7 @@ def get_general_task_audits(
     conn=Depends(get_db),
 ):
     return ok(list_general_task_audits(
-        conn, status=status, skill_id=skill_id,
+        conn, status=status, skill_id=skill_id, skill_version_id=skill_version_id,
         date_from=date_from, date_to=date_to,
         page=page, page_size=page_size,
     ))
