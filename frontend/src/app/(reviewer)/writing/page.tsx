@@ -444,10 +444,10 @@ export default function WritingPage() {
   return (
     <>
       <Header breadcrumbs={[{ label: "AI 创作" }]} />
-      <Main>
-        <div className="mx-auto flex max-w-[980px] flex-col gap-4">
+      <Main fixed className="p-0">
+        <div className="mx-auto flex w-full max-w-[980px] flex-1 flex-col overflow-hidden">
           {/* AI Compose Bar */}
-          <div className="rounded-lg border border-border bg-card p-4">
+          <div className="shrink-0 border-b border-border bg-card p-4">
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                 <Sparkles className="h-4 w-4" />
@@ -516,7 +516,7 @@ export default function WritingPage() {
           </div>
 
           {/* Title + Reset */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3 px-4 pt-3 pb-1">
             <Input
               value={title}
               onChange={handleTitleChange}
@@ -548,32 +548,33 @@ export default function WritingPage() {
             </AlertDialog>
           </div>
 
-          {/* Editor */}
-          <div className="rounded-lg border border-border bg-card p-6 shadow-sm min-h-[500px]">
-            <PlateMarkdownRenderer
-              markdown={editorSeedContent}
-              readOnly={false}
-              enableAI={true}
-              apiRef={apiRef}
-              onContentDirty={handleContentDirty}
-            />
+          {/* Editor — fills all remaining space */}
+          <div className="flex-1 overflow-auto px-4 pb-2">
+            <div className="rounded-lg border border-border bg-card p-6 shadow-sm min-h-full">
+              <PlateMarkdownRenderer
+                markdown={editorSeedContent}
+                readOnly={false}
+                enableAI={true}
+                apiRef={apiRef}
+                onContentDirty={handleContentDirty}
+              />
+            </div>
+            {/* Streaming Preview */}
+            {streaming && streamingPreview && (
+              <div className="mt-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 p-4">
+                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-primary">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  AI 正在生成...
+                </div>
+                <div className="prose prose-sm max-w-none dark:prose-invert whitespace-pre-wrap text-sm">
+                  {streamingPreview}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Streaming Preview */}
-          {streaming && streamingPreview && (
-            <div className="rounded-lg border border-dashed border-primary/30 bg-primary/5 p-4">
-              <div className="mb-2 flex items-center gap-2 text-sm font-medium text-primary">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                AI 正在生成...
-              </div>
-              <div className="prose prose-sm max-w-none dark:prose-invert whitespace-pre-wrap text-sm">
-                {streamingPreview}
-              </div>
-            </div>
-          )}
-
-          {/* Footer */}
-          <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-2.5">
+          {/* Footer — pinned to bottom */}
+          <div className="flex shrink-0 items-center justify-between border-t border-border bg-card px-4 py-2.5">
             <div className="flex items-center gap-4 text-sm">
               <span className={saveStatusColor}>
                 {saveStatus === "saving" && (
