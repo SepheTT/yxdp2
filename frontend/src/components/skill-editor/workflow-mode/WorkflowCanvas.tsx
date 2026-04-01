@@ -1182,6 +1182,7 @@ export function WorkflowCanvas({
   const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowCanvasNode>(focusedGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(focusedGraph.edges);
   const reactFlowRef = useRef<ReactFlowInstance<WorkflowCanvasNode, Edge> | null>(null);
+  const syncedTopologySignatureRef = useRef<string | null>(null);
 
   function fitCanvasToGraph() {
     if (!reactFlowRef.current) {
@@ -1198,9 +1199,18 @@ export function WorkflowCanvas({
   }
 
   useEffect(() => {
+    const topologyChanged = syncedTopologySignatureRef.current !== topologySignature;
+    syncedTopologySignatureRef.current = topologySignature;
+
+    if (topologyChanged) {
+      setNodes(focusedGraph.nodes);
+      setEdges(focusedGraph.edges);
+      return;
+    }
+
     setNodes((current) => mergeNodePositions(current, focusedGraph.nodes));
     setEdges(focusedGraph.edges);
-  }, [focusedGraph.edges, focusedGraph.nodes, setEdges, setNodes]);
+  }, [focusedGraph.edges, focusedGraph.nodes, setEdges, setNodes, topologySignature]);
 
   useEffect(() => {
     return fitCanvasToGraph();

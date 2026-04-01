@@ -148,6 +148,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     : createScope;
   const allDraftSteps = flattenWorkflowSteps(steps, conditionDraft);
   const totalSkillSteps = countWorkflowSkillSteps(steps, conditionDraft);
+  const handleCatalogError = useCallback((message: string) => {
+    setError(message);
+  }, []);
   const {
     catalogLoading,
     availableSkills,
@@ -193,7 +196,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       });
       setSelectedCanvasNodeId(nextStep.nodeId);
     },
-    onError: (message) => setError(message),
+    onError: handleCatalogError,
   });
   const {
     recentWorkflowRuns,
