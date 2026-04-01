@@ -330,14 +330,14 @@ export default function SkillStudioPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "Skill Studio" }]} />
+      <Header breadcrumbs={[{ label: "创作中心" }]} />
       <Main className="space-y-6">
         <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Studio Entry</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">Skill Studio</h1>
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">创作中心</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
                   从这里进入 Prompt 编辑、AI 对话创建和流程编排入口，快速切换不同的技能创作方式。
                 </p>

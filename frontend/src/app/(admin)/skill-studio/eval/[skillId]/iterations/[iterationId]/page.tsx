@@ -190,7 +190,7 @@ export default function IterationDetailPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: studioReturnHref },
+            { label: "创作中心", href: studioReturnHref },
             { label: "评测工作台", href: evalWorkbenchHref },
             { label: "迭代详情" },
           ]}
@@ -207,7 +207,7 @@ export default function IterationDetailPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: studioReturnHref },
+            { label: "创作中心", href: studioReturnHref },
             { label: "评测工作台", href: evalWorkbenchHref },
             { label: "迭代详情" },
           ]}
@@ -248,7 +248,7 @@ export default function IterationDetailPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: studioReturnHref },
+          { label: "创作中心", href: studioReturnHref },
           { label: "评测工作台", href: evalWorkbenchHref },
           { label: `迭代 #${iteration.iteration_number}` },
         ]}

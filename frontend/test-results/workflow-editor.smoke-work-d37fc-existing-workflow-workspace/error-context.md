@@ -1,0 +1,357 @@
+# Page snapshot
+
+```yaml
+- generic [active] [ref=e1]:
+  - alert [ref=e2]
+  - generic [ref=e3]:
+    - generic [ref=e6]:
+      - generic [ref=e8]:
+        - generic [ref=e9]: M
+        - generic [ref=e10]: MedAI OS
+      - generic [ref=e11]:
+        - generic [ref=e12]:
+          - generic [ref=e13]: 工作台
+          - list [ref=e14]:
+            - listitem [ref=e15]:
+              - link "AI 对话" [ref=e16] [cursor=pointer]:
+                - /url: /chat
+                - img [ref=e17]
+                - generic [ref=e19]: AI 对话
+            - listitem [ref=e20]:
+              - link "AI 创作" [ref=e21] [cursor=pointer]:
+                - /url: /writing
+                - img [ref=e22]
+                - generic [ref=e24]: AI 创作
+            - listitem [ref=e25]:
+              - link "专项任务" [ref=e26] [cursor=pointer]:
+                - /url: /reviews/new
+                - img [ref=e27]
+                - generic [ref=e28]: 专项任务
+            - listitem [ref=e29]:
+              - link "任务看板" [ref=e30] [cursor=pointer]:
+                - /url: /reviews
+                - img [ref=e31]
+                - generic [ref=e34]: 任务看板
+            - listitem [ref=e35]:
+              - link "我的技能" [ref=e36] [cursor=pointer]:
+                - /url: /my-skills
+                - img [ref=e37]
+                - generic [ref=e42]: 我的技能
+            - listitem [ref=e43]:
+              - link "技能市场" [ref=e44] [cursor=pointer]:
+                - /url: /market
+                - img [ref=e45]
+                - generic [ref=e49]: 技能市场
+            - listitem [ref=e50]:
+              - link "资料库" [ref=e51] [cursor=pointer]:
+                - /url: /library
+                - img [ref=e52]
+                - generic [ref=e54]: 资料库
+            - listitem [ref=e55]:
+              - link "定时任务" [ref=e56] [cursor=pointer]:
+                - /url: /scheduled-tasks
+                - img [ref=e57]
+                - generic [ref=e60]: 定时任务
+            - listitem [ref=e61]:
+              - link "Skill Studio" [ref=e62] [cursor=pointer]:
+                - /url: /skill-studio
+                - img [ref=e63]
+                - generic [ref=e67]: Skill Studio
+            - listitem [ref=e68]:
+              - link "个人中心" [ref=e69] [cursor=pointer]:
+                - /url: /settings
+                - img [ref=e70]
+                - generic [ref=e73]: 个人中心
+        - generic [ref=e74]:
+          - generic [ref=e75]: 审批
+          - list [ref=e76]:
+            - listitem [ref=e77]:
+              - link "KB 审批" [ref=e78] [cursor=pointer]:
+                - /url: /kb-submissions
+                - img [ref=e79]
+                - generic [ref=e83]: KB 审批
+        - generic [ref=e84]:
+          - generic [ref=e85]: 管理
+          - list [ref=e86]:
+            - listitem [ref=e87]:
+              - link "用户管理" [ref=e88] [cursor=pointer]:
+                - /url: /users
+                - img [ref=e89]
+                - generic [ref=e94]: 用户管理
+            - listitem [ref=e95]:
+              - link "部门管理" [ref=e96] [cursor=pointer]:
+                - /url: /departments
+                - img [ref=e97]
+                - generic [ref=e101]: 部门管理
+            - listitem [ref=e102]:
+              - link "Skill 管理" [ref=e103] [cursor=pointer]:
+                - /url: /skills
+                - img [ref=e104]
+                - generic [ref=e106]: Skill 管理
+            - listitem [ref=e107]:
+              - link "知识库" [ref=e108] [cursor=pointer]:
+                - /url: /kb
+                - img [ref=e109]
+                - generic [ref=e111]: 知识库
+            - listitem [ref=e112]:
+              - link "市场管理" [ref=e113] [cursor=pointer]:
+                - /url: /admin-market
+                - img [ref=e114]
+                - generic [ref=e117]: 市场管理
+            - listitem [ref=e118]:
+              - link "系统设置" [ref=e119] [cursor=pointer]:
+                - /url: /admin-settings
+                - img [ref=e120]
+                - generic [ref=e123]: 系统设置
+            - listitem [ref=e124]:
+              - link "沙箱环境" [ref=e125] [cursor=pointer]:
+                - /url: /sandbox-settings
+                - img [ref=e126]
+                - generic [ref=e130]: 沙箱环境
+            - listitem [ref=e131]:
+              - link "运行审计" [ref=e132] [cursor=pointer]:
+                - /url: /audits
+                - img [ref=e133]
+                - generic [ref=e135]: 运行审计
+            - listitem [ref=e136]:
+              - link "IM 助手" [ref=e137] [cursor=pointer]:
+                - /url: /nanobot-config
+                - img [ref=e138]
+                - generic [ref=e141]: IM 助手
+            - listitem [ref=e142]:
+              - link "Skill Studio" [ref=e143] [cursor=pointer]:
+                - /url: /skill-studio
+                - img [ref=e144]
+                - generic [ref=e148]: Skill Studio
+        - list [ref=e151]:
+          - listitem [ref=e152]:
+            - link "仪表盘" [ref=e153] [cursor=pointer]:
+              - /url: /
+              - img [ref=e154]
+              - generic [ref=e157]: 仪表盘
+      - button "admin 管理员" [ref=e159] [cursor=pointer]:
+        - img [ref=e161]
+        - generic [ref=e164]:
+          - generic [ref=e165]: admin
+          - generic [ref=e166]: 管理员
+        - img [ref=e167]
+      - button "Toggle Sidebar" [ref=e170]
+    - generic [ref=e171]:
+      - banner [ref=e172]:
+        - generic [ref=e173]:
+          - button "Toggle Sidebar" [ref=e174] [cursor=pointer]:
+            - img
+            - generic [ref=e175]: Toggle Sidebar
+          - navigation [ref=e176]:
+            - link "Skill Studio" [ref=e178] [cursor=pointer]:
+              - /url: /skill-studio
+            - generic [ref=e179]:
+              - generic [ref=e180]: /
+              - link "流程编辑器" [ref=e181] [cursor=pointer]:
+                - /url: /skill-studio/flow
+            - generic [ref=e182]:
+              - generic [ref=e183]: /
+              - generic [ref=e184]: Workflow E2E workflow-parent-0486b227
+          - generic [ref=e186]: 已同步
+      - main [ref=e187]:
+        - generic [ref=e189]:
+          - button "返回 Skill Studio" [ref=e190] [cursor=pointer]:
+            - img
+          - textbox "输入 workflow 名称" [ref=e191]: Workflow E2E workflow-parent-0486b227
+          - combobox [ref=e192] [cursor=pointer]:
+            - generic: v1published
+            - img
+          - generic [ref=e193]:
+            - generic [ref=e194]: Flow Beta
+            - generic [ref=e195]: workflow
+            - generic [ref=e196]: 已同步
+            - generic [ref=e197]:
+              - button [disabled]:
+                - img
+            - generic [ref=e198]:
+              - button [disabled]:
+                - img
+            - button "保存版本" [ref=e199] [cursor=pointer]:
+              - img
+              - text: 保存版本
+            - button "发布" [ref=e200] [cursor=pointer]:
+              - img
+              - text: 发布
+            - link "运行最新发布版本 (v1)" [ref=e202] [cursor=pointer]:
+              - /url: /skill-run/a04e0c22-bd60-4e3a-9aec-48598f14d184?returnTo=%2Fskill-studio
+              - button "运行最新发布版本 (v1)" [ref=e203]:
+                - img
+                - text: 运行最新发布版本 (v1)
+            - button "调试" [ref=e205] [cursor=pointer]:
+              - img
+              - text: 调试
+            - button "设置" [ref=e207] [cursor=pointer]:
+              - img
+              - text: 设置
+        - generic [ref=e208]:
+          - generic [ref=e211]:
+            - generic [ref=e212]:
+              - generic [ref=e213]:
+                - generic [ref=e214]: 可编排子 Skill
+                - generic [ref=e215]: 目录由后端 available-for-workflow 接口提供，和运行时 eligibility 保持一致。既可以直接添加，也可以拖到画布插入点。
+              - button "折叠目录面板" [ref=e217] [cursor=pointer]:
+                - img
+            - generic [ref=e219]:
+              - generic [ref=e220]:
+                - img
+                - textbox "搜索子 Skill 名称、code 或用途" [ref=e221]
+              - generic [ref=e222]:
+                - generic [ref=e223]:
+                  - generic [ref=e224]: 目录过滤
+                  - generic [ref=e226]: 当前结果 0 项
+                - generic [ref=e227]:
+                  - button "全部 0" [ref=e228] [cursor=pointer]
+                  - button "个人 0" [ref=e229] [cursor=pointer]
+                  - button "系统 0" [ref=e230] [cursor=pointer]
+                - generic [ref=e231]:
+                  - button "全部 0" [ref=e232] [cursor=pointer]
+                  - button "已使用 0" [ref=e233] [cursor=pointer]
+                  - button "未使用 0" [ref=e234] [cursor=pointer]
+              - generic [ref=e235]:
+                - text: 添加位置
+                - combobox [disabled] [ref=e236]:
+                  - generic: 主流程
+                  - img
+                - paragraph [ref=e237]: 还没有条件分支时，目录里的子 Skill 会默认追加到主流程。
+              - generic [ref=e238]:
+                - img [ref=e239]
+                - text: 正在加载可编排技能...
+          - generic [ref=e243]:
+            - generic [ref=e245]:
+              - generic [ref=e246]:
+                - generic [ref=e247]: Start / End
+                - generic [ref=e248]: Skill
+                - generic [ref=e249]: Condition
+                - generic [ref=e250]:
+                  - generic [ref=e251]: 点击节点会同步选中，并在右侧打开 quick edit。
+                  - generic [ref=e252]: 点击连线可直接聚焦对应路径。
+                  - generic [ref=e253]: 拖拽仅调整当前画布布局，不会写入 workflow 定义。
+                  - button "重置布局" [ref=e254] [cursor=pointer]:
+                    - img
+                    - text: 重置布局
+              - generic [ref=e255]:
+                - generic [ref=e256]: 路径聚焦
+                - button "跟随选中" [ref=e257] [cursor=pointer]:
+                  - generic [ref=e258]: 跟随选中
+                - button "全图" [ref=e259] [cursor=pointer]:
+                  - generic [ref=e260]: 全图
+                - button "主流程 1 步 · 1 提醒" [ref=e261] [cursor=pointer]:
+                  - generic [ref=e262]: 主流程
+                  - generic [ref=e263]: 1 步 · 1 提醒
+                - generic [ref=e264]: 手动聚焦会保留当前选中节点，只改变画布强调范围。
+              - application [ref=e266]:
+                - generic [ref=e268]:
+                  - generic:
+                    - generic:
+                      - img
+                    - generic:
+                      - generic [ref=e269]:
+                        - generic [ref=e271]:
+                          - img [ref=e273]
+                          - generic [ref=e275]:
+                            - generic [ref=e276]: Start
+                            - generic [ref=e277]: 工作流输入
+                        - button [ref=e279] [cursor=pointer]:
+                          - img [ref=e280]
+                      - generic [ref=e281]:
+                        - generic [ref=e284]:
+                          - img [ref=e286]
+                          - generic [ref=e296]:
+                            - generic [ref=e297]: Workflow E2E workflow-child-8beb89c1
+                            - generic [ref=e298]: prev_output · 变量 child_output
+                        - generic [ref=e300]: 提醒 1
+                        - button [ref=e302] [cursor=pointer]:
+                          - img [ref=e303]
+                      - button [ref=e307] [cursor=pointer]:
+                        - img [ref=e308]
+                      - generic [ref=e309]:
+                        - generic [ref=e311]:
+                          - img [ref=e313]
+                          - generic [ref=e316]:
+                            - generic [ref=e317]: End
+                            - generic [ref=e318]: 主流程结束
+                        - generic [ref=e319]:
+                          - img [ref=e320]
+                          - text: 结束节点
+                - img "Mini Map" [ref=e324]
+                - generic "Control Panel" [ref=e325]:
+                  - button "Zoom In" [ref=e326] [cursor=pointer]:
+                    - img [ref=e327]
+                  - button "Zoom Out" [ref=e329] [cursor=pointer]:
+                    - img [ref=e330]
+                  - button "Fit View" [ref=e332] [cursor=pointer]:
+                    - img [ref=e333]
+                - img
+            - generic [ref=e338]:
+              - generic [ref=e339]: 节点编辑
+              - button [ref=e340] [cursor=pointer]:
+                - img
+          - generic [ref=e343]:
+            - generic [ref=e345]:
+              - generic [ref=e346]:
+                - img [ref=e348]
+                - generic [ref=e349]:
+                  - generic [ref=e350]: 属性面板
+                  - paragraph [ref=e351]: 查看草稿状态、快速编辑与调试摘要，按需展开完整编排。
+              - generic [ref=e352]: 提醒 1
+              - button "折叠属性面板" [ref=e353] [cursor=pointer]:
+                - img
+            - generic [ref=e354]:
+              - generic [ref=e356]:
+                - generic [ref=e357]: 草稿状态
+                - generic [ref=e358]: 右侧优先展示当前草稿的就绪度、风险提示和可回退操作。
+              - generic [ref=e360]:
+                - generic [ref=e361]:
+                  - generic [ref=e362]: skill published
+                  - generic [ref=e363]: version published
+                  - generic [ref=e364]: workflow
+                - generic [ref=e365]: 当前草稿结构完整，可以保存为新版本。
+                - generic [ref=e366]:
+                  - paragraph [ref=e367]: 保存前建议再确认这些风险：
+                  - paragraph [ref=e369]: 主流程 Step 1：当前目录中不可用，保存前请确认这个子 Skill 仍然可访问。
+                - generic [ref=e370]: Failed to fetch
+            - generic [ref=e371]:
+              - generic [ref=e373]:
+                - generic [ref=e374]: 快速编辑
+                - generic [ref=e375]: 右侧面板只保留最常用的节点操作；完整编排和模板细节会放到更宽的抽屉里。
+              - generic [ref=e377]:
+                - generic [ref=e378]:
+                  - generic [ref=e379]: 当前未选中节点
+                  - generic [ref=e380]: 提醒节点 1
+                  - button "上一个提醒" [ref=e381] [cursor=pointer]:
+                    - img
+                    - text: 上一个提醒
+                  - button "下一个提醒" [ref=e382] [cursor=pointer]:
+                    - img
+                    - text: 下一个提醒
+                - button "节点索引 跳转到任一节点" [ref=e385] [cursor=pointer]:
+                  - generic [ref=e386]: 节点索引
+                  - generic [ref=e387]: 跳转到任一节点
+                  - img [ref=e388]
+                - generic [ref=e390]: 先在上面的画布里选中一个节点。选中后，这里会显示对应节点的可编辑配置和最常见的快捷动作。
+        - generic [ref=e392]:
+          - generic [ref=e393]:
+            - img [ref=e395]
+            - generic [ref=e399]: 步骤
+            - generic [ref=e401]: "1"
+          - generic [ref=e402]:
+            - img [ref=e404]
+            - generic [ref=e406]: 就绪度
+            - generic [ref=e407]:
+              - generic [ref=e408]: 结构完整
+              - generic [ref=e409]: 提醒 1
+          - generic [ref=e410]:
+            - img [ref=e412]
+            - generic [ref=e416]: 当前版本
+            - generic [ref=e418]: v1
+          - generic [ref=e419]:
+            - img [ref=e421]
+            - generic [ref=e423]: 最近运行
+            - generic [ref=e425]: 暂无运行
+  - region "Notifications alt+T"
+```

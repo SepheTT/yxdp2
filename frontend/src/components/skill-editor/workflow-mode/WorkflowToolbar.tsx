@@ -127,7 +127,7 @@ export function WorkflowToolbar({
   return (
     <div className="shrink-0 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
       <div className="flex flex-wrap items-center gap-3 px-4 py-4">
-        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="返回 Skill Studio" onClick={onBackClick}>
+        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="返回创作中心" onClick={onBackClick}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
 

@@ -14,6 +14,17 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -117,14 +128,26 @@ function SkillCard({
                   </Button>
                 </Link>
                 {onShare && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onShare(skill.skill_id, true)}
-                  >
-                    <Share2 className="mr-1 h-3.5 w-3.5" />
-                    分享
-                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        <Share2 className="mr-1 h-3.5 w-3.5" />
+                        分享
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>确认分享此技能？</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          分享后，其他成员可以在技能市场中看到并安装「{skill.skill_name}」。你可以随时取消分享。
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => onShare(skill.skill_id, true)}>确认分享</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 )}
               </>
             )}

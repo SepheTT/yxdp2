@@ -320,7 +320,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     : null;
   const createEntryHint = !isEditMode
     ? entrySource === "studio"
-      ? "这次是从 Skill Studio 入口进入的，下面的创建范围和子 Skill 目录已经按当前入口预设好了。"
+      ? "这次是从创作中心入口进入的，下面的创建范围和子 Skill 目录已经按当前入口预设好了。"
       : entrySource === "studio-empty"
         ? "当前从空状态快捷入口进入，可以直接起草第一条 workflow。"
         : null
@@ -654,7 +654,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   if (loading) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "流程编辑器" }]} />
+        <Header breadcrumbs={[{ label: "创作中心", href: studioReturnHref }, { label: "流程编辑器" }]} />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </Main>
@@ -665,12 +665,12 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   if (isEditMode && !skill) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "Skill Studio", href: studioReturnHref }, { label: "流程编辑器" }]} />
+        <Header breadcrumbs={[{ label: "创作中心", href: studioReturnHref }, { label: "流程编辑器" }]} />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-3 text-center">
             <p className="text-lg font-medium text-foreground">{error || "Skill 不存在或无权访问"}</p>
             <Link href={studioReturnHref}>
-              <Button variant="outline">返回 Skill Studio</Button>
+              <Button variant="outline">返回创作中心</Button>
             </Link>
           </div>
         </Main>
@@ -682,7 +682,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "流程编辑器", href: hasUnsavedDraftChanges ? undefined : "/skill-studio/flow" },
           ...(isEditMode && skill ? [{ label: skill.skill_name }] : []),
         ]}
@@ -1196,7 +1196,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           <AlertDialogHeader>
             <AlertDialogTitle>离开编辑器会丢失当前未保存的 workflow 修改</AlertDialogTitle>
             <AlertDialogDescription>
-              当前草稿里还有未保存的改动。如果现在返回 Skill Studio，这些修改不会自动保留。
+              当前草稿里还有未保存的改动。如果现在返回创作中心，这些修改不会自动保留。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -320,7 +320,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -336,7 +336,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -358,7 +358,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
           { label: "Prompt 编辑" },
         ]}
       />
