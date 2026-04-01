@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type DragEvent as ReactDragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { listAvailableSkillsForWorkflow, type WorkflowAvailableSkill } from "@/lib/api";
 import type { WorkflowCatalogScope, WorkflowConditionDraft, WorkflowStepDraft } from "./workflow-definition";
 import type {
@@ -66,6 +66,11 @@ export function useWorkflowCatalog({
   const [catalogInsertTarget, setCatalogInsertTarget] = useState<WorkflowInsertTarget>("main");
   const [availableSkills, setAvailableSkills] = useState<WorkflowAvailableSkill[]>([]);
   const [draggedCatalogSkill, setDraggedCatalogSkill] = useState<DraggedCatalogSkill | null>(null);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   const usedSkillCounts = useMemo(
     () => allDraftSteps.reduce<Record<string, number>>((acc, step) => {
@@ -135,11 +140,11 @@ export function useWorkflowCatalog({
       setAvailableSkills(await listAvailableSkillsForWorkflow(catalogScope));
     } catch (err) {
       setAvailableSkills([]);
-      onError(err instanceof Error ? err.message : "加载可编排技能失败");
+      onErrorRef.current(err instanceof Error ? err.message : "加载可编排技能失败");
     } finally {
       setCatalogLoading(false);
     }
-  }, [catalogScope, onError]);
+  }, [catalogScope]);
 
   useEffect(() => {
     void loadCatalog();
