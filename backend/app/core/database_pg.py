@@ -63,6 +63,8 @@ skills = Table(
     Column("skill_code", String, nullable=False, unique=True),
     Column("skill_category", String, nullable=False),
     Column("applicable_review_type", String, nullable=False),
+    Column("skill_scope", String, nullable=False, server_default="general"),
+    Column("capability_type", String),
     Column("status", String, nullable=False, server_default="draft"),
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
@@ -81,6 +83,7 @@ skill_versions = Table(
     Column("contraindication_notes", Text),
     Column("input_schema_json", Text),
     Column("output_schema_json", Text),
+    Column("skill_config_json", Text),
     Column("rule_templates_json", Text),
     Column("risk_mapping_rules_json", Text),
     Column("compiled_dsl_json", Text),
@@ -237,6 +240,10 @@ review_cases = Table(
     Column("source_type", String),
     Column("visit_date", String),
     Column("patient_context_json", Text),
+    Column("case_status", String, nullable=False, server_default="active"),
+    Column("case_version", Integer, nullable=False, server_default="1"),
+    Column("last_structured_at", String),
+    Column("last_ingest_error_text", Text),
     Column("created_at", String, nullable=False),
 )
 
@@ -255,6 +262,8 @@ review_runs = Table(
     Column("run_id", String, primary_key=True),
     Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
     Column("review_types_json", Text, nullable=False),
+    Column("runner_scope", String, nullable=False, server_default="case"),
+    Column("primary_skill_id", String),
     Column("status", String, nullable=False),
     Column("final_outcome", String, nullable=False, server_default="normal"),
     Column("runtime_options_json", Text),
@@ -267,10 +276,96 @@ review_runs = Table(
     Column("duration_ms", Integer),
     Column("aggregated_findings_json", Text),
     Column("missing_facts_raw_json", Text),
+    Column("result_schema_version", String),
+    Column("case_snapshot_version", Integer),
+    Column("analysis_result_json", Text),
+    Column("derived_views_json", Text),
+    Column("derived_views_status", String, server_default="skipped"),
     Column("engine_profile", String, server_default="medical_strict"),
     Column("skill_snapshot_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+)
+
+case_structured_facts = Table(
+    "case_structured_facts",
+    metadata,
+    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
+    Column("case_version", Integer, nullable=False),
+    Column("patient_facts_json", Text, nullable=False),
+    Column("clinical_facts_json", Text, nullable=False),
+    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
+    Column("structured_status", String, nullable=False, server_default="pending"),
+    Column("error_text", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+rule_collections = Table(
+    "rule_collections",
+    metadata,
+    Column("collection_id", String, primary_key=True),
+    Column("collection_name", String, nullable=False),
+    Column("capability_type", String),
+    Column("scope", String, nullable=False, server_default="case"),
+    Column("description", Text),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("owner_user_id", String, nullable=False, server_default="system"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_collections_owner", "owner_user_id", "created_at"),
+)
+
+rule_assets = Table(
+    "rule_assets",
+    metadata,
+    Column("rule_id", String, primary_key=True),
+    Column("collection_id", String, ForeignKey("rule_collections.collection_id"), nullable=False),
+    Column("rule_code", String),
+    Column("rule_name", String, nullable=False),
+    Column("capability_type", String),
+    Column("scope", String, nullable=False),
+    Column("severity", String, nullable=False),
+    Column("rule_card_json", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="published"),
+    Column("owner_user_id", String, nullable=False, server_default="system"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_assets_collection", "collection_id", "status"),
+    Index("idx_rule_assets_code", "collection_id", "rule_code"),
+)
+
+rule_asset_candidate_rows = Table(
+    "rule_asset_candidate_rows",
+    metadata,
+    Column("candidate_row_id", String, primary_key=True),
+    Column("collection_id", String, ForeignKey("rule_collections.collection_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id")),
+    Column("source_sheet_name", String),
+    Column("source_row_number", Integer),
+    Column("raw_row_json", Text, nullable=False),
+    Column("mapped_rule_json", Text, nullable=False),
+    Column("review_status", String, nullable=False, server_default="pending"),
+    Column("review_note", Text),
+    Column("published_rule_id", String, ForeignKey("rule_assets.rule_id")),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_candidate_collection", "collection_id", "review_status"),
+)
+
+rule_asset_sources = Table(
+    "rule_asset_sources",
+    metadata,
+    Column("source_id", String, primary_key=True),
+    Column("rule_id", String, ForeignKey("rule_assets.rule_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id")),
+    Column("kb_doc_id", String, ForeignKey("kb_documents.doc_id")),
+    Column("source_sheet_name", String),
+    Column("source_row_number", Integer),
+    Column("source_text", Text),
+    Column("source_trace_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_rule_asset_sources_rule", "rule_id"),
 )
 
 findings = Table(
@@ -826,8 +921,11 @@ def init_pg_tables() -> None:
         "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_scope VARCHAR DEFAULT 'general'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_type TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"
@@ -866,6 +964,28 @@ def init_pg_tables() -> None:
            ON general_run_events (run_id, seq)""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_status VARCHAR DEFAULT 'active'",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_version INTEGER DEFAULT 1",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_structured_at VARCHAR",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_ingest_error_text TEXT",
+        """CREATE TABLE IF NOT EXISTS case_structured_facts (
+           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
+           case_version INTEGER NOT NULL,
+           patient_facts_json TEXT NOT NULL,
+           clinical_facts_json TEXT NOT NULL,
+           source_run_id VARCHAR REFERENCES review_runs(run_id),
+           structured_status VARCHAR NOT NULL DEFAULT 'pending',
+           error_text TEXT,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runner_scope VARCHAR DEFAULT 'case'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS primary_skill_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS result_schema_version VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS case_snapshot_version INTEGER",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS analysis_result_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_status VARCHAR DEFAULT 'skipped'",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
@@ -922,6 +1042,21 @@ def init_pg_tables() -> None:
                 'admin'
             ) WHERE owner_user_id IS NULL
         """))
+        conn.execute(text(
+            "UPDATE review_cases SET case_status = 'active' WHERE case_status IS NULL"
+        ))
+        conn.execute(text(
+            "UPDATE review_cases SET case_version = 1 WHERE case_version IS NULL OR case_version < 1"
+        ))
+        conn.execute(text("""
+            UPDATE review_runs rr
+            SET case_snapshot_version = COALESCE(
+                rr.case_snapshot_version,
+                (SELECT rc.case_version FROM review_cases rc WHERE rc.case_id = rr.case_id),
+                1
+            )
+            WHERE rr.case_snapshot_version IS NULL
+        """))
 
         # PR6: source_ref column + GitHub source dedup index
         conn.execute(text("ALTER TABLE skill_market_listings ADD COLUMN IF NOT EXISTS source_ref TEXT"))
@@ -970,6 +1105,21 @@ def init_pg_tables() -> None:
         conn.execute(
             text(
                 """
+                UPDATE skills
+                SET skill_scope = CASE
+                    WHEN execution_profile = 'general_flexible' THEN 'general'
+                    ELSE 'case'
+                END
+                WHERE skill_scope IS NULL
+                   OR skill_scope NOT IN ('case', 'general')
+                """
+            )
+        )
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN skill_scope SET DEFAULT 'general'"))
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN skill_scope SET NOT NULL"))
+        conn.execute(
+            text(
+                """
                 DO $$ BEGIN
                     IF NOT EXISTS (
                         SELECT 1 FROM pg_constraint
@@ -979,6 +1129,23 @@ def init_pg_tables() -> None:
                         ALTER TABLE skills
                             ADD CONSTRAINT ck_skills_execution_profile
                             CHECK (execution_profile IN ('medical_strict', 'general_flexible'));
+                    END IF;
+                END $$;
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                DO $$ BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_skills_skill_scope'
+                          AND conrelid = 'skills'::regclass
+                    ) THEN
+                        ALTER TABLE skills
+                            ADD CONSTRAINT ck_skills_skill_scope
+                            CHECK (skill_scope IN ('case', 'general'));
                     END IF;
                 END $$;
                 """
@@ -1530,6 +1697,35 @@ def init_pg_tables() -> None:
               AND rr.department_id IS NULL
               AND u.department IS NOT NULL AND u.department != ''
         """))
+        conn.execute(text("""
+            UPDATE review_runs
+            SET runner_scope = 'case'
+            WHERE runner_scope IS NULL
+               OR runner_scope NOT IN ('case', 'general')
+        """))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN runner_scope SET DEFAULT 'case'"))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN runner_scope SET NOT NULL"))
+        conn.execute(text(
+            "UPDATE review_runs SET derived_views_status = 'skipped' WHERE derived_views_status IS NULL"
+        ))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN derived_views_status SET DEFAULT 'skipped'"))
+        conn.execute(
+            text(
+                """
+                DO $$ BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_review_runs_runner_scope'
+                          AND conrelid = 'review_runs'::regclass
+                    ) THEN
+                        ALTER TABLE review_runs
+                            ADD CONSTRAINT ck_review_runs_runner_scope
+                            CHECK (runner_scope IN ('case', 'general'));
+                    END IF;
+                END $$;
+                """
+            )
+        )
 
         # ── Phase 1 Batch B: KB tier + upload approval ──
         # kb_documents: kb_tier (NULL = legacy fallback) + department_id

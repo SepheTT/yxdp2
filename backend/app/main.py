@@ -17,8 +17,10 @@ from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
 from app.api.v1.reviews import router as reviews_router
+from app.api.v1.rule_assets import router as rule_assets_router
 from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
+from app.api.v1.skill_runs import router as skill_runs_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
@@ -157,6 +159,7 @@ app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
+app.include_router(rule_assets_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
@@ -168,6 +171,7 @@ app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
+app.include_router(skill_runs_router, prefix=settings.api_prefix)
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)

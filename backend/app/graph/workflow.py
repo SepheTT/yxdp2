@@ -18,6 +18,8 @@ from app.graph.nodes.audit_persist import audit_persist
 from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
+from app.graph.nodes.derive_skill_views import derive_skill_views
+from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
@@ -31,6 +33,7 @@ from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — ke
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
+from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -58,6 +61,12 @@ def _check_skills_blocked(state: GraphState) -> Literal["blocked", "continue"]:
     return "continue"
 
 
+def _check_structured_facts_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
 def _node_set_blocked_ingest(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("输入校验失败，任务阻断。")
     return state
@@ -65,6 +74,11 @@ def _node_set_blocked_ingest(state: GraphState) -> GraphState:
 
 def _node_set_blocked_skills(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("缺少已发布 skill，任务阻断。")
+    return state
+
+
+def _node_set_blocked_structured_facts(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("病例结构化事实构建失败，任务阻断。")
     return state
 
 
@@ -120,6 +134,20 @@ class ReviewWorkflow:
         def node_retrieve_evidence(state: GraphState) -> GraphState:
             return retrieve_evidence(state, conn)
 
+        def node_extract_clinical_facts(state: GraphState) -> GraphState:
+            next_state = extract_clinical_facts_v1(state)
+            persist_case_structured_facts_snapshot(
+                conn,
+                case_id=next_state.get("case_id") or "",
+                case_version=int(next_state.get("case_version") or 1),
+                run_id=next_state.get("run_id"),
+                patient_facts=next_state.get("patient_facts") or {},
+                clinical_facts=next_state.get("clinical_decision_facts") or {},
+                structured_status=next_state.get("structured_facts_status") or "pending",
+                error_text=next_state.get("structured_facts_error_text"),
+            )
+            return next_state
+
         def node_finalize(state: GraphState) -> GraphState:
             self._persist_findings(state)
             audit_persist(state, conn)
@@ -140,8 +168,11 @@ class ReviewWorkflow:
         graph.add_node("parse_pdf", _wrap("parse_pdf", parse_pdf))
         graph.add_node("chunk_and_index", _wrap("chunk_and_index", chunk_and_index))
         graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
+        graph.add_node("extract_clinical_facts_v1", _wrap("extract_clinical_facts_v1", node_extract_clinical_facts))
         graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
+        graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
@@ -165,14 +196,21 @@ class ReviewWorkflow:
 
         graph.add_edge("parse_pdf", "chunk_and_index")
         graph.add_edge("chunk_and_index", "extract_patient_facts")
-        graph.add_edge("extract_patient_facts", "load_skill_version")
+        graph.add_edge("extract_patient_facts", "extract_clinical_facts_v1")
+        graph.add_conditional_edges(
+            "extract_clinical_facts_v1",
+            _check_structured_facts_blocked,
+            {"blocked": "blocked_structured_facts", "continue": "load_skill_version"},
+        )
+        graph.add_edge("blocked_structured_facts", "finalize")
 
         graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
-            {"blocked": "blocked_skills", "continue": "run_skill_reasoning"},
+            {"blocked": "blocked_skills", "continue": "derive_skill_views"},
         )
         graph.add_edge("blocked_skills", "finalize")
+        graph.add_edge("derive_skill_views", "run_skill_reasoning")
 
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
         graph.add_conditional_edges(

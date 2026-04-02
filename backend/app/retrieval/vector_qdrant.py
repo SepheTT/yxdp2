@@ -165,6 +165,8 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
                 "paragraph_id": chunk.get("paragraph_id"),
                 "source_scope": chunk.get("source_scope"),
                 "run_id": chunk.get("run_id"),
+                "case_id": chunk.get("case_id"),
+                "case_version": chunk.get("case_version"),
                 "doc_id": chunk.get("doc_id"),
                 "text": str(chunk.get("text") or "")[:1200],
             }
@@ -268,6 +270,8 @@ def search_semantic_remote(
     query: str,
     source_scope: str,
     run_id: str | None = None,
+    case_id: str | None = None,
+    case_version: int | None = None,
     doc_ids: list[str] | None = None,
     limit: int = 40,
 ) -> list[dict]:
@@ -283,8 +287,17 @@ def search_semantic_remote(
         return []
 
     must_filters: list[dict[str, Any]] = [{"key": "source_scope", "match": {"value": source_scope}}]
-    if source_scope == "case" and run_id:
-        must_filters.append({"key": "run_id", "match": {"value": run_id}})
+    if source_scope == "case":
+        case_key = str(case_id or "").strip()
+        run_key = str(run_id or "").strip()
+        if case_key:
+            must_filters.append({"key": "case_id", "match": {"value": case_key}})
+            if case_version is not None:
+                must_filters.append({"key": "case_version", "match": {"value": int(case_version)}})
+        elif run_key:
+            must_filters.append({"key": "run_id", "match": {"value": run_key}})
+        else:
+            return []
 
     # PR5: push doc_ids filter to Qdrant query-time (not post-filter)
     filter_doc_ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
@@ -322,6 +335,8 @@ def search_semantic_remote(
                 "chunk_id": chunk_id,
                 "source_scope": str(chunk_payload.get("source_scope") or source_scope).lower(),
                 "run_id": chunk_payload.get("run_id"),
+                "case_id": chunk_payload.get("case_id"),
+                "case_version": chunk_payload.get("case_version"),
                 "doc_id": chunk_payload.get("doc_id"),
                 "doc_title": chunk_payload.get("doc_title"),
                 "doc_version": chunk_payload.get("doc_version"),

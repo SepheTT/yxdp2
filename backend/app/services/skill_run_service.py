@@ -15,8 +15,9 @@ import uuid
 from typing import Any, AsyncGenerator, Optional
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
+from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,71 @@ def build_run_config(target: dict) -> dict:
     return config
 
 
+def get_run_config_v2(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> Optional[dict]:
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        return None
+    if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
+        return None
+
+    owner_id = _resolve_skill_owner_id(skill)
+    is_owner = (owner_id == user_id) or is_admin
+
+    version = fetch_one(
+        conn,
+        """
+        SELECT *
+        FROM skill_versions
+        WHERE skill_id = %s
+        ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+    if version and not is_owner and not version.get("is_published"):
+        version = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        )
+
+    skill_scope = infer_skill_scope(
+        skill.get("skill_scope"),
+        execution_profile=str(skill.get("execution_profile") or ""),
+    )
+
+    return {
+        "skill_id": skill["skill_id"],
+        "skill_name": skill.get("skill_name"),
+        "skill_code": skill.get("skill_code"),
+        "skill_category": skill.get("skill_category"),
+        "execution_profile": skill.get("execution_profile"),
+        "skill_scope": skill_scope,
+        "capability_type": normalize_capability_type(skill.get("capability_type")),
+        "selected_version_id": version.get("skill_version_id") if version else None,
+        "selected_version_label": version.get("version_label") if version else None,
+        "clinical_intent": version.get("clinical_intent") if version else None,
+        "input_schema": _parse_input_schema(version) if version else None,
+        "skill_config_json": normalize_skill_config(
+            skill_scope,
+            loads_json(version.get("skill_config_json"), {}) if version else {},
+        ),
+        "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
+    }
+
+
 def _parse_input_schema(version: dict) -> Optional[dict]:
     """Parse input_schema_json, never exposing raw internal fields."""
     raw = version.get("input_schema_json")
@@ -279,6 +345,9 @@ async def stream_skill_run(
     user_id: str,
     is_admin: bool,
     inputs: dict[str, str],
+    input_files: list[str] | None = None,
+    source: str = "public_run",
+    safe_mode: bool = False,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -288,10 +357,9 @@ async def stream_skill_run(
     from app.services.general_task_service import (
         _build_file_role_context,
         _build_skill_runtime_tools,
-        _build_system_prompt,
         _execute_deep_agent,
         _execute_default,
-        _extract_model_config,
+        _resolve_runtime_files,
     )
     from app.services.general_agent_runtime_service import (
         freeze_bound_files_snapshot,
@@ -300,9 +368,17 @@ async def stream_skill_run(
 
     skill_id = skill["skill_id"]
     runtime_mode = version.get("runtime_mode") or "default"
+    runtime_file_ids = list(input_files or [])
 
     # Build input_text from user inputs (concatenate all values)
     input_text = _build_input_text(version, inputs)
+
+    if runtime_mode == "deep_agent" and safe_mode:
+        raise ValueError("DEEP_AGENT_DISABLED")
+
+    runtime_files: list[dict] = []
+    if runtime_file_ids:
+        runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
 
     # Freeze file-role context
     frc = _build_file_role_context(
@@ -313,8 +389,16 @@ async def stream_skill_run(
 
     # Resolve bound files for deep_agent
     bound_files_snapshot = None
+    has_bundle = bool(version.get("bundle_root_path"))
     if runtime_mode == "deep_agent":
         bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        has_data_tables = bool(fetch_one(
+            conn,
+            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
+            (skill_id,),
+        ))
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+            raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
@@ -344,14 +428,15 @@ async def stream_skill_run(
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, '[]', %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
             version.get("skill_version_id"),
             user_id,
             input_text[:2000],
-            json.dumps({"_source": "public_run"}, ensure_ascii=False),
+            json.dumps(runtime_file_ids, ensure_ascii=False),
+            json.dumps({"_source": source}, ensure_ascii=False),
             json.dumps(skill_snapshot, ensure_ascii=False),
             runtime_mode,
             bound_files_snapshot,
@@ -378,8 +463,10 @@ async def stream_skill_run(
                             input_text=input_text,
                             user_id=user_id,
                             is_admin=is_admin,
+                            safe_mode=safe_mode,
+                            runtime_file_ids=runtime_file_ids,
                             run_id_override=run_id,
-                            options_override={"_source": "public_run"},
+                            options_override={"_source": source},
                         )
 
                 result = await asyncio.to_thread(
@@ -388,6 +475,7 @@ async def stream_skill_run(
                 output = result.get("output", "")
                 if output:
                     yield format_text_delta(output)
+                _update_run_success(run_id)
                 yield format_finish(finish_reason="stop")
                 return
             if runtime_mode == "deep_agent":
@@ -397,6 +485,7 @@ async def stream_skill_run(
                     version,
                     input_text,
                     bound_files_snapshot,
+                    runtime_files=runtime_files,
                     file_role_context=frc.get("system", ""),
                     sample_data_context=frc.get("data", ""),
                 )
@@ -405,7 +494,11 @@ async def stream_skill_run(
                     yield format_text_delta(formatted)
             else:
                 # Default mode: build tools and run
-                tools, executors, linearrag_trace = _build_skill_runtime_tools(conn, skill_id)
+                tools, executors, linearrag_trace = _build_skill_runtime_tools(
+                    conn,
+                    skill_id,
+                    runtime_files=runtime_files,
+                )
                 if not tools:
                     # No tools: stream token-by-token
                     async for line in _stream_default_no_tools(

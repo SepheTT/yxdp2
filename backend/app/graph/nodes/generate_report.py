@@ -183,5 +183,21 @@ def generate_report(state: GraphState) -> GraphState:
     if blocked:
         report["overall_risk_level"] = "high"
 
+    derived_views_status = str(state.get("derived_views_status") or "").strip().lower()
+    if derived_views_status in {"ready", "partial", "failed"}:
+        if derived_views_status == "ready":
+            notice = "本次输出包含 AI 归纳结果（run-local 草案视图），仅用于辅助解释，不可视为病例真值。"
+        elif derived_views_status == "partial":
+            notice = "本次输出部分参考了 AI 归纳结果（run-local 草案视图）；草案生成存在降级，请结合稳定 facts 复核。"
+        else:
+            notice = "AI 归纳结果未能完整生成，本次分析已回退到稳定底座继续执行。"
+        report["derived_views_notice"] = notice
+        report["derived_views_status"] = derived_views_status
+        report["degraded"] = derived_views_status in {"partial", "failed"}
+        if derived_views_status == "failed":
+            report["manual_review_recommended"] = True
+        if notice not in report["overall_summary"]:
+            report["overall_summary"] = f"{notice} {report['overall_summary']}".strip()
+
     state["report"] = report
     return state

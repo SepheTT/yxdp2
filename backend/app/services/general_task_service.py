@@ -363,7 +363,9 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     # Gate 5: resolve version
     # pin_version=true → use installed_version_id (pinned to specific version)
     # pin_version=false or no installed_version_id → latest published (follows releases)
-    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+    pinned_vid = None
+    if install and install.get("pin_version"):
+        pinned_vid = install.get("installed_version_id")
     if pinned_vid:
         version = fetch_one(
             conn,

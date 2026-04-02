@@ -351,7 +351,7 @@ class TestGeneralBlockedViaReviews(unittest.TestCase):
 
 
 class TestCommitBeforeThread(unittest.TestCase):
-    """T-G14: Verify INSERT commit happens before thread submission."""
+    """T-G14: Verify persisted queued state is committed before thread submission."""
 
     @patch("app.services.general_task_service._EXECUTOR")
     @patch("app.services.general_task_service.uuid.uuid4", return_value="run-test")
@@ -359,7 +359,7 @@ class TestCommitBeforeThread(unittest.TestCase):
     @patch("app.services.general_task_service.fetch_one")
     @patch("app.services.general_task_service.execute")
     def test_commit_before_thread(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
-        """T-G14: conn.commit() is called before _EXECUTOR.submit()."""
+        """T-G14: run row + queued event commits both happen before _EXECUTOR.submit()."""
         from app.services.general_task_service import create_general_task
 
         skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
@@ -374,7 +374,7 @@ class TestCommitBeforeThread(unittest.TestCase):
 
         create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
 
-        self.assertEqual(call_order, ["commit", "submit"])
+        self.assertEqual(call_order, ["commit", "commit", "submit"])
 
 
 class TestCallLlmRawUrlConstruction(unittest.TestCase):
@@ -519,6 +519,54 @@ class TestMultiplePublishedVersions(unittest.TestCase):
         self.assertIn("ORDER BY created_at DESC, skill_version_id DESC LIMIT 1", query)
 
 
+class TestSystemVisibleSkillWithoutInstall(unittest.TestCase):
+    """System-visible general skills should still create queued runs without install rows."""
+
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-system")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_system_visible_skill_without_install_uses_latest_published_version(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        mock_now,
+        mock_uuid,
+        mock_executor,
+    ):
+        from app.services.general_task_service import create_general_task
+
+        skill = {
+            "skill_id": "sk-system",
+            "skill_name": "系统技能",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        version = {
+            "skill_version_id": "v-system",
+            "skill_id": "sk-system",
+            "clinical_intent": "test",
+            "skill_md_path": None,
+            "created_at": "2026-03-01",
+            "runtime_mode": "default",
+        }
+        mock_fetch_one.side_effect = [skill, None, version]
+
+        conn = MagicMock()
+        result = create_general_task(conn, {"skill_id": "sk-system", "input_text": "hello"})
+
+        self.assertEqual(result["run_id"], "run-system")
+        self.assertEqual(result["status"], "queued")
+        version_query_call = mock_fetch_one.call_args_list[2]
+        self.assertEqual(version_query_call[0][2], ("sk-system",))
+        self.assertEqual(conn.commit.call_count, 2)
+        mock_executor.submit.assert_called_once()
+
+
 class TestSubmitFailureReturnsQueued(unittest.TestCase):
     """T-G18: Submit failure contract — POST still returns queued, DB shows failed."""
 
@@ -550,8 +598,8 @@ class TestSubmitFailureReturnsQueued(unittest.TestCase):
         failed_call = [c for c in mock_execute.call_args_list if "failed" in str(c)]
         self.assertTrue(len(failed_call) > 0, "Expected UPDATE to failed status")
 
-        # Verify second commit (after failure update)
-        self.assertEqual(conn.commit.call_count, 2)
+        # Commits happen for: persisted run row, queued event, failure update
+        self.assertEqual(conn.commit.call_count, 3)
 
 
 if __name__ == "__main__":

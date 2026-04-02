@@ -481,7 +481,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           ? "当前选中的版本不是 workflow，不能直接发布为 workflow 版本。"
           : null;
   const latestPublishedRunHref = isEditMode && skillId && latestPublishedVersion
-    ? withStudioReturnTo(`/skill-run/${skillId}`, studioReturnHref)
+    ? withStudioReturnTo(`/skills/${skillId}/run`, studioReturnHref)
     : null;
   const latestPublishedRunLabel = latestPublishedVersion
     ? `运行最新发布版本 (${latestPublishedVersion.version_label})`

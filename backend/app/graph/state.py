@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 
 RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
-FinalOutcome = Literal["normal", "insufficient_info"]
+FinalOutcome = Literal["normal", "insufficient_info", "blocked"]
 
 
 class GraphFlags(TypedDict, total=False):
@@ -14,16 +14,20 @@ class GraphFlags(TypedDict, total=False):
 class GraphState(TypedDict, total=False):
     run_id: str
     case_id: str
+    case_version: int
     user_id: str
     review_types: list[str]
     runtime_options: dict[str, Any]
     patient_context: dict[str, Any]
     files: list[dict[str, Any]]
+    case_basic: dict[str, Any]
 
     parsed_text: str
     parsed_pages: list[dict[str, Any]]
     chunks: list[dict[str, Any]]
     patient_facts: dict[str, Any]
+    structured_facts_status: str
+    structured_facts_error_text: str
     findings: list[dict[str, Any]]
     retrieval_trace: list[dict[str, Any]]
     report: dict[str, Any]
@@ -38,7 +42,13 @@ class GraphState(TypedDict, total=False):
     skill_ids_used: list[str]
     skill_dsl_bundle: dict[str, dict[str, Any]]
     skill_meta_bundle: dict[str, dict[str, Any]]
+    skill_config_bundle: dict[str, dict[str, Any]]
     domain_profile_bundle: dict[str, dict[str, Any]]
+    resolved_rule_assets: list[dict[str, Any]]
+    reference_scope: dict[str, Any]
+    resolved_data_sources: list[dict[str, Any]]
+    derived_views: dict[str, Any]
+    derived_views_status: str
     report_sections: dict[str, Any]
     aggregator_version: str
     missing_facts: list[str]

@@ -117,6 +117,7 @@ def _reason_one_group(
     rules: list[dict],
     patient_summary: dict,
     review_label: str,
+    runtime_context: dict[str, Any],
 ) -> tuple[list[dict], dict]:
     """对一组规则执行 LLM 推理，返回 (findings_list, meta_dict)。"""
     context = {
@@ -124,6 +125,7 @@ def _reason_one_group(
         "skill_rules": rules,
         "patient_facts": patient_summary,
         "review_label": review_label,
+        "runtime_context": runtime_context,
     }
     result, meta = llm_skill_reasoning(context)
     return result.get("findings") or [], meta
@@ -210,6 +212,36 @@ def _postprocess_finding(
         review_type, finding_rule, patient_facts
     )
     return finding["trigger_conditions"].get("emits_finding") is not False
+
+
+def _annotate_with_derived_views(finding: dict[str, Any], state: GraphState) -> None:
+    derived_views = state.get("derived_views") or {}
+    derived_views_status = str(state.get("derived_views_status") or "").strip().lower()
+    if derived_views_status not in {"ready", "partial"} or not derived_views:
+        return
+
+    derived_view_names = list(derived_views.keys())
+    trigger = finding.get("trigger_conditions")
+    if isinstance(trigger, dict):
+        existing = trigger.get("derived_view_names") or []
+        if not isinstance(existing, list):
+            existing = []
+        merged = []
+        seen: set[str] = set()
+        for item in list(existing) + derived_view_names:
+            value = str(item or "").strip()
+            if not value or value in seen:
+                continue
+            seen.add(value)
+            merged.append(value)
+        trigger["derived_view_names"] = merged
+        trigger["derived_view_ai_label"] = "AI 归纳结果"
+        trigger["used_derived_views"] = True
+
+    note = f"已参考 AI 归纳结果（{', '.join(derived_view_names)}）。"
+    reasoning = str(finding.get("reasoning_path") or "").strip()
+    if note not in reasoning:
+        finding["reasoning_path"] = f"{note} {reasoning}".strip()
 
 
 def _finding_primary_medication(finding: dict[str, Any]) -> str:
@@ -454,6 +486,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     missing_facts: list[str] = list(state.get("missing_facts") or [])
     missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
+    runtime_context = _build_runtime_context(state)
 
     for review_type in review_types:
         dsl = skill_dsl_bundle.get(review_type) or {}
@@ -481,13 +514,14 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
             # 只有一组，不需要并行，直接调用（避免线程开销）
             try:
                 findings, meta = _reason_one_group(
-                    review_type, split_groups[0][1], patient_summary, review_label
+                    review_type, split_groups[0][1], patient_summary, review_label, runtime_context
                 )
                 state.setdefault("llm_events", []).append(meta)
                 _accumulate_llm_diag(diag, findings, meta)
                 for finding in findings:
                     rm = rules_by_id.get(str(finding.get("rule_id", "")))
                     if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
+                        _annotate_with_derived_views(finding, state)
                         all_findings.append(finding)
                         produced_by_review[review_type] = produced_by_review.get(review_type, 0) + 1
                     else:
@@ -515,7 +549,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                 futures = {
                     executor.submit(
                         _reason_one_group, review_type, group_rules,
-                        patient_summary, review_label
+                        patient_summary, review_label, runtime_context
                     ): group_name
                     for group_name, group_rules in split_groups
                 }
@@ -528,6 +562,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
                         for finding in findings:
                             rm = rules_by_id.get(str(finding.get("rule_id", "")))
                             if _postprocess_finding(finding, review_type, patient_facts, rule_meta=rm):
+                                _annotate_with_derived_views(finding, state)
                                 all_findings.append(finding)
                                 produced_by_review[review_type] = produced_by_review.get(review_type, 0) + 1
                             else:
@@ -748,18 +783,88 @@ def _run_legacy_fallback_all(
 def _build_patient_summary(patient_facts: dict[str, Any]) -> dict[str, Any]:
     """Build a concise patient summary for LLM context, keeping it within token budget."""
     profile = patient_facts.get("document_profile") or {}
+    medications = patient_facts.get("medications") or []
+    medication_names: list[str] = []
+    for item in medications:
+        if isinstance(item, dict):
+            value = str(item.get("name") or "").strip()
+        else:
+            value = str(item or "").strip()
+        if value:
+            medication_names.append(value)
+    course_event_items = patient_facts.get("course_events") or []
+    course_event_lines: list[str] = []
+    for item in course_event_items:
+        if isinstance(item, dict):
+            value = " ".join(
+                part
+                for part in [
+                    str(item.get("time") or "").strip(),
+                    str(item.get("event") or "").strip(),
+                ]
+                if part
+            ).strip()
+        else:
+            value = str(item or "").strip()
+        if value:
+            course_event_lines.append(value)
     return {
         "chief_complaint": patient_facts.get("chief_complaint") or "",
         "known_allergies": patient_facts.get("known_allergies") or "",
         "comorbidities": patient_facts.get("comorbidities") or [],
-        "diagnoses": (profile.get("diagnoses") or [])[:20],
-        "medication_names": (profile.get("medication_names") or [])[:20],
+        "diagnoses": (patient_facts.get("diagnoses") or profile.get("diagnoses") or [])[:20],
+        "medication_names": (medication_names or profile.get("medication_names") or [])[:20],
         "medication_lines": (profile.get("medication_lines") or [])[:30],
         "lab_lines": (profile.get("lab_lines") or [])[:20],
         "vital_lines": (profile.get("vital_lines") or [])[:10],
         "imaging_lines": (profile.get("imaging_lines") or [])[:10],
-        "course_events": (profile.get("course_events") or [])[:15],
+        "course_events": (course_event_lines or profile.get("course_events") or [])[:15],
         "clinical_flags": patient_facts.get("clinical_flags") or {},
+    }
+
+
+def _build_runtime_context(state: GraphState) -> dict[str, Any]:
+    resolved_rule_assets = state.get("resolved_rule_assets") or []
+    compact_rule_assets: list[dict[str, Any]] = []
+    for item in resolved_rule_assets[:24]:
+        rule_card = item.get("rule_card_json") if isinstance(item, dict) else {}
+        output_template = rule_card.get("output_template") if isinstance(rule_card, dict) else {}
+        compact_rule_assets.append(
+            {
+                "rule_id": str(item.get("rule_id") or ""),
+                "collection_id": str(item.get("collection_id") or ""),
+                "rule_name": str(item.get("rule_name") or ""),
+                "required_views": (rule_card.get("required_views") or [])[:6] if isinstance(rule_card, dict) else [],
+                "trigger_hints": (rule_card.get("trigger_hints") or [])[:8] if isinstance(rule_card, dict) else [],
+                "judgment_instruction": str(rule_card.get("judgment_instruction") or "")[:280]
+                if isinstance(rule_card, dict)
+                else "",
+                "output_template": output_template if isinstance(output_template, dict) else {},
+            }
+        )
+
+    reference_scope = state.get("reference_scope") or {}
+    resolved_data_sources = state.get("resolved_data_sources") or []
+    return {
+        "case_basic": state.get("case_basic") or {},
+        "clinical_facts": state.get("clinical_decision_facts") or {},
+        "resolved_rule_assets": compact_rule_assets,
+        "reference_scope": {
+            "collection_ids": (reference_scope.get("collection_ids") or [])[:20],
+            "doc_ids": (reference_scope.get("doc_ids") or [])[:40],
+            "source": reference_scope.get("source") or "skill_binding",
+        },
+        "resolved_data_sources": [
+            {
+                "table_id": str(item.get("table_id") or ""),
+                "table_name": str(item.get("table_name") or ""),
+                "column_names": (item.get("column_names") or [])[:20],
+                "row_count": int(item.get("row_count") or 0),
+            }
+            for item in resolved_data_sources[:12]
+            if isinstance(item, dict)
+        ],
+        "derived_views": state.get("derived_views") or {},
     }
 
 
@@ -769,6 +874,8 @@ def _review_type_label(review_type: str) -> str:
         "pneumonia_medication_review": "肺炎用药分析",
         "ppi_medication_review": "PPI 用药分析",
         "antibiotic_medication_review": "抗菌药用药分析",
+        "medication_analysis_case_review": "全量用药分析",
+        "chart_qc_case_review": "病历质控",
     }
     return labels.get(review_type, review_type)
 

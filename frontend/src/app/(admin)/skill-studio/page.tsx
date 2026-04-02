@@ -791,7 +791,7 @@ export default function SkillStudioPage() {
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-1">
                             {skill.can_run ? (
-                              <Link href={`/skill-run/${skill.skill_id}`}>
+                              <Link href={`/skills/${skill.skill_id}/run`}>
                                 <Button variant="ghost" size="sm" className="h-7 text-xs">
                                   <Play className="mr-1 h-3.5 w-3.5" />
                                   运行

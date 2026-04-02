@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+
+class SkillRunCollectionScope(BaseModel):
+    collection_ids: list[str] = Field(default_factory=list)
+
+
+class SkillRunDataSourceScope(BaseModel):
+    table_ids: list[str] = Field(default_factory=list)
+
+
+class SkillRunRuntimeOptions(BaseModel):
+    stream: bool = False
+    safe_mode: bool = False
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class SkillRunCreateRequest(BaseModel):
+    skill_id: str
+    case_id: Optional[str] = None
+    input_files: list[str] = Field(default_factory=list)
+    general_input: dict[str, Any] = Field(default_factory=dict)
+    input_text: Optional[str] = None
+    kb_scope: SkillRunCollectionScope = Field(default_factory=SkillRunCollectionScope)
+    rule_scope: SkillRunCollectionScope = Field(default_factory=SkillRunCollectionScope)
+    data_source_scope: SkillRunDataSourceScope = Field(default_factory=SkillRunDataSourceScope)
+    runtime_options: SkillRunRuntimeOptions = Field(default_factory=SkillRunRuntimeOptions)
+
+
+class SkillRunCreateResponse(BaseModel):
+    run_id: str
+    runner_scope: Literal["case", "general"]
+    status: str
+    primary_skill_id: str
+
+
+class SkillRunDetailResponse(BaseModel):
+    run_id: str
+    runner_scope: Literal["case", "general"]
+    status: str
+    primary_skill_id: Optional[str] = None
+    skill_scope: Optional[Literal["case", "general"]] = None
+    capability_type: Optional[str] = None
+    result_schema_version: Optional[str] = None
+    case_snapshot_version: Optional[int] = None
+    analysis_result: Optional[dict[str, Any]] = None
+    derived_views: Optional[dict[str, Any]] = None
+    derived_views_status: Optional[str] = None
+    error: Optional[str] = None
+    error_stage: Optional[str] = None
+    created_at: Optional[str] = None
+    started_at: Optional[str] = None
+    ended_at: Optional[str] = None
+    duration_ms: Optional[int] = None
+    warnings: list[Any] = Field(default_factory=list)
+    events: list[dict[str, Any]] = Field(default_factory=list)

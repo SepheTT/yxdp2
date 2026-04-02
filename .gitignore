@@ -17,6 +17,7 @@ node_modules/
 frontend/tests/e2e/.auth/
 .next-build/
 *.tsbuildinfo
+frontend/test-results/
 
 # Local DB and runtime data
 backend/*.db

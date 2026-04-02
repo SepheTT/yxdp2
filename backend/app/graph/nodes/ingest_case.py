@@ -8,6 +8,8 @@ REVIEW_TYPE_SET = {
     "pneumonia_medication_review",
     "ppi_medication_review",
     "antibiotic_medication_review",
+    "medication_analysis_case_review",
+    "chart_qc_case_review",
 }
 
 

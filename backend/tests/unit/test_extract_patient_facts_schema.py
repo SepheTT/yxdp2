@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from app.graph.nodes.extract_patient_facts import extract_patient_facts
+from app.skills_runtime.rule_engine import run_rules
+
+
+REQUIRED_PATIENT_FACT_KEYS = {
+    "schema_version",
+    "manual_notes",
+    "manual_notes_user",
+    "chief_complaint",
+    "known_allergies",
+    "allergies",
+    "comorbidities",
+    "diagnoses",
+    "medications",
+    "lab_results",
+    "vitals",
+    "procedures",
+    "course_events",
+    "text_length",
+    "document_profile",
+    "clinical_flags",
+    "document_signals",
+    "missing_fields",
+    "source_refs",
+}
+
+
+class TestExtractPatientFactsSchema(unittest.TestCase):
+    def _build_state(self, *, parsed_text: str, manual_notes: str = "") -> dict:
+        return {
+            "patient_context": {
+                "manual_notes": manual_notes,
+                "chief_complaint": "",
+                "known_allergies": "",
+                "comorbidities": [],
+            },
+            "parsed_text": parsed_text,
+            "chunks": [
+                {
+                    "chunk_id": "chunk-1",
+                    "text": "2024-01-02 入院，给予阿司匹林 100mg qd，继续抗血小板治疗。",
+                },
+                {
+                    "chunk_id": "chunk-2",
+                    "text": "出院诊断：急性脑梗死；高血压。",
+                },
+            ],
+            "llm_events": [],
+            "flags": {},
+        }
+
+    def test_extract_patient_facts_emits_frozen_v1_schema(self) -> None:
+        parsed_text = (
+            "主诉：头痛伴左侧乏力3天。\n"
+            "过敏史：青霉素过敏。\n"
+            "出院诊断：急性脑梗死；高血压。\n"
+            "2024-01-02 入院，给予阿司匹林 100mg qd。\n"
+            "2024-01-03 行CTA检查。\n"
+            "LDL-C 1.3 mmol/L。\n"
+            "BP 150/90 mmHg。\n"
+            "病程记录：症状逐渐好转，继续抗血小板治疗。病程记录：症状逐渐好转，继续抗血小板治疗。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text, manual_notes="人工备注：入院后启动抗血小板治疗。")
+
+        with (
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-1", "text": state["chunks"][0]["text"]}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=(
+                    {
+                        "diagnoses": ["急性脑梗死"],
+                        "medications": [
+                            {
+                                "name": "阿司匹林",
+                                "dose": "100mg",
+                                "frequency": "qd",
+                                "route": "po",
+                            }
+                        ],
+                        "lab_results": [
+                            {
+                                "item": "LDL-C",
+                                "value": "1.3",
+                                "unit": "mmol/L",
+                                "time": "2024-01-02",
+                            }
+                        ],
+                        "vitals": [
+                            {
+                                "item": "BP",
+                                "value": "150/90 mmHg",
+                                "time": "2024-01-02",
+                            }
+                        ],
+                        "procedures": ["CTA"],
+                        "course_events": [
+                            {"time": "2024-01-02", "event": "入院"},
+                            {"time": "2024-01-03", "event": "CTA检查"},
+                        ],
+                        "allergies": "青霉素",
+                        "comorbidities": ["高血压"],
+                        "chief_complaint": "头痛伴左侧乏力3天",
+                    },
+                    {"task": "extract_segment_facts"},
+                ),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        patient_facts = result["patient_facts"]
+        self.assertTrue(REQUIRED_PATIENT_FACT_KEYS.issubset(patient_facts.keys()))
+        self.assertEqual(patient_facts["schema_version"], "patient_facts_v1")
+        self.assertEqual(patient_facts["manual_notes_user"], "人工备注：入院后启动抗血小板治疗。")
+        self.assertEqual(patient_facts["manual_notes"], "人工备注：入院后启动抗血小板治疗。")
+        self.assertEqual(patient_facts["chief_complaint"], "头痛伴左侧乏力3天")
+        self.assertEqual(patient_facts["known_allergies"], "青霉素")
+        self.assertEqual(patient_facts["allergies"], "青霉素")
+        self.assertEqual(patient_facts["diagnoses"], ["急性脑梗死", "高血压"])
+        self.assertEqual(patient_facts["medications"][0]["name"], "阿司匹林")
+        self.assertEqual(patient_facts["lab_results"][0]["item"], "LDL-C")
+        self.assertEqual(patient_facts["vitals"][0]["item"], "BP")
+        self.assertEqual(patient_facts["course_events"][0]["event"], "入院")
+        self.assertEqual(patient_facts["source_refs"][0]["chunk_id"], "chunk-1")
+        self.assertIn("阿司匹林", patient_facts["document_profile"]["medication_names"])
+
+    def test_extract_patient_facts_falls_back_to_document_profile_views(self) -> None:
+        parsed_text = (
+            "主诉：头痛伴左侧乏力3天。\n"
+            "过敏史：青霉素过敏。\n"
+            "出院诊断：急性脑梗死；高血压。\n"
+            "2024-01-02 入院，给予阿司匹林 100mg qd、阿托伐他汀 20mg qn。\n"
+            "2024-01-03 行CTA检查。\n"
+            "病程记录：症状逐渐好转，继续抗血小板治疗。病程记录：症状逐渐好转，继续抗血小板治疗。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+
+        with (
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-2", "text": state["chunks"][1]["text"]}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        patient_facts = result["patient_facts"]
+        medication_names = [item["name"] for item in patient_facts["medications"]]
+
+        self.assertEqual(patient_facts["schema_version"], "patient_facts_v1")
+        self.assertIn("急性脑梗死", patient_facts["diagnoses"])
+        self.assertIn("阿司匹林", medication_names)
+        self.assertTrue(patient_facts["course_events"])
+        self.assertTrue(
+            any("2024-01-02" in item.get("event", "") for item in patient_facts["course_events"])
+        )
+        self.assertIsInstance(patient_facts["procedures"], list)
+        self.assertEqual(patient_facts["source_refs"][0]["chunk_id"], "chunk-2")
+        self.assertIsInstance(patient_facts["missing_fields"], list)
+        self.assertIsInstance(patient_facts["lab_results"], list)
+        self.assertIsInstance(patient_facts["vitals"], list)
+
+
+class TestRuleEngineTopLevelViews(unittest.TestCase):
+    def test_run_rules_uses_top_level_medications_for_compiled_skill_matching(self) -> None:
+        patient_facts = {
+            "chief_complaint": "脑梗死后用药复核",
+            "known_allergies": "",
+            "comorbidities": ["高血压"],
+            "diagnoses": ["急性脑梗死"],
+            "medications": [{"name": "阿司匹林"}],
+            "course_events": [{"time": "2024-01-02", "event": "入院后启动阿司匹林"}],
+            "text_length": 420,
+            "missing_fields": [],
+            "document_profile": {
+                "coverage": {
+                    "domain_hit_count": 2,
+                    "diagnosis_count": 1,
+                    "medication_count": 1,
+                    "lab_line_count": 0,
+                    "vital_line_count": 0,
+                    "imaging_line_count": 0,
+                    "procedure_line_count": 0,
+                    "course_event_count": 1,
+                },
+                "diagnoses": [],
+                "medication_names": [],
+                "medication_lines": [],
+                "course_events": [],
+                "focus_terms": [],
+            },
+            "document_signals": {"meaningful_char_count": 180},
+            "clinical_flags": {},
+        }
+        skill_dsl_bundle = {
+            "stroke_medication_review": {
+                "rules": [
+                    {
+                        "id": "aspirin_rule",
+                        "check": "阿司匹林 剂量核验",
+                        "condition": "阿司匹林用于脑梗死二级预防时需核验剂量",
+                        "action": "核对阿司匹林适应证与剂量",
+                        "severity": "C",
+                    }
+                ]
+            }
+        }
+
+        findings = run_rules(
+            ["stroke_medication_review"],
+            patient_facts,
+            False,
+            skill_dsl_bundle=skill_dsl_bundle,
+        )
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["rule_id"], "aspirin_rule")
+        self.assertEqual(findings[0]["review_type"], "stroke_medication_review")
+        self.assertIn("阿司匹林", findings[0]["related_medications"])
+
+
+if __name__ == "__main__":
+    unittest.main()

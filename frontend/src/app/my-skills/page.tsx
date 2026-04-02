@@ -112,7 +112,7 @@ function SkillCard({
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
             {allowRun && skill.can_run && (
-              <Link href={`/skill-run/${skill.skill_id}`}>
+              <Link href={`/skills/${skill.skill_id}/run`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行
@@ -212,7 +212,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
           <span>安装于 {formatTime(install.installed_at)}</span>
         </div>
 
-        {allowRun && install.execution_profile === "general_flexible" && (
+        {allowRun && (
           <div className="flex justify-end border-t border-border/50 pt-3">
             {install.skill_status === "archived" ? (
               <Button size="sm" disabled variant="outline">
@@ -220,7 +220,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
                 已下线
               </Button>
             ) : (
-              <Link href={`/skill-run/${install.installed_skill_id}`}>
+              <Link href={`/skills/${install.installed_skill_id}/run`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行

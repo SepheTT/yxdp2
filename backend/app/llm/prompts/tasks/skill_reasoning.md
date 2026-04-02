@@ -6,13 +6,21 @@
 1. **skill_rules**：Skill 定义的逐条检查规则（含检查点、条件、动作、严重度）
 2. **patient_facts**：从病历全文中提取的完整结构化事实（诊断、用药、检验、病程、过敏、合并症等）
 3. **review_type**：点评类型（脑卒中/肺炎/PPI/抗菌药）
+4. **runtime_context**：平台自动装载的统一运行上下文，可能包含：
+   - `clinical_facts`
+   - `resolved_rule_assets`
+   - `reference_scope`
+   - `resolved_data_sources`
+   - `derived_views`
+   - 其中 `derived_views` 是仅限本次 run 的“AI 归纳结果”，只能辅助解释，不能当作病例真值
 
 ## 检查要求
 
 针对每条 skill_rule：
 1. **判断该规则是否与当前患者相关**（根据诊断、用药、病情）
-2. 如果相关，**用 patient_facts 中的具体事实来评判**
+2. 如果相关，**优先用 patient_facts / runtime_context 中的具体事实和已装载资源来评判**
 3. 给出结论（issue/needs_plan/ok/insufficient）
+4. 如果参考了 `derived_views`，要把它当作辅助草案理解，而不是硬证据
 
 ## 判定标准（4-value finding_type）
 
@@ -26,7 +34,7 @@
 必须按以下结构输出，缺一不可：
 1. **病历具体情况**：引用 patient_facts 中的具体事实（药名、剂量、检验值、时间）
 2. **当前用药方案**：明确指出涉及的药物或策略
-3. **指南/规则要求**：引用 skill_rule 中的条件/动作
+3. **指南/规则要求**：引用 skill_rule，必要时可结合 runtime_context.resolved_rule_assets / reference_scope
 4. **冲突点或一致点**：解释为什么合理/不合理/待核验
 5. **风险机制**：如判为 issue，必须说明具体风险（如"增加出血风险""过敏反应""获益-风险失衡"）
 

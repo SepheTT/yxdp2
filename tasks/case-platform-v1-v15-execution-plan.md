@@ -1,5 +1,13 @@
 # Case 平台 V1 + V1.5 干活规划
 
+状态说明（2026-04-02）：
+
+- 当前 worktree 中，这份计划对应的 `PR-1` 到 `PR-10` 已全部落地
+- 本文保留为“实施路径记录”，不是当前最新交付状态
+- 当前最新状态请看：
+  - `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-case-platform/tasks/case-platform-v1-v15-delivery-checklist.md`
+  - `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-case-platform/tasks/case-platform-v1-v15-closeout.md`
+
 ## 1. 目标
 
 本文是基于当前实施规格和两轮评审结论整理出的实际执行规划，回答 4 个问题：
@@ -108,7 +116,7 @@
 
 目标：
 
-- 按 [case-platform-patient-facts-schema.md](/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/case-platform-patient-facts-schema.md) 落地 `patient_facts_json`
+- 按 [case-platform-patient-facts-schema.md](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-case-platform/tasks/case-platform-patient-facts-schema.md) 落地 `patient_facts_json`
 
 范围：
 
