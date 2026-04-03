@@ -49,6 +49,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
+import { RunContractPanel } from "./RunContractPanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -115,6 +116,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           dispatch({
             type: "LOAD_FROM_VERSION",
             payload: targetVersion,
+          });
+        } else {
+          setSelectedVersionId("");
+          dispatch({
+            type: "RESET_EMPTY_DRAFT_FOR_SCOPE",
+            payload: skillData?.skill_scope ?? "case",
           });
         }
       } catch (err) {
@@ -725,6 +732,22 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       fields={draft.input_schema}
                       values={previewValues}
                       onChange={setPreviewValues}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">运行配置</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skill?.skill_scope ?? "case"}
+                      onChange={(updated) => dispatch({ type: "SET_RUN_CONTRACT", payload: updated })}
+                      saving={saving}
                     />
                   </CardContent>
                 </Card>
