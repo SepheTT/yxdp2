@@ -268,6 +268,7 @@ export type SkillItem = {
   can_run?: boolean;
   run_block_reason?: string | null;
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
+  skill_scope?: SkillScope | null;
 };
 
 export type SkillRunConfig = {
@@ -393,6 +394,7 @@ export type SkillVersion = {
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
+  skill_config?: Record<string, unknown> | null;
 };
 
 export type CreateSkillPayload = {
@@ -416,6 +418,7 @@ export type CreateSkillVersionPayload = {
   execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
   workflow_definition?: Record<string, unknown> | null;
+  skill_config?: Record<string, unknown>;
 };
 
 export type WorkflowAvailableSkill = {
