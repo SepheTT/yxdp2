@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import AsyncGenerator, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user, get_db, get_user_id
@@ -1413,7 +1413,7 @@ async def _handle_pinned_skill_turn(
 
 
 @router.post("/sessions/{session_id}/messages")
-async def api_send_message(session_id: str, req: SendMessageRequest, user_id: str = Depends(get_user_id)):
+async def api_send_message(session_id: str, req: SendMessageRequest, request: Request, user_id: str = Depends(get_user_id)):
     settings = get_settings()
 
     # Resolve user role early (needed for file visibility + tool gate)
@@ -1620,6 +1620,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
         max_rounds = 8 if orch_v2 else settings.chat_max_tool_rounds
         t0 = time.time()
         stream_error = False
+        client_disconnected = False
 
         # Resolve effective model: session override > system_settings > env default
         from app.services.system_settings_service import get_effective_llm_model
@@ -1634,6 +1635,11 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
 
         try:
             for round_idx in range(max_rounds + 1):
+                # Check client disconnect at start of each round
+                if await request.is_disconnected():
+                    logger.info("Client disconnected before round %d, stopping", round_idx)
+                    return
+
                 full_text: list[str] = []
                 tool_calls_collected: list[dict] = []
 
@@ -1785,6 +1791,12 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                         deadline = time.time() + effective_timeout
                         timed_out = False
                         while not tool_future.done():
+                            # Check client disconnect
+                            if await request.is_disconnected():
+                                client_disconnected = True
+                                tool_future.cancel()
+                                logger.info("Client disconnected during tool %s, cancelling", tc["name"])
+                                break
                             remaining = deadline - time.time()
                             if remaining <= 0:
                                 tool_future.cancel()
@@ -1809,6 +1821,10 @@ async def api_send_message(session_id: str, req: SendMessageRequest, user_id: st
                                     logger.exception("Failed to stream run progress for run_id=%s", run_id_override)
                             if not done:
                                 yield format_keepalive()
+
+                        if client_disconnected:
+                            logger.info("Stopping generate() due to client disconnect")
+                            return
 
                         if timed_out:
                             # Timeout: send SSE event only, don't persist, end this round

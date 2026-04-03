@@ -117,7 +117,8 @@ def _infer_tool_runtime_strategy(
     if not runtime_files or not version_meta:
         return strategy
 
-    bundle_root = Path(str(version_meta.get("bundle_root_path") or "")).resolve()
+    from app.core.config import normalize_stored_path
+    bundle_root = Path(normalize_stored_path(str(version_meta.get("bundle_root_path") or ""))).resolve()
     extract_script = bundle_root / "scripts" / "extract-pptx.py"
     if not extract_script.is_file():
         return strategy
@@ -367,7 +368,8 @@ def _should_block_skill_read_after_bootstrap(
 def _build_bundle_file_hints(version_meta: dict | None) -> str:
     if not version_meta:
         return ""
-    bundle_root = str(version_meta.get("bundle_root_path") or "").strip()
+    from app.core.config import normalize_stored_path
+    bundle_root = normalize_stored_path(str(version_meta.get("bundle_root_path") or "").strip())
     if not bundle_root:
         return ""
     root = Path(bundle_root)
@@ -399,7 +401,8 @@ def _build_bundle_file_hints(version_meta: dict | None) -> str:
 def _build_relative_path_hints(version_meta: dict | None) -> str:
     if not version_meta:
         return ""
-    bundle_root = str(version_meta.get("bundle_root_path") or "").strip()
+    from app.core.config import normalize_stored_path
+    bundle_root = normalize_stored_path(str(version_meta.get("bundle_root_path") or "").strip())
     if not bundle_root:
         return ""
     root = Path(bundle_root)
@@ -456,7 +459,9 @@ def _build_tool_runtime_prompt(
     bundle_file_section = _build_bundle_file_hints(version_meta)
     relative_path_section = _build_relative_path_hints(version_meta)
 
-    skill_dir = version_meta.get("bundle_root_path") if version_meta else None
+    from app.core.config import normalize_stored_path as _nsp
+    _raw_skill_dir = version_meta.get("bundle_root_path") if version_meta else None
+    skill_dir = _nsp(_raw_skill_dir) if _raw_skill_dir else None
     skill_section = "- 技能资源在 /skill 目录下（只读），包含脚本、参考文件和资源\n" if skill_dir else ""
 
     runtime_line = "- 已预装：Python 3.11\n"
@@ -662,10 +667,13 @@ def run_tool_runtime_agent(
         from app.services.general_task_service import _call_llm_with_tools
         from app.services.sandbox_backend_adapter import create_sandbox_session
 
+        from app.core.config import normalize_stored_path as _norm_path
+        _raw_skill_dir = version_meta.get("bundle_root_path")
+        _skill_dir = _norm_path(_raw_skill_dir) if _raw_skill_dir else None
         with create_sandbox_session(
             image=image,
             input_dir=str(input_dir),
-            skill_dir=version_meta.get("bundle_root_path"),
+            skill_dir=_skill_dir,
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=not agent_policy.get("network_enabled", True),
         ) as session:
@@ -690,6 +698,8 @@ def run_tool_runtime_agent(
             html_output_write_count = 0
             auto_bootstrap_written = False
             prewrite_rounds_since_extraction = 0
+            _last_tc_sig: str | None = None
+            _tc_repeat_count = 0
 
             for round_idx in range(max_steps + 6):
                 emit("llm_round_started", "running", f"第 {round_idx + 1} 轮", payload={"round": round_idx + 1})
@@ -852,6 +862,31 @@ def run_tool_runtime_agent(
                         f"tool runtime exceeded max_steps ({max_steps})",
                         partial_trace={"steps": trace_steps},
                     )
+
+                # ── Repeated tool-call stall detection ──
+                # If LLM keeps calling the exact same tool with same args,
+                # it's stuck in a loop (e.g. ls on empty dir). Abort early.
+                _MAX_REPEATED_CALLS = 5
+                if len(tool_calls) == 1:
+                    _tc_sig = json.dumps(
+                        {"n": tool_calls[0].get("function", {}).get("name"),
+                         "a": tool_calls[0].get("function", {}).get("arguments")},
+                        sort_keys=True,
+                    )
+                    if _tc_sig == _last_tc_sig:
+                        _tc_repeat_count += 1
+                    else:
+                        _last_tc_sig = _tc_sig
+                        _tc_repeat_count = 1
+                    if _tc_repeat_count >= _MAX_REPEATED_CALLS:
+                        _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
+                        raise DeepAgentError(
+                            f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
+                            partial_trace={"steps": trace_steps},
+                        )
+                else:
+                    _last_tc_sig = None
+                    _tc_repeat_count = 0
                 if len(tool_calls) > remaining_tool_budget:
                     warnings.append("tool_runtime_tool_call_batch_truncated")
                     trace_steps.append(

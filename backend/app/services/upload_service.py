@@ -21,7 +21,7 @@ from typing import Any, Optional
 from fastapi import UploadFile
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -265,17 +265,24 @@ def _find_existing_file(
     if visibility_scope != "system":
         params.append(owner_user_id)
 
-    row = fetch_one(
+    from app.core.config import normalize_stored_path
+
+    rows = fetch_all(
         conn,
-        f"""SELECT f.file_id FROM files f
+        f"""SELECT f.file_id, f.stored_path FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_sha256 = %s AND {scope_filter}
               AND f.lifecycle_status = 'active'
-            ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC
-            LIMIT 1""",
+            ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC""",
         tuple(params),
     )
-    return dict(row) if row else None
+    # Prefer files whose physical file actually exists on disk
+    for row in rows:
+        path = Path(normalize_stored_path(row["stored_path"]))
+        if path.is_file():
+            return dict(row)
+    # Fallback: return first match even if file missing (preserves KB metadata)
+    return dict(rows[0]) if rows else None
 
 
 def _cleanup_file(path: Path) -> None:

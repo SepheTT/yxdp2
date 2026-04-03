@@ -341,6 +341,9 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
             entry["description"] = desc
         skills.append(entry)
 
+    # Sort: runnable skills first so LLM prioritises executable ones
+    skills.sort(key=lambda s: (0 if s["runnable"] else 1))
+
     return json.dumps(
         {"skills": skills, "total": len(skills)},
         ensure_ascii=False,
