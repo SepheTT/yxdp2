@@ -3,7 +3,12 @@
  * Run with: npx tsx src/components/skill-editor/useSkillEditorState.run-contract.test.ts
  */
 import assert from "node:assert/strict";
-import { versionToEditorDraft, editorDraftToPayload } from "./useSkillEditorState";
+import {
+  applySkillScopeToDraft,
+  createEmptyEditorDraft,
+  versionToEditorDraft,
+  editorDraftToPayload,
+} from "./useSkillEditorState";
 import { createDefaultRunContract } from "./types";
 import type { SkillVersion } from "../../lib/api";
 
@@ -36,6 +41,8 @@ const baseVersion: SkillVersion = {
   is_published: false,
   created_at: "2026-01-01T00:00:00Z",
   skill_config: {
+    required_case_views: ["patient_facts", "clinical_typing"],
+    required_assets: ["rule_assets", "reference_kb"],
     run_contract: {
       needs_case: true,
       supports_case_upload: true,
@@ -43,7 +50,12 @@ const baseVersion: SkillVersion = {
       needs_kb_selector: true,
       needs_rule_selector: false,
     },
-    derived_views: { enabled: true, optional_views: ["clinical_phase_draft"] },
+    derived_views: {
+      enabled: true,
+      optional_views: ["clinical_phase_draft", "risk_event_draft"],
+      required_local_views: ["medication_timeline_draft"],
+      persistence: "run_local",
+    },
     evidence_policy: { priority: ["rule_asset"] },
   },
 };
@@ -68,13 +80,81 @@ test("versionToEditorDraft preserves _rawSkillConfig for merge-safe saves", () =
   );
 });
 
-test("editorDraftToPayload includes merged skill_config (run_contract + preserved fields)", () => {
+test("versionToEditorDraft extracts required_case_views / required_assets / derived_views", () => {
+  const draft = versionToEditorDraft(baseVersion);
+  assert.deepEqual(draft.required_case_views, ["patient_facts", "clinical_typing"]);
+  assert.deepEqual(draft.required_assets, ["rule_assets", "reference_kb"]);
+  assert.deepEqual(draft.derived_views, {
+    enabled: true,
+    optional_views: ["clinical_phase_draft", "risk_event_draft"],
+    required_local_views: ["medication_timeline_draft"],
+    persistence: "run_local",
+  });
+});
+
+test("versionToEditorDraft removes optional/required derived view overlaps", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    skill_config: {
+      ...baseVersion.skill_config,
+      derived_views: {
+        enabled: true,
+        optional_views: ["clinical_phase_draft", "risk_event_draft"],
+        required_local_views: ["clinical_phase_draft"],
+      },
+    },
+  });
+  assert.deepEqual(draft.derived_views.optional_views, ["risk_event_draft"]);
+  assert.deepEqual(draft.derived_views.required_local_views, ["clinical_phase_draft"]);
+});
+
+test("versionToEditorDraft hydrates empty config with safe defaults", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    skill_config: null,
+  });
+  assert.deepEqual(draft.required_case_views, []);
+  assert.deepEqual(draft.required_assets, []);
+  assert.deepEqual(draft.derived_views, {
+    enabled: false,
+    optional_views: [],
+    required_local_views: [],
+    persistence: "run_local",
+  });
+  assert.deepEqual(draft.run_contract, {
+    needs_case: true,
+    supports_case_upload: true,
+    needs_data_source: false,
+    needs_kb_selector: false,
+    needs_rule_selector: false,
+  });
+});
+
+test("editorDraftToPayload includes merged skill_config (run_contract + config fields + preserved fields)", () => {
   const draft = versionToEditorDraft(baseVersion);
   const payload = editorDraftToPayload(draft);
   const sc = payload.skill_config as Record<string, unknown>;
   assert.ok(sc, "skill_config must be present");
   assert.deepEqual((sc.run_contract as any).needs_kb_selector, true);
+  assert.deepEqual((sc.required_case_views as any[])[0], "patient_facts");
+  assert.deepEqual((sc.required_assets as any[])[0], "rule_assets");
+  assert.deepEqual((sc.derived_views as any).required_local_views[0], "medication_timeline_draft");
   assert.deepEqual((sc.evidence_policy as any).priority[0], "rule_asset");
+});
+
+test("editorDraftToPayload removes legacy meta keys from _rawSkillConfig passthrough", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    skill_config: {
+      ...baseVersion.skill_config,
+      skill_scope: "general",
+      capability_type: "chart_qc",
+    },
+  });
+  const payload = editorDraftToPayload(draft);
+  const sc = payload.skill_config as Record<string, unknown>;
+  assert.equal("skill_scope" in sc, false);
+  assert.equal("capability_type" in sc, false);
 });
 
 test("editorDraftToPayload reflects run_contract mutations from SET_RUN_CONTRACT", () => {
@@ -83,6 +163,32 @@ test("editorDraftToPayload reflects run_contract mutations from SET_RUN_CONTRACT
   const payload = editorDraftToPayload(updatedDraft);
   assert.equal((payload.skill_config as any).run_contract.needs_rule_selector, true);
   assert.equal((payload.skill_config as any).run_contract.needs_kb_selector, true);
+});
+
+test("applySkillScopeToDraft('general') clears required_case_views and forces general run_contract flags", () => {
+  const draft = versionToEditorDraft(baseVersion);
+  const updated = applySkillScopeToDraft(draft, "general");
+  assert.deepEqual(updated.required_case_views, []);
+  assert.equal(updated.run_contract.needs_case, false);
+  assert.equal(updated.run_contract.supports_case_upload, false);
+  assert.equal(updated.run_contract.needs_kb_selector, true);
+});
+
+test("applySkillScopeToDraft('case') restores case run_contract flags", () => {
+  const draft = createEmptyEditorDraft("general");
+  const updated = applySkillScopeToDraft(
+    {
+      ...draft,
+      run_contract: {
+        ...draft.run_contract,
+        needs_data_source: true,
+      },
+    },
+    "case",
+  );
+  assert.equal(updated.run_contract.needs_case, true);
+  assert.equal(updated.run_contract.supports_case_upload, true);
+  assert.equal(updated.run_contract.needs_data_source, true);
 });
 
 test("createDefaultRunContract('case'): needs_case=true, supports_case_upload=true", () => {

@@ -43,6 +43,52 @@ export type RunContract = {
   needs_rule_selector: boolean;
 };
 
+export type DerivedViewName =
+  | "medication_timeline_draft"
+  | "risk_event_draft"
+  | "clinical_phase_draft";
+
+export type RequiredCaseViewName =
+  | "patient_facts"
+  | "clinical_typing"
+  | "missing_critical_info";
+
+export type RequiredAssetName =
+  | "reference_kb"
+  | "rule_assets"
+  | "data_source";
+
+export type DerivedViewsConfig = {
+  enabled: boolean;
+  optional_views: DerivedViewName[];
+  required_local_views: DerivedViewName[];
+  persistence: "run_local";
+};
+
+export const REQUIRED_CASE_VIEW_OPTIONS: RequiredCaseViewName[] = [
+  "patient_facts",
+  "clinical_typing",
+  "missing_critical_info",
+];
+
+export const REQUIRED_ASSET_OPTIONS: RequiredAssetName[] = [
+  "reference_kb",
+  "rule_assets",
+  "data_source",
+];
+
+export const DERIVED_VIEW_OPTIONS: DerivedViewName[] = [
+  "medication_timeline_draft",
+  "risk_event_draft",
+  "clinical_phase_draft",
+];
+
+export const CAPABILITY_TYPE_SUGGESTIONS = [
+  "chart_qc",
+  "medication_analysis",
+  "directory_query",
+] as const;
+
 /**
  * 按 skill_scope 生成初始 run_contract，与后端 normalize_skill_config() 逻辑对齐：
  * - case scope: needs_case=true, supports_case_upload=true
@@ -60,6 +106,15 @@ export function createDefaultRunContract(skillScope: string): RunContract {
   };
 }
 
+export function createDefaultDerivedViewsConfig(): DerivedViewsConfig {
+  return {
+    enabled: false,
+    optional_views: [],
+    required_local_views: [],
+    persistence: "run_local",
+  };
+}
+
 export type EditorDraft = {
   prompt_template: string;
   input_schema: FieldSchema[];
@@ -72,6 +127,9 @@ export type EditorDraft = {
   execution_protocol?: string;
   agent_policy?: AgentPolicy | null;
   agent_policy_text?: string;
+  required_case_views: RequiredCaseViewName[];
+  required_assets: RequiredAssetName[];
+  derived_views: DerivedViewsConfig;
   run_contract: RunContract;
   _rawSkillConfig: Record<string, unknown>;
 };

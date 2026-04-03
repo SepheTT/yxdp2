@@ -8,6 +8,8 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -39,11 +41,15 @@ import {
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
+  applySkillScopeToDraft,
   versionToEditorDraft,
   editorDraftToPayload,
   createEmptyEditorDraft,
 } from "./useSkillEditorState";
-import { createDefaultRunContract } from "./types";
+import {
+  CAPABILITY_TYPE_SUGGESTIONS,
+  createDefaultRunContract,
+} from "./types";
 import EditorHeader from "./EditorHeader";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -52,6 +58,7 @@ import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import { RunContractPanel } from "./RunContractPanel";
+import { SkillConfigPanel } from "./SkillConfigPanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -79,6 +86,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
+  const [skillScope, setSkillScope] = useState<"case" | "general">("case");
+  const [capabilityType, setCapabilityType] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
   );
@@ -108,6 +117,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         setSkill(skillData);
         setVersions(versionList);
         setSkillName(skillData.skill_name);
+        setSkillScope(skillData.skill_scope === "general" ? "general" : "case");
+        setCapabilityType(skillData.capability_type ?? "");
 
         const targetVersion = nextVersionId
           ? versionList.find((v) => v.skill_version_id === nextVersionId)
@@ -143,18 +154,27 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const baselineDraft = useMemo(() => {
     if (selectedVersion) return versionToEditorDraft(selectedVersion);
     // Zero-version skill: compare against scope-aware empty draft
-    const empty = createEmptyEditorDraft();
+    const empty = createEmptyEditorDraft(skillScope);
     return {
       ...empty,
-      run_contract: createDefaultRunContract(skill?.skill_scope ?? "case"),
+      run_contract: createDefaultRunContract(skillScope),
       _rawSkillConfig: {},
     };
-  }, [selectedVersion, skill?.skill_scope]);
-  const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
-  const hasDraftChanges = Boolean(
-    JSON.stringify(draft) !== JSON.stringify(baselineDraft),
+  }, [selectedVersion, skillScope]);
+  const draftForPersistence = useMemo(
+    () => applySkillScopeToDraft(draft, skillScope),
+    [draft, skillScope],
   );
-  const hasUnsavedDraftChanges = hasSkillNameChange || hasDraftChanges;
+  const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
+  const hasSkillScopeChange = Boolean(skill && skillScope !== (skill.skill_scope === "general" ? "general" : "case"));
+  const hasCapabilityTypeChange = Boolean(
+    skill && capabilityType.trim() !== String(skill.capability_type ?? "").trim(),
+  );
+  const hasDraftChanges = Boolean(
+    JSON.stringify(draftForPersistence) !== JSON.stringify(baselineDraft),
+  );
+  const hasMetaChanges = hasSkillNameChange || hasSkillScopeChange || hasCapabilityTypeChange;
+  const hasUnsavedDraftChanges = hasMetaChanges || hasDraftChanges;
 
   // ─── Version Switch ──────────────────────────────────────────────
 
@@ -183,20 +203,56 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      // Persist name change if modified
-      if (skill && skillName.trim() && skillName.trim() !== skill.skill_name) {
-        await updateSkillMeta(skillId, { skill_name: skillName.trim() });
+      let updatedMeta = false;
+      if (skill && (hasMetaChanges || hasDraftChanges)) {
+        const metaPayload: {
+          skill_name?: string;
+          skill_scope?: "case" | "general";
+          capability_type?: string | null;
+        } = {};
+        if (skillName.trim() && skillName.trim() !== skill.skill_name) {
+          metaPayload.skill_name = skillName.trim();
+        }
+        if (skillScope !== (skill.skill_scope === "general" ? "general" : "case")) {
+          metaPayload.skill_scope = skillScope;
+        }
+        if (capabilityType.trim() !== String(skill.capability_type ?? "").trim()) {
+          metaPayload.capability_type = capabilityType.trim() || null;
+        }
+        if (Object.keys(metaPayload).length > 0) {
+          await updateSkillMeta(skillId, metaPayload);
+          updatedMeta = true;
+        }
       }
-      const payload = editorDraftToPayload(draft);
-      const result = await createSkillVersion(skillId, payload);
-      showToast("success", `版本已保存: ${result.version_id.slice(0, 8)}`);
-      await loadData(result.version_id);
+      if (hasDraftChanges) {
+        const payload = editorDraftToPayload(draftForPersistence);
+        const result = await createSkillVersion(skillId, payload);
+        showToast("success", `版本已保存: ${result.version_id.slice(0, 8)}`);
+        await loadData(result.version_id);
+      } else if (updatedMeta) {
+        showToast("success", "技能元数据已保存");
+        await loadData(selectedVersionId || undefined);
+      } else {
+        showToast("success", "当前没有需要保存的改动");
+      }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "保存失败");
     } finally {
       setSaving(false);
     }
-  }, [draft, skillId, skill, skillName, showToast, loadData]);
+  }, [
+    capabilityType,
+    draftForPersistence,
+    hasDraftChanges,
+    hasMetaChanges,
+    loadData,
+    selectedVersionId,
+    showToast,
+    skill,
+    skillId,
+    skillName,
+    skillScope,
+  ]);
 
   // ─── Publish ─────────────────────────────────────────────────────
 
@@ -722,6 +778,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <SkillResourcePanel
                       skillId={skillId}
                       executionProfile={skill?.execution_profile}
+                      dataSourceActive={
+                        draft.required_assets.includes("data_source")
+                        || draft.run_contract.needs_data_source
+                      }
                       showToast={showToast}
                     />
                   </TabsContent>
@@ -748,13 +808,91 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
+                    <CardTitle className="text-sm">Skill 基础信息</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="editor-skill-scope" className="text-xs font-medium text-muted-foreground">
+                        Skill Scope
+                      </Label>
+                      <Select
+                        value={skillScope}
+                        onValueChange={(value) => {
+                          const nextScope = value as "case" | "general";
+                          setSkillScope(nextScope);
+                          dispatch({ type: "APPLY_SKILL_SCOPE_RULES", payload: nextScope });
+                        }}
+                      >
+                        <SelectTrigger id="editor-skill-scope" className="text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="case">case</SelectItem>
+                          <SelectItem value="general">general</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="editor-capability-type" className="text-xs font-medium text-muted-foreground">
+                        Capability Type
+                      </Label>
+                      <Input
+                        id="editor-capability-type"
+                        value={capabilityType}
+                        onChange={(e) => setCapabilityType(e.target.value)}
+                        list="editor-capability-type-options"
+                        placeholder="例如 chart_qc"
+                      />
+                      <datalist id="editor-capability-type-options">
+                        {CAPABILITY_TYPE_SUGGESTIONS.map((item) => (
+                          <option key={item} value={item} />
+                        ))}
+                      </datalist>
+                      <p className="text-xs text-muted-foreground">
+                        可自由输入，建议优先复用现有能力类型：`chart_qc`、`medication_analysis`、`directory_query`。
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
                     <CardTitle className="text-sm">运行配置</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <RunContractPanel
                       value={draft.run_contract}
-                      skillScope={skill?.skill_scope ?? "case"}
+                      skillScope={skillScope}
                       onChange={(updated) => dispatch({ type: "SET_RUN_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">Skill Config</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <SkillConfigPanel
+                      skillScope={skillScope}
+                      requiredCaseViews={draft.required_case_views}
+                      requiredAssets={draft.required_assets}
+                      derivedViews={draft.derived_views}
+                      onRequiredCaseViewsChange={(value) =>
+                        dispatch({ type: "SET_REQUIRED_CASE_VIEWS", payload: value })
+                      }
+                      onRequiredAssetsChange={(value) =>
+                        dispatch({ type: "SET_REQUIRED_ASSETS", payload: value })
+                      }
+                      onDerivedViewsChange={(value) =>
+                        dispatch({ type: "SET_DERIVED_VIEWS", payload: value })
+                      }
                       saving={saving}
                     />
                   </CardContent>

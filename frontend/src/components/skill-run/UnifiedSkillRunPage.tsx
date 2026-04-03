@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  type RuleCollectionOption,
   type SkillRunConfigV2,
   type SkillRunDetail,
   type SkillRunEvent,
@@ -11,9 +12,15 @@ import {
   getSkillRunConfigV2,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunEvents,
+  listRuleCollections,
   uploadFiles,
 } from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
+import {
+  filterRuleCollectionsForSkill,
+  pruneSelectedRuleCollectionIds,
+} from "./ruleCollectionFilters";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -179,6 +186,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [manualNotes, setManualNotes] = useState("");
   const [safeMode, setSafeMode] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
+  const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
+  const [ruleCollectionsError, setRuleCollectionsError] = useState<string | null>(null);
+  const [selectedRuleCollectionIds, setSelectedRuleCollectionIds] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
@@ -202,11 +213,17 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     () => asStringArray(derivedViews.optional_views),
     [derivedViews],
   );
+  const needsRuleSelector = config?.skill_scope === "case" && Boolean(runContract.needs_rule_selector);
+  const needsKbSelector = config?.skill_scope === "case" && Boolean(runContract.needs_kb_selector);
   const hasExistingCase = Boolean(caseId.trim());
   const uploadedFileNames = useMemo(() => selectedFiles.map((file) => file.name), [selectedFiles]);
   const missingGeneralFields = useMemo(
     () => generalFields.filter((field) => field.required && !isGeneralInputFilled(generalInputs[field.key])),
     [generalFields, generalInputs],
+  );
+  const matchingRuleCollections = useMemo(
+    () => filterRuleCollectionsForSkill(ruleCollections, config?.capability_type),
+    [config?.capability_type, ruleCollections],
   );
 
   const loadConfig = useCallback(async () => {
@@ -222,6 +239,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       setRunEvents([]);
       setActiveRunId(null);
       setSelectedFiles([]);
+      setSelectedRuleCollectionIds([]);
       setSafeMode(false);
 
       if (v2.skill_scope !== "general") {
@@ -246,6 +264,53 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useEffect(() => {
+    if (!needsRuleSelector) {
+      setRuleCollections([]);
+      setRuleCollectionsError(null);
+      setRuleCollectionsLoading(false);
+      setSelectedRuleCollectionIds([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadRuleCollections = async () => {
+      setRuleCollectionsLoading(true);
+      setRuleCollectionsError(null);
+      try {
+        const items = await listRuleCollections();
+        if (cancelled) {
+          return;
+        }
+        setRuleCollections(items);
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setRuleCollections([]);
+        setRuleCollectionsError(error instanceof Error ? error.message : "加载规则集失败");
+      } finally {
+        if (!cancelled) {
+          setRuleCollectionsLoading(false);
+        }
+      }
+    };
+
+    void loadRuleCollections();
+    return () => {
+      cancelled = true;
+    };
+  }, [needsRuleSelector]);
+
+  useEffect(() => {
+    if (!needsRuleSelector) {
+      return;
+    }
+    setSelectedRuleCollectionIds((current) =>
+      pruneSelectedRuleCollectionIds(current, matchingRuleCollections),
+    );
+  }, [matchingRuleCollections, needsRuleSelector]);
 
   useEffect(() => {
     if (!activeRunId) {
@@ -353,6 +418,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       skill_id: skillId,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
+      rule_scope: selectedRuleCollectionIds.length > 0
+        ? { collection_ids: selectedRuleCollectionIds }
+        : undefined,
       runtime_options: {
         stream: false,
         options: {
@@ -384,6 +452,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     knownAllergies,
     manualNotes,
     patientIdMasked,
+    selectedRuleCollectionIds,
     selectedFiles,
     skillId,
     sourceType,
@@ -672,6 +741,79 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         如果填写 `case_id`，本次会复用已有病例；如果留空，则会用下方文件与病例信息创建新的 case run。
                       </AlertDescription>
                     </Alert>
+
+                    {needsRuleSelector ? (
+                      <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                        <div className="space-y-1">
+                          <div className="text-sm font-medium">规则集选择</div>
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            可选填。若不选，后端会按当前 skill 的默认规则解析逻辑兜底。
+                          </p>
+                        </div>
+
+                        {ruleCollectionsLoading ? (
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            加载规则集中...
+                          </div>
+                        ) : ruleCollectionsError ? (
+                          <p className="text-sm text-destructive">{ruleCollectionsError}</p>
+                        ) : matchingRuleCollections.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">
+                            当前没有可用的已发布 case 规则集。
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {matchingRuleCollections.map((collection) => {
+                              const checked = selectedRuleCollectionIds.includes(collection.collection_id);
+                              const id = `rule-collection-${collection.collection_id}`;
+                              return (
+                                <label
+                                  key={collection.collection_id}
+                                  htmlFor={id}
+                                  className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                                >
+                                  <Checkbox
+                                    id={id}
+                                    checked={checked}
+                                    onCheckedChange={(value) =>
+                                      setSelectedRuleCollectionIds((current) =>
+                                        value === true
+                                          ? [...current, collection.collection_id]
+                                          : current.filter((item) => item !== collection.collection_id),
+                                      )
+                                    }
+                                  />
+                                  <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-medium">{collection.collection_name}</span>
+                                      {collection.capability_type ? (
+                                        <Badge variant="outline">{collection.capability_type}</Badge>
+                                      ) : null}
+                                    </div>
+                                    <p className="text-xs leading-5 text-muted-foreground">
+                                      {collection.description || "未填写描述"}
+                                    </p>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+
+                    {needsKbSelector ? (
+                      <div className="rounded-2xl border border-dashed border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
+                        当前 Skill 需要知识库，但这一版仍以 skill 已绑定知识库为主，暂不提供按 collection 精确选择的交互。
+                      </div>
+                    ) : null}
+
+                    {(needsDataSource || requiredAssets.includes("data_source")) ? (
+                      <div className="rounded-2xl border border-dashed border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
+                        当前 Skill 会使用已绑定在 Skill 上的数据表作为 `data_source`。这一版运行页暂不提供按 table 精确选择的交互；如需调整数据源，请先回编辑器确认或更新 Skill 绑定的数据表。
+                      </div>
+                    ) : null}
 
                     <div className="space-y-2">
                       <Label htmlFor="case-id">已有 Case ID</Label>
