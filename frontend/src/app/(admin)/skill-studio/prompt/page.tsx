@@ -184,7 +184,7 @@ export default function PromptNewPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "新建技能" },
         ]}
       />

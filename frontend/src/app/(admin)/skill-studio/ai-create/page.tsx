@@ -606,7 +606,7 @@ function AICreatePageInner() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "AI 创建" },
         ]}
       />

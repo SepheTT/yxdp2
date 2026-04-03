@@ -1,14 +1,16 @@
 """Tests for public skill run visibility and summary resolution."""
 from __future__ import annotations
 
+import asyncio
 import unittest
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.v1.skill_run import router as skill_run_router
-from app.services.skill_run_service import batch_run_summary, resolve_public_run_target
+from app.services.skill_run_service import batch_run_summary, get_run_config_v2, resolve_public_run_target, stream_skill_run
 
 
 _TEST_USER_ID = "member-1"
@@ -74,6 +76,104 @@ class TestResolvePublicRunTarget(unittest.TestCase):
         self.assertIsNone(result["effective_install_source"])
 
 
+class TestRunConfigV2(unittest.TestCase):
+    def test_run_config_v2_returns_normalized_case_config(self):
+        conn = MagicMock()
+        skill = {
+            "skill_id": "sk-case",
+            "skill_name": "Case Skill",
+            "skill_code": "case_skill",
+            "skill_category": "drug",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "execution_profile": "medical_strict",
+            "visibility_scope": "shared",
+            "owner_user_id": "owner-1",
+            "updated_by": "owner-1",
+        }
+        version = {
+            "skill_version_id": "v-case",
+            "version_label": "v1",
+            "is_published": 1,
+            "clinical_intent": "检查病例质控问题",
+            "input_schema_json": '{"source":"case","fields":[{"key":"case_id","required":false}]}',
+            "skill_config_json": (
+                '{"required_case_views":["patient_facts","clinical_typing"],'
+                '"run_contract":{"needs_case":true,"supports_case_upload":true},'
+                '"derived_views":{"enabled":true,"optional_views":["clinical_phase_draft"]}}'
+            ),
+            "output_schema_json": '{"type":"object"}',
+        }
+
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version]):
+            result = get_run_config_v2(conn, "sk-case", user_id=_TEST_USER_ID, is_admin=False)
+
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result["skill_scope"], "case")
+        self.assertEqual(result["capability_type"], "chart_qc")
+        self.assertEqual(result["selected_version_id"], "v-case")
+        self.assertEqual(result["clinical_intent"], "检查病例质控问题")
+        self.assertEqual(result["input_schema"]["source"], "case")
+        self.assertEqual(result["input_schema"]["fields"][0]["key"], "case_id")
+        self.assertEqual(
+            result["skill_config_json"]["required_case_views"],
+            ["patient_facts", "clinical_typing"],
+        )
+        self.assertTrue(result["skill_config_json"]["derived_views"]["enabled"])
+        self.assertEqual(result["output_schema_json"]["type"], "object")
+
+
+class TestStreamSkillRun(unittest.TestCase):
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-1")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_stream_skill_run_workflow_marks_run_success(
+        self,
+        _mock_file_role_context,
+        mock_run_skill_sync,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_run_skill_sync.return_value = {"output": "workflow output"}
+        mock_get_conn.return_value = nullcontext(MagicMock())
+        conn = MagicMock()
+        skill = {"skill_id": "sk-workflow", "skill_name": "Workflow Skill"}
+        version = {"skill_version_id": "v-1", "runtime_mode": "workflow"}
+
+        async def _collect_stream():
+            run_id, stream = await stream_skill_run(
+                conn,
+                skill,
+                version,
+                user_id=_TEST_USER_ID,
+                is_admin=False,
+                inputs={"query": "hello"},
+                source="skill_runs",
+            )
+            chunks = []
+            async for item in stream:
+                chunks.append(item)
+            return run_id, chunks
+
+        run_id, chunks = asyncio.run(_collect_stream())
+
+        self.assertEqual(run_id, "run-stream-1")
+        self.assertTrue(any('0:"workflow output"' in chunk for chunk in chunks))
+        self.assertTrue(any(chunk.startswith("d:") for chunk in chunks))
+        mock_update_success.assert_called_once_with("run-stream-1")
+        mock_update_failed.assert_not_called()
+
+
 class TestSkillRunApiVisibility(unittest.TestCase):
     def setUp(self):
         from app.api.deps import get_current_user, get_db
@@ -106,6 +206,60 @@ class TestSkillRunApiVisibility(unittest.TestCase):
 
         resp = self.client.get("/api/v1/skills/sk-private/run-config")
         self.assertEqual(resp.status_code, 404)
+
+    @patch("app.services.skill_run_service.fetch_one")
+    def test_run_config_v2_private_skill_returns_404(self, mock_fetch_one):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-private",
+            "skill_name": "Private Skill",
+            "skill_code": "private_skill",
+            "skill_scope": "general",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "visibility_scope": "user",
+            "owner_user_id": "owner-1",
+            "updated_by": "owner-1",
+        }
+
+        resp = self.client.get("/api/v1/skills/sk-private/run-config-v2")
+        self.assertEqual(resp.status_code, 404)
+
+    @patch("app.services.skill_run_service.fetch_one")
+    def test_run_config_v2_returns_selected_version_config(self, mock_fetch_one):
+        mock_fetch_one.side_effect = [
+            {
+                "skill_id": "sk-general",
+                "skill_name": "Directory Skill",
+                "skill_code": "directory_skill",
+                "skill_category": "general",
+                "skill_scope": "general",
+                "capability_type": "directory_query",
+                "execution_profile": "general_flexible",
+                "visibility_scope": "shared",
+                "owner_user_id": "owner-1",
+                "updated_by": "owner-1",
+            },
+            {
+                "skill_version_id": "v-general",
+                "version_label": "v2",
+                "is_published": 1,
+                "clinical_intent": "查询医院通讯录",
+                "input_schema_json": '{"fields":[{"key":"query","required":true,"label":"问题"}]}',
+                "skill_config_json": '{"run_contract":{"needs_data_source":true},"required_assets":["data_source"]}',
+                "output_schema_json": '{"fields":[{"key":"answer"}]}',
+            },
+        ]
+
+        resp = self.client.get("/api/v1/skills/sk-general/run-config-v2")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["skill_scope"], "general")
+        self.assertEqual(data["capability_type"], "directory_query")
+        self.assertEqual(data["selected_version_id"], "v-general")
+        self.assertEqual(data["clinical_intent"], "查询医院通讯录")
+        self.assertEqual(data["input_schema"]["fields"][0]["key"], "query")
+        self.assertTrue(data["skill_config_json"]["run_contract"]["needs_data_source"])
+        self.assertEqual(data["output_schema_json"]["fields"][0]["key"], "answer")
 
 
 class TestBatchRunSummary(unittest.TestCase):

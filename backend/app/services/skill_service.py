@@ -10,6 +10,11 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import get_storage
+from app.services.skill_config_service import (
+    infer_skill_scope,
+    normalize_capability_type,
+    normalize_skill_config,
+)
 from app.services.data_table_service import delete_skill_data_tables
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
@@ -471,6 +476,10 @@ def _hydrate_version(row: dict) -> dict:
     item = dict(row)
     item["input_schema"] = loads_json(item.pop("input_schema_json"), {})
     item["output_schema"] = loads_json(item.pop("output_schema_json"), {})
+    item["skill_config"] = normalize_skill_config(
+        infer_skill_scope(item.get("skill_scope"), execution_profile=str(item.get("execution_profile") or "")),
+        loads_json(item.pop("skill_config_json", None), {}),
+    )
     item["rule_templates"] = loads_json(item.pop("rule_templates_json"), [])
     item["risk_mapping_rules"] = loads_json(item.pop("risk_mapping_rules_json"), [])
     item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
@@ -568,6 +577,11 @@ def list_skills(
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
         row["clinical_intent"] = intent_map.get(sid)
+        row["skill_scope"] = infer_skill_scope(
+            row.get("skill_scope"),
+            execution_profile=str(row.get("execution_profile") or ""),
+        )
+        row["capability_type"] = normalize_capability_type(row.get("capability_type"))
 
     # Optionally append run summary (can_run / block_reason / install_source)
     if include_run_summary and rows:
@@ -591,6 +605,11 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         return None
+    skill["skill_scope"] = infer_skill_scope(
+        skill.get("skill_scope"),
+        execution_profile=str(skill.get("execution_profile") or ""),
+    )
+    skill["capability_type"] = normalize_capability_type(skill.get("capability_type"))
 
     published = fetch_one(
         conn,
@@ -627,10 +646,11 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
     rows = fetch_all(
         conn,
         """
-        SELECT *
-        FROM skill_versions
-        WHERE skill_id = %s
-        ORDER BY created_at DESC
+        SELECT sv.*, s.skill_scope, s.capability_type, s.execution_profile
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s
+        ORDER BY sv.created_at DESC
         """,
         (skill_id,),
     )
@@ -646,12 +666,18 @@ def create_skill(conn, payload: dict) -> str:
             f"invalid execution_profile: {execution_profile}. "
             "allowed: medical_strict, general_flexible"
         )
+    skill_scope = infer_skill_scope(
+        payload.get("skill_scope"),
+        execution_profile=execution_profile,
+        strict=payload.get("skill_scope") is not None,
+    )
+    capability_type = normalize_capability_type(payload.get("capability_type"))
 
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, skill_scope, capability_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -659,6 +685,8 @@ def create_skill(conn, payload: dict) -> str:
             payload["skill_code"],
             payload["skill_category"],
             payload["applicable_review_type"],
+            skill_scope,
+            capability_type,
             "draft",
             execution_profile,
             payload.get("updated_by", "system"),
@@ -673,7 +701,11 @@ def create_skill(conn, payload: dict) -> str:
 
 
 def create_skill_version(conn, skill_id: str, payload: dict) -> str:
-    skill_row = fetch_one(conn, "SELECT skill_id, execution_profile FROM skills WHERE skill_id = %s", (skill_id,))
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, execution_profile, skill_scope FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
     if not skill_row:
         raise ValueError("skill not found")
 
@@ -703,6 +735,11 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
 
     agent_policy = None if runtime_mode == "workflow" else payload.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+    skill_scope = infer_skill_scope(
+        skill_row.get("skill_scope"),
+        execution_profile=str(skill_row.get("execution_profile") or ""),
+    )
+    skill_config = normalize_skill_config(skill_scope, payload.get("skill_config") or {}, strict=True)
     compiled_dsl = {}
     if runtime_mode == "workflow":
         from app.services.workflow_service import normalize_workflow_definition
@@ -777,11 +814,11 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         """
         INSERT INTO skill_versions(
           skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
-          contraindication_notes, input_schema_json, output_schema_json,
+          contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -792,6 +829,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             payload.get("contraindication_notes"),
             dumps_json(payload.get("input_schema", {})),
             dumps_json(output_schema),
+            dumps_json(skill_config),
             dumps_json(payload.get("rule_templates", [])),
             dumps_json(payload.get("risk_mapping_rules", [])),
             dumps_json(compiled_dsl),
@@ -891,7 +929,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         "execution_profile": "general_flexible",
     }
     # Pass through department_id, updated_by, owner_user_id, visibility_scope from overrides
-    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope"):
+    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope", "skill_scope", "capability_type"):
         if overrides.get(_pass_key) is not None:
             create_payload[_pass_key] = overrides[_pass_key]
     skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
@@ -940,6 +978,8 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
+        "skill_scope": "general",
+        "capability_type": normalize_capability_type(create_payload.get("capability_type")),
         "applicable_review_type": "general_task",
         "execution_profile": "general_flexible",
         "detected_review_type": "general_task",
@@ -979,17 +1019,18 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
         execution_protocol = "code_block_v1"
     agent_policy = overrides.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+    skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
 
     execute(
         conn,
         """
         INSERT INTO skill_versions(
           skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
-          contraindication_notes, input_schema_json, output_schema_json,
+          contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1000,6 +1041,7 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             None,
             dumps_json({"source": "skill_md"}),
             dumps_json({"skill_meta": skill_meta} if skill_meta else {}),
+            dumps_json(skill_config),
             dumps_json([]),
             dumps_json([]),
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
@@ -1088,7 +1130,7 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         "applicable_review_type": applicable_review_type,
         "execution_profile": execution_profile,
     }
-    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope"):
+    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope", "skill_scope", "capability_type"):
         if overrides.get(_pass_key) is not None:
             medical_create_payload[_pass_key] = overrides[_pass_key]
     skill_id, skill_code = _create_skill_with_retry(conn, medical_create_payload, file_name, applicable_review_type, user_provided_code=bool(requested_code))
@@ -1143,6 +1185,11 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
+        "skill_scope": infer_skill_scope(
+            medical_create_payload.get("skill_scope"),
+            execution_profile=execution_profile,
+        ),
+        "capability_type": normalize_capability_type(medical_create_payload.get("capability_type")),
         "applicable_review_type": applicable_review_type,
         "detected_review_type": detected_review_type,
         "detected_skill_category": detected_category,

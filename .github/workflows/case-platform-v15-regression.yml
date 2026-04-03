@@ -1,0 +1,113 @@
+name: case-platform-v15-regression
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - "tasks/case-platform-*.md"
+      - "tasks/skill-auto-wiring-examples.md"
+      - ".github/workflows/case-platform-v15-regression.yml"
+  push:
+    branches:
+      - main
+      - "codex/**"
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - "tasks/case-platform-*.md"
+      - "tasks/skill-auto-wiring-examples.md"
+      - ".github/workflows/case-platform-v15-regression.yml"
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPYCACHEPREFIX: /tmp/pycache
+      PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review
+      REDIS_URL: redis://127.0.0.1:6379
+      QDRANT_URL: http://127.0.0.1:6333
+      RETRIEVAL_STACK: pg_qdrant
+      LLM_MOCK_MODE: "true"
+      STORAGE_ROOT: ${{ github.workspace }}/storage-ci
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pharmacy_review
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pharmacy_review"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:v1.11.0
+        ports:
+          - 6333:6333
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./backend
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Install Playwright browser
+        run: npx --prefix frontend playwright install --with-deps chromium
+
+      - name: Wait for Qdrant
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:6333/collections >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Qdrant did not become ready in time" >&2
+          exit 1
+
+      - name: Run Case Platform V1/V1.5 regression
+        run: ./scripts/run-case-platform-v15-regression.sh
+
+      - name: Upload acceptance logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: case-platform-v15-logs
+          path: |
+            /tmp/case-platform-v15-backend.log
+            /tmp/case-platform-v15-frontend.log

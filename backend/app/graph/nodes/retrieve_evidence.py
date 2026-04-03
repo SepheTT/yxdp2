@@ -141,6 +141,22 @@ def _doc_title_key(value: str) -> str:
     return text
 
 
+def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
+    reference_scope = state.get("reference_scope") or {}
+    raw_doc_ids = reference_scope.get("doc_ids") if isinstance(reference_scope, dict) else []
+    if not isinstance(raw_doc_ids, list):
+        return []
+    doc_ids: list[str] = []
+    seen: set[str] = set()
+    for item in raw_doc_ids:
+        value = str(item or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        doc_ids.append(value)
+    return doc_ids
+
+
 def _is_noisy_text(value: str) -> bool:
     text = str(value or "")
     if not text:
@@ -536,6 +552,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     else:
         readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
 
+    runtime_reference_doc_ids = [
+        doc_id for doc_id in _runtime_reference_doc_ids(state)
+        if doc_id in readable_set
+    ]
+
     # Cache bound doc IDs once per run; intersect with readable set.
     _raw_bound = list_bound_doc_ids_for_skills(
         conn, skill_ids, include_all_bound=False, require_searchable=True,
@@ -550,6 +571,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
 
     if retrieval_path == "pg_qdrant":
         index_case_chunks(
+            case_id=str(state.get("case_id") or ""),
+            case_version=state.get("case_version"),
             run_id=str(state.get("run_id") or ""),
             chunks=case_chunks,
             doc_title=_case_doc_title(state),
@@ -620,7 +643,13 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         if not query:
             query = "病历 用药 诊断 检验 病程"
 
-        f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
+        f_case_hits = search_case_hybrid(
+            case_id=str(state.get("case_id") or ""),
+            case_version=state.get("case_version"),
+            run_id=str(state.get("run_id") or ""),
+            query=query,
+            top_k=40,
+        )
         case_fallback_used = False
         case_fallback_query = ""
         if not f_case_hits:
@@ -636,6 +665,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             ).strip()
             if case_fallback_query and case_fallback_query != query:
                 fallback_hits = search_case_hybrid(
+                    case_id=str(state.get("case_id") or ""),
+                    case_version=state.get("case_version"),
                     run_id=str(state.get("run_id") or ""),
                     query=case_fallback_query,
                     top_k=24,
@@ -643,14 +674,18 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 if fallback_hits:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
-        f_kb_doc_ids = list(selected_bound_doc_ids)
-        f_kb_scope = "selected_skills"
-        if not f_kb_doc_ids:
-            f_kb_doc_ids = list(fallback_bound_doc_ids)
-            if f_kb_doc_ids:
-                f_kb_scope = "all_bound_fallback"
-            else:
-                f_kb_scope = "none"
+        if runtime_reference_doc_ids:
+            f_kb_doc_ids = list(runtime_reference_doc_ids)
+            f_kb_scope = "resolved_reference_scope"
+        else:
+            f_kb_doc_ids = list(selected_bound_doc_ids)
+            f_kb_scope = "selected_skills"
+            if not f_kb_doc_ids:
+                f_kb_doc_ids = list(fallback_bound_doc_ids)
+                if f_kb_doc_ids:
+                    f_kb_scope = "all_bound_fallback"
+                else:
+                    f_kb_scope = "none"
         f_kb_binding_count = len(f_kb_doc_ids)
         _linearrag_used = False
         _linearrag_fallback_reason = None

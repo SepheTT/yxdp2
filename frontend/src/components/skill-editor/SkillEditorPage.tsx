@@ -41,7 +41,9 @@ import {
   useSkillEditorState,
   versionToEditorDraft,
   editorDraftToPayload,
+  createEmptyEditorDraft,
 } from "./useSkillEditorState";
+import { createDefaultRunContract } from "./types";
 import EditorHeader from "./EditorHeader";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -49,6 +51,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
+import { RunContractPanel } from "./RunContractPanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -116,6 +119,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             type: "LOAD_FROM_VERSION",
             payload: targetVersion,
           });
+        } else {
+          setSelectedVersionId("");
+          dispatch({
+            type: "RESET_EMPTY_DRAFT_FOR_SCOPE",
+            payload: skillData?.skill_scope ?? "case",
+          });
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "加载失败");
@@ -131,13 +140,19 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
-  const selectedVersionDraft = useMemo(
-    () => (selectedVersion ? versionToEditorDraft(selectedVersion) : null),
-    [selectedVersion],
-  );
+  const baselineDraft = useMemo(() => {
+    if (selectedVersion) return versionToEditorDraft(selectedVersion);
+    // Zero-version skill: compare against scope-aware empty draft
+    const empty = createEmptyEditorDraft();
+    return {
+      ...empty,
+      run_contract: createDefaultRunContract(skill?.skill_scope ?? "case"),
+      _rawSkillConfig: {},
+    };
+  }, [selectedVersion, skill?.skill_scope]);
   const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
   const hasDraftChanges = Boolean(
-    selectedVersionDraft && JSON.stringify(draft) !== JSON.stringify(selectedVersionDraft),
+    JSON.stringify(draft) !== JSON.stringify(baselineDraft),
   );
   const hasUnsavedDraftChanges = hasSkillNameChange || hasDraftChanges;
 
@@ -320,7 +335,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -336,7 +351,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
             { label: "Prompt 编辑" },
           ]}
         />
@@ -358,7 +373,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: hasUnsavedDraftChanges ? undefined : backHref },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
           { label: "Prompt 编辑" },
         ]}
       />
@@ -725,6 +740,22 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       fields={draft.input_schema}
                       values={previewValues}
                       onChange={setPreviewValues}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">运行配置</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skill?.skill_scope ?? "case"}
+                      onChange={(updated) => dispatch({ type: "SET_RUN_CONTRACT", payload: updated })}
+                      saving={saving}
                     />
                   </CardContent>
                 </Card>

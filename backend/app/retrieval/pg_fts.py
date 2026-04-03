@@ -63,6 +63,8 @@ def ensure_pg_schema() -> bool:
       chunk_id TEXT PRIMARY KEY,
       source_scope TEXT NOT NULL,
       run_id TEXT,
+      case_id TEXT,
+      case_version INTEGER,
       doc_id TEXT,
       doc_title TEXT,
       doc_version TEXT,
@@ -75,6 +77,7 @@ def ensure_pg_schema() -> bool:
     );
 
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_run ON {table_name}(source_scope, run_id);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_case ON {table_name}(source_scope, case_id, case_version);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_doc ON {table_name}(source_scope, doc_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc ON {table_name}(doc_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tsv ON {table_name} USING GIN(chunk_tsv);
@@ -82,6 +85,8 @@ def ensure_pg_schema() -> bool:
 
     # PR1-library: add unified library columns (idempotent)
     library_cols_sql = f"""
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS case_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS case_version INTEGER;
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS visibility_scope TEXT DEFAULT 'user';
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS file_id TEXT;
@@ -91,6 +96,7 @@ def ensure_pg_schema() -> bool:
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_owner_scope ON {table_name}(visibility_scope, owner_user_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_lifecycle ON {table_name}(lifecycle_status);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_file ON {table_name}(file_id) WHERE file_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_case ON {table_name}(source_scope, case_id, case_version);
     """
 
     try:
@@ -146,17 +152,19 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
     table_name = _table_name()
     sql = f"""
     INSERT INTO {table_name} (
-      chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
+      chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
       page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
       visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
     ) VALUES (
-      %(chunk_id)s, %(source_scope)s, %(run_id)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
+      %(chunk_id)s, %(source_scope)s, %(run_id)s, %(case_id)s, %(case_version)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
       %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(chunk_text)s), now(), now(),
       %(visibility_scope)s, %(owner_user_id)s, %(file_id)s, %(folder_id)s, %(lifecycle_status)s, %(is_searchable)s
     )
     ON CONFLICT(chunk_id) DO UPDATE SET
       source_scope = EXCLUDED.source_scope,
       run_id = EXCLUDED.run_id,
+      case_id = EXCLUDED.case_id,
+      case_version = EXCLUDED.case_version,
       doc_id = EXCLUDED.doc_id,
       doc_title = EXCLUDED.doc_title,
       doc_version = EXCLUDED.doc_version,
@@ -185,6 +193,8 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
                 "chunk_id": chunk_id,
                 "source_scope": scope,
                 "run_id": str(item.get("run_id") or "").strip() or None,
+                "case_id": str(item.get("case_id") or "").strip() or None,
+                "case_version": int(item.get("case_version")) if item.get("case_version") is not None else None,
                 "doc_id": str(item.get("doc_id") or "").strip() or None,
                 "doc_title": str(item.get("doc_title") or "").strip() or None,
                 "doc_version": str(item.get("doc_version") or "").strip() or None,
@@ -218,6 +228,8 @@ def search_retrieval_chunks_fts(
     *,
     source_scope: str,
     run_id: Optional[str] = None,
+    case_id: Optional[str] = None,
+    case_version: Optional[int] = None,
     doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
@@ -237,10 +249,19 @@ def search_retrieval_chunks_fts(
     params: list[Any] = [source_scope]
 
     if source_scope == "case":
-        if not run_id:
+        case_key = str(case_id or "").strip()
+        run_key = str(run_id or "").strip()
+        if not case_key and not run_key:
             return []
-        where_clauses.append("run_id = %s")
-        params.append(str(run_id))
+        if case_key:
+            where_clauses.append("case_id = %s")
+            params.append(case_key)
+            if case_version is not None:
+                where_clauses.append("case_version = %s")
+                params.append(int(case_version))
+        else:
+            where_clauses.append("run_id = %s")
+            params.append(run_key)
     if source_scope == "kb":
         ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
         if not ids:
@@ -259,7 +280,7 @@ def search_retrieval_chunks_fts(
     if tsquery:
         sql = f"""
         SELECT
-          chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
+          chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
           page_no, paragraph_id, chunk_text,
           ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
         FROM {table_name}
@@ -271,7 +292,7 @@ def search_retrieval_chunks_fts(
     else:
         sql = f"""
         SELECT
-          chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
+          chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
           page_no, paragraph_id, chunk_text,
           CASE
             WHEN position(lower(%s) in lower(chunk_text)) > 0 THEN 0.35
@@ -305,6 +326,8 @@ def search_retrieval_chunks_fts(
                 "chunk_id": row.get("chunk_id"),
                 "source_scope": row.get("source_scope"),
                 "run_id": row.get("run_id"),
+                "case_id": row.get("case_id"),
+                "case_version": row.get("case_version"),
                 "doc_id": row.get("doc_id"),
                 "doc_title": row.get("doc_title") or ("uploaded_case" if source_scope == "case" else "unknown"),
                 "doc_version": row.get("doc_version") or ("uploaded" if source_scope == "case" else "unknown"),

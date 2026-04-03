@@ -526,6 +526,135 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
     return merged
 
 
+def _normalize_string_list(values: list[str]) -> list[str]:
+    return _dedupe_items([str(item or "") for item in values])
+
+
+def _normalize_medication_items(values: list, *, default_source: str = "segment_llm") -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str, str, str, str]] = set()
+
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"name": item}
+        name = _compact_text(raw.get("name"))
+        if not name:
+            continue
+        dose = _compact_text(raw.get("dose"))
+        frequency = _compact_text(raw.get("frequency"))
+        route = _compact_text(raw.get("route"))
+        start = _compact_text(raw.get("start"))
+        stop = _compact_text(raw.get("stop"))
+        source = _compact_text(raw.get("source")) or default_source
+        key = (
+            name.lower(),
+            dose.lower(),
+            frequency.lower(),
+            route.lower(),
+            start.lower(),
+            stop.lower(),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(
+            {
+                "name": name,
+                "dose": dose,
+                "frequency": frequency,
+                "route": route,
+                "start": start,
+                "stop": stop,
+                "source": source,
+            }
+        )
+    return normalized
+
+
+def _normalize_lab_results(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"item": item}
+        name = _compact_text(raw.get("item"))
+        if not name:
+            continue
+        value = _compact_text(raw.get("value"))
+        unit = _compact_text(raw.get("unit"))
+        time = _compact_text(raw.get("time"))
+        key = (name.lower(), value.lower(), unit.lower(), time.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"item": name, "value": value, "unit": unit, "time": time})
+    return normalized
+
+
+def _normalize_vitals(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"item": item}
+        name = _compact_text(raw.get("item"))
+        if not name:
+            continue
+        value = _compact_text(raw.get("value"))
+        time = _compact_text(raw.get("time"))
+        key = (name.lower(), value.lower(), time.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"item": name, "value": value, "time": time})
+    return normalized
+
+
+def _normalize_course_events(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"event": item}
+        event = _compact_text(raw.get("event"))
+        if not event:
+            continue
+        time = _compact_text(raw.get("time"))
+        key = (time.lower(), event.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"time": time, "event": event})
+    return normalized
+
+
+def _fallback_medication_items(medication_names: list[str]) -> list[dict]:
+    return _normalize_medication_items(
+        [{"name": item, "source": "merged"} for item in medication_names],
+        default_source="merged",
+    )
+
+
+def _fallback_course_event_items(course_events: list[str]) -> list[dict]:
+    return _normalize_course_events([{"time": "", "event": item} for item in course_events])
+
+
+def _build_source_refs(tool_hits: list[dict], chunks: list[dict]) -> list[dict]:
+    refs: list[dict] = []
+    seen: set[str] = set()
+    for hit in tool_hits[:5]:
+        chunk_id = str(hit.get("chunk_id") or "").strip()
+        if not chunk_id or chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        chunk = get_chunk(chunk_id, chunks) or {}
+        label = _compact_text(chunk.get("text") or hit.get("text") or "")[:80]
+        refs.append(
+            {
+                "source_type": "chunk",
+                "chunk_id": chunk_id,
+                "label": label or "相关文本片段",
+            }
+        )
+    return refs
+
+
 def extract_patient_facts(state: GraphState) -> GraphState:
     ctx = state.get("patient_context", {})
     parsed_text = state.get("parsed_text", "")
@@ -604,6 +733,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     known_allergies = _compact_text(
         llm_merged.get("allergies") or doc_facts.get("known_allergies") or ctx.get("known_allergies")
     )
+    allergies = _compact_text(llm_merged.get("allergies") or known_allergies)
     comorbidities = _dedupe_items(
         list(llm_merged.get("comorbidities") or [])
         + list(doc_facts.get("comorbidities") or [])
@@ -630,6 +760,18 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     document_profile["diagnoses"] = _dedupe_items(
         list(llm_merged.get("diagnoses") or []) + existing_diag
     )
+    diagnoses = _normalize_string_list(document_profile.get("diagnoses") or [])
+    medications = _normalize_medication_items(llm_merged.get("medications") or [])
+    if not medications:
+        medications = _fallback_medication_items(document_profile.get("medication_names") or [])
+    lab_results = _normalize_lab_results(llm_merged.get("lab_results") or [])
+    vitals = _normalize_vitals(llm_merged.get("vitals") or [])
+    procedures = _normalize_string_list(
+        list(llm_merged.get("procedures") or []) + list(document_profile.get("procedure_lines") or [])
+    )
+    course_events = _normalize_course_events(llm_merged.get("course_events") or [])
+    if not course_events:
+        course_events = _fallback_course_event_items(document_profile.get("course_events") or [])
 
     missing_fields: list[str] = []
     if not chief_complaint:
@@ -638,6 +780,8 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         missing_fields.append("document_text")
     if domain_hit_count < 2:
         missing_fields.append("domain_coverage")
+    missing_fields = _normalize_string_list(list(llm_merged.get("missing_fields") or []) + missing_fields)
+    source_refs = _build_source_refs(tool_hits, chunks)
 
     document_profile["focus_terms"] = _dedupe_items(
         list(document_profile.get("focus_terms") or [])
@@ -646,11 +790,19 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     )[:24]
 
     patient_facts = {
+        "schema_version": "patient_facts_v1",
         "manual_notes": manual_notes,
         "manual_notes_user": manual_notes_user,
         "chief_complaint": chief_complaint,
         "known_allergies": known_allergies,
+        "allergies": allergies,
         "comorbidities": comorbidities,
+        "diagnoses": diagnoses,
+        "medications": medications,
+        "lab_results": lab_results,
+        "vitals": vitals,
+        "procedures": procedures,
+        "course_events": course_events,
         "text_length": text_length,
         "document_profile": document_profile,
         "clinical_flags": clinical_flags,
@@ -664,15 +816,15 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             "llm_medication_count": len(llm_med_names),
             "llm_diagnosis_count": len(llm_merged.get("diagnoses") or []),
         },
+        "missing_fields": missing_fields,
+        "source_refs": source_refs,
     }
 
     has_structured_context = bool(manual_notes_user or chief_complaint or known_allergies or comorbidities)
     has_document_coverage = domain_hit_count >= 2
 
-    patient_facts["missing_fields"] = missing_fields
     if (not has_structured_context) and (not has_document_coverage) and meaningful_char_count < 120:
         state.setdefault("flags", {})["insufficient_info"] = True
 
     state["patient_facts"] = patient_facts
     return state
-

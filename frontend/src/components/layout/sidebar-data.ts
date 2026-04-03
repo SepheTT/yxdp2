@@ -83,7 +83,7 @@ export const WRITING_ITEM = {
 }
 
 export const SKILL_STUDIO_ITEM = {
-  title: 'Skill Studio',
+  title: '创作中心',
   url: '/skill-studio',
   icon: Layers,
 }

@@ -1,0 +1,425 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+
+_TEST_USER_ID = "member-1"
+
+
+def _mock_member():
+    from app.schemas.auth import CurrentUser
+
+    return CurrentUser(
+        user_id=_TEST_USER_ID,
+        role="member",
+        display_name="Member",
+        auth_method="test",
+        department="pharmacy",
+        is_department_head=False,
+    )
+
+
+class _SkillRunsApiBase(unittest.TestCase):
+    def setUp(self):
+        from app.api.v1.skill_runs import router as skill_runs_router
+
+        self.app = FastAPI()
+        self.app.include_router(skill_runs_router, prefix="/api/v1")
+        self.client = TestClient(self.app, raise_server_exceptions=False)
+        self.mock_conn = MagicMock()
+        from app.api.deps import get_current_user, get_db
+
+        self.app.dependency_overrides[get_db] = lambda: self.mock_conn
+        self.app.dependency_overrides[get_current_user] = _mock_member
+
+    def tearDown(self):
+        self.app.dependency_overrides.clear()
+
+
+class TestCreateSkillRuns(_SkillRunsApiBase):
+    @patch("app.services.skill_run_router_service.create_general_task")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_routes_general_to_general_task(self, mock_settings, mock_fetch_one, mock_create_general_task):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-general",
+            "skill_scope": "general",
+            "capability_type": "directory_query",
+            "execution_profile": "general_flexible",
+        }
+        mock_create_general_task.return_value = {
+            "run_id": "run-general-1",
+            "status": "queued",
+            "engine_profile": "general_flexible",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-general",
+                "general_input": {"query": "帮我查神经内科护士站电话"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["run_id"], "run-general-1")
+        self.assertEqual(body["runner_scope"], "general")
+        self.assertEqual(body["primary_skill_id"], "sk-general")
+
+        args = mock_create_general_task.call_args.kwargs
+        self.assertEqual(args["user_id"], _TEST_USER_ID)
+        self.assertFalse(args["is_admin"])
+        payload = mock_create_general_task.call_args.args[1]
+        self.assertEqual(payload["skill_id"], "sk-general")
+        self.assertEqual(payload["input_text"], "帮我查神经内科护士站电话")
+        self.assertEqual(payload["options"]["_source"], "skill_runs")
+
+    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_case_scope_routes_to_review_workflow(
+        self,
+        mock_fetch_one,
+        mock_create_review_with_progress,
+    ):
+        mock_fetch_one.side_effect = [
+            {
+                "skill_id": "sk-case",
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "execution_profile": "medical_strict",
+            },
+            {
+                "case_id": "case-1",
+                "case_name": "病例A",
+                "patient_id_masked": "P-1",
+                "source_type": "inpatient",
+                "visit_date": "2026-04-01",
+                "patient_context_json": '{"manual_notes":"既往有出血史"}',
+                "owner_user_id": _TEST_USER_ID,
+            },
+        ]
+        mock_create_review_with_progress.return_value = ("run-case-1", "queued")
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-case", "case_id": "case-1"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["run_id"], "run-case-1")
+        self.assertEqual(body["runner_scope"], "case")
+        self.assertEqual(body["primary_skill_id"], "sk-case")
+
+        payload = mock_create_review_with_progress.call_args.args[1]
+        kwargs = mock_create_review_with_progress.call_args.kwargs
+        self.assertEqual(payload.skill_ids, ["sk-case"])
+        self.assertEqual(kwargs["case_id_override"], "case-1")
+        self.assertEqual(payload.runtime_options.skill_run_context["source"], "skill_runs")
+        self.assertEqual(
+            payload.runtime_options.skill_run_context["rule_scope"]["collection_ids"],
+            [],
+        )
+
+    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_case_upload_builds_new_review_payload(
+        self,
+        mock_fetch_one,
+        mock_create_review_with_progress,
+    ):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-case",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "execution_profile": "medical_strict",
+        }
+        mock_create_review_with_progress.return_value = ("run-case-upload", "queued")
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-case",
+                "input_files": ["file-1"],
+                "rule_scope": {"collection_ids": ["rc-1"]},
+                "runtime_options": {
+                    "options": {
+                        "case_name": "上传病例",
+                        "patient_id_masked": "MASK-1",
+                        "manual_notes": "需重点检查病历缺项",
+                    }
+                },
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        payload = mock_create_review_with_progress.call_args.args[1]
+        kwargs = mock_create_review_with_progress.call_args.kwargs
+        self.assertEqual(payload.case_name, "上传病例")
+        self.assertEqual(payload.file_ids, ["file-1"])
+        self.assertEqual(payload.patient_context.manual_notes, "需重点检查病历缺项")
+        self.assertIsNone(kwargs["case_id_override"])
+        self.assertEqual(
+            payload.runtime_options.skill_run_context["rule_scope"]["collection_ids"],
+            ["rc-1"],
+        )
+
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_general_rejects_case_id(self, mock_settings, mock_fetch_one):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-general",
+            "skill_scope": "general",
+            "capability_type": "directory_query",
+            "execution_profile": "general_flexible",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-general",
+                "case_id": "case-1",
+                "general_input": {"query": "hello"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.json()["detail"]["error"], "case_id_not_allowed")
+
+    @patch("app.services.skill_run_router_service.stream_skill_run")
+    @patch("app.services.skill_run_router_service.resolve_public_run_target")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_stream_general_uses_data_stream_response(
+        self,
+        mock_settings,
+        mock_resolve_public_target,
+        mock_stream_skill_run,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_resolve_public_target.return_value = {
+            "skill": {
+                "skill_id": "sk-general",
+                "skill_name": "Directory Skill",
+                "skill_scope": "general",
+                "capability_type": "directory_query",
+                "execution_profile": "general_flexible",
+            },
+            "version": {
+                "skill_version_id": "ver-1",
+                "input_schema_json": '{"fields":[{"key":"query","required":true}]}',
+                "runtime_mode": "default",
+            },
+            "can_run": True,
+        }
+
+        async def _fake_stream():
+            yield '0:"护士站电话：12345"\\n'
+            yield 'd:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\\n'
+
+        mock_stream_skill_run.return_value = ("run-stream-1", _fake_stream())
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-general",
+                "input_text": "帮我查神经内科护士站电话",
+                "runtime_options": {"stream": True},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers["x-vercel-ai-data-stream"], "v1")
+        self.assertEqual(resp.headers["x-run-id"], "run-stream-1")
+        self.assertIn('0:"护士站电话：12345"', resp.text)
+        call = mock_stream_skill_run.call_args.kwargs
+        self.assertEqual(call["inputs"], {"query": "帮我查神经内科护士站电话"})
+        self.assertEqual(call["source"], "skill_runs")
+        self.assertFalse(call["safe_mode"])
+
+    @patch("app.services.skill_run_router_service.resolve_public_run_target")
+    def test_post_skill_runs_stream_case_returns_not_implemented_before_payload_validation(self, mock_resolve_public_target):
+        mock_resolve_public_target.return_value = {
+            "skill": {
+                "skill_id": "sk-case",
+                "skill_scope": "case",
+                "capability_type": "medication_analysis",
+                "execution_profile": "medical_strict",
+            },
+            "can_run": False,
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-case",
+                "runtime_options": {"stream": True},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 501)
+        self.assertEqual(resp.json()["detail"]["error"], "case_runner_not_ready")
+
+
+class TestGetSkillRuns(_SkillRunsApiBase):
+    @patch("app.services.skill_run_router_service.get_general_task")
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_normalizes_general_run(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_acl,
+        mock_get_general_task,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.side_effect = [
+            {"run_id": "run-general-1", "skill_id": "sk-general"},
+            {"skill_scope": "general", "capability_type": "directory_query", "execution_profile": "general_flexible"},
+        ]
+        mock_get_general_task.return_value = {
+            "run_id": "run-general-1",
+            "skill_id": "sk-general",
+            "status": "success",
+            "output": "护士站电话：12345",
+            "artifacts": [],
+            "warnings": [],
+            "trace": None,
+            "workflow_trace": None,
+            "events": [],
+            "created_at": "2026-04-01T00:00:00Z",
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-1")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "general")
+        self.assertEqual(data["primary_skill_id"], "sk-general")
+        self.assertEqual(data["analysis_result"]["output"], "护士站电话：12345")
+        self.assertEqual(data["derived_views_status"], "skipped")
+        self.assertEqual(data["warnings"], [])
+
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_get_skill_runs_falls_back_to_case_review_row(self, mock_fetch_one, mock_acl):
+        mock_fetch_one.side_effect = [
+            None,
+            {
+                "run_id": "run-case-1",
+                "runner_scope": "case",
+                "status": "success",
+                "primary_skill_id": "sk-case",
+                "result_schema_version": "case_platform_v1",
+                "case_snapshot_version": 3,
+                "analysis_result_json": '{"summary":"ok"}',
+                "derived_views_json": '{"clinical_phase_draft":{}}',
+                "derived_views_status": "ready",
+                "error_text": None,
+                "warning_text": '[{"type":"required_local_views_unavailable","message":"需要人工复核"}]',
+                "created_at": "2026-04-01T00:00:00Z",
+                "started_at": None,
+                "ended_at": None,
+                "duration_ms": None,
+                "skill_ids_json": '["sk-case"]',
+            },
+            {
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "execution_profile": "medical_strict",
+            },
+        ]
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-1")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "case")
+        self.assertEqual(data["primary_skill_id"], "sk-case")
+        self.assertEqual(data["analysis_result"]["summary"], "ok")
+        self.assertEqual(data["derived_views_status"], "ready")
+        self.assertEqual(data["warnings"][0]["type"], "required_local_views_unavailable")
+
+    @patch("app.services.skill_run_router_service.list_general_run_events")
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_events_maps_general_run_events(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_acl,
+        mock_list_general_run_events,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {"run_id": "run-general-1"}
+        mock_list_general_run_events.return_value = [
+            {
+                "event_id": "evt-1",
+                "run_id": "run-general-1",
+                "seq": 1,
+                "event_type": "queued",
+                "status": "queued",
+                "label": "排队中",
+                "detail": "",
+                "payload": {},
+                "created_at": "2026-04-01T00:00:00Z",
+            }
+        ]
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-1/events?after_seq=0")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "general")
+        self.assertEqual(data["items"][0]["event_type"], "queued")
+        mock_list_general_run_events.assert_called_once_with(self.mock_conn, "run-general-1", after_seq=0)
+
+    @patch("app.services.skill_run_router_service.get_progress")
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_get_skill_runs_events_maps_case_progress_snapshot(
+        self,
+        mock_fetch_one,
+        mock_acl,
+        mock_get_progress,
+    ):
+        mock_fetch_one.side_effect = [
+            None,
+            {"run_id": "run-case-1"},
+        ]
+        mock_get_progress.return_value = {
+            "events": [
+                {
+                    "node": "extract_patient_facts",
+                    "status": "done",
+                    "label": "提取病例事实",
+                    "detail": "",
+                },
+                {
+                    "type": "complete",
+                    "status": "success",
+                    "node": "__complete__",
+                },
+            ]
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-1/events?after_seq=1")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "case")
+        self.assertEqual(len(data["items"]), 1)
+        self.assertEqual(data["items"][0]["seq"], 2)
+        self.assertEqual(data["items"][0]["event_type"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()

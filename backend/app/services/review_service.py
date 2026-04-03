@@ -413,6 +413,8 @@ def _review_type_label(review_type: str) -> str:
         "pneumonia_medication_review": "肺炎用药分析",
         "ppi_medication_review": "PPI 用药分析",
         "antibiotic_medication_review": "抗菌药用药分析",
+        "medication_analysis_case_review": "全量用药分析",
+        "chart_qc_case_review": "病历质控",
     }
     key = str(review_type or "").strip()
     return labels.get(key, key or "-")
@@ -1179,13 +1181,80 @@ def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_
     return approval_status, department_id
 
 
-def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
+def _normalize_case_version(value: Any) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return 1
+    return parsed if parsed >= 1 else 1
+
+
+def _ensure_review_case(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    now: str,
+    user_id: str,
+    department_id: Optional[str] = None,
+    case_id_override: Optional[str] = None,
+) -> tuple[str, int]:
+    if case_id_override:
+        existing = fetch_one(
+            conn,
+            "SELECT case_id, case_version FROM review_cases WHERE case_id = %s",
+            (case_id_override,),
+        )
+        if not existing:
+            raise ValueError("case not found")
+        return str(existing["case_id"]), _normalize_case_version(existing.get("case_version"))
+
+    case_id = str(uuid.uuid4())
+    execute(
+        conn,
+        """
+        INSERT INTO review_cases(
+          case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json,
+          owner_user_id, department_id, case_status, case_version, created_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            case_id,
+            payload.case_name,
+            payload.patient_id_masked,
+            payload.source_type,
+            payload.visit_date.isoformat() if payload.visit_date else None,
+            dumps_json(payload.patient_context.model_dump()),
+            user_id,
+            department_id,
+            "active",
+            1,
+            now,
+        ),
+    )
+
+    for file_id in payload.file_ids:
+        execute(
+            conn,
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
+            (str(uuid.uuid4()), case_id, file_id, now),
+        )
+
+    return case_id, 1
+
+
+def create_review(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    user_id: str = "system",
+    case_id_override: Optional[str] = None,
+) -> tuple[str, str]:
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
-    case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
@@ -1205,50 +1274,36 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
     # Phase 1: resolve approval status and department snapshot
     _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
 
-    execute(
+    case_id, case_version = _ensure_review_case(
         conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            _dept_id,
-            now,
-        ),
+        payload,
+        now=now,
+        user_id=user_id,
+        department_id=_dept_id,
+        case_id_override=case_id_override,
     )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
 
     execute(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
-          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            case_version,
             user_id,
             "user",
             _dept_id,
@@ -1314,7 +1369,12 @@ def _resolve_review_input(
 
 
 def create_review_with_progress(
-    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system", role: str = "",
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    user_id: str = "system",
+    role: str = "",
+    case_id_override: Optional[str] = None,
 ) -> tuple[str, str]:
     """Create review records synchronously, then run workflow in a background thread with progress events.
 
@@ -1325,7 +1385,6 @@ def create_review_with_progress(
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
-    case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
@@ -1360,50 +1419,36 @@ def create_review_with_progress(
     # Phase 1: resolve approval status and department snapshot
     _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
 
-    execute(
+    case_id, case_version = _ensure_review_case(
         conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            _dept_id,
-            now,
-        ),
+        payload,
+        now=now,
+        user_id=user_id,
+        department_id=_dept_id,
+        case_id_override=case_id_override,
     )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
 
     execute(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
-          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            case_version,
             user_id,
             "user",
             _dept_id,
@@ -1461,7 +1506,6 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
-    case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
@@ -1479,47 +1523,33 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
 
-    execute(
+    case_id, case_version = _ensure_review_case(
         conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            now,
-        ),
+        payload,
+        now=now,
+        user_id=user_id,
     )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
 
     execute(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            case_version,
             user_id,
             "user",
             now,
@@ -1598,7 +1628,12 @@ def retry_review(
         runtime_options=runtime_opts,
     )
 
-    return create_review_with_progress(conn, payload, user_id=effective_user_id)
+    return create_review_with_progress(
+        conn,
+        payload,
+        user_id=effective_user_id,
+        case_id_override=base["case_id"],
+    )
 
 
 def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
@@ -1616,9 +1651,11 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
     )
 
     rt_opts = loads_json(run["runtime_options_json"], {})
+    case_version = _normalize_case_version(run.get("case_snapshot_version") or case.get("case_version"))
     return GraphState(
         run_id=run_id,
         case_id=run["case_id"],
+        case_version=case_version,
         user_id=rt_opts.get("_user_id", "system"),
         review_types=loads_json(run["review_types_json"], []),
         runtime_options=rt_opts,

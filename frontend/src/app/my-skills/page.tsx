@@ -14,6 +14,17 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -101,7 +112,7 @@ function SkillCard({
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
             {allowRun && skill.can_run && (
-              <Link href={`/skill-run/${skill.skill_id}`}>
+              <Link href={`/skills/${skill.skill_id}/run`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行
@@ -117,14 +128,26 @@ function SkillCard({
                   </Button>
                 </Link>
                 {onShare && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onShare(skill.skill_id, true)}
-                  >
-                    <Share2 className="mr-1 h-3.5 w-3.5" />
-                    分享
-                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        <Share2 className="mr-1 h-3.5 w-3.5" />
+                        分享
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>确认分享此技能？</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          分享后，其他成员可以在技能市场中看到并安装「{skill.skill_name}」。你可以随时取消分享。
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => onShare(skill.skill_id, true)}>确认分享</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 )}
               </>
             )}
@@ -189,7 +212,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
           <span>安装于 {formatTime(install.installed_at)}</span>
         </div>
 
-        {allowRun && install.execution_profile === "general_flexible" && (
+        {allowRun && (
           <div className="flex justify-end border-t border-border/50 pt-3">
             {install.skill_status === "archived" ? (
               <Button size="sm" disabled variant="outline">
@@ -197,7 +220,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
                 已下线
               </Button>
             ) : (
-              <Link href={`/skill-run/${install.installed_skill_id}`}>
+              <Link href={`/skills/${install.installed_skill_id}/run`}>
                 <Button size="sm">
                   <Play className="mr-1 h-3.5 w-3.5" />
                   运行

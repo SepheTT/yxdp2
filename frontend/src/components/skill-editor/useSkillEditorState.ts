@@ -1,6 +1,7 @@
 import { useReducer } from "react";
 import type { SkillVersion } from "@/lib/api";
-import type { AgentPolicy, EditorDraft, FieldSchema, ModelConfig, RuleTemplate } from "./types";
+import type { AgentPolicy, EditorDraft, FieldSchema, ModelConfig, RuleTemplate, RunContract } from "./types";
+import { createDefaultRunContract } from "./types";
 
 // ─── Actions ─────────────────────────────────────────────────────────
 
@@ -19,7 +20,9 @@ type Action =
   | { type: "SET_RUNTIME_MODE"; payload: "default" | "deep_agent" | "workflow" }
   | { type: "SET_AGENT_POLICY_TEXT"; payload: string }
   | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null }
-  | { type: "SET_EXECUTION_PROTOCOL"; payload: string };
+  | { type: "SET_EXECUTION_PROTOCOL"; payload: string }
+  | { type: "SET_RUN_CONTRACT"; payload: RunContract }
+  | { type: "RESET_EMPTY_DRAFT_FOR_SCOPE"; payload: string };
 
 // ─── Default State ───────────────────────────────────────────────────
 
@@ -55,6 +58,8 @@ export function createEmptyEditorDraft(): EditorDraft {
     runtime_mode: "default",
     agent_policy: null,
     agent_policy_text: DEFAULT_AGENT_POLICY_TEXT,
+    run_contract: createDefaultRunContract("case"),
+    _rawSkillConfig: {},
   };
 }
 
@@ -123,6 +128,15 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     }
   }
 
+  const rawSkillConfig =
+    typeof version.skill_config === "object" && version.skill_config !== null
+      ? (version.skill_config as Record<string, unknown>)
+      : {};
+  const rawRunContract =
+    typeof rawSkillConfig.run_contract === "object" && rawSkillConfig.run_contract !== null
+      ? (rawSkillConfig.run_contract as Record<string, unknown>)
+      : {};
+
   return {
     prompt_template,
     input_schema,
@@ -139,6 +153,14 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
       null,
       2
     ),
+    run_contract: {
+      needs_case: Boolean(rawRunContract.needs_case ?? false),
+      supports_case_upload: Boolean(rawRunContract.supports_case_upload ?? false),
+      needs_data_source: Boolean(rawRunContract.needs_data_source ?? false),
+      needs_kb_selector: Boolean(rawRunContract.needs_kb_selector ?? false),
+      needs_rule_selector: Boolean(rawRunContract.needs_rule_selector ?? false),
+    },
+    _rawSkillConfig: rawSkillConfig,
   };
 }
 
@@ -161,6 +183,10 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
     },
     rule_templates: draft.rule_templates ?? [],
     risk_mapping_rules: draft.risk_mapping_rules ?? [],
+    skill_config: {
+      ...draft._rawSkillConfig,
+      run_contract: { ...draft.run_contract },
+    },
   };
 
   if (draft.runtime_mode) {
@@ -247,6 +273,16 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_EXECUTION_PROTOCOL":
       return { ...state, execution_protocol: action.payload };
+
+    case "SET_RUN_CONTRACT":
+      return { ...state, run_contract: action.payload };
+
+    case "RESET_EMPTY_DRAFT_FOR_SCOPE":
+      return {
+        ...createEmptyEditorDraft(),
+        run_contract: createDefaultRunContract(action.payload),
+        _rawSkillConfig: {},
+      };
 
     default:
       return state;

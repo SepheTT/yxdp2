@@ -6,6 +6,7 @@ from typing import Any
 
 from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
+from app.services.case_runner_resource_service import resolve_case_skill_resources
 
 logger = logging.getLogger(__name__)
 
@@ -313,8 +314,9 @@ def _find_selected_published_skill(
         conn,
         f"""
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -338,8 +340,9 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
         conn,
         """
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -362,8 +365,9 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
         conn,
         """
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -386,7 +390,16 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     skill_ids: list[str] = []
     skill_dsl_bundle: dict[str, dict] = {}
     skill_meta_bundle: dict[str, dict] = {}
+    skill_config_bundle: dict[str, dict] = {}
+    resolved_rule_assets: list[dict[str, Any]] = []
+    reference_doc_ids: list[str] = []
+    reference_collection_ids: list[str] = []
+    resolved_data_sources: list[dict[str, Any]] = []
     selected_skill_ids = _normalize_selected_skill_ids(state)
+    case_basic = {
+        "case_id": str(state.get("case_id") or ""),
+        "case_version": int(state.get("case_version") or 1),
+    }
 
     for review_type in state.get("review_types", []):
         row_source = "auto"
@@ -424,7 +437,39 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
             "row_source": row_source,
             "actionable_rule_count": actionable_rule_count,
+            "skill_scope": str(row.get("skill_scope") or ""),
+            "capability_type": str(row.get("capability_type") or "") or None,
         }
+
+        resource_bundle = resolve_case_skill_resources(
+            conn,
+            skill_row=row,
+            version_row=row,
+            patient_facts=state.get("patient_facts") or {},
+            clinical_facts=state.get("clinical_decision_facts") or {},
+            runtime_options=state.get("runtime_options") or {},
+            case_id=case_basic["case_id"],
+            case_version=case_basic["case_version"],
+        )
+        skill_config_bundle[review_type] = resource_bundle.get("skill_config") or {}
+        skill_meta_bundle[review_type]["required_case_views"] = (
+            resource_bundle.get("skill_config") or {}
+        ).get("required_case_views", [])
+        skill_meta_bundle[review_type]["required_assets"] = (
+            resource_bundle.get("skill_config") or {}
+        ).get("required_assets", [])
+
+        if resource_bundle.get("errors"):
+            state.setdefault("flags", {})["blocked"] = True
+            state.setdefault("errors", []).extend(resource_bundle.get("errors") or [])
+        if resource_bundle.get("warnings"):
+            state.setdefault("warnings", []).extend(resource_bundle.get("warnings") or [])
+
+        resolved_rule_assets.extend(resource_bundle.get("resolved_rule_assets") or [])
+        reference_scope = resource_bundle.get("reference_scope") or {}
+        reference_doc_ids.extend(reference_scope.get("doc_ids") or [])
+        reference_collection_ids.extend(reference_scope.get("collection_ids") or [])
+        resolved_data_sources.extend(resource_bundle.get("resolved_data_sources") or [])
         if actionable_rule_count <= 0:
             runtime_opts = state.get("runtime_options", {}) or {}
             override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
@@ -477,7 +522,47 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     state["skill_versions_used"] = versions
     state["skill_ids_used"] = skill_ids
+    state["case_basic"] = case_basic
     state["skill_dsl_bundle"] = skill_dsl_bundle
     state["skill_meta_bundle"] = skill_meta_bundle
+    state["skill_config_bundle"] = skill_config_bundle
     state["domain_profile_bundle"] = domain_profile_bundle
+    state["resolved_rule_assets"] = _merge_items_by_key(
+        resolved_rule_assets,
+        key_name="rule_id",
+    )
+    state["reference_scope"] = {
+        "collection_ids": _dedupe_items(reference_collection_ids),
+        "doc_ids": _dedupe_items(reference_doc_ids),
+        "source": "skill_binding",
+    }
+    state["resolved_data_sources"] = _merge_items_by_key(
+        resolved_data_sources,
+        key_name="table_id",
+    )
+    state.setdefault("derived_views", {})
     return state
+
+
+def _dedupe_items(values: list[str]) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in values:
+        value = str(item or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        merged.append(value)
+    return merged
+
+
+def _merge_items_by_key(items: list[dict[str, Any]], *, key_name: str) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        key = str((item or {}).get(key_name) or "").strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return merged

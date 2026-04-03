@@ -6,6 +6,8 @@ export type ReviewType =
   | "pneumonia_medication_review"
   | "ppi_medication_review"
   | "antibiotic_medication_review"
+  | "medication_analysis_case_review"
+  | "chart_qc_case_review"
   | "general_task";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
@@ -266,6 +268,7 @@ export type SkillItem = {
   can_run?: boolean;
   run_block_reason?: string | null;
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
+  skill_scope?: SkillScope | null;
 };
 
 export type SkillRunConfig = {
@@ -286,6 +289,86 @@ export type SkillRunConfig = {
   is_owner?: boolean;
   is_installed?: boolean;
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
+};
+
+export type SkillScope = "case" | "general";
+
+export type SkillRunConfigV2 = {
+  skill_id: string;
+  skill_name: string;
+  skill_code: string;
+  skill_category: string;
+  execution_profile?: string | null;
+  skill_scope: SkillScope;
+  capability_type?: string | null;
+  selected_version_id?: string | null;
+  selected_version_label?: string | null;
+  clinical_intent?: string | null;
+  input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
+  skill_config_json: Record<string, unknown>;
+  output_schema_json: Record<string, unknown>;
+};
+
+export type SkillRunCreatePayload = {
+  skill_id: string;
+  case_id?: string;
+  input_files?: string[];
+  general_input?: Record<string, unknown>;
+  input_text?: string;
+  kb_scope?: { collection_ids?: string[] };
+  rule_scope?: { collection_ids?: string[] };
+  data_source_scope?: { table_ids?: string[] };
+  runtime_options?: {
+    stream?: boolean;
+    safe_mode?: boolean;
+    options?: Record<string, unknown>;
+  };
+};
+
+export type SkillRunCreateResult = {
+  run_id: string;
+  runner_scope: SkillScope;
+  status: RunStatus | string;
+  primary_skill_id: string;
+};
+
+export type SkillRunEvent = {
+  event_id: string;
+  run_id: string;
+  seq: number;
+  event_type: string;
+  status: string;
+  label: string;
+  detail?: string | null;
+  payload?: Record<string, unknown>;
+  created_at?: string | null;
+};
+
+export type SkillRunEventsResponse = {
+  runner_scope: SkillScope;
+  items: SkillRunEvent[];
+};
+
+export type SkillRunDetail = {
+  run_id: string;
+  runner_scope: SkillScope;
+  status: RunStatus | string;
+  primary_skill_id?: string | null;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
+  result_schema_version?: string | null;
+  case_snapshot_version?: number | null;
+  analysis_result?: Record<string, unknown> | null;
+  derived_views?: Record<string, unknown> | null;
+  derived_views_status?: string | null;
+  error?: string | null;
+  error_stage?: string | null;
+  created_at?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_ms?: number | null;
+  warnings?: Array<unknown>;
+  events: SkillRunEvent[];
 };
 
 export type SkillVersion = {
@@ -311,6 +394,7 @@ export type SkillVersion = {
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
+  skill_config?: Record<string, unknown> | null;
 };
 
 export type CreateSkillPayload = {
@@ -334,6 +418,7 @@ export type CreateSkillVersionPayload = {
   execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
   workflow_definition?: Record<string, unknown> | null;
+  skill_config?: Record<string, unknown>;
 };
 
 export type WorkflowAvailableSkill = {
@@ -468,6 +553,8 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   pneumonia_medication_review: "肺炎",
   ppi_medication_review: "PPI",
   antibiotic_medication_review: "抗菌药",
+  medication_analysis_case_review: "全量用药分析",
+  chart_qc_case_review: "病历质控",
   general_task: "通用任务",
 };
 
@@ -3171,8 +3258,34 @@ export async function getSandboxBuildLog(buildId: string): Promise<string> {
 
 // ─── Skill Run (public run page) ─────────────────────────────────────
 
+export async function getSkillRunConfigV2(skillId: string): Promise<SkillRunConfigV2> {
+  return requestJson<SkillRunConfigV2>(`/skills/${skillId}/run-config-v2`);
+}
+
 export async function getSkillRunConfig(skillId: string): Promise<SkillRunConfig> {
   return requestJson<SkillRunConfig>(`/skills/${skillId}/run-config`);
+}
+
+export async function createUnifiedSkillRun(
+  payload: SkillRunCreatePayload,
+): Promise<SkillRunCreateResult> {
+  return requestJson<SkillRunCreateResult>("/skill-runs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getUnifiedSkillRunDetail(runId: string): Promise<SkillRunDetail> {
+  return requestJson<SkillRunDetail>(`/skill-runs/${runId}`);
+}
+
+export async function getUnifiedSkillRunEvents(
+  runId: string,
+  afterSeq = 0,
+): Promise<SkillRunEventsResponse> {
+  return requestJson<SkillRunEventsResponse>(
+    withQuery(`/skill-runs/${runId}/events`, { after_seq: afterSeq }),
+  );
 }
 
 /** Start a skill run stream. Returns raw Response for SSE consumption. */

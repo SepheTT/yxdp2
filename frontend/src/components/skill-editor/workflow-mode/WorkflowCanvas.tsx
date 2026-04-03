@@ -1013,8 +1013,16 @@ const FlowActionNode = memo(function FlowActionNode({
         data.onDropCatalogSkill?.(data.dragCatalogSkill);
       }}
     >
-      <Handle type="target" position={Position.Left} className="!h-0 !w-0 !border-0 !bg-transparent" />
-      <Handle type="source" position={Position.Right} className="!h-0 !w-0 !border-0 !bg-transparent" />
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!h-2 !w-2 !border-0 !bg-transparent !opacity-0"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!h-2 !w-2 !border-0 !bg-transparent !opacity-0"
+      />
       {primaryAction ? (
         <button
           type="button"
@@ -1211,9 +1219,13 @@ export function WorkflowCanvas({
         ...edge,
         animated: isActive,
         style: {
-          stroke: isActive ? "hsl(var(--info))" : "rgba(82, 82, 91, 0.55)",
-          strokeWidth: isActive ? 2.5 : 1.5,
-          opacity: isDimmed ? 0.22 : 1,
+          stroke: isActive
+            ? "hsl(var(--info))"
+            : isDimmed
+              ? "rgba(82, 82, 91, 0.72)"
+              : "rgba(82, 82, 91, 0.58)",
+          strokeWidth: isActive ? 2.5 : isDimmed ? 1.8 : 1.5,
+          opacity: isDimmed ? 0.68 : 1,
         },
         labelStyle: {
           fill: isActive ? "hsl(var(--info-fg))" : "rgba(82, 82, 91, 0.78)",

@@ -7,7 +7,11 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from arq.constants import default_queue_name, health_check_key_suffix
+try:
+    from arq.constants import default_queue_name, health_check_key_suffix
+except Exception:  # pragma: no cover - optional worker dependency in local/unit test envs
+    default_queue_name = "arq:queue"
+    health_check_key_suffix = ":health-check"
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 

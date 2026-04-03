@@ -84,7 +84,7 @@ export default function BenchmarkPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: studioReturnHref },
+            { label: "创作中心", href: studioReturnHref },
             { label: "评测工作台", href: evalWorkbenchHref },
             { label: "Benchmark" },
           ]}
@@ -101,7 +101,7 @@ export default function BenchmarkPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: studioReturnHref },
+            { label: "创作中心", href: studioReturnHref },
             { label: "评测工作台", href: evalWorkbenchHref },
             { label: "Benchmark" },
           ]}
@@ -178,7 +178,7 @@ export default function BenchmarkPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: studioReturnHref },
+          { label: "创作中心", href: studioReturnHref },
           { label: "评测工作台", href: evalWorkbenchHref },
           { label: "Benchmark" },
         ]}
