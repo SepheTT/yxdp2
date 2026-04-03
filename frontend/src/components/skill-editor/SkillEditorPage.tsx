@@ -41,7 +41,9 @@ import {
   useSkillEditorState,
   versionToEditorDraft,
   editorDraftToPayload,
+  createEmptyEditorDraft,
 } from "./useSkillEditorState";
+import { createDefaultRunContract } from "./types";
 import EditorHeader from "./EditorHeader";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -138,13 +140,19 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
-  const selectedVersionDraft = useMemo(
-    () => (selectedVersion ? versionToEditorDraft(selectedVersion) : null),
-    [selectedVersion],
-  );
+  const baselineDraft = useMemo(() => {
+    if (selectedVersion) return versionToEditorDraft(selectedVersion);
+    // Zero-version skill: compare against scope-aware empty draft
+    const empty = createEmptyEditorDraft();
+    return {
+      ...empty,
+      run_contract: createDefaultRunContract(skill?.skill_scope ?? "case"),
+      _rawSkillConfig: {},
+    };
+  }, [selectedVersion, skill?.skill_scope]);
   const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
   const hasDraftChanges = Boolean(
-    selectedVersionDraft && JSON.stringify(draft) !== JSON.stringify(selectedVersionDraft),
+    JSON.stringify(draft) !== JSON.stringify(baselineDraft),
   );
   const hasUnsavedDraftChanges = hasSkillNameChange || hasDraftChanges;
 
