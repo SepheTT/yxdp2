@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ import FileBindingPicker from "./FileBindingPicker";
 type SkillResourcePanelProps = {
   skillId: string;
   executionProfile: string | undefined;
+  dataSourceActive?: boolean;
   showToast: (type: "success" | "error", text: string) => void;
 };
 
@@ -105,6 +107,7 @@ function parseColumnNames(raw: string[] | string): string[] {
 export default function SkillResourcePanel({
   skillId,
   executionProfile,
+  dataSourceActive = false,
   showToast,
 }: SkillResourcePanelProps) {
   const isGeneralFlexible = executionProfile === "general_flexible";
@@ -233,8 +236,8 @@ export default function SkillResourcePanel({
 
   useEffect(() => {
     void loadBindings();
+    void loadTables();
     if (isGeneralFlexible) {
-      void loadTables();
       void loadScripts();
       void loadBundleFiles();
     }
@@ -495,46 +498,90 @@ export default function SkillResourcePanel({
         }
       </ResourceSection>
 
-      {/* 数据表 — general_flexible only */}
-      {isGeneralFlexible && (
-        <ResourceSection
-          icon={Table2}
-          title="数据表"
-          count={tablesQ.data?.length ?? 0}
-        >
-          {tablesQ.loading
-            ? renderLoading()
-            : tablesQ.error
-              ? renderError(tablesQ.error, loadTables)
-              : !tablesQ.data || tablesQ.data.length === 0
-                ? renderEmpty("暂无数据表")
-                : tablesQ.data.map((table) => {
-                    const cols = parseColumnNames(table.column_names);
-                    return (
-                      <div
-                        key={table.table_id}
-                        className="flex items-center gap-2 px-2 py-1.5 text-sm"
+      {/* 数据表 */}
+      <ResourceSection
+        icon={Table2}
+        title="数据表"
+        count={tablesQ.data?.length ?? 0}
+        badge={
+          dataSourceActive ? (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">
+              当前草稿声明需要 data_source
+            </Badge>
+          ) : null
+        }
+        action={
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={() => void loadTables()}
+            >
+              <RefreshCw className="h-3 w-3 mr-1" />
+              刷新
+            </Button>
+            <Link
+              href="/library"
+              className="inline-flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              去资料库
+            </Link>
+          </div>
+        }
+      >
+        {tablesQ.loading ? (
+          renderLoading()
+        ) : tablesQ.error ? (
+          renderError(tablesQ.error, loadTables)
+        ) : !tablesQ.data || tablesQ.data.length === 0 ? (
+          <div className="space-y-3 py-2">
+            {dataSourceActive ? (
+              <div className="rounded-xl border border-warning-border bg-warning-bg px-3 py-3 text-xs leading-5 text-warning-fg">
+                当前草稿已经声明需要 `data_source`，但这个 Skill 还没有可用的数据表。
+                普通编辑器目前只展示已导入结果，不直接负责 CSV/XLSX 的建表导入；请先通过专用导入流程准备数据源，再回到这里确认表已生成。
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-border px-3 py-3 text-xs leading-5 text-muted-foreground">
+                当前没有已导入的数据表。普通编辑器会展示 Skill 现有的 `data_source` 建表结果；如果后续启用数据表依赖，可以先在资料库准备文件，再走专用导入流程。
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3 py-2">
+            <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-3 text-xs leading-5 text-muted-foreground">
+              这些数据表会在运行时作为 `data_source` 提供给当前 Skill。病例与通用运行路径都会消费 Skill 已绑定的数据表；当前编辑器仍以查看和确认导入结果为主。
+            </div>
+            <div className="space-y-1">
+              {tablesQ.data.map((table) => {
+                const cols = parseColumnNames(table.column_names);
+                return (
+                  <div
+                    key={table.table_id}
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm"
+                  >
+                    <span className="truncate">
+                      {table.original_name}
+                    </span>
+                    {table.sheet_name && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 flex-shrink-0"
                       >
-                        <span className="truncate">
-                          {table.original_name}
-                        </span>
-                        {table.sheet_name && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 flex-shrink-0"
-                          >
-                            Sheet: {table.sheet_name}
-                          </Badge>
-                        )}
-                        <span className="text-zinc-400 text-xs flex-shrink-0">
-                          → {table.pg_table_name} ({table.row_count}行,{" "}
-                          {cols.length}列)
-                        </span>
-                      </div>
-                    );
-                  })}
-        </ResourceSection>
-      )}
+                        Sheet: {table.sheet_name}
+                      </Badge>
+                    )}
+                    <span className="text-zinc-400 text-xs flex-shrink-0">
+                      → {table.pg_table_name} ({table.row_count}行,{" "}
+                      {cols.length}列)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </ResourceSection>
 
       {/* 样例文件 (KB bindings + bundle assets) */}
       <ResourceSection

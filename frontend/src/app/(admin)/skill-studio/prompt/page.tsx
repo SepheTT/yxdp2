@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -31,11 +32,13 @@ import {
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { createSkill, createSkillVersion } from "@/lib/api";
+import type { SkillScope } from "@/lib/api";
 import {
   createEmptyEditorDraft,
   useSkillEditorState,
   editorDraftToPayload,
 } from "@/components/skill-editor/useSkillEditorState";
+import { CAPABILITY_TYPE_SUGGESTIONS } from "@/components/skill-editor/types";
 import PromptEditor from "@/components/skill-editor/PromptEditor";
 import SchemaEditor from "@/components/skill-editor/SchemaEditor";
 import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
@@ -53,15 +56,19 @@ export default function PromptNewPage() {
   const allowHistoryLeaveRef = useRef(false);
 
   const [skillName, setSkillName] = useState("");
+  const [skillScope, setSkillScope] = useState<SkillScope>("general");
+  const [capabilityType, setCapabilityType] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
   );
-  const emptyDraft = useMemo(() => createEmptyEditorDraft(), []);
+  const emptyDraft = useMemo(() => createEmptyEditorDraft(skillScope), [skillScope]);
   const hasUnsavedDraftChanges = Boolean(
     skillName.trim()
+    || skillScope !== "general"
+    || capabilityType.trim()
     || JSON.stringify(draft) !== JSON.stringify(emptyDraft),
   );
 
@@ -69,6 +76,23 @@ export default function PromptNewPage() {
     key: f.key,
     label: f.label,
   }));
+  const normalizedCapabilityType = capabilityType.trim().toLowerCase();
+  const applicableReviewType =
+    skillScope === "general"
+      ? "general_task"
+      : normalizedCapabilityType === "medication_analysis"
+        ? "medication_analysis_case_review"
+        : "chart_qc_case_review";
+  const skillCategory =
+    skillScope === "general"
+      ? "general"
+      : normalizedCapabilityType === "medication_analysis"
+        ? "drug"
+        : "record";
+
+  useEffect(() => {
+    dispatch({ type: "APPLY_SKILL_SCOPE_RULES", payload: skillScope });
+  }, [dispatch, skillScope]);
 
   const handleCreate = useCallback(async () => {
     const name = skillName.trim();
@@ -96,9 +120,11 @@ export default function PromptNewPage() {
       const { skill_id } = await createSkill({
         skill_name: name,
         skill_code: code,
-        skill_category: "general",
-        applicable_review_type: "general_task",
+        skill_category: skillCategory,
+        applicable_review_type: applicableReviewType,
         execution_profile: "general_flexible",
+        skill_scope: skillScope,
+        capability_type: capabilityType.trim() || null,
       });
 
       // Create initial version
@@ -115,7 +141,16 @@ export default function PromptNewPage() {
     } finally {
       setSaving(false);
     }
-  }, [skillName, draft, router, studioReturnHref]);
+  }, [
+    applicableReviewType,
+    capabilityType,
+    draft,
+    router,
+    skillCategory,
+    skillName,
+    skillScope,
+    studioReturnHref,
+  ]);
 
   function requestLeavePage() {
     if (hasUnsavedDraftChanges) {
@@ -197,7 +232,7 @@ export default function PromptNewPage() {
                   Prompt Studio
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
-                  通用技能
+                  {skillScope === "general" ? "通用技能" : "病例技能"}
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
                   新建草稿
@@ -214,7 +249,7 @@ export default function PromptNewPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   技能名称
@@ -238,14 +273,43 @@ export default function PromptNewPage() {
                 </div>
               </div>
               <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
-                  运行模式
-                </div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
-                  {draft.runtime_mode ?? "default"}
+                <Label htmlFor="new-skill-scope" className="text-xs font-medium tracking-wide text-muted-foreground">
+                  Skill Scope
+                </Label>
+                <div className="mt-2">
+                  <Select value={skillScope} onValueChange={(value) => setSkillScope(value as SkillScope)}>
+                    <SelectTrigger id="new-skill-scope" className="h-9 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general">general</SelectItem>
+                      <SelectItem value="case">case</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
-                  支持纯 LLM 与 deep_agent。
+                  控制运行入口是通用任务还是病例分析。
+                </div>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+                <Label htmlFor="new-capability-type" className="text-xs font-medium tracking-wide text-muted-foreground">
+                  Capability Type
+                </Label>
+                <Input
+                  id="new-capability-type"
+                  className="mt-2 h-9"
+                  value={capabilityType}
+                  onChange={(e) => setCapabilityType(e.target.value)}
+                  list="new-capability-type-options"
+                  placeholder="例如 chart_qc"
+                />
+                <datalist id="new-capability-type-options">
+                  {CAPABILITY_TYPE_SUGGESTIONS.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  用于标记能力类型。可自由输入，建议优先复用 `chart_qc`、`medication_analysis`、`directory_query`。
                 </div>
               </div>
             </div>
@@ -266,7 +330,7 @@ export default function PromptNewPage() {
             />
 
             <Badge variant="secondary" className="shrink-0 text-xs">
-              通用
+              {skillScope === "general" ? "通用" : "病例"}
             </Badge>
 
             <Badge variant="outline" className="shrink-0 text-xs">

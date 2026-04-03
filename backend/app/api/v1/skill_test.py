@@ -26,6 +26,7 @@ from app.llm.data_stream_format import (
 )
 from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
 from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+from app.services.skill_config_service import infer_skill_scope, normalize_capability_type
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
@@ -69,6 +70,8 @@ class TestPromptRequest(BaseModel):
 class UpdateSkillRequest(BaseModel):
     skill_name: Optional[str] = None
     skill_category: Optional[str] = None
+    skill_scope: Optional[Literal["case", "general"]] = None
+    capability_type: Optional[str] = None
 
 
 def _resolve_prompt_template(
@@ -381,6 +384,12 @@ def api_update_skill(
         if req.skill_category is not None:
             updates.append("skill_category = %s")
             params.append(req.skill_category.strip())
+        if req.skill_scope is not None:
+            updates.append("skill_scope = %s")
+            params.append(infer_skill_scope(req.skill_scope, strict=True))
+        if req.capability_type is not None:
+            updates.append("capability_type = %s")
+            params.append(normalize_capability_type(req.capability_type))
 
         if not updates:
             raise HTTPException(422, "没有可更新的字段")

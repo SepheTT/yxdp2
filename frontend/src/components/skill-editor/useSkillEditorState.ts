@@ -1,7 +1,23 @@
 import { useReducer } from "react";
 import type { SkillVersion } from "@/lib/api";
-import type { AgentPolicy, EditorDraft, FieldSchema, ModelConfig, RuleTemplate, RunContract } from "./types";
-import { createDefaultRunContract } from "./types";
+import type {
+  AgentPolicy,
+  DerivedViewName,
+  EditorDraft,
+  FieldSchema,
+  ModelConfig,
+  RequiredAssetName,
+  RequiredCaseViewName,
+  RuleTemplate,
+  RunContract,
+} from "./types";
+import {
+  createDefaultDerivedViewsConfig,
+  createDefaultRunContract,
+  DERIVED_VIEW_OPTIONS,
+  REQUIRED_ASSET_OPTIONS,
+  REQUIRED_CASE_VIEW_OPTIONS,
+} from "./types";
 
 // ─── Actions ─────────────────────────────────────────────────────────
 
@@ -21,7 +37,11 @@ type Action =
   | { type: "SET_AGENT_POLICY_TEXT"; payload: string }
   | { type: "SET_AGENT_POLICY"; payload: AgentPolicy | null }
   | { type: "SET_EXECUTION_PROTOCOL"; payload: string }
+  | { type: "SET_REQUIRED_CASE_VIEWS"; payload: RequiredCaseViewName[] }
+  | { type: "SET_REQUIRED_ASSETS"; payload: RequiredAssetName[] }
+  | { type: "SET_DERIVED_VIEWS"; payload: EditorDraft["derived_views"] }
   | { type: "SET_RUN_CONTRACT"; payload: RunContract }
+  | { type: "APPLY_SKILL_SCOPE_RULES"; payload: string }
   | { type: "RESET_EMPTY_DRAFT_FOR_SCOPE"; payload: string };
 
 // ─── Default State ───────────────────────────────────────────────────
@@ -46,7 +66,63 @@ const DEFAULT_AGENT_POLICY_TEXT = JSON.stringify(
   2
 );
 
-export function createEmptyEditorDraft(): EditorDraft {
+function dedupeAllowedStrings<T extends string>(
+  value: unknown,
+  allowedValues: readonly T[],
+): T[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const allowed = new Set<string>(allowedValues);
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const item of value) {
+    const normalized = String(item ?? "").trim();
+    if (!normalized || seen.has(normalized) || !allowed.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    merged.push(normalized as T);
+  }
+  return merged;
+}
+
+function createHydratedDerivedViewsConfig(rawValue: unknown): EditorDraft["derived_views"] {
+  const raw =
+    typeof rawValue === "object" && rawValue !== null
+      ? (rawValue as Record<string, unknown>)
+      : {};
+
+  const requiredLocalViews = dedupeAllowedStrings(
+    raw.required_local_views,
+    DERIVED_VIEW_OPTIONS,
+  );
+  const optionalViews = dedupeAllowedStrings(raw.optional_views, DERIVED_VIEW_OPTIONS).filter(
+    (item) => !requiredLocalViews.includes(item),
+  );
+
+  return {
+    enabled: Boolean(raw.enabled ?? false),
+    optional_views: optionalViews,
+    required_local_views: requiredLocalViews,
+    persistence: "run_local",
+  };
+}
+
+export function applySkillScopeToDraft(state: EditorDraft, skillScope: string): EditorDraft {
+  const isCaseScope = skillScope !== "general";
+  return {
+    ...state,
+    required_case_views: isCaseScope ? state.required_case_views : [],
+    run_contract: {
+      ...state.run_contract,
+      needs_case: isCaseScope,
+      supports_case_upload: isCaseScope,
+    },
+  };
+}
+
+export function createEmptyEditorDraft(skillScope = "case"): EditorDraft {
   return {
     prompt_template: "",
     input_schema: [],
@@ -58,7 +134,10 @@ export function createEmptyEditorDraft(): EditorDraft {
     runtime_mode: "default",
     agent_policy: null,
     agent_policy_text: DEFAULT_AGENT_POLICY_TEXT,
-    run_contract: createDefaultRunContract("case"),
+    required_case_views: [],
+    required_assets: [],
+    derived_views: createDefaultDerivedViewsConfig(),
+    run_contract: createDefaultRunContract(skillScope),
     _rawSkillConfig: {},
   };
 }
@@ -132,10 +211,20 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     typeof version.skill_config === "object" && version.skill_config !== null
       ? (version.skill_config as Record<string, unknown>)
       : {};
+  const requiredCaseViews = dedupeAllowedStrings(
+    rawSkillConfig.required_case_views,
+    REQUIRED_CASE_VIEW_OPTIONS,
+  );
+  const requiredAssets = dedupeAllowedStrings(
+    rawSkillConfig.required_assets,
+    REQUIRED_ASSET_OPTIONS,
+  );
+  const derivedViews = createHydratedDerivedViewsConfig(rawSkillConfig.derived_views);
   const rawRunContract =
     typeof rawSkillConfig.run_contract === "object" && rawSkillConfig.run_contract !== null
       ? (rawSkillConfig.run_contract as Record<string, unknown>)
       : {};
+  const defaultRunContract = createDefaultRunContract(version.skill_scope ?? "case");
 
   return {
     prompt_template,
@@ -153,9 +242,14 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
       null,
       2
     ),
+    required_case_views: requiredCaseViews,
+    required_assets: requiredAssets,
+    derived_views: derivedViews,
     run_contract: {
-      needs_case: Boolean(rawRunContract.needs_case ?? false),
-      supports_case_upload: Boolean(rawRunContract.supports_case_upload ?? false),
+      needs_case: Boolean(rawRunContract.needs_case ?? defaultRunContract.needs_case),
+      supports_case_upload: Boolean(
+        rawRunContract.supports_case_upload ?? defaultRunContract.supports_case_upload,
+      ),
       needs_data_source: Boolean(rawRunContract.needs_data_source ?? false),
       needs_kb_selector: Boolean(rawRunContract.needs_kb_selector ?? false),
       needs_rule_selector: Boolean(rawRunContract.needs_rule_selector ?? false),
@@ -165,6 +259,10 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
 }
 
 export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown> {
+  const rawSkillConfig = { ...draft._rawSkillConfig };
+  delete rawSkillConfig.skill_scope;
+  delete rawSkillConfig.capability_type;
+
   const payload: Record<string, unknown> = {
     logic_notes: draft.prompt_template,
     clinical_intent: draft.clinical_intent || undefined,
@@ -184,8 +282,16 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
     rule_templates: draft.rule_templates ?? [],
     risk_mapping_rules: draft.risk_mapping_rules ?? [],
     skill_config: {
-      ...draft._rawSkillConfig,
+      ...rawSkillConfig,
       run_contract: { ...draft.run_contract },
+      required_case_views: draft.required_case_views,
+      required_assets: draft.required_assets,
+      derived_views: {
+        enabled: draft.derived_views.enabled,
+        optional_views: draft.derived_views.optional_views,
+        required_local_views: draft.derived_views.required_local_views,
+        persistence: "run_local",
+      },
     },
   };
 
@@ -274,13 +380,36 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
     case "SET_EXECUTION_PROTOCOL":
       return { ...state, execution_protocol: action.payload };
 
+    case "SET_REQUIRED_CASE_VIEWS":
+      return { ...state, required_case_views: action.payload };
+
+    case "SET_REQUIRED_ASSETS":
+      return { ...state, required_assets: action.payload };
+
+    case "SET_DERIVED_VIEWS":
+      return {
+        ...state,
+        derived_views: {
+          enabled: action.payload.enabled,
+          optional_views: action.payload.optional_views.filter(
+            (item) => !action.payload.required_local_views.includes(item),
+          ),
+          required_local_views: action.payload.required_local_views.filter(
+            (item, index, array) => array.indexOf(item) === index,
+          ),
+          persistence: "run_local",
+        },
+      };
+
     case "SET_RUN_CONTRACT":
       return { ...state, run_contract: action.payload };
 
+    case "APPLY_SKILL_SCOPE_RULES":
+      return applySkillScopeToDraft(state, action.payload);
+
     case "RESET_EMPTY_DRAFT_FOR_SCOPE":
       return {
-        ...createEmptyEditorDraft(),
-        run_contract: createDefaultRunContract(action.payload),
+        ...createEmptyEditorDraft(action.payload),
         _rawSkillConfig: {},
       };
 

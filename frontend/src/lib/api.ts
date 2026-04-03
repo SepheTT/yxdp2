@@ -269,6 +269,7 @@ export type SkillItem = {
   run_block_reason?: string | null;
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
   skill_scope?: SkillScope | null;
+  capability_type?: string | null;
 };
 
 export type SkillRunConfig = {
@@ -371,10 +372,22 @@ export type SkillRunDetail = {
   events: SkillRunEvent[];
 };
 
+export type RuleCollectionOption = {
+  collection_id: string;
+  collection_name: string;
+  capability_type?: string | null;
+  scope?: string | null;
+  description?: string | null;
+  status?: string | null;
+  published_rule_count?: number | null;
+};
+
 export type SkillVersion = {
   skill_version_id: string;
   skill_id: string;
   version_label: string;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
   clinical_intent?: string | null;
   logic_notes?: string | null;
   contraindication_notes?: string | null;
@@ -403,6 +416,8 @@ export type CreateSkillPayload = {
   skill_category: string;
   applicable_review_type: ReviewType;
   execution_profile?: "medical_strict" | "general_flexible";
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
 };
 
 export type CreateSkillVersionPayload = {
@@ -1097,7 +1112,12 @@ export async function publishSkillVersion(
 
 export async function updateSkillMeta(
   skillId: string,
-  payload: { skill_name?: string; skill_category?: string }
+  payload: {
+    skill_name?: string;
+    skill_category?: string;
+    skill_scope?: SkillScope | null;
+    capability_type?: string | null;
+  }
 ): Promise<{ skill_id: string; updated: boolean }> {
   return requestJson<{ skill_id: string; updated: boolean }>(`/skill-editor/${skillId}`, {
     method: "PATCH",
@@ -3264,6 +3284,11 @@ export async function getSkillRunConfigV2(skillId: string): Promise<SkillRunConf
 
 export async function getSkillRunConfig(skillId: string): Promise<SkillRunConfig> {
   return requestJson<SkillRunConfig>(`/skills/${skillId}/run-config`);
+}
+
+export async function listRuleCollections(): Promise<RuleCollectionOption[]> {
+  const resp = await requestJson<{ items: RuleCollectionOption[] }>("/rule-assets/collections");
+  return resp.items ?? [];
 }
 
 export async function createUnifiedSkillRun(
