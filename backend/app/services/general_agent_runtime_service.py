@@ -132,8 +132,14 @@ def _get_staged_dir() -> Path:
 
 def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
     """Copy a list of file dicts into staged_dir with dedup and path-traversal protection."""
+    from app.core.config import normalize_stored_path
+
     for bf in files:
-        src = Path(bf["stored_path"])
+        raw_path = bf["stored_path"]
+        src = Path(raw_path)
+        if not src.is_file():
+            # Rebase path for cross-environment compatibility (Docker ↔ local)
+            src = Path(normalize_stored_path(raw_path))
         if src.is_file():
             raw_name = bf.get("original_name") or src.name
             dest_name = Path(raw_name).name  # strips directory components
@@ -147,7 +153,7 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
             shutil.copy2(str(src), str(dest))
             bf["_staged_name"] = dest.name
         else:
-            logger.warning("File not found on disk: %s", bf["stored_path"])
+            logger.warning("File not found on disk: %s (also tried: %s)", raw_path, normalize_stored_path(raw_path))
 
 
 def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: list[dict] | None = None) -> Path:

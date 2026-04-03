@@ -685,7 +685,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
-              onStop={() => { userStoppedRef.current = true; stop(); }}
+              onStop={() => {
+                userStoppedRef.current = true;
+                stop();
+                // Clear attached files to prevent accidental empty re-submit
+                setAttachedFiles([]);
+              }}
               status={status}
               models={models}
               currentModel={currentModel}
