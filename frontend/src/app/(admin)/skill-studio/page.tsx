@@ -45,6 +45,15 @@ const MODE_CARDS = [
     enabled: true,
     icon: "Flow",
   },
+  {
+    title: "病历工作台",
+    description: "创建和管理病历类技能（质控、用药点评等），配置文书方案与审核规则",
+    href: "/skill-studio/chart",
+    badge: "New",
+    badgeVariant: "success" as const,
+    enabled: true,
+    icon: "Chart",
+  },
 ];
 
 type StudioSkillFilter = "all" | "workflow" | "flow-ready" | "other";

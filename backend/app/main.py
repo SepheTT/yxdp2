@@ -198,8 +198,10 @@ if settings.feature_skill_studio:
         )
     from app.api.v1.skill_studio import router as skill_studio_router
     from app.api.v1.skill_eval import router as skill_eval_router
+    from app.api.v1.chart_studio import router as chart_studio_router
     app.include_router(skill_studio_router, prefix=settings.api_prefix)
     app.include_router(skill_eval_router, prefix=settings.api_prefix)
+    app.include_router(chart_studio_router, prefix=settings.api_prefix)
 
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router

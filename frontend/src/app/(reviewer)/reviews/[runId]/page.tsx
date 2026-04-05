@@ -13,6 +13,7 @@ import {
   setReviewVisibility,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -938,6 +939,10 @@ export default function ReviewDetailPage(): JSX.Element {
                       <MetaGrid items={metaItems} />
                     </CardContent>
                   </Card>
+
+                  {detail.platform_context && (
+                    <PlatformContextSection context={detail.platform_context} />
+                  )}
 
                   {detail.doctor_report ? (
                     <Card className="gap-0">

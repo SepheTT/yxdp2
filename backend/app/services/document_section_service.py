@@ -397,6 +397,121 @@ def scan_document_sections(
     }
 
 
+def compute_section_schema_hash(
+    section_schema: dict[str, Any] | None,
+    facts_contract: dict[str, Any] | None = None,
+) -> str:
+    """Compute a deterministic hash covering both section_schema and facts_contract.
+
+    The cache bundle depends on both: section_schema drives the split,
+    facts_contract drives checklists and result templates. Two authorings
+    sharing a schema but differing in contract must not share a cache row.
+    """
+    parts: list[str] = []
+    for obj in (section_schema, facts_contract):
+        if isinstance(obj, dict):
+            parts.append(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+        else:
+            parts.append("null")
+    combined = "\n".join(parts)
+    return hashlib.sha256(combined.encode("utf-8")).hexdigest()[:16]
+
+
+ALLOWED_SECTION_STATUSES = {"pending", "ready", "failed"}
+
+
+def _normalize_section_status(value: str | None) -> str:
+    normalized = str(value or "pending").strip().lower()
+    if normalized not in ALLOWED_SECTION_STATUSES:
+        return "pending"
+    return normalized
+
+
+def get_cached_document_sections(
+    conn: Any,
+    *,
+    case_id: str,
+    case_version: int,
+    section_schema_hash: str,
+) -> dict[str, Any] | None:
+    from app.core.database import fetch_one, loads_json
+
+    row = fetch_one(
+        conn,
+        "SELECT case_version, section_status, sections_json, scan_summary_json "
+        "FROM case_document_sections WHERE case_id = %s AND section_schema_hash = %s",
+        (case_id, section_schema_hash),
+    )
+    if not row:
+        return None
+    if _normalize_section_status(row.get("section_status")) != "ready":
+        return None
+    if int(row.get("case_version") or 0) != int(case_version):
+        return None
+    sections = loads_json(row.get("sections_json"), None)
+    scan_summary = loads_json(row.get("scan_summary_json"), None)
+    if not isinstance(sections, dict):
+        return None
+    return {
+        "sections": sections,
+        "scan_summary": scan_summary,
+        "cache_hit": True,
+    }
+
+
+def persist_document_sections_cache(
+    conn: Any,
+    *,
+    case_id: str,
+    case_version: int,
+    section_schema_hash: str,
+    sections_json: str,
+    scan_summary_json: str | None = None,
+    source_run_id: str | None = None,
+    section_status: str = "ready",
+    error_text: str | None = None,
+) -> None:
+    from app.core.database import execute, utc_now_iso
+
+    status = _normalize_section_status(section_status)
+    normalized_error = str(error_text or "").strip()[:2000] or None
+    now = utc_now_iso()
+
+    execute(
+        conn,
+        """
+        INSERT INTO case_document_sections(
+          case_id, section_schema_hash, case_version,
+          sections_json, scan_summary_json,
+          source_run_id, section_status, error_text,
+          created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (case_id, section_schema_hash) DO UPDATE SET
+          case_version = EXCLUDED.case_version,
+          sections_json = EXCLUDED.sections_json,
+          scan_summary_json = EXCLUDED.scan_summary_json,
+          source_run_id = EXCLUDED.source_run_id,
+          section_status = EXCLUDED.section_status,
+          error_text = EXCLUDED.error_text,
+          updated_at = EXCLUDED.updated_at
+        WHERE case_document_sections.section_status != 'ready'
+           OR EXCLUDED.section_status = 'ready'
+        """,
+        (
+            case_id,
+            section_schema_hash,
+            int(case_version or 1),
+            sections_json,
+            scan_summary_json,
+            source_run_id,
+            status,
+            normalized_error,
+            now,
+            now,
+        ),
+    )
+
+
 def _slug_category_key(value: str) -> str:
     base = re.sub(r"[^a-z0-9_]+", "_", str(value or "").strip().lower())
     base = re.sub(r"_+", "_", base).strip("_")

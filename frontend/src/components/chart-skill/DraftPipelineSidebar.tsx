@@ -1,0 +1,131 @@
+"use client";
+
+import { RefreshCw } from "lucide-react";
+import type { ChartAuthoringResponse, ChartValidationResult } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { ValidationPanel } from "./ValidationPanel";
+
+type Props = {
+  authoring: ChartAuthoringResponse;
+  validation: ChartValidationResult | null;
+  enabledExtensionCount: number;
+  kbBindingCount: number;
+  hasLocalPolicy: boolean;
+  onValidate: () => void;
+};
+
+export function DraftPipelineSidebar({
+  authoring,
+  validation,
+  enabledExtensionCount,
+  kbBindingCount,
+  hasLocalPolicy,
+  onValidate,
+}: Props) {
+  const version = authoring.version;
+  const sources = authoring.resolved_sources;
+
+  return (
+    <aside className="w-72 shrink-0 border-l bg-muted/30 overflow-y-auto">
+      <div className="p-4 space-y-4">
+        {/* Version summary */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">版本信息</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">版本</span>
+              <span>{version.version_label}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">规则数</span>
+              <span>{version.rule_count}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">校验</span>
+              <span>{version.validation_result || "未校验"}</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Data sources */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">数据来源</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-xs">
+            {Object.entries(sources).map(([key, value]) => {
+              const labels: Record<string, string> = {
+                section_schema: "文书方案",
+                facts_contract: "事实契约",
+                report_template: "报告模板",
+                authoring_meta: "创作元信息",
+              };
+              return (
+                <div key={key} className="flex justify-between">
+                  <span className="text-muted-foreground">{labels[key] || key}</span>
+                  <span
+                    className={
+                      value === "stored"
+                        ? "text-green-600 dark:text-green-400"
+                        : value === "preset"
+                          ? "text-blue-600 dark:text-blue-400"
+                          : "text-amber-600 dark:text-amber-400"
+                    }
+                  >
+                    {value === "stored" ? "已保存" : value === "preset" ? "预设" : "缺失"}
+                  </span>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        {/* Configuration summary */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">配置摘要</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">扩展事实包</span>
+              <span>{enabledExtensionCount} 已启用</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">知识库文献</span>
+              <span
+                className={
+                  kbBindingCount > 0
+                    ? "text-green-600 dark:text-green-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }
+              >
+                {kbBindingCount} 篇
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">本地策略</span>
+              <span>{hasLocalPolicy ? "已配置" : "未配置"}</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Separator />
+
+        {/* Validation */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-medium">发布检查</h3>
+            <Button variant="ghost" size="sm" onClick={onValidate}>
+              <RefreshCw className="h-3 w-3" />
+            </Button>
+          </div>
+          <ValidationPanel validation={validation} />
+        </div>
+      </div>
+    </aside>
+  );
+}

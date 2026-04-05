@@ -8,7 +8,6 @@ from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
-from app.services.document_runtime_service import build_document_scan_bundle
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
 logger = logging.getLogger(__name__)
@@ -461,38 +460,8 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 if row.get(column_name) is not None
             },
         )
-        if (
-            (state.get("parsed_text") or state.get("parsed_pages"))
-            and skill_authoring_bundle[review_type].get("section_schema")
-            and skill_authoring_bundle[review_type].get("facts_contract")
-        ):
-            try:
-                source_file = ""
-                files = state.get("files") or []
-                if isinstance(files, list) and files:
-                    first_file = files[0] or {}
-                    source_file = str(
-                        first_file.get("original_name")
-                        or first_file.get("file_name")
-                        or first_file.get("name")
-                        or ""
-                    ).strip()
-                document_sections_bundle[review_type] = build_document_scan_bundle(
-                    parsed_text=str(state.get("parsed_text") or ""),
-                    parsed_pages=state.get("parsed_pages") or None,
-                    section_schema=skill_authoring_bundle[review_type].get("section_schema"),
-                    facts_contract=skill_authoring_bundle[review_type].get("facts_contract"),
-                    source_file=source_file,
-                )
-            except Exception as exc:
-                state.setdefault("warnings", []).append(
-                    {
-                        "node": "load_skill_version",
-                        "type": "document_sections_bundle_build_failed",
-                        "review_type": review_type,
-                        "message": str(exc),
-                    }
-                )
+        # document_sections_bundle is now built by the dedicated
+        # build_document_sections node (PR-A2b), not inline here.
         skill_dsl_bundle[review_type] = dsl
         skill_meta_bundle[review_type] = {
             "skill_id": str(row.get("skill_id")),

@@ -1,0 +1,114 @@
+{
+  "version": "v1",
+  "extensions": [
+    {
+      "extension_id": "document_structure_facts_v1",
+      "extension_name": "文书结构事实",
+      "description": "从文书分段结果中提取结构化的文书覆盖信息",
+      "extractor_mode": "derive_from_sections",
+      "fields": {
+        "section_coverage": {
+          "description": "各文书类型的覆盖情况",
+          "preferred_roles": [],
+          "fallback_roles": [],
+          "output_type": "object"
+        },
+        "missing_required_sections": {
+          "description": "缺失的必需文书列表",
+          "preferred_roles": [],
+          "fallback_roles": [],
+          "output_type": "list"
+        },
+        "total_section_count": {
+          "description": "识别到的文书总数",
+          "preferred_roles": [],
+          "fallback_roles": [],
+          "output_type": "integer"
+        }
+      }
+    },
+    {
+      "extension_id": "medication_context_facts_v1",
+      "extension_name": "用药上下文事实",
+      "description": "从用药相关文书中聚合用药上下文信息",
+      "extractor_mode": "aggregate_section_text",
+      "fields": {
+        "medication_sections_text": {
+          "description": "含用药信息的文书文本聚合",
+          "preferred_roles": ["orders", "daily_progress_note", "discharge_summary"],
+          "fallback_roles": ["admission_record", "initial_progress_note", "attending_round_note"],
+          "output_type": "text",
+          "max_chars": 8000
+        },
+        "has_medication_orders": {
+          "description": "是否存在医嘱单文书",
+          "preferred_roles": ["orders"],
+          "fallback_roles": [],
+          "output_type": "boolean"
+        }
+      }
+    },
+    {
+      "extension_id": "gastro_facts_v1",
+      "extension_name": "消化领域事实",
+      "description": "从内镜报告和消化相关文书中提取事实",
+      "extractor_mode": "aggregate_section_text",
+      "fields": {
+        "endoscopy_text": {
+          "description": "内镜检查报告文本",
+          "preferred_roles": ["diagnostic_report"],
+          "fallback_roles": ["daily_progress_note", "attending_round_note"],
+          "output_type": "text",
+          "max_chars": 4000,
+          "keyword_filter": ["胃镜", "肠镜", "内镜", "EGD", "colonoscopy"]
+        },
+        "gi_medication_text": {
+          "description": "消化道用药相关文本",
+          "preferred_roles": ["orders", "daily_progress_note"],
+          "fallback_roles": ["discharge_summary"],
+          "output_type": "text",
+          "max_chars": 4000,
+          "keyword_filter": ["PPI", "奥美拉唑", "泮托拉唑", "埃索美拉唑", "雷贝拉唑", "兰索拉唑", "抑酸", "质子泵"]
+        },
+        "has_endoscopy": {
+          "description": "是否包含内镜报告",
+          "preferred_roles": ["diagnostic_report"],
+          "fallback_roles": [],
+          "output_type": "boolean",
+          "keyword_filter": ["胃镜", "肠镜", "内镜"]
+        }
+      }
+    },
+    {
+      "extension_id": "neurology_facts_v1",
+      "extension_name": "神经领域事实",
+      "description": "从病程记录和检查报告中提取神经科相关事实",
+      "extractor_mode": "aggregate_section_text",
+      "fields": {
+        "neuro_assessment_text": {
+          "description": "神经系统评估文本",
+          "preferred_roles": ["admission_record", "initial_progress_note"],
+          "fallback_roles": ["daily_progress_note", "attending_round_note"],
+          "output_type": "text",
+          "max_chars": 4000,
+          "keyword_filter": ["NIHSS", "神经", "偏瘫", "言语", "意识", "肌力", "反射", "病理征", "吞咽"]
+        },
+        "imaging_neuro_text": {
+          "description": "神经影像报告文本",
+          "preferred_roles": ["diagnostic_report"],
+          "fallback_roles": [],
+          "output_type": "text",
+          "max_chars": 4000,
+          "keyword_filter": ["头颅", "CT", "MRI", "MRA", "CTA", "DSA", "脑", "梗死", "出血", "缺血"]
+        },
+        "has_stroke_keywords": {
+          "description": "是否包含卒中相关关键词",
+          "preferred_roles": ["admission_record", "initial_progress_note", "daily_progress_note"],
+          "fallback_roles": [],
+          "output_type": "boolean",
+          "keyword_filter": ["卒中", "脑梗", "脑出血", "TIA", "NIHSS", "溶栓", "取栓"]
+        }
+      }
+    }
+  ]
+}

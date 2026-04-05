@@ -1,0 +1,215 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { ArrowLeft, FileText, Loader2, Plus } from "lucide-react";
+import {
+  chartStudioCreateSkill,
+  chartStudioListPresets,
+  listSkills,
+  type ChartStudioPresets,
+  type SkillItem,
+} from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+
+export default function ChartSkillListPage() {
+  const router = useRouter();
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [presets, setPresets] = useState<ChartStudioPresets | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCode, setNewCode] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [skillData, presetData] = await Promise.all([
+        listSkills({ category: "record" }),
+        chartStudioListPresets(),
+      ]);
+      setSkills(
+        (skillData || []).filter(
+          (s: SkillItem) =>
+            s.capability_type === "chart_qc" || s.skill_category === "record",
+        ),
+      );
+      setPresets(presetData);
+    } catch {
+      toast.error("加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleCreate = useCallback(async () => {
+    if (!newName.trim() || !newCode.trim()) {
+      toast.error("请填写技能名称和编码");
+      return;
+    }
+    setCreating(true);
+    try {
+      const result = await chartStudioCreateSkill({
+        skill_name: newName.trim(),
+        skill_code: newCode.trim(),
+        preset_bundle_id: "chart_qc_inpatient_v1",
+      });
+      toast.success("技能已创建");
+      setDialogOpen(false);
+      setNewName("");
+      setNewCode("");
+      router.push(`/skill-studio/chart/${result.skill_id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "创建失败");
+    } finally {
+      setCreating(false);
+    }
+  }, [newName, newCode, router]);
+
+  return (
+    <>
+      <Header
+        breadcrumbs={[
+          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "病历工作台" },
+        ]}
+      />
+      <Main>
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold">病历类技能工作台</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              创建和管理病历质控、用药点评等病历类技能
+            </p>
+          </div>
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="mr-1 h-4 w-4" />
+                新建技能
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>新建病历类技能</DialogTitle>
+                <DialogDescription>
+                  将基于住院病历标准预设创建技能，后续可在工作台中自定义配置。
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 py-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-name">技能名称</Label>
+                  <Input
+                    id="new-name"
+                    placeholder="例：消化内科病历质控"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-code">技能编码</Label>
+                  <Input
+                    id="new-code"
+                    placeholder="例：gastro-chart-qc"
+                    value={newCode}
+                    onChange={(e) => setNewCode(e.target.value)}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setDialogOpen(false)}
+                  disabled={creating}
+                >
+                  取消
+                </Button>
+                <Button onClick={handleCreate} disabled={creating}>
+                  {creating && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                  创建
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {loading ? (
+          <div className="flex h-64 items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : skills.length === 0 ? (
+          <div className="flex h-64 flex-col items-center justify-center text-center">
+            <FileText className="h-10 w-10 text-muted-foreground/50 mb-3" />
+            <p className="text-sm text-muted-foreground">
+              还没有病历类技能，点击"新建技能"开始
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {skills.map((skill) => (
+              <Link
+                key={skill.skill_id}
+                href={`/skill-studio/chart/${skill.skill_id}?returnTo=/skill-studio/chart`}
+              >
+                <Card className="cursor-pointer transition-shadow hover:shadow-md">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm truncate">
+                        {skill.skill_name}
+                      </CardTitle>
+                      <Badge
+                        variant={
+                          skill.status === "published"
+                            ? "default"
+                            : skill.status === "draft"
+                              ? "secondary"
+                              : "outline"
+                        }
+                      >
+                        {skill.status === "published"
+                          ? "已发布"
+                          : skill.status === "draft"
+                            ? "草稿"
+                            : skill.status}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="text-xs text-muted-foreground space-y-1">
+                    <div>{skill.skill_code}</div>
+                    <div>
+                      {skill.published_version
+                        ? `已发布: ${skill.published_version}`
+                        : `最新: ${skill.current_version || "-"}`}
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Main>
+    </>
+  );
+}

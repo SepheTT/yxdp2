@@ -1952,6 +1952,8 @@ def get_review_detail(
         "approved_by": run.get("approved_by"),
         "approved_at": run.get("approved_at"),
         "department_id": run.get("department_id"),
+        # PR-B4: platform context for result page display
+        "platform_context": loads_json(run.get("platform_context_json"), None),
     }
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)

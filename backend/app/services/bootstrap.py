@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
@@ -406,6 +408,126 @@ def _ensure_sample_skill(
                 1,
                 "seed",
                 str(version["skill_version_id"]),
+            ),
+        )
+    return skill_id
+
+
+_DEMO_SKILLS_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "demo_skills"
+
+PLATFORM_DEMO_SKILL_FILES = [
+    "chart_qc_platform_v2.json",
+    "neurology_med_risk_v1.json",
+    "ppi_analysis_v1.json",
+]
+
+
+def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
+    """Bootstrap a platform demo skill with authoring fields (section_schema, facts_contract, etc.)."""
+    skill_code = skill_def["skill_code"]
+    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+    if not skill:
+        skill_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              skill_scope, capability_type, status, updated_by, created_at, updated_at,
+              execution_profile, owner_user_id, visibility_scope
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                skill_def["skill_name"],
+                skill_code,
+                skill_def["skill_category"],
+                skill_def["applicable_review_type"],
+                skill_def.get("skill_scope", "case"),
+                skill_def.get("capability_type"),
+                "published",
+                "system",
+                now,
+                now,
+                skill_def.get("execution_profile", "medical_strict"),
+                "system",
+                "system",
+            ),
+        )
+    else:
+        skill_id = str(skill["skill_id"])
+
+    # Load preset data
+    section_schema = None
+    facts_contract = None
+    report_template = None
+    preset_id = skill_def.get("section_schema_preset")
+    if preset_id:
+        try:
+            from app.services.document_section_service import load_section_preset
+            section_schema = load_section_preset(preset_id)
+        except Exception:
+            pass
+    fc_preset_id = skill_def.get("facts_contract_preset")
+    if fc_preset_id:
+        try:
+            from app.services.skill_authoring_service import load_facts_contract_preset
+            facts_contract = load_facts_contract_preset(fc_preset_id)
+        except Exception:
+            pass
+    rt_preset_id = skill_def.get("report_template_preset")
+    if rt_preset_id:
+        try:
+            from app.services.skill_authoring_service import load_report_template_preset
+            report_template = load_report_template_preset(rt_preset_id)
+        except Exception:
+            pass
+
+    # Merge enabled_extensions into facts_contract
+    if isinstance(facts_contract, dict) and skill_def.get("enabled_extensions"):
+        facts_contract["enabled_extensions"] = skill_def["enabled_extensions"]
+
+    authoring_meta = skill_def.get("authoring_meta") or {}
+
+    version = fetch_one(
+        conn,
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND release_note = 'platform_demo' ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    if not version:
+        version_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, clinical_intent,
+              logic_notes, input_schema_json, output_schema_json,
+              skill_config_json, compiled_dsl_json,
+              section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+              validation_result, validation_messages_json,
+              is_published, release_note, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                version_id,
+                skill_id,
+                "v1.0.0",
+                skill_def.get("clinical_intent", ""),
+                skill_def.get("logic_notes", ""),
+                dumps_json({}),
+                dumps_json({}),
+                dumps_json(skill_def.get("skill_config") or {}),
+                dumps_json(skill_def.get("compiled_dsl") or {}),
+                dumps_json(section_schema) if section_schema else None,
+                dumps_json(facts_contract) if facts_contract else None,
+                dumps_json(report_template) if report_template else None,
+                dumps_json(authoring_meta) if authoring_meta else None,
+                "pass",
+                "[]",
+                1,
+                "platform_demo",
+                now,
             ),
         )
     return skill_id
@@ -904,6 +1026,23 @@ def ensure_seed_data(conn) -> None:
             sample_skill_ids["sample-case-chart-qc-v1"],
         ],
     )
+    # Platform demo skills (PR-B5)
+    platform_demo_ids: list[str] = []
+    for demo_file in PLATFORM_DEMO_SKILL_FILES:
+        demo_path = _DEMO_SKILLS_DIR / demo_file
+        if demo_path.exists():
+            try:
+                with demo_path.open("r", encoding="utf-8") as fp:
+                    demo_def = json.load(fp)
+                demo_id = _ensure_platform_demo_skill(conn, now=now, skill_def=demo_def)
+                platform_demo_ids.append(demo_id)
+            except Exception as exc:
+                logger.warning("bootstrap: failed to load platform demo skill %s: %s", demo_file, exc)
+
+    # Bind reference KB to platform demo skills
+    if platform_demo_ids:
+        _ensure_seed_reference_kb(conn, now=now, skill_ids=platform_demo_ids)
+
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
     _ensure_seed_directory_table(
         conn,
