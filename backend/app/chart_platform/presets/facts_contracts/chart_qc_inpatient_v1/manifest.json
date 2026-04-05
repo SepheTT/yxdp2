@@ -1,0 +1,105 @@
+{
+  "contract_id": "chart_qc_inpatient_v1",
+  "contract_name": "住院病历质控事实契约 V1",
+  "source_schema_id": "inpatient_cn_base_v1",
+  "required_facts": [
+    "scan_summary",
+    "section_batches",
+    "section_level_results",
+    "not_identified_in_file",
+    "completeness_warnings"
+  ],
+  "fact_groups": [
+    {
+      "key": "document_structure",
+      "label": "文书结构识别",
+      "required_outputs": [
+        "scan_summary",
+        "not_identified_in_file"
+      ]
+    },
+    {
+      "key": "section_checklists",
+      "label": "分段质控结果",
+      "required_outputs": [
+        "section_batches",
+        "section_level_results"
+      ]
+    },
+    {
+      "key": "report_quality",
+      "label": "报告完整性校验",
+      "required_outputs": [
+        "completeness_warnings"
+      ]
+    }
+  ],
+  "section_result_contract": {
+    "mode": "batch_section_results",
+    "required_keys": [
+      "section_index",
+      "instance_name",
+      "total",
+      "pass_ids",
+      "na_ids",
+      "fails"
+    ],
+    "fail_item_keys": [
+      "id",
+      "evidence",
+      "detail"
+    ],
+    "evidence_max_chars": 20,
+    "detail_max_chars": 30
+  },
+  "checklist_files": [
+    {
+      "section_type": "病案首页",
+      "checklist_category": "病案首页",
+      "result_file_key": "binganshouye",
+      "filename": "病案首页.json"
+    },
+    {
+      "section_type": "入院记录",
+      "checklist_category": "入院记录",
+      "result_file_key": "ruyuanjilu",
+      "filename": "入院记录.json"
+    },
+    {
+      "section_type": "首次病程记录",
+      "checklist_category": "首次病程记录",
+      "result_file_key": "shoucibingcheng",
+      "filename": "首次病程记录.json"
+    },
+    {
+      "section_type": "日常病程记录",
+      "checklist_category": "日常病程记录",
+      "result_file_key": "richangbingcheng",
+      "filename": "日常病程记录.json"
+    },
+    {
+      "section_type": "上级医师查房记录",
+      "checklist_category": "上级医师查房记录",
+      "result_file_key": "shangjichafang",
+      "filename": "上级医师查房记录.json"
+    },
+    {
+      "section_type": "出院记录",
+      "checklist_category": "出院记录",
+      "result_file_key": "chuyuanjilu",
+      "filename": "出院记录.json"
+    },
+    {
+      "section_type": "知情同意书",
+      "checklist_category": "知情同意书",
+      "result_file_key": "zhiqingtongyi",
+      "filename": "知情同意书.json"
+    },
+    {
+      "section_type": "检查检验报告",
+      "checklist_category": "检查检验报告",
+      "result_file_key": "jianchabaogao",
+      "filename": "检查检验报告.json"
+    }
+  ]
+}

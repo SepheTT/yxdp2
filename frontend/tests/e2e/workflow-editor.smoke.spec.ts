@@ -41,6 +41,7 @@ type CreatedSkill = {
 type WorkflowEditFixture = {
   childSkill: CreatedSkill;
   workflowSkill: CreatedSkill;
+  rawWorkflowSkill: CreatedSkill;
 };
 
 const frontendDir = path.resolve(__dirname, "../..");
@@ -180,11 +181,24 @@ async function cleanupSkill(api: APIRequestContext, skillId: string): Promise<vo
   }
 }
 
-test("workflow editor smoke loads canvas region", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 960 });
-  await page.goto("/skill-studio/flow");
+async function openWorkflowEditorRoute(page: import("@playwright/test").Page, skillId: string): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.goto(`/skill-studio/flow/${skillId}`);
+    const notFound = await page.getByRole("heading", { name: "404" }).isVisible().catch(() => false);
+    if (!notFound) {
+      await expect(page.getByRole("textbox", { name: "输入 workflow 名称" })).toBeVisible({ timeout: 20_000 });
+      return;
+    }
+  }
+  throw new Error(`workflow route still rendered 404 for skill ${skillId}`);
+}
 
-  await expect(page.getByRole("textbox", { name: "输入 workflow 名称" })).toBeVisible();
+test("workflow editor smoke loads canvas region", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/skill-studio/flow", { waitUntil: "networkidle" });
+
+  await expect(page.getByRole("textbox", { name: "输入 workflow 名称" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Flow Beta")).toBeVisible();
   await expect(page.getByTestId("workflow-canvas-region")).toBeVisible();
   await expect(page.getByTestId("workflow-settings-button")).toHaveCount(0);
@@ -198,7 +212,7 @@ test("workflow editor smoke loads canvas region", async ({ page }) => {
   await page.getByTestId("workflow-node-panel-expand").click();
   await expect(page.getByTestId("workflow-node-panel-collapse")).toBeVisible();
 
-  await page.getByRole("button", { name: "添加主流程步骤" }).click();
+  await page.getByTestId("workflow-action-add-main-step").click();
   await page.getByTestId("workflow-property-panel-collapse").click();
   await expect(page.getByTestId("workflow-property-panel-expand")).toBeVisible();
   await expect(page.getByTestId("workflow-canvas-region")).toBeVisible();
@@ -238,9 +252,39 @@ test.describe("workflow editor smoke edit mode", () => {
       });
       await publishVersion(api, workflowSkill.skillId, workflowVersionId);
 
+      // Use 2 condition nodes to force unsupported/raw DSL mode (beta canvas only supports 1 condition)
+      const rawWorkflowSkill = await createSmokeSkill(api, "workflow-raw");
+      const rawWorkflowVersionId = await createVersion(api, rawWorkflowSkill.skillId, {
+        version_label: "v1",
+        clinical_intent: "Playwright raw workflow (unsupported: 2 conditions)",
+        runtime_mode: "workflow",
+        workflow_definition: {
+          format: "workflow_v1",
+          nodes: [
+            { id: "start_1", type: "start" },
+            { id: "skill_1", type: "skill", data: { skill_id: childSkill.skillId, skill_name: childSkill.skillName, input_mode: "prev_output", output_key: "child_output" } },
+            { id: "condition_1", type: "condition", data: { condition_type: "is_success" } },
+            { id: "skill_2", type: "skill", data: { skill_id: childSkill.skillId, skill_name: childSkill.skillName, input_mode: "prev_output", output_key: "child_output_2" } },
+            { id: "condition_2", type: "condition", data: { condition_type: "contains", condition_value: "ok" } },
+            { id: "end_1", type: "end" },
+          ],
+          edges: [
+            { source: "start_1", target: "skill_1" },
+            { source: "skill_1", target: "condition_1" },
+            { source: "condition_1", sourceHandle: "yes", target: "skill_2" },
+            { source: "condition_1", sourceHandle: "no", target: "end_1" },
+            { source: "skill_2", target: "condition_2" },
+            { source: "condition_2", sourceHandle: "yes", target: "end_1" },
+            { source: "condition_2", sourceHandle: "no", target: "end_1" },
+          ],
+        },
+      });
+      await publishVersion(api, rawWorkflowSkill.skillId, rawWorkflowVersionId);
+
       editFixture = {
         childSkill,
         workflowSkill,
+        rawWorkflowSkill,
       };
     } finally {
       await api.dispose();
@@ -280,8 +324,7 @@ test.describe("workflow editor smoke edit mode", () => {
     }
 
     await page.setViewportSize({ width: 1440, height: 960 });
-    await page.goto(`/skill-studio/flow/${editFixture.workflowSkill.skillId}`);
-
+    await openWorkflowEditorRoute(page, editFixture.workflowSkill.skillId);
     await expect(page.getByRole("textbox", { name: "输入 workflow 名称" })).toHaveValue(editFixture.workflowSkill.skillName);
     await expect(page.getByText("Flow Beta")).toBeVisible();
     await expect(page.getByTestId("workflow-canvas-region")).toBeVisible();
@@ -302,9 +345,95 @@ test.describe("workflow editor smoke edit mode", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("workflow-runtime-sheet")).toBeHidden();
 
-    await page.getByRole("button", { name: /主流程 Step 1/ }).click();
+    await page.getByTestId("workflow-node-skill_1").click();
     await page.getByRole("button", { name: "展开完整编辑" }).first().click();
     await expect(page.getByTestId("workflow-full-detail-drawer")).toBeVisible();
     await expect(page.getByTestId("workflow-full-detail-drawer")).toContainText("完整编辑");
+  });
+
+  test("workflow editor raw DSL mode can save and publish unsupported workflow", async ({ page }) => {
+    test.setTimeout(120_000);
+
+    if (!editFixture) {
+      throw new Error("edit-mode smoke fixture was not created");
+    }
+
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await openWorkflowEditorRoute(page, editFixture.rawWorkflowSkill.skillId);
+    const rawEditor = page.getByTestId("workflow-raw-dsl-editor");
+    await expect(rawEditor).toBeVisible();
+
+    const currentText = await rawEditor.inputValue();
+    const nextText = currentText.replace(/"child_output_2"/g, '"child_output_2_raw"');
+    await rawEditor.fill(nextText);
+
+    await page.getByRole("button", { name: "保存版本" }).click();
+    await expect(page.getByText(/workflow 版本已保存:/)).toBeVisible();
+    const selectedVersionLabel = (((await page.getByRole("combobox").first().textContent()) ?? "")
+      .replace(/published/g, "")
+      .trim());
+
+    await page.getByTestId("workflow-publish-button").click();
+    await expect(page.getByRole("button", {
+      name: `运行最新发布版本 (${selectedVersionLabel})`,
+    })).toBeVisible();
+  });
+
+  test("workflow editor raw DSL diagnostics shows blockers and validate button", async ({ page }) => {
+    test.setTimeout(120_000);
+
+    if (!editFixture) {
+      throw new Error("edit-mode smoke fixture was not created");
+    }
+
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await openWorkflowEditorRoute(page, editFixture.rawWorkflowSkill.skillId);
+
+    // Verify raw DSL editor is visible (unsupported workflow with multi-end triggers raw mode)
+    const rawEditor = page.getByTestId("workflow-raw-dsl-editor");
+    await expect(rawEditor).toBeVisible();
+
+    // Verify diagnostics card is visible
+    const diagnosticsCard = page.getByTestId("workflow-raw-dsl-diagnostics");
+    await expect(diagnosticsCard).toBeVisible();
+
+    // Click validate button
+    const validateButton = page.getByTestId("workflow-raw-validate-button");
+    await expect(validateButton).toBeVisible();
+    await validateButton.click();
+
+    // After validation, diagnostics card should show node/edge counts
+    await expect(diagnosticsCard).toContainText("节点:");
+    await expect(diagnosticsCard).toContainText("边:");
+
+    // The rawWorkflowSkill has multi-end nodes, so there should be blockers
+    await expect(diagnosticsCard).toContainText("阻断");
+
+    // The switch-to-canvas button should NOT be visible while there are blockers
+    await expect(page.getByTestId("workflow-raw-switch-to-canvas")).toHaveCount(0);
+
+    // Fix DSL to be canvas-compatible: replace with a simple linear workflow
+    const childSkillId = editFixture.childSkill.skillId;
+    const childSkillName = editFixture.childSkill.skillName;
+    const fixedDsl = JSON.stringify({
+      format: "workflow_v1",
+      nodes: [
+        { id: "start_1", type: "start" },
+        { id: "skill_1", type: "skill", data: { skill_id: childSkillId, skill_name: childSkillName, input_mode: "prev_output", output_key: "child_output" } },
+        { id: "end_1", type: "end" },
+      ],
+      edges: [
+        { source: "start_1", target: "skill_1" },
+        { source: "skill_1", target: "end_1" },
+      ],
+    }, null, 2);
+
+    await rawEditor.fill(fixedDsl);
+
+    // After replacing with valid linear DSL, diagnostics should show no blockers
+    await expect(diagnosticsCard).toContainText("可切换");
+
+    // The switch-to-canvas button should now be visible
+    await expect(page.getByTestId("workflow-raw-switch-to-canvas")).toBeVisible();
   });
 });

@@ -15,15 +15,22 @@ from app.skills_runtime.validator import validate_compiled_skill
 
 
 def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str, parse_strategy: str = "legacy") -> GraphState:
+    from app.core.config import get_settings
+
+    settings = get_settings()
     return GraphState(
         run_id=f"sandbox::{uuid.uuid4()}",
         case_id=f"sandbox_case::{uuid.uuid4()}",
         review_types=[review_type],
         runtime_options={
             "strict_mode": True,
+            "allow_case_only": bool(getattr(settings, "llm_mock_mode", False)),
             "evidence_detail_level": "brief" if run_mode == "quick" else "full",
             "allow_insufficient_judgement": True,
             "_parse_strategy": parse_strategy,
+            # Reuse the existing mock case retrieval fast path during local/mock sandbox
+            # validation so editor publish-gate E2E stays deterministic.
+            "skill_run_context": {"source": "sandbox"},
         },
         patient_context={},
         files=[test_file],

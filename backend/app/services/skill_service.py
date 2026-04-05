@@ -10,9 +10,11 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import get_storage
+from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.skill_config_service import (
     infer_skill_scope,
     normalize_capability_type,
+    normalize_optional_json_object,
     normalize_skill_config,
 )
 from app.services.data_table_service import delete_skill_data_tables
@@ -39,6 +41,10 @@ def _slug_text(value: str) -> str:
     base = re.sub(r"[^a-z0-9_]+", "_", base)
     base = re.sub(r"_+", "_", base).strip("_")
     return base
+
+
+def _json_like_equal(left: Any, right: Any) -> bool:
+    return dumps_json(left) == dumps_json(right)
 
 
 def _safe_skill_code(review_type: str, file_name: str) -> str:
@@ -480,6 +486,10 @@ def _hydrate_version(row: dict) -> dict:
         infer_skill_scope(item.get("skill_scope"), execution_profile=str(item.get("execution_profile") or "")),
         loads_json(item.pop("skill_config_json", None), {}),
     )
+    item["section_schema"] = loads_json(item.pop("section_schema_json", None), None)
+    item["facts_contract"] = loads_json(item.pop("facts_contract_json", None), None)
+    item["report_template"] = loads_json(item.pop("report_template_json", None), None)
+    item["authoring_meta"] = loads_json(item.pop("authoring_meta_json", None), None)
     item["rule_templates"] = loads_json(item.pop("rule_templates_json"), [])
     item["risk_mapping_rules"] = loads_json(item.pop("risk_mapping_rules_json"), [])
     item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
@@ -703,7 +713,7 @@ def create_skill(conn, payload: dict) -> str:
 def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, execution_profile, skill_scope FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, execution_profile, skill_scope, capability_type, applicable_review_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     if not skill_row:
@@ -723,6 +733,20 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         "SELECT execution_protocol, bundle_root_path FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
         (skill_id,),
     )
+    prev_structured_version = fetch_one(
+        conn,
+        """
+        SELECT section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+               input_schema_json, output_schema_json, skill_config_json, rule_templates_json,
+               risk_mapping_rules_json, compiled_dsl_json, validation_result, validation_messages_json,
+               logic_notes, runtime_mode
+        FROM skill_versions
+        WHERE skill_id = %s
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
     prev_protocol = (prev_version or {}).get("execution_protocol", "code_block_v1")
     prev_bundle = (prev_version or {}).get("bundle_root_path")
 
@@ -740,6 +764,40 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         execution_profile=str(skill_row.get("execution_profile") or ""),
     )
     skill_config = normalize_skill_config(skill_scope, payload.get("skill_config") or {}, strict=True)
+
+    def _load_previous_optional_object(column_name: str) -> dict[str, Any] | None:
+        if not prev_structured_version:
+            return None
+        raw_value = loads_json(prev_structured_version.get(column_name), None)
+        return raw_value if isinstance(raw_value, dict) else None
+
+    def _resolve_structured_object(field_name: str, column_name: str) -> dict[str, Any] | None:
+        if field_name in payload:
+            return normalize_optional_json_object(payload.get(field_name), field_name=field_name)
+        return _load_previous_optional_object(column_name)
+
+    section_schema = _resolve_structured_object("section_schema", "section_schema_json")
+    facts_contract = _resolve_structured_object("facts_contract", "facts_contract_json")
+    report_template = _resolve_structured_object("report_template", "report_template_json")
+    authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
+    resolved_authoring_bundle = resolve_skill_authoring_bundle(
+        review_type=str(skill_row.get("applicable_review_type") or ""),
+        capability_type=normalize_capability_type(skill_row.get("capability_type")),
+        section_schema=section_schema,
+        facts_contract=facts_contract,
+        report_template=report_template,
+        authoring_meta=authoring_meta,
+        fill_missing=True,
+        explicit_fields={
+            field_name
+            for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
+            if field_name in payload
+        },
+    )
+    section_schema = resolved_authoring_bundle.get("section_schema")
+    facts_contract = resolved_authoring_bundle.get("facts_contract")
+    report_template = resolved_authoring_bundle.get("report_template")
+    authoring_meta = resolved_authoring_bundle.get("authoring_meta")
     compiled_dsl = {}
     if runtime_mode == "workflow":
         from app.services.workflow_service import normalize_workflow_definition
@@ -806,6 +864,53 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
 
             output_schema = {**output_schema, "skill_meta": _sm}
 
+    compiled_source_version = dict(prev_structured_version or {})
+    previous_compiled_dsl = loads_json(compiled_source_version.get("compiled_dsl_json"), {})
+    if runtime_mode != "workflow" and not previous_compiled_dsl:
+        try:
+            compiled_candidate = fetch_one(
+                conn,
+                """
+                SELECT input_schema_json, output_schema_json, skill_config_json, rule_templates_json,
+                       risk_mapping_rules_json, compiled_dsl_json, validation_result, validation_messages_json,
+                       logic_notes, runtime_mode
+                FROM skill_versions
+                WHERE skill_id = %s
+                  AND compiled_dsl_json IS NOT NULL
+                  AND compiled_dsl_json NOT IN ('', '{}', 'null')
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (skill_id,),
+            )
+        except StopIteration:
+            compiled_candidate = None
+        if compiled_candidate:
+            compiled_source_version = dict(compiled_candidate)
+            previous_compiled_dsl = loads_json(compiled_source_version.get("compiled_dsl_json"), {})
+
+    previous_rule_templates = loads_json(compiled_source_version.get("rule_templates_json"), [])
+    previous_risk_mapping_rules = loads_json(compiled_source_version.get("risk_mapping_rules_json"), [])
+    previous_validation_result = str(compiled_source_version.get("validation_result") or "warn")
+    previous_validation_messages = loads_json(compiled_source_version.get("validation_messages_json"), ["not compiled"])
+
+    compile_inputs_unchanged = (
+        runtime_mode != "workflow"
+        and str(payload.get("logic_notes") or "") == str(compiled_source_version.get("logic_notes") or "")
+        and _json_like_equal(payload.get("rule_templates", []), previous_rule_templates)
+        and _json_like_equal(payload.get("risk_mapping_rules", []), previous_risk_mapping_rules)
+        and str(compiled_source_version.get("runtime_mode") or "default") == runtime_mode
+    )
+
+    validation_result = "warn"
+    validation_messages: list[str] = ["not compiled"]
+    if runtime_mode == "workflow":
+        validation_messages = ["workflow_not_validated"]
+    elif compile_inputs_unchanged and previous_compiled_dsl:
+        compiled_dsl = previous_compiled_dsl
+        validation_result = previous_validation_result
+        validation_messages = previous_validation_messages
+
     version_id = str(uuid.uuid4())
     version_label = payload.get("version_label") or f"draft-{utc_now_iso()}"
 
@@ -815,10 +920,11 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         INSERT INTO skill_versions(
           skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
           contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
+          section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -830,11 +936,15 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(payload.get("input_schema", {})),
             dumps_json(output_schema),
             dumps_json(skill_config),
+            dumps_json(section_schema) if section_schema is not None else None,
+            dumps_json(facts_contract) if facts_contract is not None else None,
+            dumps_json(report_template) if report_template is not None else None,
+            dumps_json(authoring_meta) if authoring_meta is not None else None,
             dumps_json(payload.get("rule_templates", [])),
             dumps_json(payload.get("risk_mapping_rules", [])),
             dumps_json(compiled_dsl),
-            "warn",
-            dumps_json(["not compiled"]),
+            validation_result,
+            dumps_json(validation_messages),
             0,
             None,
             runtime_mode,

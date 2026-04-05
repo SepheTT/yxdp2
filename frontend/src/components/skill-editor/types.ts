@@ -35,6 +35,8 @@ export type AgentPolicy = {
   [key: string]: unknown;
 };
 
+export type StructuredDraftObject = Record<string, unknown> | null | undefined;
+
 export type RunContract = {
   needs_case: boolean;
   supports_case_upload: boolean;
@@ -121,6 +123,10 @@ export type EditorDraft = {
   model_config: ModelConfig;
   clinical_intent?: string;
   contraindication_notes?: string;
+  section_schema: StructuredDraftObject;
+  facts_contract: StructuredDraftObject;
+  report_template: StructuredDraftObject;
+  authoring_meta: StructuredDraftObject;
   rule_templates?: RuleTemplate[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: "default" | "deep_agent" | "workflow";

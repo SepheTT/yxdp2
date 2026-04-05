@@ -348,6 +348,7 @@ async def stream_skill_run(
     input_files: list[str] | None = None,
     source: str = "public_run",
     safe_mode: bool = False,
+    runtime_options: dict[str, Any] | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -369,6 +370,25 @@ async def stream_skill_run(
     skill_id = skill["skill_id"]
     runtime_mode = version.get("runtime_mode") or "default"
     runtime_file_ids = list(input_files or [])
+    runtime_payload = runtime_options if isinstance(runtime_options, dict) else {}
+    skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
+    kb_scope = skill_run_context.get("kb_scope") if isinstance(skill_run_context.get("kb_scope"), dict) else {}
+    data_source_scope = skill_run_context.get("data_source_scope") if isinstance(skill_run_context.get("data_source_scope"), dict) else {}
+    selected_doc_ids = [
+        str(item or "").strip()
+        for item in (kb_scope.get("doc_ids") or [])
+        if str(item or "").strip()
+    ]
+    selected_doc_collection_ids = [
+        str(item or "").strip()
+        for item in (kb_scope.get("collection_ids") or [])
+        if str(item or "").strip()
+    ]
+    selected_table_ids = [
+        str(item or "").strip()
+        for item in (data_source_scope.get("table_ids") or [])
+        if str(item or "").strip()
+    ]
 
     # Build input_text from user inputs (concatenate all values)
     input_text = _build_input_text(version, inputs)
@@ -384,6 +404,9 @@ async def stream_skill_run(
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=selected_doc_ids,
+        selected_doc_collection_ids=selected_doc_collection_ids,
+        selected_table_ids=selected_table_ids,
     )
     file_role_context_snapshot = json.dumps(frc, ensure_ascii=False) if (frc.get("system") or frc.get("data")) else None
 
@@ -391,11 +414,22 @@ async def stream_skill_run(
     bound_files_snapshot = None
     has_bundle = bool(version.get("bundle_root_path"))
     if runtime_mode == "deep_agent":
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=selected_doc_ids,
+            selected_collection_ids=selected_doc_collection_ids,
+        )
         has_data_tables = bool(fetch_one(
             conn,
-            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
-            (skill_id,),
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if selected_table_ids else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
         ))
         if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
@@ -436,7 +470,7 @@ async def stream_skill_run(
             user_id,
             input_text[:2000],
             json.dumps(runtime_file_ids, ensure_ascii=False),
-            json.dumps({"_source": source}, ensure_ascii=False),
+            json.dumps({"_source": source, **runtime_payload}, ensure_ascii=False),
             json.dumps(skill_snapshot, ensure_ascii=False),
             runtime_mode,
             bound_files_snapshot,
@@ -488,6 +522,7 @@ async def stream_skill_run(
                     runtime_files=runtime_files,
                     file_role_context=frc.get("system", ""),
                     sample_data_context=frc.get("data", ""),
+                    runtime_options=runtime_payload,
                 )
                 formatted = _format_result(result)
                 if formatted:
@@ -498,6 +533,9 @@ async def stream_skill_run(
                     conn,
                     skill_id,
                     runtime_files=runtime_files,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                    runtime_options=runtime_payload,
                 )
                 if not tools:
                     # No tools: stream token-by-token

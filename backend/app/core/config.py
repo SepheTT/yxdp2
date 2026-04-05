@@ -69,6 +69,7 @@ class Settings:
     pg_pool_min_size: int
     pg_pool_max_size: int
     cors_allow_origins: tuple[str, ...]
+    cors_allow_origin_regex: str
     debug_override_token: str
     # PR1: Feature flags (all default OFF)
     feature_skill_profile_router: bool
@@ -318,6 +319,10 @@ def get_settings() -> Settings:
             ).split(",")
             if origin.strip()
         ),
+        cors_allow_origin_regex=os.getenv(
+            "CORS_ALLOW_ORIGIN_REGEX",
+            r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?$",
+        ).strip(),
         debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
         feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
         feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},

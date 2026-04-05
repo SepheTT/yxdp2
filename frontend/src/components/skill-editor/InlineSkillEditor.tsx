@@ -34,8 +34,10 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
+import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
-import { Loader2, Save, Upload, ExternalLink } from "lucide-react";
+import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -54,14 +56,7 @@ type LoadDataOptions = {
 // ─── Dirty detection ─────────────────────────────────────────────────
 
 function draftSnapshot(d: EditorDraft): string {
-  return JSON.stringify({
-    prompt_template: d.prompt_template,
-    clinical_intent: d.clinical_intent ?? "",
-    input_schema: d.input_schema,
-    model_config: d.model_config,
-    runtime_mode: d.runtime_mode ?? "default",
-    agent_policy_text: d.agent_policy_text ?? "",
-  });
+  return JSON.stringify(d);
 }
 
 // ─── Component ───────────────────────────────────────────────────────
@@ -74,6 +69,7 @@ export default function InlineSkillEditor({
 }: InlineSkillEditorProps) {
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [selectedVersion, setSelectedVersion] = useState<SkillVersion | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -114,10 +110,14 @@ export default function InlineSkillEditor({
       setSkill(skillData);
       setError(null);
 
-      if (!targetVersion) return;
+      if (!targetVersion) {
+        setSelectedVersion(null);
+        return;
+      }
 
       const nextDraft = versionToEditorDraft(targetVersion);
       setSelectedVersionId(targetVersion.skill_version_id);
+      setSelectedVersion(targetVersion);
       dispatch({ type: "LOAD_FROM_VERSION", payload: targetVersion });
       lastLoadedSnapshotRef.current = draftSnapshot(nextDraft);
       setVersionMeta({
@@ -226,7 +226,12 @@ export default function InlineSkillEditor({
       showToast("success", "已发布");
       await loadData({ nextVersionId: selectedVersionId });
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "发布失败");
+      const msg = err instanceof Error ? err.message : "发布失败";
+      if (msg.includes("sandbox") && msg.includes("pass")) {
+        showToast("error", "发布被拒绝：当前版本尚未通过 Sandbox 验证。请先运行 Sandbox 测试。");
+      } else {
+        showToast("error", msg);
+      }
     } finally {
       setPublishing(false);
     }
@@ -261,6 +266,7 @@ export default function InlineSkillEditor({
   }));
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
+  const isMedicalStrict = skill?.execution_profile === "medical_strict";
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -354,14 +360,21 @@ export default function InlineSkillEditor({
             size="sm"
             onClick={handleSave}
             disabled={saving || publishing}
-            className="h-7 text-xs"
+            className={`h-7 text-xs ${
+              isDirty && !saving
+                ? "border-warning-border text-warning-fg hover:bg-warning-bg"
+                : ""
+            }`}
+            title={isDirty ? "有未保存的修改" : "所有修改已同步"}
           >
             {saving ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            ) : (
+            ) : isDirty ? (
               <Save className="h-3 w-3 mr-1" />
+            ) : (
+              <Check className="h-3 w-3 mr-1 text-success-fg" />
             )}
-            保存
+            {isDirty ? "保存" : "已同步"}
           </Button>
           <Button
             variant="outline"
@@ -369,6 +382,15 @@ export default function InlineSkillEditor({
             onClick={handlePublish}
             disabled={publishing || saving || !selectedVersionId}
             className="h-7 text-xs"
+            title={
+              !selectedVersionId
+                ? "请先选择一个版本"
+                : isMedicalStrict
+                  ? "医学模式需先通过 Sandbox 验证才能发布"
+                  : isDirty
+                    ? "建议先保存再发布"
+                    : "发布当前版本"
+            }
           >
             {publishing ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
@@ -386,6 +408,7 @@ export default function InlineSkillEditor({
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
+              <TabsTrigger value="authoring" className="text-xs">平台草稿</TabsTrigger>
               <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
               <TabsTrigger value="model" className="text-xs">模型</TabsTrigger>
               {isGeneralFlexible && (
@@ -434,6 +457,33 @@ export default function InlineSkillEditor({
                 fields={draft.input_schema}
                 onChange={(fields) =>
                   dispatch({ type: "SET_SCHEMA", payload: fields })
+                }
+              />
+            </TabsContent>
+
+            <TabsContent value="authoring" className="mt-3">
+              <PlatformAuthoringPanel
+                sectionSchema={draft.section_schema}
+                factsContract={draft.facts_contract}
+                reportTemplate={draft.report_template}
+                authoringMeta={draft.authoring_meta}
+                inheritedValues={{
+                  sectionSchema: selectedVersion?.section_schema,
+                  factsContract: selectedVersion?.facts_contract,
+                  reportTemplate: selectedVersion?.report_template,
+                  authoringMeta: selectedVersion?.authoring_meta,
+                }}
+                onSectionSchemaChange={(value) =>
+                  dispatch({ type: "SET_SECTION_SCHEMA", payload: value })
+                }
+                onFactsContractChange={(value) =>
+                  dispatch({ type: "SET_FACTS_CONTRACT", payload: value })
+                }
+                onReportTemplateChange={(value) =>
+                  dispatch({ type: "SET_REPORT_TEMPLATE", payload: value })
+                }
+                onAuthoringMetaChange={(value) =>
+                  dispatch({ type: "SET_AUTHORING_META", payload: value })
                 }
               />
             </TabsContent>
@@ -592,6 +642,16 @@ export default function InlineSkillEditor({
                   </CardContent>
                 </Card>
 
+                {isMedicalStrict && selectedVersionId && (
+                  <>
+                    <Separator />
+                    <SandboxGatePanel
+                      skillVersionId={selectedVersionId}
+                      showToast={showToast}
+                    />
+                  </>
+                )}
+
                 <Separator />
 
                 <Card>
@@ -606,7 +666,17 @@ export default function InlineSkillEditor({
                       skillId={skillId}
                       skillVersionId={selectedVersionId}
                       runtimeMode={draft.runtime_mode ?? "default"}
+                      executionProtocol={
+                        (draft.execution_protocol === "tool_runtime_v1"
+                          ? "tool_runtime_v1"
+                          : "code_block_v1")
+                      }
                       agentPolicyText={draft.agent_policy_text}
+                      capabilityType={skill?.capability_type ?? undefined}
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
                       runtimeStatus={versionMeta.runtime_status}
                       runtimeErrorText={versionMeta.runtime_error_text}
                       inlineArtifacts

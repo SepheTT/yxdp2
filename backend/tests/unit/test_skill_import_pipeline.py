@@ -362,6 +362,179 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertTrue(out.get("flags", {}).get("blocked"))
         self.assertEqual(out.get("errors", [])[0].get("error_type"), "debug_override_unauthorized")
 
+    def test_load_skill_version_hydrates_platform_authoring_fields(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "brain1",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [{"check": "给药方案", "emits_finding": True}]}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "section_schema_json": json.dumps({"schema_id": "chart_qc_inpatient_v1"}),
+            "facts_contract_json": json.dumps({"required_facts": ["chief_complaint"]}),
+            "report_template_json": json.dumps({"sections": [{"key": "summary"}]}),
+            "authoring_meta_json": json.dumps({"checkpoints": ["draft"]}),
+        }
+        state = {"review_types": ["stroke_medication_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        bundle = out.get("skill_authoring_bundle", {}).get("stroke_medication_review", {})
+        self.assertEqual(bundle.get("section_schema", {}).get("schema_id"), "chart_qc_inpatient_v1")
+        self.assertEqual(bundle.get("facts_contract", {}).get("required_facts"), ["chief_complaint"])
+        self.assertEqual(bundle.get("report_template", {}).get("sections", [])[0].get("key"), "summary")
+        self.assertEqual(bundle.get("authoring_meta", {}).get("checkpoints"), ["draft"])
+
+    def test_load_skill_version_falls_back_to_chart_qc_presets_when_platform_fields_missing(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "chart-qc",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [{"check": "病历质控", "emits_finding": True}]}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+        }
+        state = {"review_types": ["chart_qc_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        bundle = out.get("skill_authoring_bundle", {}).get("chart_qc_case_review", {})
+        self.assertEqual(bundle.get("section_schema", {}).get("schema_id"), "inpatient_cn_base_v1")
+        self.assertEqual(bundle.get("facts_contract", {}).get("contract_id"), "chart_qc_inpatient_v1")
+        self.assertEqual(bundle.get("report_template", {}).get("template_id"), "chart_qc_inpatient_v1")
+        self.assertEqual(bundle.get("resolved_sources", {}).get("section_schema"), "preset")
+        self.assertEqual(bundle.get("authoring_meta", {}).get("compat_mode"), "legacy_chart_qc_defaults")
+
+    def test_load_skill_version_builds_document_sections_bundle_for_chart_qc(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        fixture_text = (
+            Path(__file__).resolve().parents[1]
+            / "fixtures"
+            / "document_sections"
+            / "sample_inpatient_record_a.txt"
+        ).read_text(encoding="utf-8")
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "chart-qc",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [{"check": "病历质控", "emits_finding": True}]}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+        }
+        state = {
+            "review_types": ["chart_qc_case_review"],
+            "runtime_options": {},
+            "parsed_text": fixture_text,
+            "files": [{"original_name": "sample_inpatient_record_a.parsed.txt"}],
+        }
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        document_bundle = out.get("document_sections_bundle", {}).get("chart_qc_case_review", {})
+        self.assertEqual(document_bundle.get("schema_id"), "inpatient_cn_base_v1")
+        self.assertEqual(document_bundle.get("facts_contract_id"), "chart_qc_inpatient_v1")
+        self.assertEqual(
+            document_bundle.get("scan_summary", {}).get("source_file"),
+            "sample_inpatient_record_a.parsed.txt",
+        )
+        self.assertGreater(document_bundle.get("scan_summary", {}).get("sections_found", 0), 0)
+        self.assertGreater(len(document_bundle.get("batch_files") or []), 0)
+
+    def test_load_skill_version_builds_review_scoped_rule_citation_registry(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "chart-qc",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [{"check": "病历质控", "emits_finding": True}]}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+        }
+        resource_bundle = {
+            "skill_config": {},
+            "resolved_rule_assets": [{"rule_id": "rule-38", "collection_id": "collection-1"}],
+            "resolved_rule_scope": {
+                "requested_collection_ids": ["collection-1"],
+                "resolved_collection_ids": ["collection-1"],
+                "resolved_rule_ids": ["rule-38"],
+                "source": "selected_collections",
+            },
+            "reference_scope": {"doc_ids": [], "collection_ids": [], "source": "skill_binding"},
+            "resolved_data_sources": [],
+            "errors": [],
+            "warnings": [],
+        }
+        conn = object()
+        state = {"review_types": ["chart_qc_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value=resource_bundle),
+            patch(
+                "app.graph.nodes.load_skill_version.load_rule_citation_registry_from_db",
+                return_value={"规则0038": [{"doc_title": "chart_qc_rules.xlsx"}]},
+            ) as mock_load_registry,
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, conn)
+
+        mock_load_registry.assert_called_once_with(
+            conn,
+            rule_ids=["rule-38"],
+            collection_ids=["collection-1"],
+            capability_type="chart_qc",
+        )
+        self.assertIn("规则0038", out.get("rule_citation_registry_bundle", {}).get("chart_qc_case_review", {}))
+        self.assertEqual(
+            out.get("skill_meta_bundle", {}).get("chart_qc_case_review", {}).get("resolved_rule_scope", {}).get("resolved_rule_ids"),
+            ["rule-38"],
+        )
+
     def test_run_skill_reasoning_fallback_warning_structured(self) -> None:
         from app.graph.nodes.run_skill_reasoning import _run_legacy_fallback
 

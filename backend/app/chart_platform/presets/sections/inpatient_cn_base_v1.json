@@ -1,0 +1,152 @@
+{
+  "schema_id": "inpatient_cn_base_v1",
+  "schema_name": "住院病历中文基础切分方案 V1",
+  "dedupe_window_chars": 50,
+  "short_section_merge_threshold_chars": 200,
+  "max_sections_per_batch": 3,
+  "batch_category_keys": {
+    "病案首页": "binganshouye",
+    "入院记录": "ruyuanjilu",
+    "首次病程记录": "shoucibingcheng",
+    "日常病程记录": "richangbingcheng",
+    "上级医师查房记录": "shangjichafang",
+    "出院记录": "chuyuanjilu",
+    "知情同意书": "zhiqingtongyi",
+    "检查检验报告": "jianchabaogao"
+  },
+  "sections": [
+    {
+      "section_type": "病案首页",
+      "checklist_category": "病案首页",
+      "semantic_roles": ["cover_sheet", "administrative_summary"],
+      "keywords": ["病案首页", "病历首页", "住院病案首页", "出院病案首页"],
+      "is_required": true,
+      "is_multi_instance": false
+    },
+    {
+      "section_type": "入院记录",
+      "checklist_category": "入院记录",
+      "semantic_roles": ["admission_record", "history_and_physical"],
+      "keywords": ["入院记录", "住院记录", "入院病历"],
+      "is_required": true,
+      "is_multi_instance": false
+    },
+    {
+      "section_type": "首次病程记录",
+      "checklist_category": "首次病程记录",
+      "semantic_roles": ["initial_progress_note"],
+      "keywords": ["首次病程记录", "首次病程"],
+      "is_required": true,
+      "is_multi_instance": false
+    },
+    {
+      "section_type": "日常病程记录",
+      "checklist_category": "日常病程记录",
+      "semantic_roles": ["daily_progress_note"],
+      "keywords": ["日常病程记录", "病程记录", "病程录"],
+      "is_required": true,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "上级医师查房记录",
+      "checklist_category": "上级医师查房记录",
+      "semantic_roles": ["attending_round_note"],
+      "keywords": ["上级医师查房", "主任医师查房", "副主任医师查房", "主治医师查房", "三级查房"],
+      "is_required": true,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "出院记录",
+      "checklist_category": "出院记录",
+      "semantic_roles": ["discharge_summary"],
+      "keywords": ["出院记录", "出院小结", "出院摘要"],
+      "is_required": true,
+      "is_multi_instance": false
+    },
+    {
+      "section_type": "手术记录",
+      "checklist_category": null,
+      "semantic_roles": ["procedure_note"],
+      "keywords": ["手术记录", "手术操作记录"],
+      "is_required": false,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "知情同意书",
+      "checklist_category": "知情同意书",
+      "semantic_roles": ["consent_form"],
+      "keywords": [
+        "知情同意书",
+        "告知同意书",
+        "手术同意书",
+        "麻醉同意书",
+        "麻醉知情同意",
+        "检查.*知情同意",
+        "治疗.*知情同意",
+        "检查.*同意书",
+        "治疗.*同意书",
+        "自费.*同意书",
+        "自费.*告知书",
+        "授权委托书",
+        "医患协议书",
+        "陪护.*告知同意书",
+        "陪护.*告知书"
+      ],
+      "is_required": true,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "检查检验报告",
+      "checklist_category": "检查检验报告",
+      "semantic_roles": ["diagnostic_report"],
+      "keywords": [
+        "检查报告",
+        "检验报告",
+        "报告单",
+        "超声.*报告",
+        "超声.*诊断",
+        "B超.*报告",
+        "彩超.*报告",
+        "心电图.*报告",
+        "CT.*报告",
+        "MRI.*报告",
+        "X线.*报告",
+        "X光.*报告",
+        "胃镜.*报告",
+        "肠镜.*报告",
+        "支气管镜.*报告",
+        "内镜.*报告",
+        "病理报告",
+        "病理诊断报告",
+        "检验结果",
+        "化验报告"
+      ],
+      "is_required": false,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "住院个人信息确认单",
+      "checklist_category": null,
+      "semantic_roles": ["identity_confirmation"],
+      "keywords": ["个人信息确认", "住院信息确认", "患者信息确认"],
+      "is_required": false,
+      "is_multi_instance": false
+    },
+    {
+      "section_type": "护理记录",
+      "checklist_category": null,
+      "semantic_roles": ["nursing_note"],
+      "keywords": ["护理记录", "护理单"],
+      "is_required": false,
+      "is_multi_instance": true
+    },
+    {
+      "section_type": "医嘱单",
+      "checklist_category": null,
+      "semantic_roles": ["orders"],
+      "keywords": ["医嘱单", "长期医嘱", "临时医嘱"],
+      "is_required": false,
+      "is_multi_instance": true
+    }
+  ]
+}

@@ -119,6 +119,66 @@ def _resolve_execution_protocol(version: dict) -> str:
     return protocol
 
 
+def _enrich_version_with_skill_metadata(
+    conn: Any,
+    version: dict,
+    *,
+    skill_id: str = "",
+) -> dict:
+    enriched = dict(version or {})
+    resolved_skill_id = str(skill_id or enriched.get("skill_id") or "").strip()
+    if not resolved_skill_id:
+        return enriched
+    if enriched.get("capability_type") and enriched.get("applicable_review_type"):
+        return enriched
+
+    skill_row = fetch_one(
+        conn,
+        "SELECT capability_type, applicable_review_type FROM skills WHERE skill_id = %s",
+        (resolved_skill_id,),
+    )
+    if not skill_row:
+        return enriched
+
+    if enriched.get("capability_type") is None:
+        enriched["capability_type"] = skill_row.get("capability_type")
+    if enriched.get("applicable_review_type") is None:
+        enriched["applicable_review_type"] = skill_row.get("applicable_review_type")
+    return enriched
+
+
+def _resolve_version_authoring_bundle(version: dict) -> dict[str, Any] | None:
+    from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+
+    explicit_fields: set[str] = set()
+
+    def _read_object(field_name: str, column_name: str) -> dict[str, Any] | None:
+        value = version.get(field_name)
+        if value is not None:
+            explicit_fields.add(field_name)
+            if isinstance(value, dict):
+                return value
+        raw = version.get(column_name)
+        if raw is not None:
+            explicit_fields.add(field_name)
+            return loads_json(raw, None)
+        return None
+
+    bundle = resolve_skill_authoring_bundle(
+        review_type=str(version.get("applicable_review_type") or ""),
+        capability_type=str(version.get("capability_type") or ""),
+        section_schema=_read_object("section_schema", "section_schema_json"),
+        facts_contract=_read_object("facts_contract", "facts_contract_json"),
+        report_template=_read_object("report_template", "report_template_json"),
+        authoring_meta=_read_object("authoring_meta", "authoring_meta_json"),
+        fill_missing=True,
+        explicit_fields=explicit_fields,
+    )
+    if any(isinstance(bundle.get(key), dict) for key in ("section_schema", "facts_contract", "report_template", "authoring_meta")):
+        return bundle
+    return None
+
+
 def _sanitize_text(text: str, max_len: int) -> str:
     """Truncate and normalize whitespace/control chars.
 
@@ -383,6 +443,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    explicit_kb_scope = _extract_explicit_kb_scope(payload.get("options"))
+    explicit_data_source_scope = _extract_explicit_data_source_scope(payload.get("options"))
 
     # Gate 6: runtime_status check
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -402,7 +464,14 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             freeze_bound_files_snapshot,
             resolve_bound_files,
         )
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=explicit_kb_scope["doc_ids"],
+            selected_collection_ids=explicit_kb_scope["collection_ids"],
+        )
         runtime_files = _resolve_runtime_files(
             conn,
             payload.get("input_files", []),
@@ -416,14 +485,23 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=explicit_kb_scope["doc_ids"],
+        selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
+        selected_table_ids=explicit_data_source_scope["table_ids"],
     )
     file_role_context_snapshot = dumps_json(frc) if (frc.get("system") or frc.get("data")) else None
 
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
             conn,
-            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
-            (skill_id,),
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, explicit_data_source_scope["table_ids"])
+            if explicit_data_source_scope["table_ids"]
+            else (skill_id,),
         ))
         if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
@@ -576,8 +654,11 @@ def run_skill_sync(
     reset to running so callers can reuse a stable run_id across retries.
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
+    version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    explicit_kb_scope = _extract_explicit_kb_scope(options_override)
+    explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
 
     # Runtime checks
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -596,7 +677,14 @@ def run_skill_sync(
             freeze_bound_files_snapshot,
             resolve_bound_files,
         )
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=explicit_kb_scope["doc_ids"],
+            selected_collection_ids=explicit_kb_scope["collection_ids"],
+        )
         runtime_files: list[dict] = []
         if runtime_file_ids:
             runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
@@ -614,6 +702,9 @@ def run_skill_sync(
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=explicit_kb_scope["doc_ids"],
+        selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
+        selected_table_ids=explicit_data_source_scope["table_ids"],
     )
     file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
     sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
@@ -621,8 +712,14 @@ def run_skill_sync(
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
             conn,
-            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
-            (skill_id,),
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, explicit_data_source_scope["table_ids"])
+            if explicit_data_source_scope["table_ids"]
+            else (skill_id,),
         ))
         if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
@@ -825,6 +922,7 @@ def run_skill_sync(
                 version,
                 input_text,
                 bound_files_snapshot,
+                conn=conn,
                 runtime_files=runtime_files,
                 model_override=model_override,
                 temperature_override=temperature_override,
@@ -832,10 +930,16 @@ def run_skill_sync(
                 sample_data_context=sample_data_context,
                 progress_callback=_progress_callback,
                 prev_artifact_dir=prev_artifact_dir,
+                runtime_options=options_override,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
-                conn, skill_id, runtime_files=runtime_files,
+                conn,
+                skill_id,
+                runtime_files=runtime_files,
+                user_id=user_id,
+                is_admin=is_admin,
+                runtime_options=options_override,
             )
             result = _execute_default(
                 version,
@@ -1747,6 +1851,9 @@ def _build_skill_runtime_tools(
     skill_id: str,
     *,
     runtime_files: list[dict] | None = None,
+    user_id: str = "system",
+    is_admin: bool = False,
+    runtime_options: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
@@ -1768,8 +1875,20 @@ def _build_skill_runtime_tools(
     tools: list[dict[str, Any]] = []
     executors: dict[str, Any] = {}
     _linearrag_trace: list[dict] = []  # side-channel for shadow data
+    explicit_kb_scope = _extract_explicit_kb_scope(runtime_options)
+    explicit_data_source_scope = _extract_explicit_data_source_scope(runtime_options)
+    selected_table_id_set = {
+        str(item or "").strip()
+        for item in explicit_data_source_scope["table_ids"]
+        if str(item or "").strip()
+    }
 
     data_tables = list_skill_data_tables(conn, skill_id)
+    if selected_table_id_set:
+        data_tables = [
+            table for table in data_tables
+            if str(table.get("table_id") or "").strip() in selected_table_id_set
+        ]
     if data_tables:
         table_summary = "\n".join(
             f'- "{table["pg_table_name"]}"（{table["original_name"]}）: '
@@ -1804,11 +1923,48 @@ def _build_skill_runtime_tools(
 
     bound_doc_ids = []
     if list_bound_doc_ids_for_skills is not None:
-        bound_doc_ids = list_bound_doc_ids_for_skills(
+        from app.services.library_access_service import resolve_readable_doc_ids_for_skill
+
+        readable_doc_ids = resolve_readable_doc_ids_for_skill(
             conn,
-            [skill_id],
-            require_searchable=True,
+            user_id=user_id,
+            is_admin=is_admin,
+            skill_id=skill_id,
         )
+        selected_doc_id_set = {
+            str(item or "").strip()
+            for item in explicit_kb_scope["doc_ids"]
+            if str(item or "").strip()
+        }
+        selected_doc_collection_id_set = {
+            str(item or "").strip()
+            for item in explicit_kb_scope["collection_ids"]
+            if str(item or "").strip()
+        }
+        if selected_doc_collection_id_set and not selected_doc_id_set:
+            scoped_rows = fetch_all(
+                conn,
+                """
+                SELECT d.doc_id, f.folder_id
+                FROM skill_kb_bindings skb
+                JOIN kb_documents d ON d.doc_id = skb.doc_id
+                LEFT JOIN files f ON f.file_id = d.source_file_id
+                WHERE skb.skill_id = %s
+                  AND skb.enabled IS TRUE
+                  AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+                  AND d.is_searchable IS TRUE
+                """,
+                (skill_id,),
+            )
+            allowed_doc_ids = {
+                str(row.get("doc_id") or "")
+                for row in scoped_rows
+                if str(row.get("folder_id") or "") in selected_doc_collection_id_set
+            }
+            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in allowed_doc_ids]
+        if selected_doc_id_set:
+            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
+        bound_doc_ids = readable_doc_ids
     if bound_doc_ids:
         tools.append(
             {
@@ -1878,7 +2034,7 @@ def _build_skill_runtime_tools(
     ref_files = fetch_all(
         conn,
         """
-        SELECT f.file_id, f.original_name, f.stored_path, f.file_size_bytes
+        SELECT f.file_id, f.original_name, f.stored_path, f.file_size_bytes, d.doc_id, f.folder_id
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         JOIN files f ON f.file_id = d.source_file_id
@@ -1889,6 +2045,12 @@ def _build_skill_runtime_tools(
         """,
         (skill_id,),
     )
+    if bound_doc_ids:
+        allowed_doc_id_set = set(bound_doc_ids)
+        ref_files = [
+            item for item in ref_files
+            if str(item.get("doc_id") or "").strip() in allowed_doc_id_set
+        ]
     if ref_files:
         file_list = "\n".join(
             f'- "{rf["original_name"]}" (file_id={rf["file_id"]}, '
@@ -2550,12 +2712,83 @@ def _execute_default(
     )
 
 
+def _extract_explicit_rule_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("rule_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("rule_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"collection_ids": [], "rule_ids": []}
+    return {
+        "collection_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("collection_ids") or [])
+            if str(item or "").strip()
+        ],
+        "rule_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("rule_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
+def _extract_explicit_kb_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("kb_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("kb_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"collection_ids": [], "doc_ids": []}
+    return {
+        "collection_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("collection_ids") or [])
+            if str(item or "").strip()
+        ],
+        "doc_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("doc_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
+def _extract_explicit_data_source_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("data_source_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("data_source_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"table_ids": []}
+    return {
+        "table_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("table_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
 def _execute_deep_agent(
     run_id: str,
     version: dict,
     input_text: str,
     bound_files_snapshot_json: Optional[str],
     *,
+    conn: Any | None = None,
     runtime_files: list[dict] | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
@@ -2563,6 +2796,7 @@ def _execute_deep_agent(
     sample_data_context: str = "",
     progress_callback: Any | None = None,
     prev_artifact_dir: str | None = None,
+    runtime_options: dict[str, Any] | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
@@ -2634,13 +2868,57 @@ def _execute_deep_agent(
             entrypoint_hints = compat.get("entrypoint_hints", [])
         except (ValueError, TypeError):
             pass
+    authoring_bundle = _resolve_version_authoring_bundle(version)
     version_meta = {
         "skill_version_id": version.get("skill_version_id"),
         "skill_id": version.get("skill_id"),
         "bundle_root_path": version.get("bundle_root_path"),
+        "capability_type": version.get("capability_type"),
+        "applicable_review_type": version.get("applicable_review_type"),
+        "section_schema": version.get("section_schema"),
+        "facts_contract": version.get("facts_contract"),
+        "report_template": version.get("report_template"),
+        "authoring_meta": version.get("authoring_meta"),
+        "section_schema_json": version.get("section_schema_json"),
+        "facts_contract_json": version.get("facts_contract_json"),
+        "report_template_json": version.get("report_template_json"),
+        "authoring_meta_json": version.get("authoring_meta_json"),
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
     }
+    if authoring_bundle:
+        version_meta["authoring_bundle"] = authoring_bundle
+    if conn is not None:
+        from app.services.document_rule_citation_service import (
+            load_rule_citation_registry_from_db,
+            merge_rule_citation_registries,
+        )
+        from app.services.skill_config_service import normalize_capability_type
+
+        capability_for_citations = normalize_capability_type(version_meta.get("capability_type"))
+        explicit_rule_scope = _extract_explicit_rule_scope(runtime_options)
+        if explicit_rule_scope["collection_ids"] or explicit_rule_scope["rule_ids"]:
+            version_meta["resolved_rule_scope"] = {
+                "requested_collection_ids": explicit_rule_scope["collection_ids"],
+                "resolved_collection_ids": explicit_rule_scope["collection_ids"],
+                "resolved_rule_ids": explicit_rule_scope["rule_ids"],
+                "source": "general_runtime_options",
+                "capability_type": capability_for_citations,
+            }
+        if capability_for_citations:
+            db_citation_registry = load_rule_citation_registry_from_db(
+                conn,
+                collection_ids=explicit_rule_scope["collection_ids"] or None,
+                rule_ids=explicit_rule_scope["rule_ids"] or None,
+                capability_type=capability_for_citations,
+            )
+            if db_citation_registry:
+                version_meta["rule_citation_registry"] = merge_rule_citation_registries(
+                    db_citation_registry,
+                    version_meta.get("rule_citation_registry")
+                    if isinstance(version_meta.get("rule_citation_registry"), dict)
+                    else None,
+                )
     execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
@@ -2689,6 +2967,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             runtime_mode = version.get("runtime_mode") or "default"
             user_message = payload.get("input_text", "")
             task_skill_id = version.get("skill_id") or payload.get("skill_id", "")
+            version = _enrich_version_with_skill_metadata(conn, version, skill_id=task_skill_id)
 
             # Load caller identity + frozen file-role context
             run_row = fetch_one(
@@ -2775,10 +3054,12 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     version,
                     user_message,
                     snapshot,
+                    conn=conn,
                     runtime_files=runtime_files,
                     file_role_context=file_role_context,
                     sample_data_context=sample_data_context,
                     progress_callback=_progress_callback,
+                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
                 )
             else:
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
@@ -3028,6 +3309,9 @@ def _build_file_role_context(
     user_id: str = "system",
     is_admin: bool = False,
     include_data_tables: bool = True,
+    selected_doc_ids: list[str] | None = None,
+    selected_doc_collection_ids: list[str] | None = None,
+    selected_table_ids: list[str] | None = None,
 ) -> str:
     """Build file-role context for a skill, grouped by role.
 
@@ -3051,11 +3335,15 @@ def _build_file_role_context(
         conn,
         f"""
         SELECT skb.binding_role,
+               d.doc_id,
                COALESCE(f.original_name, d.doc_title, d.doc_id) AS display_name,
-               f.stored_path
+               f.stored_path,
+               f.folder_id,
+               lf.folder_name
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         LEFT JOIN files f ON f.file_id = d.source_file_id
+        LEFT JOIN library_folders lf ON lf.folder_id = f.folder_id
         WHERE skb.skill_id = %s AND skb.enabled IS TRUE
           AND (
             (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
@@ -3067,6 +3355,24 @@ def _build_file_role_context(
         """,
         (skill_id, *vis_params, is_admin),
     )
+    selected_doc_id_set = {
+        str(item or "").strip()
+        for item in (selected_doc_ids or [])
+        if str(item or "").strip()
+    }
+    selected_doc_collection_id_set = {
+        str(item or "").strip()
+        for item in (selected_doc_collection_ids or [])
+        if str(item or "").strip()
+    }
+    if selected_doc_id_set:
+        kb_rows = [row for row in kb_rows if str(row.get("doc_id") or "") in selected_doc_id_set]
+    elif selected_doc_collection_id_set:
+        kb_rows = [
+            row
+            for row in kb_rows
+            if str(row.get("folder_id") or "") in selected_doc_collection_id_set
+        ]
 
     # Data tables — owner_user_id check (skip for deep_agent: no SQL tool)
     dt_rows: list = []
@@ -3074,13 +3380,24 @@ def _build_file_role_context(
         dt_rows = _fetch_all(
             conn,
             """
-            SELECT original_name, pg_table_name, column_names, row_count
+            SELECT table_id, original_name, pg_table_name, column_names, row_count
             FROM skill_data_tables
             WHERE skill_id = %s AND enabled = TRUE AND (owner_user_id = %s OR %s)
             ORDER BY created_at
             """,
             (skill_id, user_id, is_admin),
         )
+        selected_table_id_set = {
+            str(item or "").strip()
+            for item in (selected_table_ids or [])
+            if str(item or "").strip()
+        }
+        if selected_table_id_set:
+            dt_rows = [
+                row
+                for row in dt_rows
+                if str(row.get("table_id") or "").strip() in selected_table_id_set
+            ]
 
     if not kb_rows and not dt_rows:
         return {"system": "", "data": "", "has_visible_samples": False}

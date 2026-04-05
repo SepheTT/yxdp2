@@ -162,6 +162,11 @@ _STUDIO_SYSTEM_PROMPT = (
     "**关键区分（常见误判）**：\n"
     "- ✗ 有 CSV/XLSX 数据需要查询 → 不要选 deep_agent，data_source + default 即可\n"
     "- ✓ 用户每次运行时上传不同的文件让技能处理 → 这才需要 deep_agent\n\n"
+    "**workflow 模式** — 适用场景：\n"
+    "- 目标是把多个已存在 Skill 串成一个流程\n"
+    "- 需要在 yes / no 条件分支里编排子 Skill\n"
+    "- 重点是“流程编排”，不是单个 Prompt 或单次沙箱执行\n"
+    "- 选择后应提示用户：先创建 starter workflow，再进入 Flow 编辑器继续细化节点\n\n"
     "**文件生成类需求的建议**：\n"
     "如果用户需要「生成 PPT/Word/Excel 文件」「批量处理文档」，这类需求通常已有成熟的导入 skill 可用，执行效率远优于从零创建。\n"
     "建议告诉用户：「这类文件生成需求推荐到技能市场或管理页面查看是否有可导入的专业技能，效果更好。」\n"
@@ -241,7 +246,9 @@ _STUDIO_SYSTEM_PROMPT = (
     "3. 展示执行结果，分析是否符合预期\n"
     "4. 如果不满意，进入阶段 4 迭代优化\n\n"
     "如果技能是 deep_agent 模式：\n"
-    "- 告诉用户「deep_agent 技能暂不支持对话内测试，请在 Chat 中手动调用测试」\n\n"
+    "1. 同样调用 eval_skill 工具执行（真实运行时环境）\n"
+    "2. 展示执行结果、warnings 和关键产物\n"
+    "3. 如果运行失败，优先提示运行时依赖或绑定资料问题，再进入阶段 4 迭代优化\n\n"
     "验证是 opt-in 的，用户可以跳过。\n\n"
 
     "### 阶段 4 — 迭代优化\n\n"
@@ -257,10 +264,9 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 数据关联关系遗漏 → 补充关联说明\n"
     "- 输出格式不对 → 调整格式模板\n"
     "修改后调用 update_skill_prompt，向用户说明改了什么。\n\n"
-    "**4.3 修改后验证（default 模式）**\n"
+    "**4.3 修改后验证（default / deep_agent / workflow 模式）**\n"
     "调用 update_skill_prompt 修改后，可以用 eval_skill 重新测试相同输入，\n"
     "基于当前会话中的上一次结果进行人工比较。\n"
-    "如果技能是 deep_agent 模式，告诉用户去 Chat 中手动测试。\n"
     "等用户反馈后决定是否继续优化。\n\n"
     "**重要**：\n"
     "- 不要用 test_skill_prompt 验证有工具依赖的技能——它不带运行时工具链，结果不真实。\n"
@@ -414,7 +420,7 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     },
                     "runtime_mode": {
                         "type": "string",
-                        "enum": ["default", "deep_agent"],
+                        "enum": ["default", "deep_agent", "workflow"],
                         "description": "已确认的运行模式",
                     },
                     "trigger_examples": {
@@ -599,8 +605,8 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     },
                     "runtime_mode": {
                         "type": "string",
-                        "enum": ["default", "deep_agent"],
-                        "description": "运行模式；需要代码执行或沙箱时使用 deep_agent",
+                        "enum": ["default", "deep_agent", "workflow"],
+                        "description": "运行模式；workflow 用于编排子 Skill，deep_agent 用于沙箱执行",
                     },
                     "agent_policy": {
                         "type": "object",
@@ -683,7 +689,7 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     },
                     "runtime_mode": {
                         "type": "string",
-                        "enum": ["default", "deep_agent"],
+                        "enum": ["default", "deep_agent", "workflow"],
                         "description": "新的运行模式（可选，不传则保留原有）",
                     },
                     "agent_policy": {
@@ -707,9 +713,9 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "eval_skill",
             "description": (
-                "用真实运行时环境测试已创建的 default 模式技能"
-                "（带 SQL 查询、知识库检索、参考文件读取等工具链）。"
-                "不支持 deep_agent 模式。"
+                "用真实运行时环境测试已创建的技能。"
+                "支持 default / deep_agent / workflow 三种运行模式，"
+                "会自动走技能当前版本对应的真实执行链路。"
             ),
             "parameters": {
                 "type": "object",
@@ -1021,9 +1027,9 @@ def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
         missing.append("core_function: 请描述核心功能")
     runtime_mode = str(args.get("runtime_mode") or "").strip()
     if not runtime_mode:
-        missing.append("runtime_mode: 请确认运行模式（default / deep_agent）")
-    elif runtime_mode not in {"default", "deep_agent"}:
-        missing.append("runtime_mode: 仅支持 default 或 deep_agent")
+        missing.append("runtime_mode: 请确认运行模式（default / deep_agent / workflow）")
+    elif runtime_mode not in {"default", "deep_agent", "workflow"}:
+        missing.append("runtime_mode: 仅支持 default、deep_agent 或 workflow")
 
     triggers = args.get("trigger_examples", [])
     if len(triggers) < 2:
@@ -1091,6 +1097,10 @@ def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
                 "不需要 deep_agent 沙箱执行代码。"
                 "如果确实需要生成文件或执行复杂计算才保留 deep_agent。"
             )
+    if runtime_mode == "workflow":
+        warnings.append(
+            "workflow 模式适合编排多个已存在的子 Skill。创建后会进入 Flow 编辑器继续细化节点和分支。"
+        )
 
     # ── Quality warnings ──
     if args.get("core_function", "") and len(args["core_function"]) < 10:
@@ -1195,6 +1205,20 @@ def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
     return d
 
 
+def _build_starter_workflow_definition() -> dict[str, Any]:
+    return {
+        "format": "workflow_v1",
+        "nodes": [
+            {"id": "start_1", "type": "start"},
+            {"id": "end_1", "type": "end"},
+        ],
+        "edges": [
+            {"id": "start_1__end_1", "source": "start_1", "target": "end_1"},
+        ],
+        "frozen_versions": None,
+    }
+
+
 def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     """Create a skill + initial version. Returns JSON with skill_id, creation_token, etc."""
     from app.core.database import execute, utc_now_iso
@@ -1220,7 +1244,8 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
         body=prompt_template,
         source_type="studio",
     )
-    skill_category = args.get("skill_category") or "general"
+    runtime_mode = str(args.get("runtime_mode") or "default").strip() or "default"
+    skill_category = args.get("skill_category") or ("workflow" if runtime_mode == "workflow" else "general")
     applicable_review_type = args.get("applicable_review_type") or "general_task"
     user_id = (context or {}).get("user_id", "system")
 
@@ -1243,23 +1268,31 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                 version_payload: Dict[str, Any] = {
                     "clinical_intent": clinical_intent,
                     "logic_notes": prompt_template,
-                    "input_schema": {
-                        "source": "prompt_editor",
-                        "fields": input_fields,
-                    },
-                    "output_schema": {
-                        "source": "prompt_editor",
-                        "model_config": model_config,
-                        "skill_meta": skill_meta,
-                    },
-                    "rule_templates": [],
-                    "risk_mapping_rules": [],
                 }
-                # Pass through runtime config if provided
-                if "runtime_mode" in args:
-                    version_payload["runtime_mode"] = args["runtime_mode"]
-                if "agent_policy" in args:
-                    version_payload["agent_policy"] = args["agent_policy"]
+                if runtime_mode == "workflow":
+                    version_payload.update({
+                        "runtime_mode": "workflow",
+                        "workflow_definition": _build_starter_workflow_definition(),
+                    })
+                else:
+                    version_payload.update({
+                        "input_schema": {
+                            "source": "prompt_editor",
+                            "fields": input_fields,
+                        },
+                        "output_schema": {
+                            "source": "prompt_editor",
+                            "model_config": model_config,
+                            "skill_meta": skill_meta,
+                        },
+                        "rule_templates": [],
+                        "risk_mapping_rules": [],
+                    })
+                    # Pass through runtime config if provided
+                    if "runtime_mode" in args:
+                        version_payload["runtime_mode"] = args["runtime_mode"]
+                    if "agent_policy" in args:
+                        version_payload["agent_policy"] = args["agent_policy"]
                 version_id = create_skill_version(conn, skill_id, version_payload)
                 now = utc_now_iso()
 
@@ -1420,8 +1453,16 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             "version_id": version_id,
             "skill_name": skill_name,
             "creation_token": creation_token,
-            "editor_url": f"/skill-studio/prompt/{skill_id}",
-            "activation_hint": "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。",
+            "editor_url": (
+                f"/skill-studio/flow/{skill_id}"
+                if runtime_mode == "workflow"
+                else f"/skill-studio/prompt/{skill_id}"
+            ),
+            "activation_hint": (
+                "workflow 已创建并发布。建议立即进入 Flow 编辑器继续补充子 Skill 节点和条件分支。"
+                if runtime_mode == "workflow"
+                else "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。"
+            ),
             "warnings": warnings,
             "binding_results": binding_results,
         },
@@ -1538,18 +1579,29 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             if "agent_policy" in args
             else (None if new_runtime_mode == "default" else existing_agent_policy)
         )
+        if new_runtime_mode == "workflow":
+            compiled_dsl = json.loads(latest.get("compiled_dsl_json") or "null")
+            version_payload = {
+                "version_label": version_label,
+                "clinical_intent": new_intent,
+                "logic_notes": new_prompt,
+                "runtime_mode": "workflow",
+                "workflow_definition": compiled_dsl if isinstance(compiled_dsl, dict) else _build_starter_workflow_definition(),
+            }
+        else:
+            version_payload = {
+                "version_label": version_label,
+                "clinical_intent": new_intent,
+                "logic_notes": new_prompt,
+                "input_schema": existing_input_schema,
+                "output_schema": existing_output_schema,
+                "rule_templates": json.loads(latest.get("rule_templates_json") or "[]"),
+                "risk_mapping_rules": json.loads(latest.get("risk_mapping_rules_json") or "[]"),
+                "runtime_mode": new_runtime_mode,
+                "agent_policy": new_agent_policy,
+            }
 
-        version_id = create_skill_version(conn, skill_id, {
-            "version_label": version_label,
-            "clinical_intent": new_intent,
-            "logic_notes": new_prompt,
-            "input_schema": existing_input_schema,
-            "output_schema": existing_output_schema,
-            "rule_templates": json.loads(latest.get("rule_templates_json") or "[]"),
-            "risk_mapping_rules": json.loads(latest.get("risk_mapping_rules_json") or "[]"),
-            "runtime_mode": new_runtime_mode,
-            "agent_policy": new_agent_policy,
-        })
+        version_id = create_skill_version(conn, skill_id, version_payload)
         warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
         conn.commit()
 
@@ -1620,12 +1672,6 @@ def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
                 )
             if not version:
                 return json.dumps({"ok": False, "error": "未找到已发布版本"})
-
-            if (version.get("runtime_mode") or "default") == "deep_agent":
-                return json.dumps({
-                    "ok": False,
-                    "error": "eval_skill 暂不支持 deep_agent 模式。请在 Chat 中手动测试。",
-                })
 
             result = run_skill_sync(
                 conn, skill_id=skill_id, version=dict(version),

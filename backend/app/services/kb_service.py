@@ -1389,9 +1389,12 @@ def list_skill_bindings(conn, skill_id: str) -> list[dict]:
         SELECT skb.binding_id, skb.skill_id, skb.doc_id,
                skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
                skb.binding_role,
-               d.doc_title, d.doc_type, d.version_label, d.index_status
+               d.doc_title, d.doc_type, d.version_label, d.index_status,
+               f.folder_id, lf.folder_name
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        LEFT JOIN library_folders lf ON lf.folder_id = f.folder_id
         WHERE skb.skill_id = %s
         ORDER BY skb.priority DESC, skb.created_at DESC
         """,

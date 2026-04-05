@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+import importlib.util
+import re
+import sys
+import unittest
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.document_section_service import (  # noqa: E402
+    build_section_batches,
+    compose_paged_text,
+    load_section_preset,
+    scan_all_section_titles,
+    scan_document_sections,
+    split_document_sections,
+)
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_LEGACY_SCAN_PATH = _REPO_ROOT / "storage/skill-templates/bingli-zhikong-new/scripts/scan_structure.py"
+_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "document_sections"
+
+
+def _load_legacy_scan_module():
+    spec = importlib.util.spec_from_file_location("legacy_scan_structure", _LEGACY_SCAN_PATH)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+
+def _read_fixture(name: str) -> str:
+    return (_FIXTURE_DIR / name).read_text(encoding="utf-8")
+
+
+def _legacy_batches(sections: list[dict[str, Any]], checklists: dict[str, Any]) -> list[dict[str, Any]]:
+    max_sections_per_batch = 3
+    category_pinyin = {
+        "病案首页": "binganshouye",
+        "入院记录": "ruyuanjilu",
+        "首次病程记录": "shoucibingcheng",
+        "日常病程记录": "richangbingcheng",
+        "上级医师查房记录": "shangjichafang",
+        "出院记录": "chuyuanjilu",
+        "知情同意书": "zhiqingtongyi",
+        "检查检验报告": "jianchabaogao",
+    }
+
+    category_groups: dict[str, list[dict[str, Any]]] = {}
+    for idx, section in enumerate(sections):
+        category = section.get("checklist_category")
+        if not category or not section.get("checklist"):
+            continue
+        category_groups.setdefault(category, []).append(
+            {
+                "section_index": idx,
+                "instance_name": section["instance_name"],
+                "pages": section["pages"],
+                "char_count": section["char_count"],
+                "text": section["text"],
+            }
+        )
+
+    batches: list[dict[str, Any]] = []
+    for category, items in category_groups.items():
+        category_key = category_pinyin.get(category, category)
+        total_chunks = (len(items) + max_sections_per_batch - 1) // max_sections_per_batch
+        for chunk_start in range(0, len(items), max_sections_per_batch):
+            chunk = items[chunk_start:chunk_start + max_sections_per_batch]
+            if total_chunks == 1:
+                batch_file = f"batch_{category_key}.json"
+            else:
+                batch_file = f"batch_{category_key}_{chunk_start // max_sections_per_batch + 1}.json"
+            batches.append(
+                {
+                    "batch_file": batch_file,
+                    "checklist_category": category,
+                    "section_count": len(chunk),
+                    "total_chars": sum(item["char_count"] for item in chunk),
+                    "checklist_items": len(checklists.get(category, {}).get("items", [])),
+                    "sections": chunk,
+                }
+            )
+    return batches
+
+
+def _sanitize_sections(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "section_type": item.get("section_type"),
+            "checklist_category": item.get("checklist_category"),
+            "instance_name": item.get("instance_name"),
+            "pages": item.get("pages"),
+            "char_count": item.get("char_count"),
+            "text": item.get("text"),
+            "evidence": item.get("evidence"),
+            "checklist_instance": (item.get("checklist") or {}).get("section_instance"),
+            "checklist_items": len((item.get("checklist") or {}).get("items", [])),
+        }
+        for item in sections
+    ]
+
+
+def _sanitize_batches(batches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "batch_file": item.get("batch_file"),
+            "checklist_category": item.get("checklist_category"),
+            "section_count": item.get("section_count"),
+            "total_chars": item.get("total_chars"),
+            "checklist_items": item.get("checklist_items"),
+            "section_indexes": [sec.get("section_index") for sec in item.get("sections") or []],
+        }
+        for item in batches
+    ]
+
+
+def _normalize_whitespace(value: str) -> str:
+    normalized = "\n".join(line.rstrip() for line in str(value or "").strip().splitlines())
+    return re.sub(r"\n{2,}", "\n\n", normalized)
+
+
+def _split_fixture_pages(text: str) -> list[dict[str, Any]]:
+    pages: list[dict[str, Any]] = []
+    current_page_no: int | None = None
+    current_lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("<<<PAGE ") and line.endswith(">>>"):
+            if current_page_no is not None:
+                pages.append({"page_no": current_page_no, "text": "\n".join(current_lines).strip()})
+            current_page_no = int(line.removeprefix("<<<PAGE ").removesuffix(">>>"))
+            current_lines = []
+            continue
+        current_lines.append(raw_line)
+    if current_page_no is not None:
+        pages.append({"page_no": current_page_no, "text": "\n".join(current_lines).strip()})
+    return pages
+
+
+class DocumentSectionServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.legacy = _load_legacy_scan_module()
+        cls.checklists = cls.legacy.load_checklists(str(_LEGACY_SCAN_PATH.parent / "checklists"))
+        cls.schema = load_section_preset("inpatient_cn_base_v1")
+
+    def test_load_section_preset_contains_expected_defaults(self) -> None:
+        self.assertEqual(self.schema["schema_id"], "inpatient_cn_base_v1")
+        self.assertEqual(self.schema["dedupe_window_chars"], 50)
+        self.assertEqual(self.schema["short_section_merge_threshold_chars"], 200)
+        self.assertEqual(self.schema["max_sections_per_batch"], 3)
+        self.assertTrue(any(item["section_type"] == "病案首页" for item in self.schema["sections"]))
+
+    def test_sample_record_a_matches_legacy_core_outputs(self) -> None:
+        text = _read_fixture("sample_inpatient_record_a.txt")
+        legacy_page_map = self.legacy.build_page_map(text)
+        legacy_titles = self.legacy.scan_all_titles(text)
+        legacy_sections = self.legacy.attach_checklists(
+            self.legacy.split_sections(text, legacy_titles, legacy_page_map),
+            self.checklists,
+        )
+        legacy_missing = self.legacy.find_not_identified(legacy_sections)
+        legacy_batches = _legacy_batches(legacy_sections, self.checklists)
+
+        result = scan_document_sections(
+            parsed_text=text,
+            section_schema=self.schema,
+            checklists_by_category=self.checklists,
+        )
+
+        self.assertEqual(_sanitize_sections(result["sections"]), _sanitize_sections(legacy_sections))
+        self.assertEqual(result["not_identified_in_file"], legacy_missing)
+        self.assertEqual(_sanitize_batches(result["batches"]), _sanitize_batches(legacy_batches))
+
+    def test_sample_record_b_matches_legacy_core_outputs(self) -> None:
+        text = _read_fixture("sample_inpatient_record_b.txt")
+        legacy_page_map = self.legacy.build_page_map(text)
+        legacy_titles = self.legacy.scan_all_titles(text)
+        legacy_sections = self.legacy.attach_checklists(
+            self.legacy.split_sections(text, legacy_titles, legacy_page_map),
+            self.checklists,
+        )
+        legacy_missing = self.legacy.find_not_identified(legacy_sections)
+        legacy_batches = _legacy_batches(legacy_sections, self.checklists)
+
+        result = scan_document_sections(
+            parsed_text=text,
+            section_schema=self.schema,
+            checklists_by_category=self.checklists,
+        )
+
+        self.assertEqual(_sanitize_sections(result["sections"]), _sanitize_sections(legacy_sections))
+        self.assertEqual(result["not_identified_in_file"], legacy_missing)
+        self.assertEqual(_sanitize_batches(result["batches"]), _sanitize_batches(legacy_batches))
+
+    def test_compose_paged_text_supports_parsed_pages_input(self) -> None:
+        text = _read_fixture("sample_inpatient_record_a.txt")
+        pages = _split_fixture_pages(text)
+        direct = scan_document_sections(
+            parsed_text=text,
+            section_schema=self.schema,
+            checklists_by_category=self.checklists,
+        )
+        via_pages = scan_document_sections(
+            parsed_text="",
+            parsed_pages=pages,
+            section_schema=self.schema,
+            checklists_by_category=self.checklists,
+        )
+        self.assertEqual(
+            [
+                (item["section_type"], item["pages"], _normalize_whitespace(item["text"]))
+                for item in via_pages["sections"]
+            ],
+            [
+                (item["section_type"], item["pages"], _normalize_whitespace(item["text"]))
+                for item in direct["sections"]
+            ],
+        )
+        self.assertEqual(via_pages["total_pages"], direct["total_pages"])
+
+    def test_dedupe_window_matches_legacy_title_scan(self) -> None:
+        text = _read_fixture("sample_inpatient_record_b.txt")
+        legacy_titles = self.legacy.scan_all_titles(text)
+        titles = scan_all_section_titles(text, section_schema=self.schema)
+        self.assertEqual(
+            [(item["section_type"], item["char_pos"]) for item in titles],
+            [(item["section_type"], item["char_pos"]) for item in legacy_titles],
+        )
+
+    def test_short_section_merge_matches_legacy_behavior(self) -> None:
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "患者因腹痛入院。为确保文本长度足够，本段重复描述患者腹痛、恶心、既往史、体格检查、辅助检查和诊断意见。"
+            "患者因腹痛入院。为确保文本长度足够，本段重复描述患者腹痛、恶心、既往史、体格检查、辅助检查和诊断意见。\n"
+            "<<<PAGE 2>>>\n"
+            "授权委托书\n"
+            "家属代签。\n"
+        )
+        page_map = self.legacy.build_page_map(text)
+        legacy_titles = self.legacy.scan_all_titles(text)
+        legacy_sections = self.legacy.split_sections(text, legacy_titles, page_map)
+
+        titles = scan_all_section_titles(text, section_schema=self.schema)
+        sections = split_document_sections(
+            text,
+            titles,
+            page_map=page_map,
+            section_schema=self.schema,
+        )
+        self.assertEqual(
+            [(item["section_type"], item["pages"], item["char_count"]) for item in sections],
+            [(item["section_type"], item["pages"], item["char_count"]) for item in legacy_sections],
+        )
+        self.assertEqual(len(sections), 1)
+
+    def test_batch_split_matches_legacy_behavior_for_multi_report_sample(self) -> None:
+        report_body = "报告内容完整，包含患者姓名、住院号、报告时间、审核签名以及临床提示。" * 8
+        text = (
+            f"<<<PAGE 1>>>\n检查报告\n报告一。{report_body}\n"
+            f"<<<PAGE 2>>>\n检查报告\n报告二。{report_body}\n"
+            f"<<<PAGE 3>>>\n检查报告\n报告三。{report_body}\n"
+            f"<<<PAGE 4>>>\n检查报告\n报告四。{report_body}\n"
+        )
+        page_map = self.legacy.build_page_map(text)
+        legacy_titles = self.legacy.scan_all_titles(text)
+        legacy_sections = self.legacy.attach_checklists(
+            self.legacy.split_sections(text, legacy_titles, page_map),
+            self.checklists,
+        )
+        legacy_batches = _legacy_batches(legacy_sections, self.checklists)
+
+        result = scan_document_sections(
+            parsed_text=text,
+            section_schema=self.schema,
+            checklists_by_category=self.checklists,
+        )
+        self.assertEqual(_sanitize_batches(result["batches"]), _sanitize_batches(legacy_batches))
+        self.assertEqual([item["batch_file"] for item in result["batches"]], ["batch_jianchabaogao_1.json", "batch_jianchabaogao_2.json"])
+
+    def test_build_section_batches_can_run_without_checklist_bundle(self) -> None:
+        text = _read_fixture("sample_inpatient_record_a.txt")
+        result = scan_document_sections(
+            parsed_text=text,
+            section_schema=self.schema,
+        )
+        batches = build_section_batches(result["sections"], section_schema=self.schema)
+        self.assertTrue(batches)
+        self.assertTrue(all(item["checklist"] is None for item in batches))
+
+
+if __name__ == "__main__":
+    unittest.main()

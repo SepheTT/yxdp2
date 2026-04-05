@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw } from "lucide-react";
+import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw, Check } from "lucide-react";
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import { rollbackSkillVersion } from "@/lib/api";
@@ -30,7 +30,7 @@ type EditorHeaderProps = {
   selectedVersionId: string;
   onVersionChange: (id: string) => void;
   onSave: () => void;
-  onPublish: () => void;
+  onPublish: (versionId: string) => void;
   onReload?: () => void;
   saving: boolean;
   publishing: boolean;
@@ -38,6 +38,8 @@ type EditorHeaderProps = {
   onNameChange: (name: string) => void;
   backHref?: string;
   onBackClick?: () => void;
+  hasUnsavedChanges?: boolean;
+  isMedicalStrict?: boolean;
 };
 
 // ─── Component ───────────────────────────────────────────────────────
@@ -56,6 +58,8 @@ export default function EditorHeader({
   onNameChange,
   backHref = "/skills",
   onBackClick,
+  hasUnsavedChanges = false,
+  isMedicalStrict = false,
 }: EditorHeaderProps) {
   const [rollingBack, setRollingBack] = useState(false);
 
@@ -165,6 +169,7 @@ export default function EditorHeader({
         {/* Rollback button (visible when selecting a non-published version) */}
         {canRollback && (
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={handleRollback}
@@ -190,26 +195,45 @@ export default function EditorHeader({
 
         {/* Save button */}
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={onSave}
           disabled={saving}
-          className="h-8"
+          className={`h-8 ${
+            hasUnsavedChanges && !saving
+              ? "border-warning-border text-warning-fg hover:bg-warning-bg"
+              : ""
+          }`}
+          title={hasUnsavedChanges ? "有未保存的修改" : "所有修改已同步"}
         >
           {saving ? (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-          ) : (
+          ) : hasUnsavedChanges ? (
             <Save className="h-3.5 w-3.5 mr-1.5" />
+          ) : (
+            <Check className="h-3.5 w-3.5 mr-1.5 text-success-fg" />
           )}
-          保存
+          {hasUnsavedChanges ? "保存" : "已同步"}
         </Button>
 
         {/* Publish button */}
         <Button
+          type="button"
           size="sm"
-          onClick={onPublish}
+          onClick={() => onPublish(selectedVersionId)}
           disabled={publishing || !selectedVersionId}
           className="h-8"
+          data-testid="prompt-editor-publish-button"
+          title={
+            !selectedVersionId
+              ? "请先选择一个版本"
+              : isMedicalStrict
+                ? "医学模式需先通过 Sandbox 验证才能发布"
+                : hasUnsavedChanges
+                  ? "建议先保存再发布"
+                  : "发布当前版本"
+          }
         >
           {publishing ? (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />

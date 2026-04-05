@@ -16,6 +16,7 @@ from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
     SEED_CHART_QC_REVIEW_TYPE,
     SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
+    SAMPLE_SKILLS,
     ensure_seed_data,
 )
 from app.services.case_runner_resource_service import resolve_case_skill_resources
@@ -258,6 +259,22 @@ class SampleSkillBootstrapTests(unittest.TestCase):
         general_payload = mock_create_general_task.call_args.args[1]
         self.assertEqual(general_payload["skill_id"], directory_skill["skill_id"])
         self.assertEqual(general_payload["input_text"], "帮我查神经内科护士站电话")
+
+
+class SampleSkillBootstrapDslTests(unittest.TestCase):
+    def test_seed_chart_qc_sample_skill_passes_medical_strict_validation(self) -> None:
+        from app.skills_runtime.validator import validate_compiled_skill
+
+        chart_skill = next(skill for skill in SAMPLE_SKILLS if skill["skill_code"] == "sample-case-chart-qc-v1")
+        chart_dsl = chart_skill["compiled_dsl"]
+
+        result, messages = validate_compiled_skill(
+            chart_dsl,
+            review_type=SEED_CHART_QC_REVIEW_TYPE,
+            execution_profile="medical_strict",
+        )
+
+        self.assertEqual(result, "pass", f"unexpected validation messages: {messages}")
 
 
 if __name__ == "__main__":

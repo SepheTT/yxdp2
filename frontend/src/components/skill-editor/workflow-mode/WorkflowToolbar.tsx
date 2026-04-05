@@ -206,7 +206,14 @@ export function WorkflowToolbar({
 
           {isEditMode ? (
             <ToolbarAction tooltip={publishHint}>
-              <Button type="button" size="sm" className="h-10" onClick={onPublish} disabled={publishDisabled}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-10"
+                onClick={onPublish}
+                disabled={publishDisabled}
+                data-testid="workflow-publish-button"
+              >
                 {publishBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 发布
               </Button>
