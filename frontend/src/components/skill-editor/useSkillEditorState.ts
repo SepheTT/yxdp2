@@ -28,6 +28,10 @@ type Action =
   | { type: "REMOVE_FIELD"; payload: number }
   | { type: "UPDATE_FIELD"; payload: { index: number; field: FieldSchema } }
   | { type: "SET_MODEL_CONFIG"; payload: ModelConfig }
+  | { type: "SET_SECTION_SCHEMA"; payload: EditorDraft["section_schema"] }
+  | { type: "SET_FACTS_CONTRACT"; payload: EditorDraft["facts_contract"] }
+  | { type: "SET_REPORT_TEMPLATE"; payload: EditorDraft["report_template"] }
+  | { type: "SET_AUTHORING_META"; payload: EditorDraft["authoring_meta"] }
   | { type: "SET_RULES"; payload: RuleTemplate[] }
   | { type: "SET_RISK_MAPPING"; payload: Record<string, unknown>[] }
   | { type: "LOAD_FROM_VERSION"; payload: SkillVersion }
@@ -109,6 +113,13 @@ function createHydratedDerivedViewsConfig(rawValue: unknown): EditorDraft["deriv
   };
 }
 
+function normalizeStructuredDraftObject(value: unknown): Record<string, unknown> | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
 export function applySkillScopeToDraft(state: EditorDraft, skillScope: string): EditorDraft {
   const isCaseScope = skillScope !== "general";
   return {
@@ -129,6 +140,10 @@ export function createEmptyEditorDraft(skillScope = "case"): EditorDraft {
     model_config: { ...DEFAULT_MODEL_CONFIG },
     clinical_intent: "",
     contraindication_notes: "",
+    section_schema: undefined,
+    facts_contract: undefined,
+    report_template: undefined,
+    authoring_meta: undefined,
     rule_templates: [],
     risk_mapping_rules: [],
     runtime_mode: "default",
@@ -232,6 +247,10 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     model_config,
     clinical_intent: version.clinical_intent ?? "",
     contraindication_notes: version.contraindication_notes ?? "",
+    section_schema: normalizeStructuredDraftObject(version.section_schema),
+    facts_contract: normalizeStructuredDraftObject(version.facts_contract),
+    report_template: normalizeStructuredDraftObject(version.report_template),
+    authoring_meta: normalizeStructuredDraftObject(version.authoring_meta),
     rule_templates,
     risk_mapping_rules,
     runtime_mode: (version.runtime_mode as "default" | "deep_agent" | "workflow") ?? "default",
@@ -298,6 +317,18 @@ export function editorDraftToPayload(draft: EditorDraft): Record<string, unknown
   if (draft.runtime_mode) {
     payload.runtime_mode = draft.runtime_mode;
   }
+  if (draft.section_schema !== undefined) {
+    payload.section_schema = draft.section_schema;
+  }
+  if (draft.facts_contract !== undefined) {
+    payload.facts_contract = draft.facts_contract;
+  }
+  if (draft.report_template !== undefined) {
+    payload.report_template = draft.report_template;
+  }
+  if (draft.authoring_meta !== undefined) {
+    payload.authoring_meta = draft.authoring_meta;
+  }
   if (draft.runtime_mode === "deep_agent" && draft.execution_protocol) {
     payload.execution_protocol = draft.execution_protocol;
   }
@@ -352,6 +383,18 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_MODEL_CONFIG":
       return { ...state, model_config: action.payload };
+
+    case "SET_SECTION_SCHEMA":
+      return { ...state, section_schema: action.payload };
+
+    case "SET_FACTS_CONTRACT":
+      return { ...state, facts_contract: action.payload };
+
+    case "SET_REPORT_TEMPLATE":
+      return { ...state, report_template: action.payload };
+
+    case "SET_AUTHORING_META":
+      return { ...state, authoring_meta: action.payload };
 
     case "SET_RULES":
       return { ...state, rule_templates: action.payload };

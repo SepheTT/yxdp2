@@ -1,7 +1,13 @@
-"""Phase 2: Skill-driven LLM reasoning node.
+"""Phase 2: Skill-driven LLM reasoning node (platform-primary path).
 
-Replaces the old run_rule_engine.py for the primary review path.
-Falls back to the legacy rule_engine when LLM is unavailable.
+The primary path uses compiled Skill DSL rules evaluated via LLM reasoning.
+Legacy rule_engine fallback (``_run_legacy_fallback`` / ``_run_legacy_fallback_all``)
+is retained **only** as a last-resort safety net that activates when the LLM is
+unavailable or produces zero findings.  It is **not** the recommended execution
+path.  When platform prewarm files are present (scan_summary.json, batch_*.json,
+facts_contract_summary.json), the legacy fallback should never fire; any
+``legacy_fallback_used`` warning in a platform-preheated scenario is treated as
+an acceptance-gate failure (see ``accept_chart_qc_runtime.py``).
 """
 from __future__ import annotations
 
@@ -165,6 +171,13 @@ def _record_legacy_fallback_warning(
     fallback_finding_count: int,
     diagnostics: dict[str, Any] | None = None,
 ) -> None:
+    """Emit a ``legacy_fallback_used`` warning.
+
+    This warning is a signal that the platform-primary LLM reasoning path did
+    not complete successfully and the legacy rule engine had to step in.  For
+    platform-preheated scenarios (prewarm files present), any such warning is
+    treated as a hard failure in the acceptance gate.
+    """
     warning: dict[str, Any] = {
         "node": "run_skill_reasoning",
         "type": "legacy_fallback_used",
@@ -486,7 +499,6 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     missing_facts: list[str] = list(state.get("missing_facts") or [])
     missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
-    runtime_context = _build_runtime_context(state)
 
     for review_type in review_types:
         dsl = skill_dsl_bundle.get(review_type) or {}
@@ -503,6 +515,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
         # Build a concise patient summary for the LLM context
         patient_summary = _build_patient_summary(patient_facts)
         review_label = _review_type_label(review_type)
+        runtime_context = _build_runtime_context(state, review_type)
 
         # 按 target_med_group 分组，再拆分大组
         groups = _group_rules_by_med_group(rules)
@@ -574,13 +587,13 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
 
             if group_errors:
                 diag["reason_detail"] = " | ".join(group_errors)[:360]
-                state.setdefault("warnings", []).extend(
+                state.setdefault("warnings", []).extend([
                     {
                         "node": "run_skill_reasoning",
                         "message": f"skill_reasoning group failed: {e}",
                     }
                     for e in group_errors
-                )
+                ])
 
     if all_findings:
         for review_type, decision_count in decision_rules_by_review.items():
@@ -658,7 +671,14 @@ def _run_legacy_fallback(
     reason: str = "fallback",
     diagnostics: dict[str, Any] | None = None,
 ) -> int:
-    """Fall back to the hardcoded rule engine for a single review_type."""
+    """Legacy fallback (safety-net only): run the hardcoded rule engine for a single review_type.
+
+    This is **not** the recommended path and should **never** fire when platform
+    prewarm files are present.  It activates only when the LLM is unavailable or
+    returns no findings, providing a last-resort safety-net baseline.
+    Any invocation emits a ``legacy_fallback_used`` warning which is treated as
+    an acceptance-gate hard failure for platform-preheated scenarios.
+    """
     fallback_count = 0
     try:
         from app.skills_runtime.rule_engine import run_rules
@@ -717,7 +737,15 @@ def _run_legacy_fallback_all(
     reason: str = "fallback_all",
     diagnostics_by_review: dict[str, dict[str, Any]] | None = None,
 ) -> int:
-    """Fall back to the hardcoded rule engine for all review_types."""
+    """Legacy fallback (safety-net only): run the hardcoded rule engine for all review_types.
+
+    This is **not** the recommended path and should **never** fire when platform
+    prewarm files are present.  It activates only when the LLM reasoning fails
+    or produces zero findings across all review types, providing a last-resort
+    safety-net baseline.  Any invocation emits ``legacy_fallback_used`` warnings
+    which are treated as acceptance-gate hard failures for platform-preheated
+    scenarios.
+    """
     fallback_count = 0
     try:
         from app.skills_runtime.rule_engine import run_rules
@@ -823,8 +851,15 @@ def _build_patient_summary(patient_facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _build_runtime_context(state: GraphState) -> dict[str, Any]:
-    resolved_rule_assets = state.get("resolved_rule_assets") or []
+def _build_runtime_context(state: GraphState, review_type: str | None = None) -> dict[str, Any]:
+    resolved_rule_assets_bundle = state.get("resolved_rule_assets_bundle") or {}
+    resolved_rule_assets = (
+        resolved_rule_assets_bundle.get(review_type)
+        if review_type and isinstance(resolved_rule_assets_bundle, dict)
+        else None
+    )
+    if not isinstance(resolved_rule_assets, list):
+        resolved_rule_assets = state.get("resolved_rule_assets") or []
     compact_rule_assets: list[dict[str, Any]] = []
     for item in resolved_rule_assets[:24]:
         rule_card = item.get("rule_card_json") if isinstance(item, dict) else {}
@@ -843,12 +878,65 @@ def _build_runtime_context(state: GraphState) -> dict[str, Any]:
             }
         )
 
-    reference_scope = state.get("reference_scope") or {}
-    resolved_data_sources = state.get("resolved_data_sources") or []
+    reference_scope_bundle = state.get("reference_scope_bundle") or {}
+    reference_scope = (
+        reference_scope_bundle.get(review_type)
+        if review_type and isinstance(reference_scope_bundle, dict)
+        else None
+    )
+    if not isinstance(reference_scope, dict):
+        reference_scope = state.get("reference_scope") or {}
+
+    resolved_data_sources_bundle = state.get("resolved_data_sources_bundle") or {}
+    resolved_data_sources = (
+        resolved_data_sources_bundle.get(review_type)
+        if review_type and isinstance(resolved_data_sources_bundle, dict)
+        else None
+    )
+    if not isinstance(resolved_data_sources, list):
+        resolved_data_sources = state.get("resolved_data_sources") or []
+
+    resolved_rule_scope = {}
+    if review_type:
+        resolved_rule_scope = (
+            ((state.get("skill_meta_bundle") or {}).get(review_type) or {}).get("resolved_rule_scope") or {}
+        )
+
+    compact_citation_registry: dict[str, list[dict[str, Any]]] = {}
+    rule_citation_registry_bundle = state.get("rule_citation_registry_bundle") or {}
+    rule_citation_registry = (
+        rule_citation_registry_bundle.get(review_type)
+        if review_type and isinstance(rule_citation_registry_bundle, dict)
+        else None
+    )
+    if isinstance(rule_citation_registry, dict):
+        for rule_ref, entries in list(rule_citation_registry.items())[:24]:
+            compact_entries: list[dict[str, Any]] = []
+            for entry in entries[:2]:
+                if not isinstance(entry, dict):
+                    continue
+                compact_entries.append(
+                    {
+                        "source_type": str(entry.get("source_type") or ""),
+                        "doc_title": str(entry.get("doc_title") or ""),
+                        "heading": str(entry.get("heading") or ""),
+                        "line_no": int(entry.get("line_no") or 0),
+                        "quote_text": str(entry.get("quote_text") or "")[:220],
+                    }
+                )
+            if compact_entries:
+                compact_citation_registry[str(rule_ref)] = compact_entries
+
     return {
         "case_basic": state.get("case_basic") or {},
         "clinical_facts": state.get("clinical_decision_facts") or {},
         "resolved_rule_assets": compact_rule_assets,
+        "resolved_rule_scope": {
+            "requested_collection_ids": (resolved_rule_scope.get("requested_collection_ids") or [])[:20],
+            "resolved_collection_ids": (resolved_rule_scope.get("resolved_collection_ids") or [])[:20],
+            "resolved_rule_ids": (resolved_rule_scope.get("resolved_rule_ids") or [])[:40],
+            "source": resolved_rule_scope.get("source") or "capability_fallback",
+        },
         "reference_scope": {
             "collection_ids": (reference_scope.get("collection_ids") or [])[:20],
             "doc_ids": (reference_scope.get("doc_ids") or [])[:40],
@@ -864,6 +952,7 @@ def _build_runtime_context(state: GraphState) -> dict[str, Any]:
             for item in resolved_data_sources[:12]
             if isinstance(item, dict)
         ],
+        "rule_citation_registry": compact_citation_registry,
         "derived_views": state.get("derived_views") or {},
     }
 

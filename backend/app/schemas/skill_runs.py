@@ -5,8 +5,14 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-class SkillRunCollectionScope(BaseModel):
+class SkillRunKbScope(BaseModel):
     collection_ids: list[str] = Field(default_factory=list)
+    doc_ids: list[str] = Field(default_factory=list)
+
+
+class SkillRunRuleScope(BaseModel):
+    collection_ids: list[str] = Field(default_factory=list)
+    rule_ids: list[str] = Field(default_factory=list)
 
 
 class SkillRunDataSourceScope(BaseModel):
@@ -25,8 +31,8 @@ class SkillRunCreateRequest(BaseModel):
     input_files: list[str] = Field(default_factory=list)
     general_input: dict[str, Any] = Field(default_factory=dict)
     input_text: Optional[str] = None
-    kb_scope: SkillRunCollectionScope = Field(default_factory=SkillRunCollectionScope)
-    rule_scope: SkillRunCollectionScope = Field(default_factory=SkillRunCollectionScope)
+    kb_scope: SkillRunKbScope = Field(default_factory=SkillRunKbScope)
+    rule_scope: SkillRunRuleScope = Field(default_factory=SkillRunRuleScope)
     data_source_scope: SkillRunDataSourceScope = Field(default_factory=SkillRunDataSourceScope)
     runtime_options: SkillRunRuntimeOptions = Field(default_factory=SkillRunRuntimeOptions)
 

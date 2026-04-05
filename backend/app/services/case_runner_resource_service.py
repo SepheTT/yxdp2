@@ -60,11 +60,29 @@ def _resolve_rule_assets(
     *,
     capability_type: str | None,
     collection_ids: list[str],
+    rule_ids: list[str],
 ) -> list[dict[str, Any]]:
     if not _can_query_conn(conn):
         return []
+    selected_rule_ids = _dedupe_strings(rule_ids)
     selected_ids = _dedupe_strings(collection_ids)
-    if selected_ids:
+    if selected_rule_ids:
+        rows = fetch_all(
+            conn,
+            """
+            SELECT ra.rule_id, ra.collection_id, ra.rule_code, ra.rule_name, ra.capability_type,
+                   ra.scope, ra.rule_card_json, rc.collection_name
+            FROM rule_assets ra
+            JOIN rule_collections rc ON rc.collection_id = ra.collection_id
+            WHERE ra.status = 'published'
+              AND rc.status = 'published'
+              AND ra.scope = 'case'
+              AND ra.rule_id = ANY(%s)
+            ORDER BY rc.collection_name ASC, ra.rule_code ASC, ra.rule_name ASC
+            """,
+            (selected_rule_ids,),
+        )
+    elif selected_ids:
         rows = fetch_all(
             conn,
             """
@@ -99,6 +117,35 @@ def _resolve_rule_assets(
     return [_compact_rule_asset(row) for row in rows]
 
 
+def _build_resolved_rule_scope(
+    *,
+    capability_type: str | None,
+    requested_collection_ids: list[str],
+    requested_rule_ids: list[str],
+    resolved_rule_assets: list[dict[str, Any]],
+) -> dict[str, Any]:
+    deduped_requested_collection_ids = _dedupe_strings(requested_collection_ids)
+    deduped_requested_rule_ids = _dedupe_strings(requested_rule_ids)
+    if deduped_requested_rule_ids:
+        source = "selected_rules"
+    elif deduped_requested_collection_ids:
+        source = "selected_collections"
+    else:
+        source = "capability_fallback"
+    return {
+        "requested_collection_ids": deduped_requested_collection_ids,
+        "requested_rule_ids": deduped_requested_rule_ids,
+        "resolved_collection_ids": _dedupe_strings(
+            [(item or {}).get("collection_id") for item in resolved_rule_assets]
+        ),
+        "resolved_rule_ids": _dedupe_strings(
+            [(item or {}).get("rule_id") for item in resolved_rule_assets]
+        ),
+        "source": source,
+        "capability_type": str(capability_type or "").strip() or None,
+    }
+
+
 def _resolve_reference_scope(
     conn: Any,
     *,
@@ -106,32 +153,106 @@ def _resolve_reference_scope(
     runtime_context: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     warnings: list[dict[str, Any]] = []
-    raw_doc_ids = list_bound_doc_ids_for_skills(conn, [skill_id]) if _can_query_conn(conn) else []
-    doc_ids = _dedupe_strings(raw_doc_ids)
+    if _can_query_conn(conn):
+        rows = fetch_all(
+            conn,
+            """
+            SELECT DISTINCT skb.doc_id, f.folder_id
+            FROM skill_kb_bindings skb
+            JOIN kb_documents d ON d.doc_id = skb.doc_id
+            LEFT JOIN files f ON f.file_id = d.source_file_id
+            WHERE skb.skill_id = %s
+              AND skb.enabled IS TRUE
+              AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+            ORDER BY skb.doc_id ASC
+            """,
+            (skill_id,),
+        )
+    else:
+        rows = []
 
     readable_doc_ids = runtime_context.get("_accessible_kb_doc_ids")
-    if isinstance(readable_doc_ids, list) and readable_doc_ids:
-        readable_set = set(_dedupe_strings(readable_doc_ids))
-        doc_ids = [doc_id for doc_id in doc_ids if doc_id in readable_set]
+    readable_set = (
+        set(_dedupe_strings(readable_doc_ids))
+        if isinstance(readable_doc_ids, list) and readable_doc_ids
+        else None
+    )
+    bound_docs = [
+        {
+            "doc_id": str((row or {}).get("doc_id") or "").strip(),
+            "folder_id": str((row or {}).get("folder_id") or "").strip() or None,
+        }
+        for row in rows
+        if str((row or {}).get("doc_id") or "").strip()
+    ]
+    if readable_set is not None:
+        bound_docs = [item for item in bound_docs if item["doc_id"] in readable_set]
+    doc_ids = _dedupe_strings([item["doc_id"] for item in bound_docs])
+    folder_doc_map: dict[str, list[str]] = {}
+    for item in bound_docs:
+        folder_id = item.get("folder_id")
+        if not folder_id:
+            continue
+        folder_doc_map.setdefault(folder_id, []).append(item["doc_id"])
 
+    requested_doc_ids = _dedupe_strings(
+        ((runtime_context.get("skill_run_context") or {}).get("kb_scope") or {}).get("doc_ids") or []
+    )
     requested_collection_ids = _dedupe_strings(
         ((runtime_context.get("skill_run_context") or {}).get("kb_scope") or {}).get("collection_ids") or []
     )
-    if requested_collection_ids:
-        warnings.append(
-            {
-                "node": "resolve_reference_kb_scope",
-                "type": "kb_collection_selector_not_enforced",
-                "message": "当前后端仍按 skill_kb_bindings 解析 reference_kb，kb_scope.collection_ids 先作为请求快照保留。",
-                "collection_ids": requested_collection_ids,
-            }
-        )
+    resolved_collection_ids: list[str] = _dedupe_strings(
+        [item.get("folder_id") for item in bound_docs if item.get("folder_id")]
+    )
+    if requested_doc_ids:
+        selected_doc_set = set(requested_doc_ids)
+        doc_ids = [doc_id for doc_id in doc_ids if doc_id in selected_doc_set]
+        missing_doc_ids = [doc_id for doc_id in requested_doc_ids if doc_id not in set(doc_ids)]
+        if missing_doc_ids:
+            warnings.append(
+                {
+                    "node": "resolve_reference_kb_scope",
+                    "type": "requested_kb_docs_unavailable",
+                    "message": "部分指定的知识库文档当前不可读或未绑定到该 skill，已自动忽略。",
+                    "doc_ids": missing_doc_ids,
+                }
+            )
+    elif requested_collection_ids:
+        selected_doc_ids: list[str] = []
+        resolved_collection_ids = []
+        for collection_id in requested_collection_ids:
+            matched_doc_ids = folder_doc_map.get(collection_id) or []
+            if matched_doc_ids:
+                resolved_collection_ids.append(collection_id)
+                selected_doc_ids.extend(matched_doc_ids)
+        selected_doc_id_set = set(_dedupe_strings(selected_doc_ids))
+        doc_ids = [doc_id for doc_id in doc_ids if doc_id in selected_doc_id_set]
+        missing_collection_ids = [
+            collection_id
+            for collection_id in requested_collection_ids
+            if collection_id not in set(resolved_collection_ids)
+        ]
+        if missing_collection_ids:
+            warnings.append(
+                {
+                    "node": "resolve_reference_kb_scope",
+                    "type": "requested_kb_collections_unavailable",
+                    "message": "部分指定的知识库目录当前没有可读且已绑定到该 skill 的文档，已自动忽略。",
+                    "collection_ids": missing_collection_ids,
+                }
+            )
 
     return (
         {
             "collection_ids": requested_collection_ids,
+            "resolved_collection_ids": resolved_collection_ids,
+            "requested_doc_ids": requested_doc_ids,
             "doc_ids": doc_ids,
-            "source": "skill_binding",
+            "source": (
+                "selected_docs"
+                if requested_doc_ids
+                else ("selected_collections" if requested_collection_ids else "skill_binding")
+            ),
             "binding_skill_ids": [skill_id],
         },
         warnings,
@@ -143,24 +264,33 @@ def _resolve_data_sources(
     *,
     skill_id: str,
     table_ids: list[str],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[str]]:
     if not _can_query_conn(conn):
-        return []
+        return [], _dedupe_strings(table_ids)
     selected_ids = set(_dedupe_strings(table_ids))
     tables = list_skill_data_tables(conn, skill_id)
+    available_ids = {
+        str(item.get("table_id") or "")
+        for item in tables
+        if str(item.get("table_id") or "").strip()
+    }
+    missing_ids = [table_id for table_id in _dedupe_strings(table_ids) if table_id not in available_ids]
     if selected_ids:
         tables = [item for item in tables if str(item.get("table_id") or "") in selected_ids]
-    return [
-        {
-            "table_id": str(item.get("table_id") or ""),
-            "table_name": str(item.get("pg_table_name") or ""),
-            "original_name": str(item.get("original_name") or ""),
-            "sheet_name": item.get("sheet_name"),
-            "column_names": item.get("column_names") or [],
-            "row_count": int(item.get("row_count") or 0),
-        }
-        for item in tables
-    ]
+    return (
+        [
+            {
+                "table_id": str(item.get("table_id") or ""),
+                "table_name": str(item.get("pg_table_name") or ""),
+                "original_name": str(item.get("original_name") or ""),
+                "sheet_name": item.get("sheet_name"),
+                "column_names": item.get("column_names") or [],
+                "row_count": int(item.get("row_count") or 0),
+            }
+            for item in tables
+        ],
+        missing_ids,
+    )
 
 
 def resolve_case_skill_resources(
@@ -214,12 +344,33 @@ def resolve_case_skill_resources(
     data_source_scope = skill_run_context.get("data_source_scope") or {}
 
     resolved_rule_assets: list[dict[str, Any]] = []
-    if "rule_assets" in required_assets or rule_scope.get("collection_ids"):
+    requested_rule_collection_ids = rule_scope.get("collection_ids") or []
+    requested_rule_ids = rule_scope.get("rule_ids") or []
+    if "rule_assets" in required_assets or requested_rule_collection_ids or requested_rule_ids:
         resolved_rule_assets = _resolve_rule_assets(
             conn,
             capability_type=capability_type,
-            collection_ids=rule_scope.get("collection_ids") or [],
+            collection_ids=requested_rule_collection_ids,
+            rule_ids=requested_rule_ids,
         )
+        if requested_rule_ids:
+            resolved_rule_ids = {
+                str(item.get("rule_id") or "")
+                for item in resolved_rule_assets
+                if str(item.get("rule_id") or "").strip()
+            }
+            missing_rule_ids = [
+                rule_id for rule_id in _dedupe_strings(requested_rule_ids) if rule_id not in resolved_rule_ids
+            ]
+            if missing_rule_ids:
+                warnings.append(
+                    {
+                        "node": "resolve_rule_assets",
+                        "type": "requested_rule_ids_unavailable",
+                        "message": "部分指定的 rule_id 当前不是可运行的已发布 case 规则，已自动忽略。",
+                        "rule_ids": missing_rule_ids,
+                    }
+                )
         if "rule_assets" in required_assets and not resolved_rule_assets:
             errors.append(
                 {
@@ -229,6 +380,12 @@ def resolve_case_skill_resources(
                     "message": "skill 声明需要 rule_assets，但当前未解析到任何已发布规则卡。",
                 }
             )
+    resolved_rule_scope = _build_resolved_rule_scope(
+        capability_type=capability_type,
+        requested_collection_ids=requested_rule_collection_ids,
+        requested_rule_ids=requested_rule_ids,
+        resolved_rule_assets=resolved_rule_assets,
+    )
 
     reference_scope, ref_warnings = _resolve_reference_scope(
         conn,
@@ -250,11 +407,20 @@ def resolve_case_skill_resources(
     needs_data_source = bool((skill_config.get("run_contract") or {}).get("needs_data_source"))
     resolved_data_sources: list[dict[str, Any]] = []
     if "data_source" in required_assets or needs_data_source or data_source_scope.get("table_ids"):
-        resolved_data_sources = _resolve_data_sources(
+        resolved_data_sources, missing_table_ids = _resolve_data_sources(
             conn,
             skill_id=str(skill_row.get("skill_id") or ""),
             table_ids=data_source_scope.get("table_ids") or [],
         )
+        if missing_table_ids:
+            warnings.append(
+                {
+                    "node": "resolve_optional_data_sources",
+                    "type": "requested_data_tables_unavailable",
+                    "message": "部分指定的数据表当前不可用，已自动忽略。",
+                    "table_ids": missing_table_ids,
+                }
+            )
         if ("data_source" in required_assets or needs_data_source) and not resolved_data_sources:
             errors.append(
                 {
@@ -274,6 +440,7 @@ def resolve_case_skill_resources(
             "case_version": int(case_version or 1),
         },
         "resolved_rule_assets": resolved_rule_assets,
+        "resolved_rule_scope": resolved_rule_scope,
         "reference_scope": reference_scope,
         "resolved_data_sources": resolved_data_sources,
         "derived_views": {},

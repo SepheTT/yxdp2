@@ -70,7 +70,7 @@ def main() -> int:
     parser.add_argument("--run-id", required=True, help="Target run_id to evaluate.")
     parser.add_argument("--baseline-run-id", default="", help="Optional baseline run_id for comparison.")
     parser.add_argument("--min-findings", type=int, default=8, help="Minimum finding count threshold.")
-    parser.add_argument("--max-fallback", type=int, default=1, help="Maximum allowed legacy_fallback_used warnings.")
+    parser.add_argument("--max-fallback", type=int, default=0, help="Maximum allowed legacy_fallback_used warnings. Default 0: platform-preheated runs should never trigger legacy fallback.")
     args = parser.parse_args()
 
     detail = _load_detail(args.run_id)

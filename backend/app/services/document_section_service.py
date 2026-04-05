@@ -1,0 +1,405 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+_PAGE_MARKER = re.compile(r"^<<<PAGE\s+(\d+)>>>$", re.MULTILINE)
+_PRESET_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "sections"
+
+
+def load_section_preset(preset_id: str) -> dict[str, Any]:
+    preset_path = _PRESET_DIR / f"{preset_id}.json"
+    if not preset_path.exists():
+        raise ValueError(f"unknown section preset: {preset_id}")
+    with preset_path.open("r", encoding="utf-8") as fp:
+        raw = json.load(fp)
+    return normalize_section_schema(raw)
+
+
+def normalize_section_schema(raw_schema: Any) -> dict[str, Any]:
+    if not isinstance(raw_schema, dict):
+        raise ValueError("section_schema must be an object")
+
+    raw_sections = raw_schema.get("sections")
+    if not isinstance(raw_sections, list) or not raw_sections:
+        raise ValueError("section_schema.sections must be a non-empty array")
+
+    sections: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_sections):
+        if not isinstance(item, dict):
+            raise ValueError(f"section_schema.sections[{idx}] must be an object")
+        section_type = str(item.get("section_type") or "").strip()
+        if not section_type:
+            raise ValueError(f"section_schema.sections[{idx}].section_type is required")
+        title_patterns = item.get("keywords")
+        if not isinstance(title_patterns, list) or not title_patterns:
+            title_patterns = item.get("title_patterns")
+        if not isinstance(title_patterns, list) or not title_patterns:
+            raise ValueError(f"section_schema.sections[{idx}].keywords must be a non-empty array")
+
+        normalized_patterns: list[str] = []
+        seen_patterns: set[str] = set()
+        for pattern in title_patterns:
+            value = str(pattern or "").strip()
+            if not value or value in seen_patterns:
+                continue
+            seen_patterns.add(value)
+            normalized_patterns.append(value)
+        if not normalized_patterns:
+            raise ValueError(f"section_schema.sections[{idx}].keywords must contain at least one non-empty pattern")
+
+        semantic_roles: list[str] = []
+        for role in item.get("semantic_roles") or []:
+            value = str(role or "").strip()
+            if value and value not in semantic_roles:
+                semantic_roles.append(value)
+
+        sections.append(
+            {
+                "section_type": section_type,
+                "checklist_category": str(item.get("checklist_category") or "").strip() or None,
+                "semantic_roles": semantic_roles,
+                "keywords": normalized_patterns,
+                "is_required": bool(item.get("is_required")),
+                "is_multi_instance": bool(item.get("is_multi_instance")),
+            }
+        )
+
+    batch_category_keys = raw_schema.get("batch_category_keys")
+    if not isinstance(batch_category_keys, dict):
+        batch_category_keys = {}
+
+    return {
+        "schema_id": str(raw_schema.get("schema_id") or "").strip() or "custom_section_schema",
+        "schema_name": str(raw_schema.get("schema_name") or "").strip() or "Custom Section Schema",
+        "dedupe_window_chars": max(1, int(raw_schema.get("dedupe_window_chars") or 50)),
+        "short_section_merge_threshold_chars": max(
+            0,
+            int(raw_schema.get("short_section_merge_threshold_chars") or 200),
+        ),
+        "max_sections_per_batch": max(1, int(raw_schema.get("max_sections_per_batch") or 3)),
+        "batch_category_keys": {
+            str(key).strip(): str(value).strip()
+            for key, value in batch_category_keys.items()
+            if str(key).strip() and str(value).strip()
+        },
+        "sections": sections,
+    }
+
+
+def resolve_section_schema(
+    section_schema: dict[str, Any] | None = None,
+    *,
+    preset_id: str = "inpatient_cn_base_v1",
+) -> dict[str, Any]:
+    if section_schema:
+        return normalize_section_schema(section_schema)
+    return load_section_preset(preset_id)
+
+
+def compose_paged_text(
+    *,
+    parsed_text: str = "",
+    parsed_pages: list[dict[str, Any]] | None = None,
+) -> str:
+    raw_text = str(parsed_text or "")
+    if _PAGE_MARKER.search(raw_text):
+        return raw_text
+    if not parsed_pages:
+        return raw_text
+
+    parts: list[str] = []
+    for idx, page in enumerate(parsed_pages, start=1):
+        if not isinstance(page, dict):
+            continue
+        page_no = page.get("page_no")
+        if not isinstance(page_no, int) or page_no <= 0:
+            page_no = idx
+        parts.append(f"<<<PAGE {page_no}>>>")
+        page_text = str(page.get("text") or "").strip()
+        if page_text:
+            parts.append(page_text)
+    return "\n".join(parts).strip()
+
+
+def build_page_map(text: str) -> list[tuple[int, int]]:
+    markers = list(_PAGE_MARKER.finditer(text))
+    if not markers:
+        return [(0, 1)]
+    return [(match.start(), int(match.group(1))) for match in markers]
+
+
+def pos_to_page(pos: int, page_map: list[tuple[int, int]]) -> int:
+    page = 1
+    for marker_pos, page_no in page_map:
+        if marker_pos > pos:
+            break
+        page = page_no
+    return page
+
+
+def pos_to_pages(start: int, end: int, page_map: list[tuple[int, int]]) -> list[int]:
+    pages: set[int] = set()
+    start_page = pos_to_page(start, page_map)
+    for marker_pos, page_no in page_map:
+        if marker_pos >= end:
+            break
+        if marker_pos >= start or page_no == start_page:
+            pages.add(page_no)
+    if not pages:
+        pages.add(start_page)
+    return sorted(pages)
+
+
+def strip_page_markers(text: str) -> str:
+    return _PAGE_MARKER.sub("", text)
+
+
+def scan_all_section_titles(
+    text: str,
+    *,
+    section_schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    matches: list[dict[str, Any]] = []
+    for section_def in section_schema.get("sections") or []:
+        for pattern_text in section_def.get("keywords") or []:
+            pattern = re.compile(pattern_text)
+            for match in pattern.finditer(text):
+                ctx_start = max(0, match.start() - 10)
+                ctx_end = min(len(text), match.end() + 40)
+                context = text[ctx_start:ctx_end].replace("\n", " ").strip()
+                matches.append(
+                    {
+                        "section_type": section_def["section_type"],
+                        "checklist_category": section_def.get("checklist_category"),
+                        "semantic_roles": list(section_def.get("semantic_roles") or []),
+                        "is_required": bool(section_def.get("is_required")),
+                        "is_multi_instance": bool(section_def.get("is_multi_instance")),
+                        "matched_keyword": pattern_text,
+                        "instance_name": context,
+                        "char_pos": match.start(),
+                    }
+                )
+
+    matches.sort(key=lambda item: item["char_pos"])
+
+    dedupe_window_chars = int(section_schema.get("dedupe_window_chars") or 50)
+    deduped: list[dict[str, Any]] = []
+    for item in matches:
+        if deduped and abs(item["char_pos"] - deduped[-1]["char_pos"]) < dedupe_window_chars:
+            continue
+        deduped.append(item)
+    return deduped
+
+
+def split_document_sections(
+    text: str,
+    titles: list[dict[str, Any]],
+    *,
+    page_map: list[tuple[int, int]],
+    section_schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    sections: list[dict[str, Any]] = []
+    for idx, title in enumerate(titles):
+        start = int(title["char_pos"])
+        end = int(titles[idx + 1]["char_pos"]) if idx + 1 < len(titles) else len(text)
+        section_text = _PAGE_MARKER.sub("", text[start:end]).strip()
+        pages = pos_to_pages(start, end, page_map)
+        sections.append(
+            {
+                "section_type": title["section_type"],
+                "checklist_category": title.get("checklist_category"),
+                "semantic_roles": list(title.get("semantic_roles") or []),
+                "is_required": bool(title.get("is_required")),
+                "is_multi_instance": bool(title.get("is_multi_instance")),
+                "instance_name": title["instance_name"],
+                "pages": pages,
+                "text": section_text,
+                "char_count": len(section_text),
+                "evidence": f"关键词匹配：'{title['matched_keyword']}' 在第 {pages[0]} 页",
+            }
+        )
+
+    merged_short_sections: list[dict[str, Any]] = []
+    short_threshold = int(section_schema.get("short_section_merge_threshold_chars") or 0)
+    for section in sections:
+        if short_threshold > 0 and section["char_count"] < short_threshold and merged_short_sections:
+            prev = merged_short_sections[-1]
+            prev["text"] = prev["text"] + "\n" + section["text"]
+            prev["char_count"] = len(prev["text"])
+            prev["pages"] = sorted(set(prev["pages"] + section["pages"]))
+            continue
+        merged_short_sections.append(section)
+
+    type_multi = {
+        str(item["section_type"]): bool(item.get("is_multi_instance"))
+        for item in section_schema.get("sections") or []
+    }
+    merged: list[dict[str, Any]] = []
+    for section in merged_short_sections:
+        section_type = section["section_type"]
+        if merged and merged[-1]["section_type"] == section_type and not type_multi.get(section_type, True):
+            prev = merged[-1]
+            prev["text"] = prev["text"] + "\n" + section["text"]
+            prev["char_count"] = len(prev["text"])
+            prev["pages"] = sorted(set(prev["pages"] + section["pages"]))
+            continue
+        merged.append(section)
+    return merged
+
+
+def find_not_identified_sections(
+    sections: list[dict[str, Any]],
+    *,
+    section_schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    found_types = {str(item.get("section_type") or "") for item in sections}
+    not_found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for section_def in section_schema.get("sections") or []:
+        section_type = str(section_def.get("section_type") or "")
+        if not section_type or section_type in seen:
+            continue
+        seen.add(section_type)
+        if bool(section_def.get("is_required")) and section_type not in found_types:
+            not_found.append(
+                {
+                    "section_type": section_type,
+                    "note": "当前上传文件中未识别到此文书",
+                }
+            )
+    return not_found
+
+
+def attach_checklists_to_sections(
+    sections: list[dict[str, Any]],
+    *,
+    checklists_by_category: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    attached: list[dict[str, Any]] = []
+    registry = checklists_by_category or {}
+    for section in sections:
+        item = dict(section)
+        category = item.get("checklist_category")
+        checklist = registry.get(category) if category else None
+        if isinstance(checklist, dict):
+            copied = copy.deepcopy(checklist)
+            copied["section_instance"] = item["instance_name"]
+            item["checklist"] = copied
+        else:
+            item["checklist"] = None
+        attached.append(item)
+    return attached
+
+
+def build_section_batches(
+    sections: list[dict[str, Any]],
+    *,
+    section_schema: dict[str, Any],
+    checklists_by_category: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for index, section in enumerate(sections):
+        category = str(section.get("checklist_category") or "").strip()
+        if not category:
+            continue
+        groups.setdefault(category, []).append(
+            {
+                "section_index": index,
+                "instance_name": section["instance_name"],
+                "pages": list(section.get("pages") or []),
+                "char_count": int(section.get("char_count") or 0),
+                "text": str(section.get("text") or ""),
+            }
+        )
+
+    checklists = checklists_by_category or {}
+    batch_category_keys = section_schema.get("batch_category_keys") or {}
+    max_sections_per_batch = int(section_schema.get("max_sections_per_batch") or 3)
+    batches: list[dict[str, Any]] = []
+    for category, category_sections in groups.items():
+        category_key = str(batch_category_keys.get(category) or _slug_category_key(category))
+        total_chunks = (len(category_sections) + max_sections_per_batch - 1) // max_sections_per_batch
+        checklist = checklists.get(category) if isinstance(checklists.get(category), dict) else None
+        for chunk_start in range(0, len(category_sections), max_sections_per_batch):
+            chunk = category_sections[chunk_start:chunk_start + max_sections_per_batch]
+            chunk_index = chunk_start // max_sections_per_batch + 1
+            batch_file = (
+                f"batch_{category_key}.json"
+                if total_chunks == 1
+                else f"batch_{category_key}_{chunk_index}.json"
+            )
+            batches.append(
+                {
+                    "batch_file": batch_file,
+                    "checklist_category": category,
+                    "section_count": len(chunk),
+                    "total_chars": sum(item["char_count"] for item in chunk),
+                    "checklist_items": len((checklist or {}).get("items", [])),
+                    "checklist": copy.deepcopy(checklist) if checklist else None,
+                    "sections": copy.deepcopy(chunk),
+                }
+            )
+    return batches
+
+
+def scan_document_sections(
+    *,
+    parsed_text: str = "",
+    parsed_pages: list[dict[str, Any]] | None = None,
+    section_schema: dict[str, Any] | None = None,
+    preset_id: str = "inpatient_cn_base_v1",
+    checklists_by_category: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved_schema = resolve_section_schema(section_schema, preset_id=preset_id)
+    source_text = compose_paged_text(parsed_text=parsed_text, parsed_pages=parsed_pages)
+    page_map = build_page_map(source_text)
+    titles = scan_all_section_titles(source_text, section_schema=resolved_schema)
+    sections = split_document_sections(
+        source_text,
+        titles,
+        page_map=page_map,
+        section_schema=resolved_schema,
+    )
+    sections = attach_checklists_to_sections(
+        sections,
+        checklists_by_category=checklists_by_category,
+    )
+    not_identified = find_not_identified_sections(sections, section_schema=resolved_schema)
+    batches = build_section_batches(
+        sections,
+        section_schema=resolved_schema,
+        checklists_by_category=checklists_by_category,
+    )
+    checklist_sections = sum(1 for item in sections if item.get("checklist") is not None)
+    return {
+        "schema_id": resolved_schema["schema_id"],
+        "schema_name": resolved_schema["schema_name"],
+        "source_text": source_text,
+        "total_chars": len(source_text),
+        "total_pages": len(page_map),
+        "page_map": page_map,
+        "titles": titles,
+        "sections": sections,
+        "batches": batches,
+        "not_identified_in_file": not_identified,
+        "summary": {
+            "sections_found": len(sections),
+            "has_checklist": checklist_sections,
+            "no_checklist": len(sections) - checklist_sections,
+            "total_checklist_items": sum(len((item.get("checklist") or {}).get("items", [])) for item in sections),
+        },
+    }
+
+
+def _slug_category_key(value: str) -> str:
+    base = re.sub(r"[^a-z0-9_]+", "_", str(value or "").strip().lower())
+    base = re.sub(r"_+", "_", base).strip("_")
+    if base:
+        return base
+    return f"cat_{hashlib.md5(str(value or '').encode('utf-8')).hexdigest()[:8]}"

@@ -16,7 +16,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { Boxes, CircleCheckBig, CircleSlash, GitBranch, Play, Plus, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Boxes, CircleCheckBig, CircleSlash, CircleX, GitBranch, Loader2, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { WorkflowTraceStep } from "@/lib/api";
@@ -849,21 +849,56 @@ const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
 };
 
 const FlowNodeCard = memo(function FlowNodeCard({
+  id,
   data,
   selected,
 }: NodeProps<WorkflowCanvasNode>) {
   if (data.kind !== "display") {
     return null;
   }
+
+  const hasWarning = (data.tone === "skill" || data.tone === "condition") && Boolean(data.issueCount || data.warningCount);
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={data.label}
+      data-testid={`workflow-node-${id}`}
       className={cn(
-        "min-w-[170px] rounded-2xl border px-4 py-3 shadow-sm transition-all",
+        "relative min-w-[170px] rounded-2xl border px-4 py-3 shadow-sm transition-all duration-150",
         toneClasses[data.tone],
-        data.emphasis === "muted" ? "opacity-40 saturate-50" : "",
-        selected ? "ring-2 ring-info/40 shadow-md" : "ring-0",
+        data.emphasis === "muted" ? "opacity-40 saturate-50" : "hover:shadow-md hover:border-border/80",
+        selected && hasWarning
+          ? "ring-[3px] ring-amber-500/60 shadow-lg"
+          : selected
+            ? "ring-[3px] ring-primary/60 shadow-lg"
+            : data.runtime?.status === "running"
+              ? "ring-[3px] ring-success/50 animate-pulse"
+              : data.runtime?.status === "success"
+                ? "ring-2 ring-success/40"
+                : (data.runtime?.status === "failed" || data.runtime?.status === "error")
+                  ? "ring-2 ring-danger/50"
+                  : "ring-0",
       )}
     >
+      {/* Warning badge */}
+      {hasWarning ? (
+        <div
+          data-testid={`workflow-node-warning-${id}`}
+          className="absolute -top-1.5 -right-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-white shadow-sm"
+          title={data.issueCount ? `待补齐 ${data.issueCount}` : `提醒 ${data.warningCount}`}
+        >
+          <AlertTriangle className="h-3 w-3" />
+        </div>
+      ) : null}
+
+      {/* "编辑中" indicator when selected */}
+      {selected ? (
+        <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary/80 px-2 py-0.5 text-[8px] font-medium text-primary-foreground shadow-sm">
+          编辑中
+        </div>
+      ) : null}
       {data.tone === "start" ? <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-success" /> : null}
       {data.tone === "end" ? <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-warning" /> : null}
       {data.tone === "skill" ? (
@@ -882,6 +917,9 @@ const FlowNodeCard = memo(function FlowNodeCard({
             style={{ top: "38%" }}
             className="!h-3 !w-3 !border-0 !bg-success"
           />
+          <span className="pointer-events-none absolute right-[-38px] text-[10px] font-bold text-success" style={{ top: "calc(38% - 7px)" }}>
+            YES
+          </span>
           <Handle
             id="no"
             type="source"
@@ -889,6 +927,9 @@ const FlowNodeCard = memo(function FlowNodeCard({
             style={{ top: "68%" }}
             className="!h-3 !w-3 !border-0 !bg-warning"
           />
+          <span className="pointer-events-none absolute right-[-30px] text-[10px] font-bold text-warning" style={{ top: "calc(68% - 7px)" }}>
+            NO
+          </span>
         </>
       ) : null}
 
@@ -924,6 +965,13 @@ const FlowNodeCard = memo(function FlowNodeCard({
 
       {data.runtime ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          {data.runtime.status === "running" ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-info-fg" />
+          ) : data.runtime.status === "success" ? (
+            <CircleCheckBig className="h-3.5 w-3.5 text-success" />
+          ) : data.runtime.status === "failed" || data.runtime.status === "error" ? (
+            <CircleX className="h-3.5 w-3.5 text-danger" />
+          ) : null}
           <Badge variant={getRuntimeVariant(data.runtime.status)}>
             {data.runtime.label || getRuntimeLabel(data.runtime.status)}
           </Badge>
@@ -933,7 +981,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
             </span>
           ) : null}
           {data.runtime.current ? (
-            <span className="rounded-full border border-info-border bg-info-bg px-2 py-0.5 text-[11px] font-medium text-info-fg">
+            <span className="rounded-full border border-info-border bg-info-bg px-2 py-0.5 text-[11px] font-medium text-info-fg animate-pulse">
               当前焦点
             </span>
           ) : null}
@@ -964,6 +1012,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
         >
           <button
             type="button"
+            aria-label={data.label ? `${data.label} 后插入步骤` : "后插入步骤"}
             className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border/70 text-muted-foreground transition-colors hover:border-info hover:bg-info-bg/40 hover:text-info-fg"
             onClick={(event) => {
               event.preventDefault();
@@ -980,6 +1029,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
 });
 
 const FlowActionNode = memo(function FlowActionNode({
+  id,
   data,
 }: NodeProps<WorkflowCanvasNode>) {
   if (data.kind !== "action") {
@@ -993,10 +1043,10 @@ const FlowActionNode = memo(function FlowActionNode({
   return (
     <div
       className={cn(
-        "flex h-8 w-8 items-center justify-center rounded-full border border-dashed transition-all",
-        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border/60 bg-background/80" : "border-border/70 bg-background/95 shadow-sm",
-        dragOver ? "border-info bg-info-bg/40 shadow-md scale-125" : "",
-        !dragOver && canDropCatalogSkill ? "border-info-border/70" : "",
+        "flex items-center justify-center rounded-full border border-dashed transition-all duration-150",
+        dragOver ? "h-10 w-10 border-2 border-info bg-info-bg/50 shadow-lg scale-110" : "h-8 w-8",
+        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border/60 bg-background/80" : "border-border/70 bg-background/95 shadow-sm hover:border-info/50 hover:bg-info-bg/20 hover:shadow",
+        !dragOver && canDropCatalogSkill ? "border-info-border/70 animate-pulse" : "",
       )}
       onDragOver={(event) => {
         if (!canDropCatalogSkill) return;
@@ -1026,6 +1076,8 @@ const FlowActionNode = memo(function FlowActionNode({
       {primaryAction ? (
         <button
           type="button"
+          aria-label={primaryAction.label}
+          data-testid={`workflow-action-${primaryAction.id}`}
           className="flex h-full w-full items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-info-fg"
           onClick={(event) => {
             event.preventDefault();

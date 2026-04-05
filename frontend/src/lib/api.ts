@@ -316,8 +316,8 @@ export type SkillRunCreatePayload = {
   input_files?: string[];
   general_input?: Record<string, unknown>;
   input_text?: string;
-  kb_scope?: { collection_ids?: string[] };
-  rule_scope?: { collection_ids?: string[] };
+  kb_scope?: { collection_ids?: string[]; doc_ids?: string[] };
+  rule_scope?: { collection_ids?: string[]; rule_ids?: string[] };
   data_source_scope?: { table_ids?: string[] };
   runtime_options?: {
     stream?: boolean;
@@ -393,6 +393,10 @@ export type SkillVersion = {
   contraindication_notes?: string | null;
   input_schema: Record<string, unknown>;
   output_schema: Record<string, unknown>;
+  section_schema?: Record<string, unknown> | null;
+  facts_contract?: Record<string, unknown> | null;
+  report_template?: Record<string, unknown> | null;
+  authoring_meta?: Record<string, unknown> | null;
   rule_templates: Record<string, unknown>[];
   risk_mapping_rules: Record<string, unknown>[];
   compiled_dsl: Record<string, unknown>;
@@ -427,6 +431,10 @@ export type CreateSkillVersionPayload = {
   contraindication_notes?: string;
   input_schema?: Record<string, unknown>;
   output_schema?: Record<string, unknown>;
+  section_schema?: Record<string, unknown> | null;
+  facts_contract?: Record<string, unknown> | null;
+  report_template?: Record<string, unknown> | null;
+  authoring_meta?: Record<string, unknown> | null;
   rule_templates?: Record<string, unknown>[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: string;
@@ -549,10 +557,9 @@ export type AuditQuery = {
 // container-network address (e.g. http://backend:8000/api/v1) for server-side fetches.
 // Client-side code always uses NEXT_PUBLIC_API_BASE_URL (baked at build time).
 const _publicBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
-const _serverBase = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
+const API_BASE = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
   ? process.env.API_INTERNAL_URL.replace(/\/$/, "")
   : _publicBase;
-const API_BASE = _publicBase;
 export { API_BASE };
 
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
@@ -1347,6 +1354,8 @@ export type KbBinding = {
   doc_type: string;
   version_label: string | null;
   index_status: string;
+  folder_id?: string | null;
+  folder_name?: string | null;
 };
 
 export type KbBindingMutationResult = {
@@ -1402,6 +1411,22 @@ export async function createSandboxRun(payload: SandboxRunPayload): Promise<Sand
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export type LatestSandboxRun = {
+  sandbox_run_id: string;
+  skill_version_id: string;
+  test_file_id: string;
+  run_mode: string;
+  passed: boolean;
+  response: SandboxRunResult;
+  created_at: string;
+} | null;
+
+export async function getLatestSandboxRun(skillVersionId: string): Promise<LatestSandboxRun> {
+  return requestJson<LatestSandboxRun>(
+    `/sandbox/runs/latest?skill_version_id=${encodeURIComponent(skillVersionId)}`,
+  );
 }
 
 // ─── Progress SSE ────────────────────────────────────────────────────

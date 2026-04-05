@@ -84,12 +84,34 @@ export type ParsedLinearWorkflow = {
   reason?: string;
 };
 
+export type WorkflowDiagnostics = {
+  nodeCount: number;
+  edgeCount: number;
+  startNodes: string[];
+  endNodes: string[];
+  conditionNodes: string[];
+  hasCycles: boolean;
+  cycleNodes: string[];
+  mergePoints: string[];
+  blockers: string[];
+  reason: string | null;
+};
+
+export type ParsedWorkflowDefinitionText = {
+  definition: WorkflowDefinition | null;
+  error: string | null;
+};
+
 const WORKFLOW_FORMAT = "workflow_v1";
 const START_NODE_ID = "start_1";
 const END_NODE_ID = "end_1";
 const CONDITION_NODE_ID = "condition_1";
 const WORKFLOW_OUTPUT_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const WORKFLOW_TEMPLATE_REFERENCE_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/g;
+
+function isWorkflowRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
 
 function createEdge(source: string, target: string, sourceHandle?: string): WorkflowEdge {
   return {
@@ -354,6 +376,120 @@ export function canonicalizeLinearWorkflowDefinition(raw: unknown): WorkflowDefi
   return buildLinearWorkflowDefinition(parsed.steps, parsed.condition);
 }
 
+export function formatWorkflowDefinitionText(raw: unknown): string {
+  if (!isWorkflowRecord(raw)) {
+    return JSON.stringify(createEmptyWorkflowDefinition(), null, 2);
+  }
+  return JSON.stringify({
+    ...raw,
+    format: typeof raw.format === "string" ? raw.format : WORKFLOW_FORMAT,
+    nodes: Array.isArray(raw.nodes) ? raw.nodes : [],
+    edges: Array.isArray(raw.edges) ? raw.edges : [],
+    frozen_versions: raw.frozen_versions ?? null,
+  }, null, 2);
+}
+
+export function parseWorkflowDefinitionText(rawText: string): ParsedWorkflowDefinitionText {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      definition: null,
+      error: "请输入 workflow DSL JSON。",
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    // Extract position info from the native JSON.parse error message when available
+    let detail = "";
+    if (err instanceof SyntaxError && err.message) {
+      const posMatch = err.message.match(/position\s+(\d+)/i);
+      if (posMatch) {
+        const pos = Number(posMatch[1]);
+        const before = rawText.slice(0, pos);
+        const line = (before.match(/\n/g) ?? []).length + 1;
+        const lastNewline = before.lastIndexOf("\n");
+        const column = pos - (lastNewline >= 0 ? lastNewline : 0);
+        detail = `（第 ${line} 行，第 ${column} 列附近）`;
+      }
+    }
+    return {
+      definition: null,
+      error: `workflow DSL JSON 格式无效${detail}。`,
+    };
+  }
+
+  if (!isWorkflowRecord(parsed)) {
+    return {
+      definition: null,
+      error: "workflow DSL 必须是 JSON 对象。",
+    };
+  }
+
+  const format = parsed.format;
+  if (format !== undefined && format !== WORKFLOW_FORMAT) {
+    return {
+      definition: null,
+      error: `workflow.format 只能是 ${WORKFLOW_FORMAT}。`,
+    };
+  }
+
+  if (!Array.isArray(parsed.nodes)) {
+    return {
+      definition: null,
+      error: "workflow.nodes 必须是数组。",
+    };
+  }
+
+  if (!Array.isArray(parsed.edges)) {
+    return {
+      definition: null,
+      error: "workflow.edges 必须是数组。",
+    };
+  }
+
+  const invalidNode = parsed.nodes.find((node) => {
+    if (!isWorkflowRecord(node)) {
+      return true;
+    }
+    return typeof node.id !== "string" || typeof node.type !== "string";
+  });
+  if (invalidNode) {
+    return {
+      definition: null,
+      error: "workflow.nodes 中的每一项都必须包含字符串类型的 id/type。",
+    };
+  }
+
+  const invalidEdge = parsed.edges.find((edge) => {
+    if (!isWorkflowRecord(edge)) {
+      return true;
+    }
+    return typeof edge.source !== "string" || typeof edge.target !== "string";
+  });
+  if (invalidEdge) {
+    return {
+      definition: null,
+      error: "workflow.edges 中的每一项都必须包含字符串类型的 source/target。",
+    };
+  }
+
+  return {
+    definition: {
+      ...parsed,
+      format: WORKFLOW_FORMAT,
+      nodes: parsed.nodes as WorkflowNode[],
+      edges: parsed.edges as WorkflowEdge[],
+      frozen_versions: isWorkflowRecord(parsed.frozen_versions)
+        ? parsed.frozen_versions as Record<string, unknown>
+        : null,
+    },
+    error: null,
+  };
+}
+
 export function createWorkflowStep(
   seed: Partial<WorkflowStepDraft> = {},
   existingSteps: WorkflowStepDraft[] = [],
@@ -382,33 +518,35 @@ export function createWorkflowStep(
 function parseBranchSteps(
   branchName: "yes" | "no",
   startNodeId: string,
-  endNodeId: string,
+  endNodeIds: Set<string>,
   nodeMap: Map<string, WorkflowNode>,
   outgoing: Map<string, WorkflowEdge[]>,
   incomingCount: Map<string, number>,
   visited: Set<string>,
+  visitedEndNodes: Set<string>,
   existingSteps: WorkflowStepDraft[],
 ): { steps: WorkflowStepDraft[]; reason?: string } {
-  if (startNodeId === endNodeId) {
+  if (endNodeIds.has(startNodeId)) {
+    visitedEndNodes.add(startNodeId);
     return { steps: [] };
   }
 
   const branchSteps: WorkflowStepDraft[] = [];
   let current = startNodeId;
 
-  while (current !== endNodeId) {
+  while (!endNodeIds.has(current)) {
     if (visited.has(current)) {
-      return { steps: [], reason: `workflow ${branchName} 分支存在循环或共享节点` };
+      return { steps: [], reason: `workflow ${branchName} 分支包含循环或共享节点（节点 ${current}）` };
     }
     visited.add(current);
 
     const node = nodeMap.get(current);
     if (!node || node.type !== "skill") {
-      return { steps: [], reason: `当前编辑器仅支持 ${branchName} 分支中的线性 skill 节点` };
+      return { steps: [], reason: `当前编辑器仅支持 ${branchName} 分支中的线性 skill 节点，节点 ${current} 类型为 ${node?.type ?? "unknown"}` };
     }
 
     if ((incomingCount.get(current) ?? 0) !== 1) {
-      return { steps: [], reason: `${branchName} 分支中的 skill 节点只能有一个上游` };
+      return { steps: [], reason: `节点 ${current} 有 ${incomingCount.get(current) ?? 0} 个上游，beta 编辑器要求 ${branchName} 分支每个节点只有 1 个上游` };
     }
 
     const nextEdges = outgoing.get(current) ?? [];
@@ -421,6 +559,7 @@ function parseBranchSteps(
     current = nextEdges[0].target;
   }
 
+  visitedEndNodes.add(current);
   return { steps: branchSteps };
 }
 
@@ -475,12 +614,20 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
   const endNodes = nodes.filter((node) => node.type === "end");
   const conditionNodes = nodes.filter((node) => node.type === "condition");
 
-  if (startNodes.length !== 1 || endNodes.length !== 1) {
+  if (startNodes.length !== 1) {
     return {
       steps: [],
       condition: null,
       supported: false,
-      reason: "当前编辑器只支持单 start / 单 end 的 workflow",
+      reason: "当前编辑器只支持单 start 的 workflow",
+    };
+  }
+  if (endNodes.length < 1) {
+    return {
+      steps: [],
+      condition: null,
+      supported: false,
+      reason: "workflow 缺少 end 节点",
     };
   }
   if (conditionNodes.length > 1) {
@@ -488,11 +635,31 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
       steps: [],
       condition: null,
       supported: false,
-      reason: "当前编辑器 beta 仅支持一个条件分支节点",
+      reason: `workflow 包含 ${conditionNodes.length} 个 condition 节点（${conditionNodes.map((n) => n.id).join("、")}），beta 编辑器最多支持 1 个`,
+    };
+  }
+  // Without a condition, multiple end nodes don't make sense for a linear flow
+  if (conditionNodes.length === 0 && endNodes.length > 1) {
+    return {
+      steps: [],
+      condition: null,
+      supported: false,
+      reason: "无条件分支的线性 workflow 只支持单 end 节点",
+    };
+  }
+  // With a condition, we allow up to 3 end nodes:
+  // one shared or up to one per branch termination + one from an empty branch pointing directly
+  if (endNodes.length > 3) {
+    return {
+      steps: [],
+      condition: null,
+      supported: false,
+      reason: "当前编辑器最多支持 3 个 end 节点",
     };
   }
 
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  const endNodeIds = new Set(endNodes.map((node) => node.id));
   const outgoing = new Map<string, WorkflowEdge[]>();
   const incomingCount = new Map<string, number>();
 
@@ -510,7 +677,6 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
   }
 
   const startNode = startNodes[0];
-  const endNode = endNodes[0];
   const startOutgoing = outgoing.get(startNode.id) ?? [];
   if (startOutgoing.length !== 1) {
     return { steps: [], condition: null, supported: false, reason: "start 节点必须只有一条出边" };
@@ -518,11 +684,14 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
 
   const steps: WorkflowStepDraft[] = [];
   const visited = new Set<string>([startNode.id]);
+  const visitedEndNodes = new Set<string>();
   let current = startOutgoing[0].target;
 
-  while (current !== endNode.id) {
+  while (!endNodeIds.has(current)) {
     if (visited.has(current)) {
-      return { steps: [], condition: null, supported: false, reason: "workflow 存在循环，无法在 beta 编辑器中展示" };
+      // Find the edge leading back to this node from the most recently visited node
+      const prev = [...visited].pop() ?? "?";
+      return { steps: [], condition: null, supported: false, reason: `workflow 包含循环（节点 ${prev} → 节点 ${current} 形成环路）` };
     }
 
     const node = nodeMap.get(current);
@@ -557,11 +726,12 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
       const parsedYes = parseBranchSteps(
         "yes",
         yesEdge.target,
-        endNode.id,
+        endNodeIds,
         nodeMap,
         outgoing,
         incomingCount,
         visited,
+        visitedEndNodes,
         steps,
       );
       if (parsedYes.reason) {
@@ -572,11 +742,12 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
       const parsedNo = parseBranchSteps(
         "no",
         noEdge.target,
-        endNode.id,
+        endNodeIds,
         nodeMap,
         outgoing,
         incomingCount,
         visited,
+        visitedEndNodes,
         [...steps, ...condition.yesSteps],
       );
       if (parsedNo.reason) {
@@ -584,7 +755,8 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
       }
       condition.noSteps = parsedNo.steps;
 
-      if (visited.size + 1 !== nodes.length) {
+      // All non-end nodes must have been visited, plus all reached end nodes
+      if (visited.size + visitedEndNodes.size !== nodes.length) {
         return { steps: [], condition: null, supported: false, reason: "workflow 含有 beta 编辑器无法表示的额外节点" };
       }
 
@@ -596,7 +768,7 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
     }
 
     if ((incomingCount.get(current) ?? 0) !== 1) {
-      return { steps: [], condition: null, supported: false, reason: "主流程中的 skill 节点只能有一个上游" };
+      return { steps: [], condition: null, supported: false, reason: `节点 ${current} 有 ${incomingCount.get(current) ?? 0} 个上游，beta 编辑器要求每个主路径节点只有 1 个上游` };
     }
 
     const nextEdges = outgoing.get(current) ?? [];
@@ -609,13 +781,131 @@ export function parseLinearWorkflowDefinition(raw: unknown): ParsedLinearWorkflo
     current = nextEdges[0].target;
   }
 
+  // Reached an end node from the main linear path
+  visitedEndNodes.add(current);
+
   if (conditionNodes.length > 0) {
     return { steps: [], condition: null, supported: false, reason: "条件节点必须位于主流程末端" };
   }
 
-  if (visited.size + 1 !== nodes.length) {
+  if (visited.size + visitedEndNodes.size !== nodes.length) {
     return { steps: [], condition: null, supported: false, reason: "workflow 含有 beta 编辑器无法表示的额外节点" };
   }
 
   return { steps, condition: null, supported: true };
+}
+
+/**
+ * Returns a structured diagnostics breakdown for any WorkflowDefinition,
+ * regardless of whether it's supported by the beta canvas.
+ * Useful for showing users exactly what's blocking canvas mode.
+ */
+export function parseWorkflowDiagnostics(definition: WorkflowDefinition): WorkflowDiagnostics {
+  const nodes = Array.isArray(definition.nodes) ? definition.nodes : [];
+  const edges = Array.isArray(definition.edges) ? definition.edges : [];
+
+  const startNodes = nodes.filter((n) => n.type === "start").map((n) => n.id);
+  const endNodes = nodes.filter((n) => n.type === "end").map((n) => n.id);
+  const conditionNodes = nodes.filter((n) => n.type === "condition").map((n) => n.id);
+
+  // Build adjacency and incoming-count maps
+  const outgoing = new Map<string, string[]>();
+  const incomingCount = new Map<string, number>();
+  const nodeIds = new Set(nodes.map((n) => n.id));
+
+  for (const node of nodes) {
+    outgoing.set(node.id, []);
+    incomingCount.set(node.id, 0);
+  }
+
+  for (const edge of edges) {
+    if (nodeIds.has(edge.source) && nodeIds.has(edge.target)) {
+      outgoing.get(edge.source)?.push(edge.target);
+      incomingCount.set(edge.target, (incomingCount.get(edge.target) ?? 0) + 1);
+    }
+  }
+
+  // Detect cycles via DFS coloring (white=0, gray=1, black=2)
+  const color = new Map<string, number>();
+  for (const id of nodeIds) color.set(id, 0);
+  const cycleNodes: string[] = [];
+  let hasCycles = false;
+
+  function dfs(nodeId: string): boolean {
+    color.set(nodeId, 1); // gray — in-progress
+    for (const neighbor of outgoing.get(nodeId) ?? []) {
+      const c = color.get(neighbor) ?? 0;
+      if (c === 1) {
+        // back-edge → cycle found
+        hasCycles = true;
+        if (!cycleNodes.includes(nodeId)) cycleNodes.push(nodeId);
+        if (!cycleNodes.includes(neighbor)) cycleNodes.push(neighbor);
+        return true;
+      }
+      if (c === 0 && dfs(neighbor)) {
+        return true;
+      }
+    }
+    color.set(nodeId, 2); // black — done
+    return false;
+  }
+
+  for (const id of nodeIds) {
+    if ((color.get(id) ?? 0) === 0) {
+      dfs(id);
+    }
+  }
+
+  // Detect merge points (non-start/end nodes with >1 incoming)
+  const mergePoints: string[] = [];
+  for (const [id, count] of incomingCount.entries()) {
+    if (count > 1) {
+      const node = nodes.find((n) => n.id === id);
+      if (node && node.type !== "start" && node.type !== "end") {
+        mergePoints.push(id);
+      }
+    }
+  }
+
+  // Collect blockers
+  const blockers: string[] = [];
+
+  if (startNodes.length !== 1) {
+    blockers.push(startNodes.length === 0
+      ? "缺少 start 节点"
+      : `${startNodes.length} 个 start 节点（需要恰好 1 个）`);
+  }
+  if (endNodes.length < 1) {
+    blockers.push("缺少 end 节点");
+  }
+  if (conditionNodes.length > 1) {
+    blockers.push(`${conditionNodes.length} 个 condition 节点（最多 1 个）`);
+  }
+  if (hasCycles) {
+    blockers.push(`检测到循环（涉及节点: ${cycleNodes.join("、")}）`);
+  }
+  if (mergePoints.length > 0) {
+    blockers.push(`${mergePoints.length} 个合并点（${mergePoints.join("、")}有多个上游）`);
+  }
+
+  // If no structural blockers, run the full parse for edge-case reasons
+  if (blockers.length === 0) {
+    const parsed = parseLinearWorkflowDefinition(definition);
+    if (!parsed.supported && parsed.reason) {
+      blockers.push(parsed.reason);
+    }
+  }
+
+  return {
+    nodeCount: nodes.length,
+    edgeCount: edges.length,
+    startNodes,
+    endNodes,
+    conditionNodes,
+    hasCycles,
+    cycleNodes,
+    mergePoints,
+    blockers,
+    reason: blockers.length > 0 ? blockers.join("；") : null,
+  };
 }

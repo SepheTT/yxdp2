@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,6 +14,10 @@ type WorkflowSettingsDialogProps = {
   workflowIntent: string;
   onWorkflowIntentChange: (value: string) => void;
   rawWorkflowPreview: string;
+  rawWorkflowEditable?: boolean;
+  rawWorkflowError?: string | null;
+  onRawWorkflowPreviewChange?: (value: string) => void;
+  onFormatRawWorkflow?: () => void;
   steps: WorkflowStepDraft[];
   conditionDraft: WorkflowConditionDraft | null;
   isEditMode: boolean;
@@ -28,6 +33,10 @@ export function WorkflowSettingsDialog({
   workflowIntent,
   onWorkflowIntentChange,
   rawWorkflowPreview,
+  rawWorkflowEditable = false,
+  rawWorkflowError = null,
+  onRawWorkflowPreviewChange,
+  onFormatRawWorkflow,
   steps,
   conditionDraft,
   isEditMode,
@@ -92,12 +101,34 @@ export function WorkflowSettingsDialog({
               </div>
 
               <div className="space-y-2">
-                <div className="text-sm font-medium text-foreground">DSL 预览</div>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">
+                      {rawWorkflowEditable ? "Raw DSL 编辑" : "DSL 预览"}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {rawWorkflowEditable
+                        ? "当前版本超出了 beta 画布能力，改动会直接写回底层 workflow DSL。"
+                        : "这里显示当前画布对应的底层 DSL，便于核对结构。"}
+                    </p>
+                  </div>
+                  {rawWorkflowEditable && onFormatRawWorkflow ? (
+                    <Button type="button" size="sm" variant="outline" onClick={onFormatRawWorkflow}>
+                      格式化 DSL
+                    </Button>
+                  ) : null}
+                </div>
                 <Textarea
                   className="min-h-[320px] font-mono text-xs"
                   value={rawWorkflowPreview}
-                  readOnly
+                  readOnly={!rawWorkflowEditable}
+                  onChange={(event) => onRawWorkflowPreviewChange?.(event.target.value)}
                 />
+                {rawWorkflowError ? (
+                  <p className="text-xs text-danger-fg">{rawWorkflowError}</p>
+                ) : rawWorkflowEditable ? (
+                  <p className="text-xs text-muted-foreground">只要 JSON 合法且满足 workflow DSL 基础结构，就可以继续保存和发布。</p>
+                ) : null}
               </div>
             </div>
           </div>

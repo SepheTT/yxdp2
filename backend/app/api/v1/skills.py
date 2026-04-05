@@ -323,7 +323,7 @@ def get_skill_versions(
 @router.post("/{skill_id}/versions")
 def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump())
+        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id})
@@ -333,7 +333,7 @@ def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest,
 def save_and_publish_version(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
     """Atomic create + publish for InlineSkillEditor."""
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump())
+        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
         warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存")
     except ValueError as exc:
         _raise_for_value_error(exc)

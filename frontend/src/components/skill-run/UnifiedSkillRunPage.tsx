@@ -4,7 +4,9 @@ import Link from "next/link";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  type KbBinding,
   type RuleCollectionOption,
+  type SkillDataTable,
   type SkillRunConfigV2,
   type SkillRunDetail,
   type SkillRunEvent,
@@ -12,6 +14,8 @@ import {
   getSkillRunConfigV2,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunEvents,
+  listSkillBindings,
+  listSkillDataTables,
   listRuleCollections,
   uploadFiles,
 } from "@/lib/api";
@@ -60,6 +64,21 @@ function asStringArray(value: unknown): string[] {
   return value
     .map((item) => String(item ?? "").trim())
     .filter(Boolean);
+}
+
+function parseSelectorIds(value: string): string[] {
+  const seen = new Set<string>();
+  return value
+    .split(/[\s,，\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .filter((item) => {
+      if (seen.has(item)) {
+        return false;
+      }
+      seen.add(item);
+      return true;
+    });
 }
 
 function parseInputFields(
@@ -168,6 +187,37 @@ function listLabel(items: string[], emptyLabel: string): JSX.Element {
   );
 }
 
+type KbBindingCollection = {
+  collectionId: string;
+  label: string;
+  docIds: string[];
+  docCount: number;
+};
+
+function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection[] {
+  const groups = new Map<string, { label: string; docIds: string[] }>();
+  for (const binding of bindings) {
+    const collectionId = String(binding.folder_id || "").trim();
+    if (!collectionId) {
+      continue;
+    }
+    const label = String(binding.folder_name || "").trim() || collectionId;
+    const current = groups.get(collectionId) ?? { label, docIds: [] };
+    if (!current.docIds.includes(binding.doc_id)) {
+      current.docIds.push(binding.doc_id);
+    }
+    groups.set(collectionId, current);
+  }
+  return Array.from(groups.entries())
+    .map(([collectionId, item]) => ({
+      collectionId,
+      label: item.label,
+      docIds: item.docIds,
+      docCount: item.docIds.length,
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
+}
+
 export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Element {
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
   const [generalInputs, setGeneralInputs] = useState<Record<string, GeneralInputValue>>({});
@@ -190,6 +240,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
   const [ruleCollectionsError, setRuleCollectionsError] = useState<string | null>(null);
   const [selectedRuleCollectionIds, setSelectedRuleCollectionIds] = useState<string[]>([]);
+  const [ruleIdsText, setRuleIdsText] = useState("");
+  const [kbBindings, setKbBindings] = useState<KbBinding[]>([]);
+  const [kbBindingsLoading, setKbBindingsLoading] = useState(false);
+  const [kbBindingsError, setKbBindingsError] = useState<string | null>(null);
+  const [selectedKbCollectionIds, setSelectedKbCollectionIds] = useState<string[]>([]);
+  const [selectedKbDocIds, setSelectedKbDocIds] = useState<string[]>([]);
+  const [dataTables, setDataTables] = useState<SkillDataTable[]>([]);
+  const [dataTablesLoading, setDataTablesLoading] = useState(false);
+  const [dataTablesError, setDataTablesError] = useState<string | null>(null);
+  const [selectedTableIds, setSelectedTableIds] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
@@ -215,6 +275,22 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   );
   const needsRuleSelector = config?.skill_scope === "case" && Boolean(runContract.needs_rule_selector);
   const needsKbSelector = config?.skill_scope === "case" && Boolean(runContract.needs_kb_selector);
+  const needsDataSource = config?.skill_scope === "case" && Boolean(runContract.needs_data_source);
+  const supportsRuleScope = Boolean(config?.capability_type) && (
+    config?.skill_scope === "general"
+      ? true
+      : (needsRuleSelector || requiredAssets.includes("rule_assets"))
+  );
+  const supportsKbScope = Boolean(config) && (
+    config?.skill_scope === "general"
+      ? true
+      : (needsKbSelector || requiredAssets.includes("reference_kb"))
+  );
+  const supportsDataSourceScope = Boolean(config) && (
+    config?.skill_scope === "general"
+      ? true
+      : (needsDataSource || requiredAssets.includes("data_source"))
+  );
   const hasExistingCase = Boolean(caseId.trim());
   const uploadedFileNames = useMemo(() => selectedFiles.map((file) => file.name), [selectedFiles]);
   const missingGeneralFields = useMemo(
@@ -225,6 +301,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     () => filterRuleCollectionsForSkill(ruleCollections, config?.capability_type),
     [config?.capability_type, ruleCollections],
   );
+  const selectableKbBindings = useMemo(
+    () => kbBindings.filter((item) => item.enabled !== false),
+    [kbBindings],
+  );
+  const selectableKbCollections = useMemo(
+    () => groupKbBindingsByCollection(selectableKbBindings),
+    [selectableKbBindings],
+  );
+  const selectedRuleIds = useMemo(() => parseSelectorIds(ruleIdsText), [ruleIdsText]);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -240,6 +325,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       setActiveRunId(null);
       setSelectedFiles([]);
       setSelectedRuleCollectionIds([]);
+      setRuleIdsText("");
+      setSelectedKbCollectionIds([]);
+      setSelectedKbDocIds([]);
+      setSelectedTableIds([]);
       setSafeMode(false);
 
       if (v2.skill_scope !== "general") {
@@ -266,7 +355,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }, [loadConfig]);
 
   useEffect(() => {
-    if (!needsRuleSelector) {
+    if (!supportsRuleScope) {
       setRuleCollections([]);
       setRuleCollectionsError(null);
       setRuleCollectionsLoading(false);
@@ -301,16 +390,115 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     return () => {
       cancelled = true;
     };
-  }, [needsRuleSelector]);
+  }, [supportsRuleScope]);
 
   useEffect(() => {
-    if (!needsRuleSelector) {
+    if (!supportsRuleScope) {
       return;
     }
     setSelectedRuleCollectionIds((current) =>
       pruneSelectedRuleCollectionIds(current, matchingRuleCollections),
     );
-  }, [matchingRuleCollections, needsRuleSelector]);
+  }, [matchingRuleCollections, supportsRuleScope]);
+
+  useEffect(() => {
+    if (!supportsKbScope) {
+      setKbBindings([]);
+      setKbBindingsError(null);
+      setKbBindingsLoading(false);
+      setSelectedKbCollectionIds([]);
+      setSelectedKbDocIds([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadKbBindings = async () => {
+      setKbBindingsLoading(true);
+      setKbBindingsError(null);
+      try {
+        const items = await listSkillBindings(skillId);
+        if (cancelled) {
+          return;
+        }
+        setKbBindings(items);
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setKbBindings([]);
+        setKbBindingsError(error instanceof Error ? error.message : "加载知识库绑定失败");
+      } finally {
+        if (!cancelled) {
+          setKbBindingsLoading(false);
+        }
+      }
+    };
+
+    void loadKbBindings();
+    return () => {
+      cancelled = true;
+    };
+  }, [skillId, supportsKbScope]);
+
+  useEffect(() => {
+    if (!supportsKbScope) {
+      return;
+    }
+    const availableDocIds = new Set(selectableKbBindings.map((item) => item.doc_id));
+    setSelectedKbDocIds((current) => current.filter((item) => availableDocIds.has(item)));
+    const availableCollectionIds = new Set(selectableKbCollections.map((item) => item.collectionId));
+    setSelectedKbCollectionIds((current) => current.filter((item) => availableCollectionIds.has(item)));
+  }, [selectableKbBindings, selectableKbCollections, supportsKbScope]);
+
+  useEffect(() => {
+    if (!supportsDataSourceScope) {
+      setDataTables([]);
+      setDataTablesError(null);
+      setDataTablesLoading(false);
+      setSelectedTableIds([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadDataTables = async () => {
+      setDataTablesLoading(true);
+      setDataTablesError(null);
+      try {
+        const response = await listSkillDataTables(skillId);
+        if (cancelled) {
+          return;
+        }
+        setDataTables(response.tables ?? []);
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setDataTables([]);
+        setDataTablesError(error instanceof Error ? error.message : "加载数据表失败");
+      } finally {
+        if (!cancelled) {
+          setDataTablesLoading(false);
+        }
+      }
+    };
+
+    void loadDataTables();
+    return () => {
+      cancelled = true;
+    };
+  }, [skillId, supportsDataSourceScope]);
+
+  useEffect(() => {
+    if (!supportsDataSourceScope) {
+      return;
+    }
+    const availableTableIds = new Set(
+      dataTables
+        .map((item) => String(item.table_id || "").trim())
+        .filter(Boolean),
+    );
+    setSelectedTableIds((current) => current.filter((item) => availableTableIds.has(item)));
+  }, [dataTables, supportsDataSourceScope]);
 
   useEffect(() => {
     if (!activeRunId) {
@@ -398,12 +586,27 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       input_files: uploadedFileIds,
       general_input: Object.keys(normalizedInputs).length > 0 ? normalizedInputs : undefined,
       input_text: Object.keys(normalizedInputs).length === 0 ? generalFallbackText.trim() : undefined,
+      kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
+        ? {
+            collection_ids: selectedKbCollectionIds,
+            doc_ids: selectedKbDocIds,
+          }
+        : undefined,
+      rule_scope: selectedRuleCollectionIds.length > 0 || selectedRuleIds.length > 0
+        ? {
+            collection_ids: selectedRuleCollectionIds,
+            rule_ids: selectedRuleIds,
+          }
+        : undefined,
+      data_source_scope: selectedTableIds.length > 0
+        ? { table_ids: selectedTableIds }
+        : undefined,
       runtime_options: {
         safe_mode: safeMode,
         options: {},
       },
     };
-  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, skillId]);
+  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId]);
 
   const buildCasePayload = useCallback(async () => {
     if (!hasExistingCase && selectedFiles.length === 0) {
@@ -418,8 +621,20 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       skill_id: skillId,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
-      rule_scope: selectedRuleCollectionIds.length > 0
-        ? { collection_ids: selectedRuleCollectionIds }
+      kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
+        ? {
+            collection_ids: selectedKbCollectionIds,
+            doc_ids: selectedKbDocIds,
+          }
+        : undefined,
+      rule_scope: selectedRuleCollectionIds.length > 0 || selectedRuleIds.length > 0
+        ? {
+            collection_ids: selectedRuleCollectionIds,
+            rule_ids: selectedRuleIds,
+          }
+        : undefined,
+      data_source_scope: selectedTableIds.length > 0
+        ? { table_ids: selectedTableIds }
         : undefined,
       runtime_options: {
         stream: false,
@@ -452,8 +667,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     knownAllergies,
     manualNotes,
     patientIdMasked,
+    selectedKbCollectionIds,
+    selectedKbDocIds,
     selectedRuleCollectionIds,
+    selectedRuleIds,
     selectedFiles,
+    selectedTableIds,
     skillId,
     sourceType,
     visitDate,
@@ -490,6 +709,268 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     }
     setRefreshTick((current) => current + 1);
   }, [activeRunId]);
+
+  const ruleScopeCard = supportsRuleScope ? (
+    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-sm font-medium">规则范围选择</div>
+          <Badge variant="secondary">{selectedRuleCollectionIds.length} 个规则集</Badge>
+          <Badge variant="secondary">{selectedRuleIds.length} 个显式 rule_id</Badge>
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {config?.skill_scope === "case"
+            ? "可选填。若不选，后端会按当前 skill 的默认规则解析逻辑兜底；如果同时填写 rule_id，后端会优先按显式 rule_id 收窄。"
+            : "可选填。用于把当前 general 运行收窄到指定规则集或指定 rule_id，便于 deep_agent / 精确引用链只加载本次需要的规则。"}
+        </p>
+      </div>
+
+      {ruleCollectionsLoading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          加载规则集中...
+        </div>
+      ) : ruleCollectionsError ? (
+        <p className="text-sm text-destructive">{ruleCollectionsError}</p>
+      ) : matchingRuleCollections.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          当前没有可用的已发布规则集。
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {matchingRuleCollections.map((collection) => {
+            const checked = selectedRuleCollectionIds.includes(collection.collection_id);
+            const id = `rule-collection-${collection.collection_id}`;
+            return (
+              <label
+                key={collection.collection_id}
+                htmlFor={id}
+                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+              >
+                <Checkbox
+                  id={id}
+                  checked={checked}
+                  onCheckedChange={(value) =>
+                    setSelectedRuleCollectionIds((current) =>
+                      value === true
+                        ? [...current, collection.collection_id]
+                        : current.filter((item) => item !== collection.collection_id),
+                    )
+                  }
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{collection.collection_name}</span>
+                    {collection.capability_type ? (
+                      <Badge variant="outline">{collection.capability_type}</Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {collection.description || "未填写描述"}
+                  </p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor="rule-ids-input">显式 Rule IDs</Label>
+        <Textarea
+          id="rule-ids-input"
+          value={ruleIdsText}
+          onChange={(event) => setRuleIdsText(event.target.value)}
+          placeholder="可选，按逗号/空格/换行输入 rule_id，例如 rule-1, rule-2"
+          rows={3}
+        />
+        <p className="text-xs leading-5 text-muted-foreground">
+          适合在 collection 太大时做精确收窄。留空表示不指定。
+        </p>
+      </div>
+    </div>
+  ) : null;
+
+  const kbScopeCard = supportsKbScope ? (
+    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-sm font-medium">知识库范围</div>
+          <Badge variant="secondary">{selectedKbCollectionIds.length} 个目录</Badge>
+          <Badge variant="secondary">
+            {selectedKbDocIds.length} / {selectableKbBindings.length} 个文档
+          </Badge>
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          现在支持“目录 + 文档”两级收窄。只选目录时会按目录限制可用文档；如果同时勾选文档，后端会优先按显式 doc_id 精确收窄。
+        </p>
+      </div>
+
+      {kbBindingsLoading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          加载知识库绑定中...
+        </div>
+      ) : kbBindingsError ? (
+        <p className="text-sm text-destructive">{kbBindingsError}</p>
+      ) : selectableKbBindings.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          当前没有可读的 skill 绑定知识库文档。
+        </p>
+      ) : (
+        <>
+          {selectableKbCollections.length > 0 ? (
+            <div className="space-y-2">
+              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">目录范围</div>
+              <div className="space-y-2">
+                {selectableKbCollections.map((collection) => {
+                  const checked = selectedKbCollectionIds.includes(collection.collectionId);
+                  const id = `kb-collection-${collection.collectionId}`;
+                  return (
+                    <label
+                      key={collection.collectionId}
+                      htmlFor={id}
+                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                    >
+                      <Checkbox
+                        id={id}
+                        checked={checked}
+                        onCheckedChange={(value) =>
+                          setSelectedKbCollectionIds((current) =>
+                            value === true
+                              ? [...current, collection.collectionId]
+                              : current.filter((item) => item !== collection.collectionId),
+                          )
+                        }
+                      />
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium">{collection.label}</span>
+                          <Badge variant="outline">{collection.docCount} 份文档</Badge>
+                        </div>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          选择后会把本次运行的 reference KB 收窄到这个目录下已绑定且可读的文档。
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">文档范围</div>
+            <div className="space-y-2">
+              {selectableKbBindings.map((binding) => {
+                const checked = selectedKbDocIds.includes(binding.doc_id);
+                const id = `kb-doc-${binding.doc_id}`;
+                return (
+                  <label
+                    key={binding.binding_id}
+                    htmlFor={id}
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={checked}
+                      onCheckedChange={(value) =>
+                        setSelectedKbDocIds((current) =>
+                          value === true
+                            ? [...current, binding.doc_id]
+                            : current.filter((item) => item !== binding.doc_id),
+                        )
+                      }
+                    />
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium">{binding.doc_title}</span>
+                        {binding.version_label ? (
+                          <Badge variant="outline">{binding.version_label}</Badge>
+                        ) : null}
+                        {binding.folder_name ? (
+                          <Badge variant="secondary">{binding.folder_name}</Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        {binding.doc_type} · index: {binding.index_status}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  ) : null;
+
+  const dataSourceCard = supportsDataSourceScope ? (
+    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-sm font-medium">数据表范围</div>
+          <Badge variant="secondary">
+            已选 {selectedTableIds.length} / {dataTables.length}
+          </Badge>
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          默认会使用该 skill 当前启用的全部数据表；勾选后可按 table 精确收窄。
+        </p>
+      </div>
+
+      {dataTablesLoading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          加载数据表中...
+        </div>
+      ) : dataTablesError ? (
+        <p className="text-sm text-destructive">{dataTablesError}</p>
+      ) : dataTables.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          当前 skill 还没有启用的数据表。
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {dataTables.map((table) => {
+            const checked = selectedTableIds.includes(table.table_id);
+            const id = `data-table-${table.table_id}`;
+            return (
+              <label
+                key={table.table_id}
+                htmlFor={id}
+                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+              >
+                <Checkbox
+                  id={id}
+                  checked={checked}
+                  onCheckedChange={(value) =>
+                    setSelectedTableIds((current) =>
+                      value === true
+                        ? [...current, table.table_id]
+                        : current.filter((item) => item !== table.table_id),
+                    )
+                  }
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{table.original_name}</span>
+                    {table.sheet_name ? (
+                      <Badge variant="outline">{table.sheet_name}</Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {table.pg_table_name} · {table.row_count} 行
+                  </p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  ) : null;
 
   if (loading) {
     return (
@@ -533,7 +1014,6 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     : [];
   const needsCase = Boolean(runContract.needs_case);
   const supportsCaseUpload = Boolean(runContract.supports_case_upload);
-  const needsDataSource = Boolean(runContract.needs_data_source);
 
   return (
     <>
@@ -721,6 +1201,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       ) : null}
                     </div>
 
+                    {ruleScopeCard}
+                    {kbScopeCard}
+                    {dataSourceCard}
+
                     <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 text-sm font-medium">
@@ -742,78 +1226,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       </AlertDescription>
                     </Alert>
 
-                    {needsRuleSelector ? (
-                      <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
-                        <div className="space-y-1">
-                          <div className="text-sm font-medium">规则集选择</div>
-                          <p className="text-xs leading-5 text-muted-foreground">
-                            可选填。若不选，后端会按当前 skill 的默认规则解析逻辑兜底。
-                          </p>
-                        </div>
-
-                        {ruleCollectionsLoading ? (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            加载规则集中...
-                          </div>
-                        ) : ruleCollectionsError ? (
-                          <p className="text-sm text-destructive">{ruleCollectionsError}</p>
-                        ) : matchingRuleCollections.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">
-                            当前没有可用的已发布 case 规则集。
-                          </p>
-                        ) : (
-                          <div className="space-y-2">
-                            {matchingRuleCollections.map((collection) => {
-                              const checked = selectedRuleCollectionIds.includes(collection.collection_id);
-                              const id = `rule-collection-${collection.collection_id}`;
-                              return (
-                                <label
-                                  key={collection.collection_id}
-                                  htmlFor={id}
-                                  className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
-                                >
-                                  <Checkbox
-                                    id={id}
-                                    checked={checked}
-                                    onCheckedChange={(value) =>
-                                      setSelectedRuleCollectionIds((current) =>
-                                        value === true
-                                          ? [...current, collection.collection_id]
-                                          : current.filter((item) => item !== collection.collection_id),
-                                      )
-                                    }
-                                  />
-                                  <div className="space-y-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-sm font-medium">{collection.collection_name}</span>
-                                      {collection.capability_type ? (
-                                        <Badge variant="outline">{collection.capability_type}</Badge>
-                                      ) : null}
-                                    </div>
-                                    <p className="text-xs leading-5 text-muted-foreground">
-                                      {collection.description || "未填写描述"}
-                                    </p>
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ) : null}
-
-                    {needsKbSelector ? (
-                      <div className="rounded-2xl border border-dashed border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
-                        当前 Skill 需要知识库，但这一版仍以 skill 已绑定知识库为主，暂不提供按 collection 精确选择的交互。
-                      </div>
-                    ) : null}
-
-                    {(needsDataSource || requiredAssets.includes("data_source")) ? (
-                      <div className="rounded-2xl border border-dashed border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
-                        当前 Skill 会使用已绑定在 Skill 上的数据表作为 `data_source`。这一版运行页暂不提供按 table 精确选择的交互；如需调整数据源，请先回编辑器确认或更新 Skill 绑定的数据表。
-                      </div>
-                    ) : null}
+                    {ruleScopeCard}
+                    {kbScopeCard}
+                    {dataSourceCard}
 
                     <div className="space-y-2">
                       <Label htmlFor="case-id">已有 Case ID</Label>

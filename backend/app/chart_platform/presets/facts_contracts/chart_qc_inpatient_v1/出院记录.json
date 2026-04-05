@@ -1,0 +1,206 @@
+{
+  "section_type": "出院记录",
+  "description": "出院记录/死亡记录质控检查表，基于病历内涵质控规则0020-0031及卫健委指标27-28",
+  "items": [
+    {
+      "id": "DR-01",
+      "group": "基本要素",
+      "field": "患者基本信息",
+      "check": "出院记录是否包含患者姓名、性别、年龄、科室、床号、住院号等基本信息（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-02",
+      "group": "基本要素",
+      "field": "入院日期",
+      "check": "是否填写入院日期，精确到日；应与病案首页入院时间一致",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-03",
+      "group": "基本要素",
+      "field": "出院日期",
+      "check": "是否填写出院日期，精确到日；出院日期必须晚于入院日期",
+      "rule_ref": "规则0038",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-04",
+      "group": "基本要素",
+      "field": "出院记录及时性",
+      "check": "出院记录应在患者出院后24小时内完成（记录时间-出院时间≤24小时）",
+      "rule_ref": "规则0020",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-05",
+      "group": "基本要素",
+      "field": "入院诊断",
+      "check": "是否填写入院诊断，诊断名称应规范",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-06",
+      "group": "基本要素",
+      "field": "出院诊断",
+      "check": "是否填写出院诊断，主要诊断应排在第一位；出院诊断应全面、书写规范，与病案首页出院诊断一致",
+      "rule_ref": "规则0027",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-07",
+      "group": "基本要素",
+      "field": "出院记录完整性",
+      "check": "出院记录应包含以下全部章节：入院情况、入院诊断、诊疗经过、出院诊断、出院情况、出院医嘱，缺少任一即为缺陷",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-10",
+      "group": "内容",
+      "field": "入院情况",
+      "check": "是否概述入院时主要症状、体征和辅助检查结果",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-11",
+      "group": "内容",
+      "field": "诊疗经过完整性",
+      "check": "诊疗经过应包含：住院期间病情变化、主要用药名称和疗程、实施手术/操作的日期和名称、病理检查结果、有意义的辅助检查结果、治疗过程中出现的并发症或不良反应",
+      "rule_ref": "规则0026",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-12",
+      "group": "内容",
+      "field": "出院时情况",
+      "check": "是否记录出院时患者症状、体征及相关检查结果，应能反映治疗效果",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-13",
+      "group": "内容",
+      "field": "出院医嘱",
+      "check": "是否有出院医嘱，应包含出院用药指导、复查时间、注意事项等具体内容，不得仅写'不适随诊'",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-14",
+      "group": "内容",
+      "field": "死亡记录及时性",
+      "check": "若为死亡病例，死亡记录应在患者死亡后24小时内完成",
+      "rule_ref": "规则0021",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-15",
+      "group": "内容",
+      "field": "死亡记录内容完整性",
+      "check": "若为死亡病例，死亡记录应包含入院情况、入院诊断、诊疗经过、死亡原因、死亡诊断；不应包含出院医嘱",
+      "rule_ref": "规则0025",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-16",
+      "group": "内容",
+      "field": "死亡时间一致性",
+      "check": "若为死亡病例，死亡记录中的死亡时间应与病案首页出院时间、病程记录中抢救记录的死亡时间保持一致",
+      "rule_ref": "规则0024",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-17",
+      "group": "内容",
+      "field": "死亡病例讨论记录及时性",
+      "check": "若为死亡病例，死亡病例讨论记录应在患者死亡后7个自然日（或5个工作日）内完成",
+      "rule_ref": "规则0023",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-18",
+      "group": "内容",
+      "field": "死亡病例讨论记录完整性",
+      "check": "若为死亡病例，死亡病例讨论记录应包含讨论时间、主持人、死亡诊断、死亡原因分析、书写医师签名及主持人审核签名",
+      "rule_ref": "规则0029",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-19",
+      "group": "内容",
+      "field": "死亡病例讨论主持人",
+      "check": "若为死亡病例，死亡病例讨论应由科主任主持",
+      "rule_ref": "规则0030",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-20",
+      "group": "签名",
+      "field": "记录医师签名",
+      "check": "出院记录/死亡记录是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0022",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-21",
+      "group": "签名",
+      "field": "上级医师审签",
+      "check": "出院记录/死亡记录是否有上级医师审阅签名（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0032",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "DR-22",
+      "group": "内容",
+      "field": "死亡病例讨论结论记录存在性",
+      "check": "若为死亡病例，病历中应包含死亡病例讨论结论记录，缺少为缺陷",
+      "rule_ref": "规则0028",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}

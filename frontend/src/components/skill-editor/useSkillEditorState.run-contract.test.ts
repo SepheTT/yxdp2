@@ -34,6 +34,19 @@ const baseVersion: SkillVersion = {
   logic_notes: "test",
   input_schema: { source: "prompt_editor", fields: [] },
   output_schema: {},
+  section_schema: {
+    schema_id: "chart_qc_inpatient_v1",
+    sections: [{ code: "admission_note" }, { code: "discharge_note" }],
+  },
+  facts_contract: {
+    required_facts: ["chief_complaint", "medication_names"],
+  },
+  report_template: {
+    sections: [{ key: "summary" }, { key: "findings" }, { key: "actions" }],
+  },
+  authoring_meta: {
+    checkpoints: ["schema-reviewed"],
+  },
   rule_templates: [],
   risk_mapping_rules: [],
   compiled_dsl: {},
@@ -78,6 +91,14 @@ test("versionToEditorDraft preserves _rawSkillConfig for merge-safe saves", () =
     "rule_asset",
     "_rawSkillConfig must carry non-run_contract fields"
   );
+});
+
+test("versionToEditorDraft hydrates platform authoring fields as first-class draft state", () => {
+  const draft = versionToEditorDraft(baseVersion);
+  assert.equal((draft.section_schema as any)?.schema_id, "chart_qc_inpatient_v1");
+  assert.equal((draft.facts_contract as any)?.required_facts?.length, 2);
+  assert.equal((draft.report_template as any)?.sections?.length, 3);
+  assert.equal((draft.authoring_meta as any)?.checkpoints?.[0], "schema-reviewed");
 });
 
 test("versionToEditorDraft extracts required_case_views / required_assets / derived_views", () => {
@@ -140,6 +161,10 @@ test("editorDraftToPayload includes merged skill_config (run_contract + config f
   assert.deepEqual((sc.required_assets as any[])[0], "rule_assets");
   assert.deepEqual((sc.derived_views as any).required_local_views[0], "medication_timeline_draft");
   assert.deepEqual((sc.evidence_policy as any).priority[0], "rule_asset");
+  assert.equal((payload.section_schema as any)?.schema_id, "chart_qc_inpatient_v1");
+  assert.equal((payload.facts_contract as any)?.required_facts?.length, 2);
+  assert.equal((payload.report_template as any)?.sections?.length, 3);
+  assert.equal((payload.authoring_meta as any)?.checkpoints?.[0], "schema-reviewed");
 });
 
 test("editorDraftToPayload removes legacy meta keys from _rawSkillConfig passthrough", () => {
@@ -163,6 +188,30 @@ test("editorDraftToPayload reflects run_contract mutations from SET_RUN_CONTRACT
   const payload = editorDraftToPayload(updatedDraft);
   assert.equal((payload.skill_config as any).run_contract.needs_rule_selector, true);
   assert.equal((payload.skill_config as any).run_contract.needs_kb_selector, true);
+});
+
+test("editorDraftToPayload omits brand-new platform fields when draft keeps them undefined", () => {
+  const draft = createEmptyEditorDraft("case");
+  const payload = editorDraftToPayload(draft);
+  assert.equal("section_schema" in payload, false);
+  assert.equal("facts_contract" in payload, false);
+  assert.equal("report_template" in payload, false);
+  assert.equal("authoring_meta" in payload, false);
+});
+
+test("editorDraftToPayload preserves explicit null platform fields from hydrated legacy versions", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    section_schema: null,
+    facts_contract: null,
+    report_template: null,
+    authoring_meta: null,
+  });
+  const payload = editorDraftToPayload(draft);
+  assert.equal(payload.section_schema, null);
+  assert.equal(payload.facts_contract, null);
+  assert.equal(payload.report_template, null);
+  assert.equal(payload.authoring_meta, null);
 });
 
 test("applySkillScopeToDraft('general') clears required_case_views and forces general run_contract flags", () => {
@@ -211,6 +260,53 @@ test("createDefaultRunContract('unknown') falls back to case-like (aligned with 
   const rc = createDefaultRunContract("unknown_scope");
   assert.equal(rc.needs_case, true, "unknown scope: should default to case-like (needs_case=true)");
   assert.equal(rc.supports_case_upload, true, "unknown scope: should default to case-like (supports_case_upload=true)");
+});
+
+// ─── Three-value semantic tests (undefined / null / object) ─────────
+
+test("versionToEditorDraft preserves undefined section_schema as undefined (carry-forward)", () => {
+  // When backend returns a version without section_schema, the draft should be undefined (inherit)
+  const version: SkillVersion = {
+    ...baseVersion,
+    // section_schema not set → property is undefined on the version object
+  };
+  // Delete the field to simulate backend not returning it
+  delete (version as Record<string, unknown>).section_schema;
+  const draft = versionToEditorDraft(version);
+  assert.equal(draft.section_schema, undefined, "missing field → undefined (inherit)");
+});
+
+test("versionToEditorDraft preserves explicit null section_schema as null (explicit clear)", () => {
+  const version: SkillVersion = {
+    ...baseVersion,
+    section_schema: null as unknown as undefined,
+  };
+  const draft = versionToEditorDraft(version);
+  assert.equal(draft.section_schema, null, "explicit null → null (explicit clear)");
+});
+
+test("versionToEditorDraft preserves object section_schema as object (override)", () => {
+  const obj = { schema_id: "test", sections: [{ code: "a" }] };
+  const version: SkillVersion = {
+    ...baseVersion,
+    section_schema: obj as unknown as undefined,
+  };
+  const draft = versionToEditorDraft(version);
+  assert.deepStrictEqual(draft.section_schema, obj, "object → object (override)");
+});
+
+test("editorDraftToPayload omits undefined fields, sends null fields, sends object fields", () => {
+  const draft = createEmptyEditorDraft("case");
+  draft.section_schema = undefined;      // carry-forward: should NOT appear in payload
+  draft.facts_contract = null;           // explicit clear: should appear as null
+  draft.report_template = { template_id: "x" }; // override: should appear as object
+  draft.authoring_meta = undefined;      // carry-forward: should NOT appear in payload
+
+  const payload = editorDraftToPayload(draft);
+  assert.equal("section_schema" in payload, false, "undefined → not in payload");
+  assert.equal("authoring_meta" in payload, false, "undefined → not in payload");
+  assert.equal(payload.facts_contract, null, "null → sent as null");
+  assert.deepStrictEqual(payload.report_template, { template_id: "x" }, "object → sent as object");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

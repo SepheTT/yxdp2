@@ -49,6 +49,14 @@ def normalize_capability_type(raw_value: Any) -> str | None:
     return value[:120] if value else None
 
 
+def normalize_optional_json_object(raw_value: Any, *, field_name: str) -> dict[str, Any] | None:
+    if raw_value is None:
+        return None
+    if not isinstance(raw_value, dict):
+        raise ValueError(f"{field_name} must be an object")
+    return raw_value
+
+
 def normalize_skill_config(
     skill_scope: str,
     raw_config: Any,

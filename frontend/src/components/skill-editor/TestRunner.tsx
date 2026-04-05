@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +12,7 @@ import { Play, Square, Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
-import type { ModelConfig } from "./types";
+import type { ModelConfig, StructuredDraftObject } from "./types";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -22,7 +23,13 @@ type TestRunnerProps = {
   skillId?: string;
   skillVersionId?: string;
   runtimeMode?: "default" | "deep_agent" | "workflow";
+  executionProtocol?: "code_block_v1" | "tool_runtime_v1";
   agentPolicyText?: string;
+  capabilityType?: string;
+  sectionSchema?: StructuredDraftObject;
+  factsContract?: StructuredDraftObject;
+  reportTemplate?: StructuredDraftObject;
+  authoringMeta?: StructuredDraftObject;
   runtimeStatus?: string | null;
   runtimeErrorText?: string | null;
   /** When true, render artifacts inline instead of side panel */
@@ -76,7 +83,13 @@ export default function TestRunner({
   skillId,
   skillVersionId,
   runtimeMode = "default",
+  executionProtocol = "code_block_v1",
   agentPolicyText,
+  capabilityType,
+  sectionSchema,
+  factsContract,
+  reportTemplate,
+  authoringMeta,
   runtimeStatus,
   runtimeErrorText,
   inlineArtifacts = false,
@@ -90,6 +103,8 @@ export default function TestRunner({
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact, closeArtifact } = useArtifactPanel();
   const [inlineArtifact, setInlineArtifact] = useState<import("@/components/chat/ArtifactPanel").ArtifactPanelData | null>(null);
   const [showRendered, setShowRendered] = useState(true);
+  const [ruleScopeText, setRuleScopeText] = useState("");
+  const [ruleIdScopeText, setRuleIdScopeText] = useState("");
 
   // Batched text append: accumulate deltas and flush on RAF
   const appendText = useCallback((text: string) => {
@@ -149,18 +164,50 @@ export default function TestRunner({
         }
       }
 
+      const requestBody: Record<string, unknown> = {
+        prompt_template: promptTemplate,
+        inputs,
+        model_config: modelConfig,
+        skill_id: skillId,
+        skill_version_id: skillVersionId,
+        runtime_mode: runtimeMode,
+        execution_protocol: executionProtocol,
+        agent_policy: agentPolicy,
+      };
+      if (capabilityType !== undefined) {
+        requestBody.capability_type = capabilityType;
+      }
+      if (sectionSchema !== undefined) {
+        requestBody.section_schema = sectionSchema;
+      }
+      if (factsContract !== undefined) {
+        requestBody.facts_contract = factsContract;
+      }
+      if (reportTemplate !== undefined) {
+        requestBody.report_template = reportTemplate;
+      }
+      if (authoringMeta !== undefined) {
+        requestBody.authoring_meta = authoringMeta;
+      }
+      const ruleCollectionIds = ruleScopeText
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const ruleIds = ruleIdScopeText
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (ruleCollectionIds.length > 0 || ruleIds.length > 0) {
+        requestBody.rule_scope = {
+          ...(ruleCollectionIds.length > 0 ? { collection_ids: ruleCollectionIds } : {}),
+          ...(ruleIds.length > 0 ? { rule_ids: ruleIds } : {}),
+        };
+      }
+
       const response = await fetch(`${API_BASE}/skill-editor/test-prompt`, {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          prompt_template: promptTemplate,
-          inputs,
-          model_config: modelConfig,
-          skill_id: skillId,
-          skill_version_id: skillVersionId,
-          runtime_mode: runtimeMode,
-          agent_policy: agentPolicy,
-        }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 
@@ -267,7 +314,14 @@ export default function TestRunner({
     skillId,
     skillVersionId,
     runtimeMode,
+    executionProtocol,
     agentPolicyText,
+    capabilityType,
+    sectionSchema,
+    factsContract,
+    reportTemplate,
+    authoringMeta,
+    ruleScopeText,
     appendText,
     flushPending,
   ]);
@@ -323,15 +377,47 @@ export default function TestRunner({
       </div>
 
       {runtimeMode === "deep_agent" && (
-        <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg space-y-1">
-          <div>Deep Agent 测试会自动把当前 Skill 已绑定的文件挂载到 `/input`。</div>
-          <div>Prompt 不应再要求用户提供宿主机文件路径；如需路径，请读取 `/input` 中的文件。</div>
-          {!skillId && (
-            <div className="text-danger-fg">当前是未保存的新 Skill，Deep Agent 测试不可用。</div>
-          )}
-          {runtimeStatus === "failed" && runtimeErrorText && (
-            <div className="text-danger-fg">当前版本运行时未就绪：{runtimeErrorText}</div>
-          )}
+        <div className="space-y-3">
+          <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg space-y-1">
+            <div>Deep Agent 测试会自动把当前 Skill 已绑定的文件挂载到 `/input`。</div>
+            <div>Prompt 不应再要求用户提供宿主机文件路径；如需路径，请读取 `/input` 中的文件。</div>
+            {!skillId && (
+              <div className="text-danger-fg">当前是未保存的新 Skill，Deep Agent 测试不可用。</div>
+            )}
+            {runtimeStatus === "failed" && runtimeErrorText && (
+              <div className="text-danger-fg">当前版本运行时未就绪：{runtimeErrorText}</div>
+            )}
+          </div>
+          <div className="space-y-1.5 rounded-md border border-dashed border-border px-3 py-3">
+            <div className="text-xs font-medium text-muted-foreground">
+              Rule Scope（可选）
+            </div>
+            <div className="grid gap-2 md:grid-cols-2">
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Rule Collections
+                </div>
+                <Input
+                  value={ruleScopeText}
+                  onChange={(event) => setRuleScopeText(event.target.value)}
+                  placeholder="collection-id-a, collection-id-b"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Rule IDs
+                </div>
+                <Input
+                  value={ruleIdScopeText}
+                  onChange={(event) => setRuleIdScopeText(event.target.value)}
+                  placeholder="rule-0038, rule-0102"
+                />
+              </div>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              可分别用逗号输入 rule collection ids 和 rule ids。填写后，测试运行会按显式 scope 收窄正式 citation registry，而不是只按 capability fallback。
+            </p>
+          </div>
         </div>
       )}
 

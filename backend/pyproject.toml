@@ -57,4 +57,12 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["llm/prompts/system/*.md", "llm/prompts/tasks/*.md", "llm/prompts/templates/*.md", "retrieval/linearrag/resources/*.txt"]
+app = [
+  "llm/prompts/system/*.md",
+  "llm/prompts/tasks/*.md",
+  "llm/prompts/templates/*.md",
+  "retrieval/linearrag/resources/*.txt",
+  "chart_platform/presets/sections/*.json",
+  "chart_platform/presets/facts_contracts/*/*.json",
+  "chart_platform/presets/report_templates/*.json",
+]

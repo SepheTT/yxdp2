@@ -1,0 +1,162 @@
+{
+  "citation_files": [
+    "kb_rules_excerpt.md",
+    "kb_indicators_excerpt.md"
+  ],
+  "samples": [
+    {
+      "sample_id": "chart_qc_homepage_a",
+      "parsed_text": "../document_sections/sample_inpatient_record_a.txt",
+      "patient_name": "张三",
+      "expected_missing_required_count": 6,
+      "expected_fail_count": 4,
+      "expected_fail_ids": [
+        "CF-11",
+        "CF-40",
+        "CF-50",
+        "CF-51"
+      ],
+      "expected_report_contains": [
+        "《kb_rules_excerpt.md》 规则0038",
+        "《kb_rules_excerpt.md》 规则0100",
+        "《kb_indicators_excerpt.md》 指标13",
+        "《kb_indicators_excerpt.md》 指标22"
+      ],
+      "section_expectations": [
+        {
+          "checklist_category": "病案首页",
+          "section_index": 0,
+          "fail_items": [
+            {
+              "id": "CF-11",
+              "evidence": "出院时间：",
+              "detail": "出院时间缺失"
+            },
+            {
+              "id": "CF-40",
+              "evidence": "过敏药物：-",
+              "detail": "过敏药物填写不规范"
+            },
+            {
+              "id": "CF-50",
+              "evidence": "护理天数全空",
+              "detail": "护理等级天数未填写"
+            },
+            {
+              "id": "CF-51",
+              "evidence": "抢救次数： 成功次数：",
+              "detail": "抢救次数与成功次数未填写"
+            }
+          ],
+          "na_ids": []
+        }
+      ]
+    },
+    {
+      "sample_id": "chart_qc_homepage_b",
+      "parsed_text": "../document_sections/sample_inpatient_record_b.txt",
+      "patient_name": "李四",
+      "expected_missing_required_count": 6,
+      "expected_fail_count": 3,
+      "expected_fail_ids": [
+        "CF-35",
+        "CF-39",
+        "CF-40"
+      ],
+      "expected_report_contains": [
+        "《kb_rules_excerpt.md》 规则0063",
+        "《kb_indicators_excerpt.md》 指标40",
+        "《kb_rules_excerpt.md》 规则0100"
+      ],
+      "section_expectations": [
+        {
+          "checklist_category": "病案首页",
+          "section_index": 0,
+          "fail_items": [
+            {
+              "id": "CF-35",
+              "evidence": "I助：",
+              "detail": "第一助手未填写"
+            },
+            {
+              "id": "CF-39",
+              "evidence": "麻醉医师：",
+              "detail": "麻醉医师未填写"
+            },
+            {
+              "id": "CF-40",
+              "evidence": "过敏药物：/",
+              "detail": "过敏药物填写不规范"
+            }
+          ],
+          "na_ids": []
+        }
+      ]
+    },
+    {
+      "sample_id": "chart_qc_homepage_c",
+      "parsed_text": "../document_sections/sample_inpatient_record_c.txt",
+      "patient_name": "王伍",
+      "expected_missing_required_count": 6,
+      "expected_fail_count": 4,
+      "expected_fail_ids": [
+        "CF-11",
+        "CF-40",
+        "CF-50",
+        "CF-51"
+      ],
+      "expected_report_contains": [
+        "《kb_rules_excerpt.md》 规则0038",
+        "《kb_rules_excerpt.md》 规则0100",
+        "《kb_indicators_excerpt.md》 指标13",
+        "《kb_indicators_excerpt.md》 指标22"
+      ],
+      "section_expectations": [
+        {
+          "checklist_category": "病案首页",
+          "section_index": 0,
+          "fail_items": [
+            {
+              "id": "CF-11",
+              "evidence": "出院时间：2O26年O3月28日",
+              "detail": "出院时间缺少时分且含OCR噪声"
+            },
+            {
+              "id": "CF-40",
+              "evidence": "过敏药物：-",
+              "detail": "过敏药物填写不规范"
+            },
+            {
+              "id": "CF-50",
+              "evidence": "护理天数全空",
+              "detail": "护理等级天数未填写"
+            },
+            {
+              "id": "CF-51",
+              "evidence": "抢救次数： 成功次数：",
+              "detail": "抢救次数与成功次数未填写"
+            }
+          ],
+          "na_ids": []
+        }
+      ]
+    },
+    {
+      "sample_id": "chart_qc_homepage_d",
+      "parsed_text": "../document_sections/sample_inpatient_record_d.txt",
+      "patient_name": "赵六",
+      "expected_missing_required_count": 6,
+      "expected_fail_count": 0,
+      "expected_fail_ids": [],
+      "expected_report_contains": [],
+      "section_expectations": [
+        {
+          "checklist_category": "病案首页",
+          "section_index": 0,
+          "fail_items": [],
+          "na_ids": []
+        }
+      ]
+    }
+  ]
+}

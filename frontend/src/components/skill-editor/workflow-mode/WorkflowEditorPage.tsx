@@ -29,14 +29,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   buildLinearWorkflowDefinition,
   canonicalizeLinearWorkflowDefinition,
   countWorkflowSkillSteps,
   createWorkflowStep,
   flattenWorkflowSteps,
+  formatWorkflowDefinitionText,
+  parseLinearWorkflowDefinition,
+  parseWorkflowDefinitionText,
+  parseWorkflowDiagnostics,
   type WorkflowConditionDraft,
   type WorkflowCatalogScope,
+  type WorkflowDiagnostics,
   type WorkflowStepDraft,
 } from "./workflow-definition";
 import { WorkflowCanvas } from "./WorkflowCanvas";
@@ -219,10 +225,37 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     skillVersionId: selectedVersionId || undefined,
     onAutoFocusNode: (nodeId) => setSelectedCanvasNodeId(nodeId),
   });
-  const draftWorkflowDefinition = unsupportedReason ? null : buildLinearWorkflowDefinition(steps, conditionDraft);
+  const rawWorkflowMode = Boolean(unsupportedReason);
+  const rawWorkflowParse = useMemo(
+    () => rawWorkflowMode
+      ? parseWorkflowDefinitionText(rawWorkflowPreview)
+      : { definition: null, error: null },
+    [rawWorkflowMode, rawWorkflowPreview],
+  );
+  const rawWorkflowDefinition = rawWorkflowParse.definition;
+  const rawWorkflowValidationError = rawWorkflowParse.error;
+  const draftWorkflowDefinition = rawWorkflowMode
+    ? rawWorkflowDefinition
+    : buildLinearWorkflowDefinition(steps, conditionDraft);
   const normalizedSelectedWorkflowDefinition = selectedVersion?.runtime_mode === "workflow"
-    ? canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
+    ? (
+      rawWorkflowMode
+        ? parseWorkflowDefinitionText(formatWorkflowDefinitionText(selectedVersion.compiled_dsl)).definition
+        : canonicalizeLinearWorkflowDefinition(selectedVersion.compiled_dsl)
+    )
     : null;
+  const rawWorkflowCanSwitchToCanvas = useMemo(() => {
+    if (!rawWorkflowMode || !rawWorkflowDefinition) {
+      return false;
+    }
+    return parseLinearWorkflowDefinition(rawWorkflowDefinition).supported;
+  }, [rawWorkflowDefinition, rawWorkflowMode]);
+  const rawWorkflowDiagnostics: WorkflowDiagnostics | null = useMemo(() => {
+    if (!rawWorkflowMode || !rawWorkflowDefinition) {
+      return null;
+    }
+    return parseWorkflowDiagnostics(rawWorkflowDefinition);
+  }, [rawWorkflowDefinition, rawWorkflowMode]);
   const hasSkillNameChange = Boolean(
     isEditMode &&
     skill &&
@@ -234,7 +267,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         selectedVersion?.runtime_mode === "workflow"
           ? (
             workflowIntent.trim() !== (selectedVersion?.clinical_intent ?? "").trim()
-            || JSON.stringify(draftWorkflowDefinition) !== JSON.stringify(normalizedSelectedWorkflowDefinition)
+            || JSON.stringify(draftWorkflowDefinition ?? null) !== JSON.stringify(normalizedSelectedWorkflowDefinition ?? null)
           )
           : totalSkillSteps > 0 || Boolean(conditionDraft)
       ),
@@ -278,6 +311,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     skillName,
     totalSkillSteps,
     unsupportedReason,
+    rawWorkflowMode,
+    rawWorkflowValidationError,
     isMetaOnlySave,
   });
   const hasUnsavedDraftChanges = Boolean(isEditMode && (hasSkillNameChange || hasVersionChanges));
@@ -420,6 +455,34 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     resetHistory();
   }
 
+  function handleFormatRawWorkflow() {
+    if (!rawWorkflowDefinition) {
+      return;
+    }
+    setRawWorkflowPreview(formatWorkflowDefinitionText(rawWorkflowDefinition));
+  }
+
+  const [rawValidationShown, setRawValidationShown] = useState(false);
+  function handleValidateRawWorkflow() {
+    setRawValidationShown(true);
+  }
+
+  function handleSwitchRawWorkflowToCanvas() {
+    if (!rawWorkflowDefinition) {
+      return;
+    }
+    const parsed = parseLinearWorkflowDefinition(rawWorkflowDefinition);
+    if (!parsed.supported) {
+      return;
+    }
+    setSteps(parsed.steps);
+    setConditionDraft(parsed.condition);
+    setUnsupportedReason(null);
+    setSelectedCanvasNodeId(null);
+    setRawWorkflowPreview(formatWorkflowDefinitionText(rawWorkflowDefinition));
+    resetHistory();
+  }
+
   const {
     saving,
     publishing,
@@ -462,9 +525,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const publishDisabled = (
     publishing
     || !selectedVersionId
-    || Boolean(unsupportedReason)
     || publishBlockedByUnsavedChanges
     || selectedVersion?.runtime_mode !== "workflow"
+    || Boolean(currentValidationError)
   );
   const saveHint = currentValidationError || (
     editingNonWorkflowSeed && !hasSkillNameChange
@@ -473,8 +536,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   );
   const publishHint = !selectedVersionId
     ? "先保存一个 workflow 版本，再执行发布。"
-    : unsupportedReason
-      ? unsupportedReason
+    : currentValidationError
+      ? currentValidationError
       : publishBlockedByUnsavedChanges
         ? "当前草稿还有未保存修改，请先保存成新版本，再发布刚保存的版本。"
         : selectedVersion?.runtime_mode !== "workflow"
@@ -744,7 +807,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <AlertTitle>当前版本超出 beta 编辑器能力</AlertTitle>
             <AlertDescription>
               <p>{unsupportedReason}</p>
-              <p>你仍然可以切换到别的版本查看，或者在后续版本里继续扩展这一版编辑器。</p>
+              <p>现在可以直接切到 Raw DSL 模式继续编辑、保存和发布，不需要再停在只读状态。</p>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -820,8 +883,115 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 tabIndex={-1}
               >
                 {unsupportedReason ? (
-                  <div className="flex h-full min-h-[320px] items-center justify-center rounded-[24px] border border-dashed border-warning-border bg-warning-bg/40 px-6 text-center text-sm leading-6 text-warning-fg">
-                    当前版本的 DSL 超出了 beta 画布支持范围。你可以先切到别的版本，或者保留这一版仅作只读参考。
+                  <div className="flex h-full min-h-[320px] flex-col justify-center gap-4 overflow-y-auto rounded-[24px] border border-dashed border-warning-border bg-warning-bg/40 px-6 py-6 text-sm leading-6 text-warning-fg">
+                    <div className="space-y-2 text-left">
+                      <p className="font-medium text-foreground">Raw DSL 模式</p>
+                      <p>当前版本的 DSL 超出了 beta 画布支持范围，但你仍然可以直接编辑底层 JSON 并继续保存。</p>
+                    </div>
+                    {/* Live diagnostics card */}
+                    {rawWorkflowDiagnostics ? (
+                      <div
+                        className="rounded-2xl border border-border/70 bg-background/80 px-4 py-3 text-xs text-foreground"
+                        data-testid="workflow-raw-dsl-diagnostics"
+                      >
+                        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="font-medium">DSL 结构概览</span>
+                          <span>节点: {rawWorkflowDiagnostics.nodeCount}</span>
+                          <span>边: {rawWorkflowDiagnostics.edgeCount}</span>
+                          <span>start: {rawWorkflowDiagnostics.startNodes.length}</span>
+                          <span>end: {rawWorkflowDiagnostics.endNodes.length}</span>
+                          <span>condition: {rawWorkflowDiagnostics.conditionNodes.length}</span>
+                        </div>
+                        {rawWorkflowDiagnostics.blockers.length > 0 ? (
+                          <div className="space-y-1.5">
+                            <p className="font-medium text-danger-fg">画布模式阻断项:</p>
+                            <ul className="list-none space-y-1">
+                              {rawWorkflowDiagnostics.blockers.map((blocker, i) => (
+                                <li key={i} className="flex items-start gap-2">
+                                  <Badge variant="destructive" className="mt-0.5 shrink-0 text-[10px] leading-tight px-1.5 py-0">
+                                    阻断
+                                  </Badge>
+                                  <span className="text-danger-fg">{blocker}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <Badge variant="default" className="bg-emerald-600 text-[10px] leading-tight px-1.5 py-0">
+                              可切换
+                            </Badge>
+                            <span className="text-success-fg font-medium">
+                              当前 DSL 符合 beta 画布结构，可以切回画布模式
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : !rawWorkflowValidationError ? null : null}
+                    {/* Node/edge count in editing state even when JSON is invalid */}
+                    {!rawWorkflowDiagnostics && !rawWorkflowValidationError ? (
+                      <div
+                        className="rounded-2xl border border-border/70 bg-background/80 px-4 py-3 text-xs text-muted-foreground"
+                        data-testid="workflow-raw-dsl-diagnostics"
+                      >
+                        输入有效 JSON 后将显示结构诊断。
+                      </div>
+                    ) : null}
+                    <Textarea
+                      className="min-h-[280px] resize-none border-warning-border/60 bg-background/95 font-mono text-xs text-foreground"
+                      value={rawWorkflowPreview}
+                      onChange={(event) => {
+                        setRawWorkflowPreview(event.target.value);
+                        setRawValidationShown(false);
+                      }}
+                      data-testid="workflow-raw-dsl-editor"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleFormatRawWorkflow}
+                        disabled={!rawWorkflowDefinition}
+                      >
+                        格式化 DSL
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleValidateRawWorkflow}
+                        data-testid="workflow-raw-validate-button"
+                      >
+                        验证 DSL
+                      </Button>
+                      {rawWorkflowCanSwitchToCanvas ? (
+                        <Button type="button" size="sm" data-testid="workflow-raw-switch-to-canvas" onClick={handleSwitchRawWorkflowToCanvas}>
+                          切回画布模式
+                        </Button>
+                      ) : null}
+                    </div>
+                    {rawWorkflowValidationError ? (
+                      <div className="rounded-2xl border border-danger-border/70 bg-danger-bg/40 px-4 py-3 text-xs text-danger-fg">
+                        {rawWorkflowValidationError}
+                      </div>
+                    ) : rawValidationShown && rawWorkflowDiagnostics ? (
+                      <div className={cn(
+                        "rounded-2xl px-4 py-3 text-xs",
+                        rawWorkflowDiagnostics.blockers.length > 0
+                          ? "border border-warning-border/70 bg-warning-bg/40 text-warning-fg"
+                          : "border border-success-border/70 bg-success-bg/40 text-success-fg",
+                      )}>
+                        {rawWorkflowDiagnostics.blockers.length > 0
+                          ? `DSL 结构有效，但不满足画布模式要求: ${rawWorkflowDiagnostics.blockers.join("；")}`
+                          : "当前 Raw DSL 完全符合 beta 画布结构，可以保存或一键切回画布模式。"
+                        }
+                      </div>
+                    ) : !rawWorkflowValidationError ? (
+                      <div className="rounded-2xl border border-success-border/70 bg-success-bg/40 px-4 py-3 text-xs text-success-fg">
+                        当前 Raw DSL 已通过基础结构校验，可以继续保存。
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <>
@@ -1051,6 +1221,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         workflowIntent={workflowIntent}
         onWorkflowIntentChange={setWorkflowIntent}
         rawWorkflowPreview={rawWorkflowPreview}
+        rawWorkflowEditable={rawWorkflowMode}
+        rawWorkflowError={rawWorkflowValidationError}
+        onRawWorkflowPreviewChange={setRawWorkflowPreview}
+        onFormatRawWorkflow={handleFormatRawWorkflow}
         steps={steps}
         conditionDraft={conditionDraft}
         isEditMode={isEditMode}

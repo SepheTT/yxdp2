@@ -412,6 +412,83 @@ def _case_doc_title(state: GraphState) -> str:
     return "uploaded_case"
 
 
+def _build_mock_case_hits(case_chunks: list[dict[str, Any]], *, doc_title: str) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = []
+    for index, chunk in enumerate(case_chunks):
+        text = _normalize_text(str(chunk.get("text") or chunk.get("content") or ""))
+        if not text:
+            continue
+        hits.append(
+            {
+                "chunk_id": str(chunk.get("chunk_id") or f"mock-case-{index + 1}"),
+                "page_no": _safe_int(chunk.get("page_no"), index + 1),
+                "paragraph_id": str(
+                    chunk.get("paragraph_id")
+                    or chunk.get("chunk_id")
+                    or f"mock-paragraph-{index + 1}"
+                ),
+                "text": text[:1600],
+                "doc_title": str(chunk.get("doc_title") or doc_title),
+                "source_scope": "case",
+                "_evidence_source": "case",
+                "retrieval_score": max(0.1, 0.92 - index * 0.04),
+            }
+        )
+        if len(hits) >= 32:
+            break
+    return hits
+
+
+def _select_mock_case_hits(
+    finding: dict[str, Any],
+    case_hits: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str], str]:
+    trigger_conds = finding.get("trigger_conditions") or []
+    if isinstance(trigger_conds, dict):
+        trigger_conds = [str(value) for value in trigger_conds.values() if value]
+    else:
+        trigger_conds = [str(item) for item in trigger_conds]
+
+    query_terms: list[str] = []
+    query_terms.extend(
+        _normalize_query_terms(
+            [str(item) for item in (finding.get("evidence_queries") or [])],
+            max_items=10,
+            max_term_len=80,
+        )
+    )
+    query_terms.extend(_extract_short_tokens(trigger_conds, limit=8))
+    query_terms.extend(
+        _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=6)
+    )
+
+    medication = _extract_medication_name(finding)
+    if medication:
+        query_terms.extend(_medication_aliases(medication))
+
+    query_terms = _normalize_query_terms(query_terms, max_items=16, max_term_len=48)
+    query = " ".join(query_terms).strip() or "病例 证据"
+    lowered_terms = [term.lower() for term in query_terms if term]
+
+    scored_hits: list[dict[str, Any]] = []
+    for item in case_hits:
+        text = _normalize_text(str(item.get("text") or "")).lower()
+        score = float(item.get("retrieval_score") or 0.0)
+        match_count = sum(1 for term in lowered_terms[:12] if term in text)
+        if match_count:
+            score += min(1.2, match_count * 0.2)
+        if any(keyword in text for keyword in ["医嘱", "病程", "现病史", "既往史", "过敏", "出血"]):
+            score += 0.08
+        enriched = dict(item)
+        enriched["_adjusted_score"] = score
+        scored_hits.append(enriched)
+
+    scored_hits.sort(key=lambda row: float(row.get("_adjusted_score") or 0.0), reverse=True)
+    if scored_hits and float(scored_hits[0].get("_adjusted_score") or 0.0) > 0.0:
+        return scored_hits[:6], query_terms, query
+    return case_hits[:4], query_terms, query
+
+
 def _safe_int(value: Any, default: int) -> int:
     try:
         return int(value)
@@ -511,6 +588,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     skill_ids = state.get("skill_ids_used", [])
     trace: list[dict] = []
     retrieval_path = choose_retrieval_path()
+    runtime_options = state.get("runtime_options") or {}
+    skill_run_context = runtime_options.get("skill_run_context") or {}
+    use_skill_run_mock_fast_path = bool(getattr(settings, "llm_mock_mode", False)) and (
+        str(skill_run_context.get("source") or "").strip() in {"skill_runs", "sandbox"}
+    )
 
     if retrieval_path == "blocked":
         state.setdefault("errors", []).append(
@@ -569,7 +651,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
 
-    if retrieval_path == "pg_qdrant":
+    if retrieval_path == "pg_qdrant" and not use_skill_run_mock_fast_path:
         index_case_chunks(
             case_id=str(state.get("case_id") or ""),
             case_version=state.get("case_version"),
@@ -577,6 +659,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             chunks=case_chunks,
             doc_title=_case_doc_title(state),
         )
+    mock_case_hits = _build_mock_case_hits(case_chunks, doc_title=_case_doc_title(state)) if use_skill_run_mock_fast_path else []
 
     def _retrieve_for_finding(
         finding: dict[str, Any],
@@ -593,6 +676,41 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 "evidence_source": "skipped",
                 "candidate_chunk_ids": [],
                 "rerank_rationale": "insufficient finding does not bind evidence",
+            }
+
+        if use_skill_run_mock_fast_path:
+            selected_hits, query_terms, query = _select_mock_case_hits(finding, mock_case_hits)
+            finding["_evidence_candidates"] = selected_hits
+            return finding, selected_hits, {
+                "finding_id": finding_id,
+                "query": query,
+                "evidence_source": "case" if selected_hits else "none",
+                "retrieval_path": "mock_case_fast_path",
+                "kb_scope": "skipped_in_mock",
+                "skill_kb_binding_count": 0,
+                "skill_kb_hit_count": 0,
+                "vector_backend": getattr(settings, "vector_backend", "mock"),
+                "kb_noisy_filtered_count": 0,
+                "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
+                "case_candidate_count": len(selected_hits),
+                "kb_candidate_count": 0,
+                "kb_selected_doc_count": 0,
+                "kb_available_doc_count": 0,
+                "kb_medication_specific_count": 0,
+                "rerank_rationale": (
+                    f"skill_runs mock path selected {len(selected_hits)} case chunks from local parsed text"
+                ),
+                "rerank_backend": "mock_case_fast_path",
+                "rerank_strategy": "mock_case_fast_path",
+                "rerank_llm_fallback_used": False,
+                "rerank_error": "",
+                "cross_domain_count": 0,
+                "domain_profile_confidence": None,
+                "case_fallback_used": False,
+                "case_fallback_query": "",
+                "linearrag_used": False,
+                "linearrag_fallback_reason": "mock_case_fast_path",
+                "query_terms": query_terms,
             }
 
         query_terms: list[str] = []

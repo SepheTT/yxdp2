@@ -17,12 +17,15 @@ from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
 from app.core.database import utc_now_iso
+from app.services.document_report_service import assemble_document_report
+from app.services.document_runtime_service import build_document_scan_bundle
 from app.services.general_agent_runtime_service import (
     DeepAgentError,
     _persist_artifacts,
     cleanup_staged_dir,
     stage_input_files,
 )
+from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,8 @@ _MAX_CONSTRAINED_STALL_ROUNDS = 3
 _CONSTRAINED_HTML_MIN_WRITES = 2
 _MAX_CONSTRAINED_PREWRITE_ROUNDS = 3
 _EXECUTE_COMMAND_MAX_SECONDS = 30
+_LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
+_LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
 
 
 def _shell_quote(value: str) -> str:
@@ -66,12 +71,239 @@ def _contains_code_block(text: str) -> bool:
     return "```" in (text or "")
 
 
+def _document_runtime_contract_active(version_meta: dict[str, Any] | None) -> bool:
+    if not isinstance(version_meta, dict):
+        return False
+    work_files = [str(item).strip() for item in (version_meta.get("prewarmed_work_files") or []) if str(item).strip()]
+    return any(item.endswith("/facts_contract_summary.json") for item in work_files)
+
+
+def _is_blocked_legacy_assemble_report_command(command: str, version_meta: dict[str, Any] | None) -> bool:
+    normalized = " ".join(str(command or "").split()).strip()
+    if not normalized or not _document_runtime_contract_active(version_meta):
+        return False
+    return bool(_LEGACY_ASSEMBLE_REPORT_RE.search(normalized))
+
+
+def _is_blocked_legacy_scan_structure_command(command: str, version_meta: dict[str, Any] | None) -> bool:
+    normalized = " ".join(str(command or "").split()).strip()
+    if not normalized or not _document_runtime_contract_active(version_meta):
+        return False
+    return bool(_LEGACY_SCAN_STRUCTURE_RE.search(normalized))
+
+
 def _runtime_file_display_name(file_meta: dict[str, Any]) -> str:
     return str(
         file_meta.get("_staged_name")
         or file_meta.get("original_name")
         or Path(str(file_meta.get("stored_path") or "")).name
         or "uploaded-file"
+    )
+
+
+def _load_version_meta_object(version_meta: dict[str, Any], field_name: str) -> dict[str, Any] | None:
+    value = version_meta.get(field_name)
+    if isinstance(value, dict):
+        return value
+    raw = version_meta.get(f"{field_name}_json")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _resolve_runtime_authoring_bundle(version_meta: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(version_meta, dict):
+        return None
+    existing = version_meta.get("authoring_bundle")
+    if isinstance(existing, dict):
+        return existing
+
+    explicit_fields = {
+        field_name
+        for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
+        if version_meta.get(field_name) is not None or version_meta.get(f"{field_name}_json") is not None
+    }
+    bundle = resolve_skill_authoring_bundle(
+        review_type=str(
+            version_meta.get("applicable_review_type")
+            or version_meta.get("review_type")
+            or ""
+        ),
+        capability_type=str(version_meta.get("capability_type") or ""),
+        section_schema=_load_version_meta_object(version_meta, "section_schema"),
+        facts_contract=_load_version_meta_object(version_meta, "facts_contract"),
+        report_template=_load_version_meta_object(version_meta, "report_template"),
+        authoring_meta=_load_version_meta_object(version_meta, "authoring_meta"),
+        fill_missing=True,
+        explicit_fields=explicit_fields,
+    )
+    if any(isinstance(bundle.get(key), dict) for key in ("section_schema", "facts_contract", "report_template", "authoring_meta")):
+        version_meta["authoring_bundle"] = bundle
+        return bundle
+    return None
+
+
+def _find_document_runtime_source_file(input_dir: Path) -> tuple[str, str] | None:
+    if not input_dir.is_dir():
+        return None
+
+    parsed_candidates = sorted(path for path in input_dir.iterdir() if path.is_file() and path.name.endswith(".parsed.txt"))
+    for candidate in parsed_candidates:
+        try:
+            content = candidate.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if content.strip():
+            return candidate.name, content
+
+    text_candidates = sorted(path for path in input_dir.iterdir() if path.is_file() and path.suffix.lower() == ".txt")
+    for candidate in text_candidates:
+        try:
+            content = candidate.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "<<<PAGE " in content and content.strip():
+            return candidate.name, content
+    return None
+
+
+def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Path) -> dict[str, Any] | None:
+    from app.services.document_rule_citation_service import (
+        build_rule_citation_registry_from_directory,
+        merge_rule_citation_registries,
+    )
+
+    authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
+    if not isinstance(authoring_bundle, dict):
+        return None
+    section_schema = authoring_bundle.get("section_schema")
+    facts_contract = authoring_bundle.get("facts_contract")
+    if not isinstance(section_schema, dict) or not isinstance(facts_contract, dict):
+        return None
+
+    source = _find_document_runtime_source_file(input_dir)
+    if not source:
+        return None
+    source_file, parsed_text = source
+    scan_bundle = build_document_scan_bundle(
+        parsed_text=parsed_text,
+        section_schema=section_schema,
+        facts_contract=facts_contract,
+        source_file=source_file,
+    )
+    existing_registry = version_meta.get("rule_citation_registry") if isinstance(version_meta, dict) else None
+    scanned_registry = build_rule_citation_registry_from_directory(input_dir)
+    rule_citation_registry = merge_rule_citation_registries(existing_registry, scanned_registry)
+
+    work_files: list[tuple[str, str]] = [
+        (
+            "/work/scan_summary.json",
+            json.dumps(scan_bundle.get("scan_summary") or {}, ensure_ascii=False, indent=2),
+        )
+    ]
+    contract_summary = scan_bundle.get("contract_summary") or {}
+    if contract_summary:
+        work_files.append(
+            (
+                "/work/facts_contract_summary.json",
+                json.dumps(contract_summary, ensure_ascii=False, indent=2),
+            )
+        )
+    field_check_summary = scan_bundle.get("field_check_summary") or {}
+    if field_check_summary:
+        work_files.append(
+            (
+                "/work/field_check_summary.json",
+                json.dumps(field_check_summary, ensure_ascii=False, indent=2),
+            )
+        )
+    if rule_citation_registry:
+        work_files.append(
+            (
+                "/work/rule_citation_registry.json",
+                json.dumps(rule_citation_registry, ensure_ascii=False, indent=2),
+            )
+        )
+    for section in scan_bundle.get("section_files") or []:
+        index = int(section.get("index") or 0)
+        work_files.append(
+            (
+                f"/work/section_{index}.json",
+                json.dumps(section, ensure_ascii=False, indent=2),
+            )
+        )
+    for batch in scan_bundle.get("batch_files") or []:
+        batch_file = str(batch.get("batch_file") or "").strip()
+        if not batch_file:
+            continue
+        work_files.append(
+            (
+                f"/work/{batch_file}",
+                json.dumps(batch, ensure_ascii=False, indent=2),
+            )
+        )
+    for template in scan_bundle.get("result_template_files") or []:
+        template_file = str(template.get("template_file") or "").strip()
+        payload = template.get("payload")
+        if not template_file or not isinstance(payload, dict):
+            continue
+        work_files.append(
+            (
+                f"/work/{template_file}",
+                json.dumps(payload, ensure_ascii=False, indent=2),
+            )
+        )
+
+    return {
+        "source_file": source_file,
+        "scan_bundle": scan_bundle,
+        "field_check_summary": scan_bundle.get("field_check_summary") or {},
+        "rule_citation_registry": rule_citation_registry,
+        "work_files": work_files,
+        "paths": [path for path, _content in work_files],
+    }
+
+
+def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
+    ok, entries, _err = session.list_directory("/work", recursive=False, max_entries=400)
+    if not ok:
+        return []
+
+    result_files: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("type") != "file":
+            continue
+        rel_path = str(entry.get("path") or "").strip()
+        name = Path(rel_path).name
+        if not name.startswith("result_") or not name.endswith(".json"):
+            continue
+        runtime_path = f"/work/{rel_path}" if rel_path else f"/work/{name}"
+        ok_read, payload = session.read_text_file(runtime_path, max_chars=256 * 1024, offset=0)
+        if not ok_read:
+            continue
+        try:
+            parsed = json.loads(payload)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(parsed, dict):
+            result_files.append(parsed)
+    return result_files
+
+
+def _output_has_report_artifact(session: Any) -> bool:
+    ok, entries, _err = session.list_directory("/output", recursive=True, max_entries=200)
+    if not ok:
+        return False
+    return any(
+        entry.get("type") == "file" and Path(str(entry.get("path") or "")).name == "report.md"
+        for entry in entries
     )
 
 
@@ -428,6 +660,33 @@ def _build_relative_path_hints(version_meta: dict | None) -> str:
     return f"\n## 相对路径解析示例\n{lines}\n"
 
 
+def _build_prewarmed_work_file_section(version_meta: dict | None) -> str:
+    if not version_meta:
+        return ""
+    work_files = [str(item).strip() for item in (version_meta.get("prewarmed_work_files") or []) if str(item).strip()]
+    if not work_files:
+        return ""
+
+    source_file = str(version_meta.get("document_runtime_source_file") or "").strip()
+    intro = "- 以下 /work 文件已经依据当前版本真源预生成，优先复用，不要重新扫描原文覆盖它们。\n"
+    intro += "- 这些文件已完全替代 legacy `scan_structure.py`；`scan_structure.py` 仅作为平台预热文件缺失时的安全兜底，当预热文件存在时绝对禁止执行。\n"
+    if source_file:
+        intro += f"- 源文件：`{source_file}`\n"
+    if any(item.endswith("/facts_contract_summary.json") for item in work_files):
+        intro += "- `facts_contract_summary.json` 描述了必须产出的 `result_*.json`、字段契约与对应模板。\n"
+    if any(item.endswith("/field_check_summary.json") for item in work_files):
+        intro += "- `field_check_summary.json` 提供字段级确定性提示；高置信度 fail/review 项应优先参考，避免遗漏显式空值或占位符。\n"
+    if any(item.endswith("/rule_citation_registry.json") for item in work_files):
+        intro += "- `rule_citation_registry.json` 提供规则编号到真实参考文档摘录的映射；生成报告或说明依据时优先复用它。\n"
+    if any("/result_template_" in item for item in work_files):
+        intro += "- `result_template_*.json` 是结果骨架示例；请参照它们生成对应的 `result_*.json`，不要把模板文件当成最终结果。\n"
+        intro += "- 当契约要求的 `result_*.json` 已写完整后，系统会自动校验并补全 `/output/report.md`；legacy `assemble_report.py` 仅用于平台预热文件缺失时的安全兜底，预热存在时绝对禁止执行。\n"
+    lines = "\n".join(f"- {path}" for path in work_files[:12])
+    if len(work_files) > 12:
+        lines += f"\n- 以及其余 {len(work_files) - 12} 个同类文件"
+    return f"\n## 已预热运行文件\n{intro}{lines}\n"
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -458,6 +717,7 @@ def _build_tool_runtime_prompt(
         entrypoint_section = f"\n## 建议入口脚本\n{hint_lines}\n"
     bundle_file_section = _build_bundle_file_hints(version_meta)
     relative_path_section = _build_relative_path_hints(version_meta)
+    prewarmed_work_section = _build_prewarmed_work_file_section(version_meta)
 
     from app.core.config import normalize_stored_path as _nsp
     _raw_skill_dir = version_meta.get("bundle_root_path") if version_meta else None
@@ -506,6 +766,7 @@ def _build_tool_runtime_prompt(
         f"{entrypoint_section}"
         f"{bundle_file_section}"
         f"{relative_path_section}"
+        f"{prewarmed_work_section}"
         "## 沙箱环境\n"
         f"{runtime_line}"
         f"{py_pkg_line}"
@@ -636,6 +897,7 @@ def run_tool_runtime_agent(
         runtime_files=runtime_files,
         version_meta=version_meta,
     )
+    prewarmed_scan_bundle: dict[str, Any] | None = None
 
     llm_kwargs: dict[str, Any] = {"max_tokens": _TOOL_RUNTIME_DEFAULT_MAX_TOKENS}
     if llm_config:
@@ -677,6 +939,67 @@ def run_tool_runtime_agent(
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=not agent_policy.get("network_enabled", True),
         ) as session:
+            prewarm = _build_document_runtime_prewarm(version_meta, input_dir)
+            if prewarm:
+                emit(
+                    "document_runtime_prewarm_started",
+                    "running",
+                    "预热文书运行文件",
+                    payload={"source_file": prewarm["source_file"]},
+                )
+                failed_path = ""
+                failed_error = ""
+                for runtime_path, content in prewarm["work_files"]:
+                    ok, err = session.write_text_file(runtime_path, content, append=False)
+                    if not ok:
+                        failed_path = runtime_path
+                        failed_error = err or "unknown error"
+                        break
+                if failed_path:
+                    warnings.append("tool_runtime_document_prewarm_failed")
+                    trace_steps.append(
+                        {
+                            "step": 0,
+                            "tool": "document_runtime_prewarm",
+                            "error": failed_error,
+                            "path": failed_path,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "document_runtime_prewarm_failed",
+                        "error",
+                        "文书运行文件预热失败",
+                        detail=failed_error[:200],
+                        payload={"path": failed_path},
+                    )
+                else:
+                    version_meta["prewarmed_work_files"] = list(prewarm["paths"])
+                    version_meta["document_runtime_source_file"] = prewarm["source_file"]
+                    version_meta["rule_citation_registry"] = prewarm.get("rule_citation_registry") or {}
+                    prewarmed_scan_bundle = prewarm["scan_bundle"]
+                    trace_steps.append(
+                        {
+                            "step": 0,
+                            "tool": "document_runtime_prewarm",
+                            "source_file": prewarm["source_file"],
+                            "sections_found": int(
+                                (prewarm["scan_bundle"].get("scan_summary") or {}).get("sections_found") or 0
+                            ),
+                            "batch_count": len(prewarm["scan_bundle"].get("batch_files") or []),
+                            "rule_citation_count": len(prewarm.get("rule_citation_registry") or {}),
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "document_runtime_prewarm_finished",
+                        "done",
+                        "文书运行文件已预热",
+                        payload={
+                            "source_file": prewarm["source_file"],
+                            "file_count": len(prewarm["paths"]),
+                        },
+                    )
             prompt = _build_tool_runtime_prompt(
                 base_prompt=system_prompt,
                 bound_files=bound_files,
@@ -998,6 +1321,32 @@ def run_tool_runtime_agent(
                             timeout_seconds = max(1, min(timeout_seconds, _EXECUTE_COMMAND_MAX_SECONDS))
                             if not command:
                                 tool_payload = {"ok": False, "error": "command is required"}
+                            elif _is_blocked_legacy_assemble_report_command(command, version_meta):
+                                warnings.append("tool_runtime_legacy_assemble_report_blocked")
+                                tool_payload = {
+                                    "ok": False,
+                                    "cwd": cwd,
+                                    "command": command[:200],
+                                    "blocked": True,
+                                    "error": (
+                                        "平台预热文件已存在，legacy assemble_report.py 被禁止执行。"
+                                        "assemble_report.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                                        "请写完契约要求的 result_*.json，系统会自动校验并补全 /output/report.md。"
+                                    ),
+                                }
+                            elif _is_blocked_legacy_scan_structure_command(command, version_meta):
+                                warnings.append("tool_runtime_legacy_scan_structure_blocked")
+                                tool_payload = {
+                                    "ok": False,
+                                    "cwd": cwd,
+                                    "command": command[:200],
+                                    "blocked": True,
+                                    "error": (
+                                        "平台预热文件已存在，legacy scan_structure.py 被禁止执行。"
+                                        "scan_structure.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                                        "请直接读取 `/work/scan_summary.json`、`/work/batch_*.json` 和 `/work/result_template_*.json`。"
+                                    ),
+                                }
                             else:
                                 exit_code, stdout, stderr = session.execute_command(
                                     f"cd {_shell_quote(cwd)} && {command}",
@@ -1157,6 +1506,92 @@ def run_tool_runtime_agent(
                     "tool runtime exhausted without final answer",
                     partial_trace={"steps": trace_steps},
                 )
+
+            authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
+            report_template = (
+                authoring_bundle.get("report_template")
+                if isinstance(authoring_bundle, dict)
+                else None
+            )
+            if (
+                prewarmed_scan_bundle
+                and isinstance(report_template, dict)
+                and not _output_has_report_artifact(session)
+            ):
+                result_files = _load_document_result_files(session)
+                if result_files:
+                    try:
+                        assembled = assemble_document_report(
+                            scan_bundle=prewarmed_scan_bundle,
+                            result_files=result_files,
+                            report_template=report_template,
+                            citation_registry=version_meta.get("rule_citation_registry"),
+                        )
+                        contract_validation = assembled.get("contract_validation") or {}
+                        contract_error_count = len(contract_validation.get("errors") or [])
+                        contract_warning_count = len(contract_validation.get("warnings") or [])
+                        ok, err = session.write_text_file(
+                            "/output/report.md",
+                            assembled["report_markdown"],
+                            append=False,
+                        )
+                        if ok:
+                            if contract_error_count > 0:
+                                warnings.append("tool_runtime_document_result_contract_invalid")
+                            trace_steps.append(
+                                {
+                                    "step": tool_calls_executed + 1,
+                                    "tool": "document_report_autofill",
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            emit(
+                                "document_report_autofill_finished",
+                                "done",
+                                "已自动补全报告",
+                                payload={
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                },
+                            )
+                        else:
+                            warnings.append("tool_runtime_document_report_assemble_failed")
+                            trace_steps.append(
+                                {
+                                    "step": tool_calls_executed + 1,
+                                    "tool": "document_report_autofill",
+                                    "error": err or "unknown error",
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            emit(
+                                "document_report_autofill_failed",
+                                "error",
+                                "自动补全报告失败",
+                                detail=(err or "")[:200],
+                            )
+                    except Exception as exc:
+                        warnings.append("tool_runtime_document_report_assemble_failed")
+                        trace_steps.append(
+                            {
+                                "step": tool_calls_executed + 1,
+                                "tool": "document_report_autofill",
+                                "error": str(exc),
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        emit(
+                            "document_report_autofill_failed",
+                            "error",
+                            "自动补全报告失败",
+                            detail=str(exc)[:200],
+                        )
 
             artifacts = session.collect_output_artifacts(str(output_dir))
 

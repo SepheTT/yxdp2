@@ -35,6 +35,8 @@ type UseWorkflowDraftAnalysisOptions = {
   skillName: string;
   totalSkillSteps: number;
   unsupportedReason: string | null;
+  rawWorkflowMode: boolean;
+  rawWorkflowValidationError: string | null;
   isMetaOnlySave: boolean;
 };
 
@@ -210,6 +212,8 @@ export function useWorkflowDraftAnalysis({
   skillName,
   totalSkillSteps,
   unsupportedReason,
+  rawWorkflowMode,
+  rawWorkflowValidationError,
   isMetaOnlySave,
 }: UseWorkflowDraftAnalysisOptions): UseWorkflowDraftAnalysisResult {
   return useMemo(() => {
@@ -287,24 +291,32 @@ export function useWorkflowDraftAnalysis({
       if (!skillName.trim()) {
         draftValidationIssues.push("请输入 workflow 名称。");
       }
-      if (totalSkillSteps === 0) {
+      if (!rawWorkflowMode && totalSkillSteps === 0) {
         draftValidationIssues.push("至少添加一个子 Skill 步骤。");
       }
-      mainStepFeedback.forEach((feedback, index) => {
-        feedback.errors.forEach((message) => draftValidationIssues.push(`主流程 Step ${index + 1}：${message}`));
-        feedback.warnings.forEach((message) => draftWarnings.push(`主流程 Step ${index + 1}：${message}`));
-      });
-      conditionIssues.forEach((message) => draftValidationIssues.push(`条件分支：${message}`));
-      yesStepFeedback.forEach((feedback, index) => {
-        feedback.errors.forEach((message) => draftValidationIssues.push(`YES 分支第 ${index + 1} 步：${message}`));
-        feedback.warnings.forEach((message) => draftWarnings.push(`YES 分支第 ${index + 1} 步：${message}`));
-      });
-      noStepFeedback.forEach((feedback, index) => {
-        feedback.errors.forEach((message) => draftValidationIssues.push(`NO 分支第 ${index + 1} 步：${message}`));
-        feedback.warnings.forEach((message) => draftWarnings.push(`NO 分支第 ${index + 1} 步：${message}`));
-      });
-      if (unsupportedReason) {
-        draftValidationIssues.push(unsupportedReason);
+      if (rawWorkflowMode) {
+        if (rawWorkflowValidationError) {
+          draftValidationIssues.push(rawWorkflowValidationError);
+        } else if (unsupportedReason) {
+          draftWarnings.push(`当前 workflow 处于 Raw DSL 模式：${unsupportedReason}`);
+        }
+      } else {
+        mainStepFeedback.forEach((feedback, index) => {
+          feedback.errors.forEach((message) => draftValidationIssues.push(`主流程 Step ${index + 1}：${message}`));
+          feedback.warnings.forEach((message) => draftWarnings.push(`主流程 Step ${index + 1}：${message}`));
+        });
+        conditionIssues.forEach((message) => draftValidationIssues.push(`条件分支：${message}`));
+        yesStepFeedback.forEach((feedback, index) => {
+          feedback.errors.forEach((message) => draftValidationIssues.push(`YES 分支第 ${index + 1} 步：${message}`));
+          feedback.warnings.forEach((message) => draftWarnings.push(`YES 分支第 ${index + 1} 步：${message}`));
+        });
+        noStepFeedback.forEach((feedback, index) => {
+          feedback.errors.forEach((message) => draftValidationIssues.push(`NO 分支第 ${index + 1} 步：${message}`));
+          feedback.warnings.forEach((message) => draftWarnings.push(`NO 分支第 ${index + 1} 步：${message}`));
+        });
+        if (unsupportedReason) {
+          draftValidationIssues.push(unsupportedReason);
+        }
       }
     }
 
@@ -343,6 +355,8 @@ export function useWorkflowDraftAnalysis({
     availableSkills,
     conditionDraft,
     isMetaOnlySave,
+    rawWorkflowMode,
+    rawWorkflowValidationError,
     skillName,
     steps,
     totalSkillSteps,

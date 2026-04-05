@@ -44,6 +44,7 @@ import SchemaEditor from "@/components/skill-editor/SchemaEditor";
 import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
 import FormPreview from "@/components/skill-editor/FormPreview";
 import TestRunner from "@/components/skill-editor/TestRunner";
+import { PlatformAuthoringPanel } from "@/components/skill-editor/PlatformAuthoringPanel";
 import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function PromptNewPage() {
@@ -365,6 +366,7 @@ export default function PromptNewPage() {
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
                     <TabsTrigger value="runtime">运行时</TabsTrigger>
@@ -405,6 +407,28 @@ export default function PromptNewPage() {
                       fields={draft.input_schema}
                       onChange={(fields) =>
                         dispatch({ type: "SET_SCHEMA", payload: fields })
+                      }
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="authoring" className="mt-4">
+                    <PlatformAuthoringPanel
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
+                      inheritedValues={undefined}
+                      onSectionSchemaChange={(value) =>
+                        dispatch({ type: "SET_SECTION_SCHEMA", payload: value })
+                      }
+                      onFactsContractChange={(value) =>
+                        dispatch({ type: "SET_FACTS_CONTRACT", payload: value })
+                      }
+                      onReportTemplateChange={(value) =>
+                        dispatch({ type: "SET_REPORT_TEMPLATE", payload: value })
+                      }
+                      onAuthoringMetaChange={(value) =>
+                        dispatch({ type: "SET_AUTHORING_META", payload: value })
                       }
                     />
                   </TabsContent>
@@ -507,7 +531,17 @@ export default function PromptNewPage() {
                       inputs={previewValues}
                       modelConfig={draft.model_config}
                       runtimeMode={draft.runtime_mode ?? "default"}
+                      executionProtocol={
+                        (draft.execution_protocol === "tool_runtime_v1"
+                          ? "tool_runtime_v1"
+                          : "code_block_v1")
+                      }
                       agentPolicyText={draft.agent_policy_text}
+                      capabilityType={capabilityType}
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
                     />
                   </CardContent>
                 </Card>

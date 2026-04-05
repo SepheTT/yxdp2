@@ -31,6 +31,10 @@ class CreateSkillVersionRequest(BaseModel):
     input_schema: dict[str, Any] = Field(default_factory=dict)
     output_schema: dict[str, Any] = Field(default_factory=dict)
     skill_config: dict[str, Any] = Field(default_factory=dict)
+    section_schema: Optional[dict[str, Any]] = None
+    facts_contract: Optional[dict[str, Any]] = None
+    report_template: Optional[dict[str, Any]] = None
+    authoring_meta: Optional[dict[str, Any]] = None
     rule_templates: list[dict] = Field(default_factory=list)
     risk_mapping_rules: list[dict] = Field(default_factory=list)
     runtime_mode: RuntimeMode = "default"

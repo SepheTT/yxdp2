@@ -1,7 +1,7 @@
 {
   "section_type": "检查检验报告",
   "description": "检查/检验报告通用质控检查表，适用于CT报告、MRI报告、超声报告、心电图报告、检验报告、病理报告、细菌培养报告等，基于规则0088-0099",
-  "note": "每份报告独立检查，section_instance 字段由 scan_structure.py 填入具体报告名称（如'CT报告单'、'MRI报告单'、'心电图报告单'等）",
+  "note": "每份报告独立检查，section_instance 字段由平台预热填充具体报告名称（如'CT报告单'、'MRI报告单'、'心电图报告单'等）",
   "items": [
     {
       "id": "ER-01",

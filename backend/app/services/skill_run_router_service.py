@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import fetch_one, loads_json
-from app.graph.progress import get_progress
+from app.graph.progress import get_progress, subscribe
+from app.llm.data_stream_format import (
+    format_data_part,
+    format_finish,
+    format_keepalive,
+    format_text_delta,
+)
 from app.schemas.reviews import CreateReviewRequest
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.general_run_event_service import list_general_run_events
@@ -82,21 +89,6 @@ def _validate_general_request(payload: SkillRunCreateRequest) -> None:
             422,
             _error_detail("case_id_not_allowed", "general scope 的 /skill-runs 请求不接受 case_id"),
         )
-    if payload.kb_scope.collection_ids:
-        raise SkillRunRouteError(
-            422,
-            _error_detail("kb_scope_not_supported", "PR-1 的 general /skill-runs 暂不支持运行时 kb_scope"),
-        )
-    if payload.rule_scope.collection_ids:
-        raise SkillRunRouteError(
-            422,
-            _error_detail("rule_scope_not_supported", "PR-1 的 general /skill-runs 暂不支持运行时 rule_scope"),
-        )
-    if payload.data_source_scope.table_ids:
-        raise SkillRunRouteError(
-            422,
-            _error_detail("data_source_scope_not_supported", "PR-1 的 general /skill-runs 暂不支持运行时 data_source_scope"),
-        )
 
 
 def map_general_task_error(exc: ValueError) -> SkillRunRouteError:
@@ -144,6 +136,19 @@ def _create_general_skill_run(
 
     task_options = dict(payload.runtime_options.options or {})
     task_options["_source"] = "skill_runs"
+    task_options["skill_run_context"] = {
+        "source": "skill_runs",
+        "primary_skill_id": payload.skill_id,
+        "kb_scope": {
+            "collection_ids": payload.kb_scope.collection_ids,
+            "doc_ids": payload.kb_scope.doc_ids,
+        },
+        "rule_scope": {
+            "collection_ids": payload.rule_scope.collection_ids,
+            "rule_ids": payload.rule_scope.rule_ids,
+        },
+        "data_source_scope": {"table_ids": payload.data_source_scope.table_ids},
+    }
 
     task_payload = {
         "skill_id": payload.skill_id,
@@ -223,8 +228,14 @@ def _build_case_runtime_options(payload: SkillRunCreateRequest) -> dict[str, Any
         "skill_run_context": {
             "source": "skill_runs",
             "primary_skill_id": payload.skill_id,
-            "kb_scope": {"collection_ids": payload.kb_scope.collection_ids},
-            "rule_scope": {"collection_ids": payload.rule_scope.collection_ids},
+            "kb_scope": {
+                "collection_ids": payload.kb_scope.collection_ids,
+                "doc_ids": payload.kb_scope.doc_ids,
+            },
+            "rule_scope": {
+                "collection_ids": payload.rule_scope.collection_ids,
+                "rule_ids": payload.rule_scope.rule_ids,
+            },
             "data_source_scope": {"table_ids": payload.data_source_scope.table_ids},
         },
     }
@@ -379,6 +390,69 @@ def _raise_public_run_block(target: dict[str, Any]) -> None:
     raise SkillRunRouteError(422, _error_detail(reason, message))
 
 
+def _format_case_progress_text(event: dict[str, Any]) -> str:
+    event_type = str(event.get("type") or "").strip().lower()
+    status = str(event.get("status") or "").strip().lower()
+    label = str(event.get("label") or event.get("node") or "").strip() or "病例运行"
+    detail = _normalize_text(event.get("detail"))
+
+    if event_type == "complete":
+        return "病例运行已完成，可在 run 详情中查看结构化结果与报告。"
+    if event_type == "error":
+        return f"病例运行失败：{detail or '请查看运行详情。'}"
+    if status == "queued":
+        return "病例运行已进入队列。"
+    if status == "start":
+        return f"开始：{label}"
+    if status == "done":
+        return f"完成：{label}"
+    if status == "error":
+        return f"失败：{label}{f'，{detail}' if detail else ''}"
+    return ""
+
+
+async def _stream_case_skill_run_events(run_id: str):
+    yield format_data_part(
+        [
+            {
+                "type": "run_created",
+                "runnerScope": "case",
+                "runId": run_id,
+            }
+        ]
+    )
+
+    async for event in subscribe(run_id):
+        if event.get("type") == "keepalive":
+            yield format_keepalive()
+            continue
+
+        yield format_data_part(
+            [
+                {
+                    "type": "run_progress",
+                    "runnerScope": "case",
+                    "runId": run_id,
+                    "events": [event],
+                }
+            ]
+        )
+
+        text = _format_case_progress_text(event)
+        if text:
+            yield format_text_delta(f"{text}\n")
+
+        event_type = str(event.get("type") or "").strip().lower()
+        if event_type == "complete":
+            await asyncio.sleep(0)
+            yield format_finish("stop")
+            return
+        if event_type == "error":
+            await asyncio.sleep(0)
+            yield format_finish("error")
+            return
+
+
 async def create_skill_run_stream(
     conn: Any,
     payload: SkillRunCreateRequest,
@@ -387,21 +461,44 @@ async def create_skill_run_stream(
     is_admin: bool,
     role: str = "",
 ):
+    skill = fetch_one(
+        conn,
+        "SELECT skill_id, skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
+        (payload.skill_id,),
+    )
+    if not skill:
+        raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
+
+    skill_scope = _normalize_skill_scope(skill)
+    if skill_scope != "general":
+        _validate_case_request(payload)
+        review_payload, case_id_override = _build_case_review_request(
+            conn,
+            payload,
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+        try:
+            run_id, _status = create_review_with_progress(
+                conn,
+                review_payload,
+                user_id=user_id,
+                role=role,
+                case_id_override=case_id_override,
+            )
+        except ValueError as exc:
+            raise _map_case_skill_run_error(exc) from exc
+        return run_id, _stream_case_skill_run_events(run_id)
+
     target = resolve_public_run_target(
         conn,
         payload.skill_id,
         user_id=user_id,
         is_admin=is_admin,
     )
-    skill = target.get("skill")
-    if skill is None:
+    target_skill = target.get("skill")
+    if target_skill is None:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
-    skill_scope = _normalize_skill_scope(skill)
-    if skill_scope != "general":
-        raise SkillRunRouteError(
-            501,
-            _error_detail("case_runner_not_ready", "PR-7 只接通 general 的统一流式入口；case runner 会在后续 PR 接入"),
-        )
 
     _ensure_general_engine_enabled()
     _validate_general_request(payload)
@@ -430,7 +527,7 @@ async def create_skill_run_stream(
     try:
         return await stream_skill_run(
             conn,
-            target["skill"],
+            target_skill,
             version,
             user_id=user_id,
             is_admin=is_admin,
@@ -438,6 +535,21 @@ async def create_skill_run_stream(
             input_files=payload.input_files,
             source="skill_runs",
             safe_mode=bool(payload.runtime_options.safe_mode),
+            runtime_options={
+                "skill_run_context": {
+                    "source": "skill_runs",
+                    "primary_skill_id": payload.skill_id,
+                    "kb_scope": {
+                        "collection_ids": payload.kb_scope.collection_ids,
+                        "doc_ids": payload.kb_scope.doc_ids,
+                    },
+                    "rule_scope": {
+                        "collection_ids": payload.rule_scope.collection_ids,
+                        "rule_ids": payload.rule_scope.rule_ids,
+                    },
+                    "data_source_scope": {"table_ids": payload.data_source_scope.table_ids},
+                }
+            },
         )
     except ValueError as exc:
         raise map_general_task_error(exc) from exc
@@ -558,18 +670,45 @@ def _extract_primary_skill_id(review_row: dict[str, Any]) -> str | None:
     return None
 
 
-def _normalize_case_run_detail(review_row: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
+def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, Any] | None) -> str:
+    persisted_status = str(review_row.get("status") or "queued").strip() or "queued"
+    if persisted_status in {"success", "failed", "blocked"}:
+        return persisted_status
+
+    events = (progress or {}).get("events") if isinstance(progress, dict) else None
+    if not isinstance(events, list) or not events:
+        return persisted_status
+
+    last_event = dict(events[-1] or {})
+    last_type = str(last_event.get("type") or "").strip().lower()
+    last_status = str(last_event.get("status") or "").strip().lower()
+    if last_type == "complete":
+        return last_status or "success"
+    if last_type == "error":
+        return "failed"
+    if last_status in {"success", "failed", "blocked"}:
+        return last_status
+    return "running"
+
+
+def _normalize_case_run_detail(
+    review_row: dict[str, Any],
+    skill_meta: dict[str, Any] | None,
+    *,
+    progress: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     case_snapshot_version = review_row.get("case_snapshot_version")
     if case_snapshot_version is not None:
         try:
             case_snapshot_version = int(case_snapshot_version)
         except (TypeError, ValueError):
             case_snapshot_version = None
+    normalized_events = _normalize_case_progress_events(str(review_row.get("run_id") or ""), after_seq=0)
 
     return {
         "run_id": review_row["run_id"],
         "runner_scope": str(review_row.get("runner_scope") or "case"),
-        "status": review_row["status"],
+        "status": _derive_case_detail_status(review_row, progress),
         "primary_skill_id": _extract_primary_skill_id(review_row),
         "skill_scope": _normalize_skill_scope(skill_meta),
         "capability_type": (skill_meta or {}).get("capability_type"),
@@ -585,7 +724,7 @@ def _normalize_case_run_detail(review_row: dict[str, Any], skill_meta: dict[str,
         "ended_at": review_row.get("ended_at"),
         "duration_ms": review_row.get("duration_ms"),
         "warnings": loads_json(review_row.get("warning_text"), []) if review_row.get("warning_text") else [],
-        "events": [],
+        "events": normalized_events,
     }
 
 
@@ -650,7 +789,8 @@ def get_skill_run_detail(
             "SELECT skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
             (primary_skill_id,),
         )
-    return _normalize_case_run_detail(review_row, skill_meta)
+    progress = get_progress(run_id)
+    return _normalize_case_run_detail(review_row, skill_meta, progress=progress)
 
 
 def get_skill_run_events(

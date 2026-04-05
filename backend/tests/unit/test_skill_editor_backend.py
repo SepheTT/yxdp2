@@ -411,6 +411,7 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
     @patch("app.api.v1.skill_test.run_deep_agent")
     @patch("app.api.v1.skill_test.resolve_bound_files")
     @patch("app.api.v1.skill_test.subprocess.run")
+    @patch("app.api.v1.skill_test.load_rule_citation_registry_from_db")
     @patch("app.api.v1.skill_test.get_conn")
     @patch("app.api.v1.skill_test.get_settings")
     @patch("app.api.deps.get_settings")
@@ -419,6 +420,7 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         mock_deps_settings,
         mock_settings,
         mock_get_conn,
+        mock_load_citations,
         mock_subprocess,
         mock_resolve,
         mock_run,
@@ -437,6 +439,7 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
 
         mock_subprocess.return_value = MagicMock(returncode=0)
+        mock_load_citations.return_value = {"规则0038": [{"doc_title": "chart_qc_rules.xlsx"}]}
         mock_resolve.return_value = [{
             "file_id": "f1",
             "stored_path": "/tmp/f1.csv",
@@ -457,6 +460,8 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
                 "inputs": {"query_content": "张三"},
                 "runtime_mode": "deep_agent",
                 "skill_id": "s1",
+                "capability_type": "chart_qc",
+                "rule_scope": {"collection_ids": ["rc-1"], "rule_ids": ["rule-0038"]},
                 "agent_policy": {
                     "sandbox_image": "python:3.11-slim",
                     "allow_code_execution": True,
@@ -479,6 +484,10 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         self.assertEqual(kwargs["system_prompt"], "读取 /input/contacts.csv 并搜索 张三")
         self.assertEqual(kwargs["bound_files"][0]["original_name"], "contacts.csv")
         self.assertEqual(kwargs["llm_config"]["model"], "model-b")
+        self.assertEqual(kwargs["version_meta"]["rule_citation_registry"]["规则0038"][0]["doc_title"], "chart_qc_rules.xlsx")
+        self.assertEqual(mock_load_citations.call_args.kwargs["collection_ids"], ["rc-1"])
+        self.assertEqual(mock_load_citations.call_args.kwargs["rule_ids"], ["rule-0038"])
+        self.assertEqual(kwargs["version_meta"]["resolved_rule_scope"]["requested_collection_ids"], ["rc-1"])
 
     @patch("app.api.v1.skill_test.resolve_bound_files", return_value=[])
     @patch("app.api.v1.skill_test.get_conn")
@@ -742,6 +751,95 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(mock_run_tool_runtime.called)
 
+    @patch("app.api.v1.skill_test.run_tool_runtime_agent")
+    @patch("app.api.v1.skill_test.resolve_bound_files")
+    @patch("app.api.v1.skill_test.subprocess.run")
+    @patch("app.api.v1.skill_test.fetch_one")
+    @patch("app.api.v1.skill_test.get_conn")
+    @patch("app.api.v1.skill_test.get_settings")
+    @patch("app.api.deps.get_settings")
+    def test_tool_runtime_test_prompt_threads_unsaved_authoring_overrides(
+        self,
+        mock_deps_settings,
+        mock_settings,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_subprocess,
+        mock_resolve,
+        mock_run_tool_runtime,
+    ):
+        mock_deps_settings.return_value.auth_debug_mode = True
+        mock_deps_settings.return_value.auth_user_tokens = ""
+
+        settings = MagicMock()
+        settings.llm_model_name = "model-a"
+        settings.llm_temperature = 0.1
+        settings.llm_max_tokens = 2500
+        settings.chat_available_models = "model-a"
+        settings.sandbox_image = "skill-runtime:latest"
+        mock_settings.return_value = settings
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=MagicMock())
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+
+        import json as _json
+        mock_fetch_one.return_value = {
+            "skill_version_id": "sv1",
+            "skill_id": "s1",
+            "bundle_root_path": "/tmp/bundle",
+            "execution_protocol": "code_block_v1",
+            "agent_policy_json": _json.dumps({
+                "sandbox_image": "skill-runtime:latest",
+                "max_steps": 12,
+            }),
+            "compatibility_report_json": _json.dumps({
+                "required_capabilities": ["code_execution"],
+            }),
+            "section_schema_json": _json.dumps({"schema_id": "stored"}),
+            "facts_contract_json": _json.dumps({"contract_id": "stored"}),
+            "report_template_json": _json.dumps({"template_id": "stored"}),
+            "authoring_meta_json": _json.dumps({"preset_refs": {"section_schema_id": "stored"}}),
+            "capability_type": "directory_query",
+            "applicable_review_type": "chart_qc_case_review",
+        }
+        mock_subprocess.return_value = MagicMock(returncode=0)
+        mock_resolve.return_value = [{
+            "file_id": "f1",
+            "stored_path": "/tmp/f1.csv",
+            "file_sha256": "abc",
+            "original_name": "data.csv",
+        }]
+        mock_run_tool_runtime.return_value = {"output": "ok", "warnings": [], "artifacts": []}
+
+        client = self._make_client()
+        resp = client.post(
+            "/skill-editor/test-prompt",
+            json={
+                "prompt_template": "analyze data",
+                "inputs": {},
+                "runtime_mode": "deep_agent",
+                "execution_protocol": "tool_runtime_v1",
+                "skill_id": "s1",
+                "skill_version_id": "sv1",
+                "capability_type": "chart_qc",
+                "section_schema": {"schema_id": "draft-schema"},
+                "facts_contract": {"contract_id": "draft-contract"},
+                "report_template": {"template_id": "draft-template"},
+                "authoring_meta": None,
+            },
+            headers={"X-User-Id": "testuser"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(mock_run_tool_runtime.called)
+
+        kwargs = mock_run_tool_runtime.call_args.kwargs
+        self.assertEqual(kwargs["version_meta"]["capability_type"], "chart_qc")
+        self.assertEqual(kwargs["version_meta"]["section_schema"]["schema_id"], "draft-schema")
+        self.assertEqual(kwargs["version_meta"]["facts_contract"]["contract_id"], "draft-contract")
+        self.assertEqual(kwargs["version_meta"]["report_template"]["template_id"], "draft-template")
+        self.assertIn("authoring_bundle", kwargs["version_meta"])
+        self.assertEqual(kwargs["version_meta"]["authoring_bundle"]["section_schema"]["schema_id"], "draft-schema")
+        self.assertIsNone(kwargs["version_meta"]["authoring_bundle"]["authoring_meta"])
+
 
 # ─── Rate limiter tests ──────────────────────────────────────────────
 
@@ -768,6 +866,135 @@ class TestRateLimiter(unittest.TestCase):
         _active_tests["old_user"] = time.time() - 200  # Expired (>120s)
         self.assertTrue(_acquire_test_slot("old_user"))  # Should clean and re-acquire
         _active_tests.clear()
+
+
+# ─── GET /sandbox/runs/latest tests ──────────────────────────────────
+
+
+class TestSandboxRunsLatest(unittest.TestCase):
+    """Test the GET /sandbox/runs/latest endpoint."""
+
+    def _make_client(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.api.v1.sandbox import router
+
+        app = FastAPI()
+        app.include_router(router)
+        return TestClient(app, raise_server_exceptions=False)
+
+    @patch("app.api.v1.sandbox.fetch_one")
+    @patch("app.api.v1.sandbox.get_db")
+    def test_returns_null_when_no_sandbox_run(self, mock_get_db, mock_fetch_one):
+        mock_get_db.return_value = MagicMock()
+        mock_fetch_one.return_value = None
+
+        client = self._make_client()
+        resp = client.get("/sandbox/runs/latest", params={"skill_version_id": "sv-123"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertIsNone(body["data"])
+
+    @patch("app.api.v1.sandbox.fetch_one")
+    @patch("app.api.v1.sandbox.get_db")
+    def test_returns_latest_passing_run(self, mock_get_db, mock_fetch_one):
+        mock_get_db.return_value = MagicMock()
+        mock_fetch_one.return_value = {
+            "sandbox_run_id": "sr-1",
+            "skill_version_id": "sv-123",
+            "test_file_id": "f-1",
+            "run_mode": "quick",
+            "passed": 1,
+            "response_json": json.dumps({
+                "matched_rules": [{"id": "R1"}],
+                "generated_findings": [],
+                "evidence_hits": [{"id": "E1"}],
+                "warnings": [],
+                "hard_blockers": [],
+            }),
+            "created_at": "2026-04-05T00:00:00",
+        }
+
+        client = self._make_client()
+        resp = client.get("/sandbox/runs/latest", params={"skill_version_id": "sv-123"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertIsNotNone(data)
+        self.assertEqual(data["sandbox_run_id"], "sr-1")
+        self.assertTrue(data["passed"])
+        self.assertIsInstance(data["response"], dict)
+        self.assertEqual(len(data["response"]["matched_rules"]), 1)
+        self.assertEqual(data["response"]["hard_blockers"], [])
+        self.assertNotIn("response_json", data)
+
+    @patch("app.api.v1.sandbox.fetch_one")
+    @patch("app.api.v1.sandbox.get_db")
+    def test_returns_latest_failing_run(self, mock_get_db, mock_fetch_one):
+        mock_get_db.return_value = MagicMock()
+        mock_fetch_one.return_value = {
+            "sandbox_run_id": "sr-2",
+            "skill_version_id": "sv-456",
+            "test_file_id": "f-2",
+            "run_mode": "full",
+            "passed": 0,
+            "response_json": json.dumps({
+                "matched_rules": [],
+                "generated_findings": [],
+                "evidence_hits": [],
+                "warnings": ["low coverage"],
+                "hard_blockers": ["no evidence found"],
+            }),
+            "created_at": "2026-04-05T01:00:00",
+        }
+
+        client = self._make_client()
+        resp = client.get("/sandbox/runs/latest", params={"skill_version_id": "sv-456"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertFalse(data["passed"])
+        self.assertEqual(data["response"]["hard_blockers"], ["no evidence found"])
+
+    @patch("app.api.v1.sandbox.fetch_one")
+    @patch("app.api.v1.sandbox.get_db")
+    def test_handles_malformed_response_json(self, mock_get_db, mock_fetch_one):
+        mock_get_db.return_value = MagicMock()
+        mock_fetch_one.return_value = {
+            "sandbox_run_id": "sr-3",
+            "skill_version_id": "sv-789",
+            "test_file_id": "f-3",
+            "run_mode": "quick",
+            "passed": 0,
+            "response_json": "not-valid-json",
+            "created_at": "2026-04-05T02:00:00",
+        }
+
+        client = self._make_client()
+        resp = client.get("/sandbox/runs/latest", params={"skill_version_id": "sv-789"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["response"], {})
+
+
+class TestSandboxStateBuilder(unittest.TestCase):
+    @patch("app.core.config.get_settings")
+    def test_sandbox_state_marks_mock_fast_path_source(self, mock_get_settings):
+        from app.services.sandbox_service import _build_sandbox_state
+
+        mock_get_settings.return_value.llm_mock_mode = True
+        state = _build_sandbox_state(
+            test_file={"file_id": "file-1", "original_name": "chart.txt", "stored_path": "/tmp/chart.txt"},
+            review_type="chart_qc_case_review",
+            skill_meta={"skill_id": "skill-1"},
+            compiled_dsl={"rules": [{"rule_id": "r1"}]},
+            run_mode="quick",
+        )
+
+        self.assertEqual(
+            ((state.get("runtime_options") or {}).get("skill_run_context") or {}).get("source"),
+            "sandbox",
+        )
+        self.assertTrue((state.get("runtime_options") or {}).get("allow_case_only"))
 
 
 if __name__ == "__main__":

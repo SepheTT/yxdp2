@@ -243,6 +243,12 @@ test.describe("case platform sample skills acceptance", () => {
     await expect(page.getByTestId("skill-run-status-card")).toContainText(/神经内科|护士站|021-10086|\[mock\]/);
   });
 
+  test("legacy /skill-run route now renders the unified runner shell", async ({ page }) => {
+    await page.goto(`/skill-run/${sampleSkills.chartQc.skill_id}`);
+    await expect(page.getByTestId("unified-skill-run-page")).toBeVisible();
+    await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
+  });
+
   test("medication sample skill creates a case run and opens review detail", async ({ page }) => {
     await openUnifiedRunPage(page, sampleSkills.medication.skill_id);
 
