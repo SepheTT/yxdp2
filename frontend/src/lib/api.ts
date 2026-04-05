@@ -183,6 +183,33 @@ export type ReviewDetail = {
   can_approve?: boolean;
   can_retry?: boolean;
   can_share?: boolean;
+  // PR-B4: platform context
+  platform_context?: PlatformContext | null;
+};
+
+export type PlatformContext = {
+  section_schemas?: Record<string, {
+    schema_id?: string;
+    schema_name?: string;
+    section_count?: number;
+  }>;
+  document_sections?: Record<string, {
+    sections_found?: number;
+    total_chars?: number;
+    total_pages?: number;
+    not_identified_count?: number;
+  }>;
+  patient_facts_summary?: {
+    medication_count?: number;
+    diagnosis_count?: number;
+    has_allergies?: boolean;
+  };
+  clinical_facts_summary?: {
+    has_clinical_typing?: boolean;
+    has_missing_info?: boolean;
+  };
+  extension_facts?: Record<string, Record<string, { field_count?: number }>>;
+  extension_facts_status?: string;
 };
 
 export type CreateReviewPayload = {
@@ -3600,5 +3627,183 @@ export function streamWritingCompose(
     headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify(params),
     signal,
+  });
+}
+
+/* ─── Chart Studio ─────────────────────────────────────────────── */
+
+export type ChartStudioPresets = {
+  section_presets: Array<{
+    preset_id: string;
+    schema_id: string;
+    schema_name: string;
+    section_count: number;
+  }>;
+  facts_presets: Array<{
+    preset_id: string;
+    contract_id: string;
+    contract_name: string;
+    checklist_count: number;
+  }>;
+  report_presets: Array<{
+    preset_id: string;
+    template_id: string;
+    template_name: string;
+  }>;
+};
+
+export type ChartAuthoringSectionSummary = {
+  schema_id: string | null;
+  schema_name: string | null;
+  section_count: number;
+  sections: Array<{
+    section_type: string;
+    checklist_category: string | null;
+    is_required: boolean;
+    is_multi_instance: boolean;
+    keyword_count: number;
+    semantic_roles: string[];
+  }>;
+};
+
+export type ChartAuthoringVersion = {
+  version_id: string;
+  version_label: string;
+  is_published: boolean;
+  clinical_intent: string;
+  logic_notes: string;
+  validation_result: string;
+  validation_messages: Array<Record<string, unknown>>;
+  rule_count: number;
+};
+
+export type ChartAuthoringBundle = {
+  section_schema: Record<string, unknown> | null;
+  facts_contract: Record<string, unknown> | null;
+  report_template: Record<string, unknown> | null;
+  authoring_meta: Record<string, unknown> | null;
+  resolved_sources: Record<string, string>;
+};
+
+export type ChartKbBinding = {
+  doc_id: string;
+  doc_title: string;
+  doc_type: string;
+  binding_role: string;
+};
+
+export type ChartAuthoringResponse = {
+  skill_id: string;
+  skill_name: string;
+  skill_code: string;
+  review_type: string;
+  capability_type: string | null;
+  version: ChartAuthoringVersion;
+  authoring: ChartAuthoringBundle;
+  section_summary: ChartAuthoringSectionSummary;
+  resolved_sources: Record<string, string>;
+  kb_bindings: ChartKbBinding[];
+  enabled_extensions: string[];
+  local_policy_notes: string;
+};
+
+export type ChartValidationResult = {
+  ready: boolean;
+  blockers: Array<{ code: string; message: string }>;
+  warnings: Array<{ code: string; message: string }>;
+};
+
+export async function chartStudioListPresets(): Promise<ChartStudioPresets> {
+  return requestJson("/chart-studio/presets");
+}
+
+export async function chartStudioCreateSkill(data: {
+  skill_name: string;
+  skill_code: string;
+  applicable_review_type?: string;
+  preset_bundle_id?: string;
+  clinical_intent?: string;
+}): Promise<{ skill_id: string; version_id: string }> {
+  return requestJson("/chart-studio/skills", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function chartStudioGetAuthoring(
+  skillId: string,
+): Promise<ChartAuthoringResponse> {
+  return requestJson(`/chart-studio/${skillId}/authoring`);
+}
+
+export async function chartStudioUpdateAuthoring(
+  skillId: string,
+  data: {
+    section_schema?: Record<string, unknown>;
+    facts_contract?: Record<string, unknown>;
+    report_template?: Record<string, unknown>;
+    authoring_meta?: Record<string, unknown>;
+    clinical_intent?: string;
+    logic_notes?: string;
+  },
+): Promise<{ skill_id: string; version_id: string }> {
+  return requestJson(`/chart-studio/${skillId}/authoring`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export type ChartDraftSuggestion = {
+  field: string;
+  source: string;
+  source_id?: string;
+  reason: string;
+  value?: unknown;
+  value_summary: string;
+};
+
+export type ChartDraftResponse = {
+  skill_id: string;
+  intent: string;
+  focus_areas: string[];
+  suggestions: ChartDraftSuggestion[];
+  suggested_extensions: string[];
+  suggested_report_template: Record<string, unknown>;
+};
+
+export async function chartStudioGenerateDraft(
+  skillId: string,
+  data: {
+    clinical_intent?: string;
+    focus_areas?: string[];
+    target_department?: string;
+  },
+): Promise<ChartDraftResponse> {
+  return requestJson(`/chart-studio/${skillId}/draft`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function chartStudioValidate(
+  skillId: string,
+  data?: {
+    section_schema?: Record<string, unknown>;
+    facts_contract?: Record<string, unknown>;
+    report_template?: Record<string, unknown>;
+  },
+): Promise<ChartValidationResult> {
+  return requestJson(`/chart-studio/${skillId}/validate`, {
+    method: "POST",
+    body: JSON.stringify(data ?? {}),
+  });
+}
+
+export async function chartStudioPublish(
+  skillId: string,
+): Promise<{ skill_id: string; version_id: string; warnings: string[] }> {
+  return requestJson(`/chart-studio/${skillId}/publish`, {
+    method: "POST",
+    body: "{}",
   });
 }

@@ -53,6 +53,8 @@ class GraphState(TypedDict, total=False):
     reference_scope_bundle: dict[str, dict[str, Any]]
     resolved_data_sources: list[dict[str, Any]]
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]]
+    extension_facts: dict[str, Any]
+    extension_facts_status: str
     derived_views: dict[str, Any]
     derived_views_status: str
     report_sections: dict[str, Any]

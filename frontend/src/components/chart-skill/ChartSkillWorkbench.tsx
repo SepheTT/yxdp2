@@ -1,0 +1,276 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { ArrowLeft, Loader2 } from "lucide-react";
+import {
+  chartStudioGetAuthoring,
+  chartStudioUpdateAuthoring,
+  chartStudioValidate,
+  type ChartAuthoringResponse,
+  type ChartDraftResponse,
+  type ChartValidationResult,
+} from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { IntentPanel } from "./IntentPanel";
+import { CaseReadingPanel } from "./CaseReadingPanel";
+import { FactsContractPanel } from "./FactsContractPanel";
+import { InputAssetsPanel } from "./InputAssetsPanel";
+import { FactBuildingPanel } from "./FactBuildingPanel";
+import { ClinicalLogicPanel } from "./ClinicalLogicPanel";
+import { ReasoningPolicyPanel } from "./ReasoningPolicyPanel";
+import { ReportDesignPanel } from "./ReportDesignPanel";
+import { DraftGeneratorCard } from "./DraftGeneratorCard";
+import { ValidationPanel } from "./ValidationPanel";
+import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
+
+type Props = {
+  skillId: string;
+  backHref?: string;
+};
+
+export function ChartSkillWorkbench({ skillId, backHref }: Props) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [authoring, setAuthoring] = useState<ChartAuthoringResponse | null>(null);
+  const [validation, setValidation] = useState<ChartValidationResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Draft fields
+  const [clinicalIntent, setClinicalIntent] = useState("");
+  const [logicNotes, setLogicNotes] = useState("");
+  const [enabledExtensions, setEnabledExtensions] = useState<string[]>([]);
+  const [localPolicyNotes, setLocalPolicyNotes] = useState("");
+  const [dirty, setDirty] = useState(false);
+
+  const loadAuthoring = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await chartStudioGetAuthoring(skillId);
+      setAuthoring(data);
+      setClinicalIntent(data.version.clinical_intent || "");
+      setLogicNotes(data.version.logic_notes || "");
+      setEnabledExtensions(data.enabled_extensions || []);
+      setLocalPolicyNotes(data.local_policy_notes || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load authoring data");
+    } finally {
+      setLoading(false);
+    }
+  }, [skillId]);
+
+  useEffect(() => {
+    loadAuthoring();
+  }, [loadAuthoring]);
+
+  const handleSave = useCallback(async () => {
+    setSaving(true);
+    try {
+      // Build facts_contract update with enabled_extensions
+      const currentContract = (authoring?.authoring.facts_contract ?? {}) as Record<string, unknown>;
+      const updatedContract = { ...currentContract, enabled_extensions: enabledExtensions };
+
+      // Build authoring_meta update with local_policy_notes
+      const currentMeta = (authoring?.authoring.authoring_meta ?? {}) as Record<string, unknown>;
+      const updatedMeta = { ...currentMeta, local_policy_notes: localPolicyNotes };
+
+      await chartStudioUpdateAuthoring(skillId, {
+        clinical_intent: clinicalIntent,
+        logic_notes: logicNotes,
+        facts_contract: updatedContract,
+        authoring_meta: updatedMeta,
+      });
+      toast.success("已保存");
+      await loadAuthoring();
+      setDirty(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, localPolicyNotes, authoring, loadAuthoring]);
+
+  const handleValidate = useCallback(async () => {
+    try {
+      const result = await chartStudioValidate(skillId);
+      setValidation(result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "校验失败");
+    }
+  }, [skillId]);
+
+  useEffect(() => {
+    if (authoring) {
+      handleValidate();
+    }
+  }, [authoring, handleValidate]);
+
+  const handleExtensionToggle = useCallback((extensionId: string, enabled: boolean) => {
+    setEnabledExtensions((prev) => {
+      if (enabled) {
+        return prev.includes(extensionId) ? prev : [...prev, extensionId];
+      }
+      return prev.filter((id) => id !== extensionId);
+    });
+    setDirty(true);
+  }, []);
+
+  const handlePublish = useCallback(async () => {
+    if (!authoring) return;
+    if (dirty) {
+      toast.error("请先保存草稿再发布");
+      return;
+    }
+    setPublishing(true);
+    try {
+      const { chartStudioPublish } = await import("@/lib/api");
+      const result = await chartStudioPublish(skillId);
+      if (result.warnings?.length) {
+        toast.warning(`已发布，但有 ${result.warnings.length} 条警告`);
+      } else {
+        toast.success("已发布");
+      }
+      await loadAuthoring();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "发布失败");
+    } finally {
+      setPublishing(false);
+    }
+  }, [skillId, authoring, dirty, loadAuthoring]);
+
+  const handleApplyDraft = useCallback((draft: ChartDraftResponse) => {
+    if (draft.suggested_extensions) {
+      setEnabledExtensions(draft.suggested_extensions);
+    }
+    setDirty(true);
+    toast.success("草稿建议已采纳，请保存");
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex h-96 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (error || !authoring) {
+    return (
+      <div className="flex h-96 flex-col items-center justify-center gap-4">
+        <p className="text-sm text-destructive">{error || "加载失败"}</p>
+        <Button variant="outline" onClick={loadAuthoring}>
+          重试
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Top bar */}
+      <div className="flex items-center gap-3 border-b px-4 py-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => router.push(backHref || "/skill-studio")}
+        >
+          <ArrowLeft className="mr-1 h-4 w-4" />
+          返回
+        </Button>
+        <div className="flex-1">
+          <h1 className="text-lg font-semibold">{authoring.skill_name}</h1>
+          <p className="text-xs text-muted-foreground">
+            {authoring.skill_code} &middot; {authoring.version.version_label}
+            {authoring.version.is_published && (
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                已发布
+              </span>
+            )}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!dirty || saving}
+          onClick={handleSave}
+        >
+          {saving ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+          保存草稿
+        </Button>
+        <Button
+          size="sm"
+          disabled={dirty || saving || publishing || authoring.version.is_published}
+          onClick={handlePublish}
+        >
+          {publishing ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+          {authoring.version.is_published ? "已发布" : "发布"}
+        </Button>
+      </div>
+
+      {/* Main content area */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Left panels */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <IntentPanel
+            clinicalIntent={clinicalIntent}
+            logicNotes={logicNotes}
+            onIntentChange={(v) => { setClinicalIntent(v); setDirty(true); }}
+            onNotesChange={(v) => { setLogicNotes(v); setDirty(true); }}
+          />
+
+          <CaseReadingPanel
+            sectionSummary={authoring.section_summary}
+            resolvedSources={authoring.resolved_sources}
+          />
+
+          <FactsContractPanel
+            authoring={authoring.authoring}
+            resolvedSources={authoring.resolved_sources}
+          />
+
+          <FactBuildingPanel
+            enabledExtensions={enabledExtensions}
+            onToggle={handleExtensionToggle}
+          />
+
+          <InputAssetsPanel kbBindings={authoring.kb_bindings} />
+
+          <ClinicalLogicPanel
+            version={authoring.version}
+            ruleCount={authoring.version.rule_count}
+          />
+
+          <ReportDesignPanel
+            authoring={authoring.authoring}
+            resolvedSources={authoring.resolved_sources}
+          />
+
+          <ReasoningPolicyPanel
+            localPolicyNotes={localPolicyNotes}
+            onChange={(v) => { setLocalPolicyNotes(v); setDirty(true); }}
+          />
+
+          <DraftGeneratorCard
+            skillId={skillId}
+            clinicalIntent={clinicalIntent}
+            onApplySuggestions={handleApplyDraft}
+          />
+        </div>
+
+        {/* Right sidebar */}
+        <DraftPipelineSidebar
+          authoring={authoring}
+          validation={validation}
+          enabledExtensionCount={enabledExtensions.length}
+          kbBindingCount={authoring.kb_bindings.length}
+          hasLocalPolicy={localPolicyNotes.trim().length > 0}
+          onValidate={handleValidate}
+        />
+      </div>
+    </div>
+  );
+}

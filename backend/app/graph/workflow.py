@@ -23,6 +23,8 @@ from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
+from app.graph.nodes.build_document_sections import build_document_sections
+from app.graph.nodes.build_extension_facts import build_extension_facts
 from app.graph.nodes.finding_postprocess import postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
@@ -148,6 +150,12 @@ class ReviewWorkflow:
             )
             return next_state
 
+        def node_build_document_sections(state: GraphState) -> GraphState:
+            return build_document_sections(state, conn)
+
+        def node_build_extension_facts(state: GraphState) -> GraphState:
+            return build_extension_facts(state)
+
         def node_finalize(state: GraphState) -> GraphState:
             self._persist_findings(state)
             audit_persist(state, conn)
@@ -170,6 +178,8 @@ class ReviewWorkflow:
         graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
         graph.add_node("extract_clinical_facts_v1", _wrap("extract_clinical_facts_v1", node_extract_clinical_facts))
         graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
+        graph.add_node("build_document_sections", _wrap("build_document_sections", node_build_document_sections))
+        graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
         graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
@@ -207,9 +217,11 @@ class ReviewWorkflow:
         graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
-            {"blocked": "blocked_skills", "continue": "derive_skill_views"},
+            {"blocked": "blocked_skills", "continue": "build_document_sections"},
         )
         graph.add_edge("blocked_skills", "finalize")
+        graph.add_edge("build_document_sections", "build_extension_facts")
+        graph.add_edge("build_extension_facts", "derive_skill_views")
         graph.add_edge("derive_skill_views", "run_skill_reasoning")
 
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")

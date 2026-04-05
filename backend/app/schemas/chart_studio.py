@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+
+class UpdateAuthoringRequest(BaseModel):
+    section_schema: Optional[dict[str, Any]] = None
+    facts_contract: Optional[dict[str, Any]] = None
+    report_template: Optional[dict[str, Any]] = None
+    authoring_meta: Optional[dict[str, Any]] = None
+    clinical_intent: Optional[str] = None
+    logic_notes: Optional[str] = None
+
+
+class ValidateAuthoringRequest(BaseModel):
+    section_schema: Optional[dict[str, Any]] = None
+    facts_contract: Optional[dict[str, Any]] = None
+    report_template: Optional[dict[str, Any]] = None
+
+
+class GenerateDraftRequest(BaseModel):
+    clinical_intent: str = ""
+    focus_areas: list[str] = Field(default_factory=list)
+    target_department: Optional[str] = None
+
+
+class CreateChartSkillRequest(BaseModel):
+    skill_name: str
+    skill_code: str
+    applicable_review_type: str = "chart_qc_case_review"
+    preset_bundle_id: Optional[str] = None
+    clinical_intent: Optional[str] = None

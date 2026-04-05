@@ -717,6 +717,7 @@ def _normalize_case_run_detail(
         "analysis_result": loads_json(review_row.get("analysis_result_json"), None),
         "derived_views": loads_json(review_row.get("derived_views_json"), None),
         "derived_views_status": review_row.get("derived_views_status") or "skipped",
+        "platform_context": loads_json(review_row.get("platform_context_json"), None),
         "error": review_row.get("error_text"),
         "error_stage": None,
         "created_at": review_row.get("created_at"),

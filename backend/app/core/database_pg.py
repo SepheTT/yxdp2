@@ -305,6 +305,22 @@ case_structured_facts = Table(
     Column("updated_at", String, nullable=False),
 )
 
+case_document_sections = Table(
+    "case_document_sections",
+    metadata,
+    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
+    Column("section_schema_hash", String(64), primary_key=True),
+    Column("case_version", Integer, nullable=False),
+    Column("sections_json", Text, nullable=False),
+    Column("scan_summary_json", Text),
+    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
+    Column("section_status", String, nullable=False, server_default="pending"),
+    Column("error_text", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_case_doc_sections_status", "section_status"),
+)
+
 rule_collections = Table(
     "rule_collections",
     metadata,
@@ -1007,6 +1023,44 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
         # PR5: skill_ids dual-stack transition
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
+        # PR-B4: platform context columns on review_runs
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS platform_context_json TEXT",
+        # PR-A2b: case_document_sections cache table
+        """CREATE TABLE IF NOT EXISTS case_document_sections (
+           case_id VARCHAR NOT NULL REFERENCES review_cases(case_id),
+           section_schema_hash VARCHAR(64) NOT NULL,
+           case_version INTEGER NOT NULL,
+           PRIMARY KEY (case_id, section_schema_hash),
+           sections_json TEXT NOT NULL,
+           scan_summary_json TEXT,
+           source_run_id VARCHAR REFERENCES review_runs(run_id),
+           section_status VARCHAR NOT NULL DEFAULT 'pending',
+           error_text TEXT,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_status
+           ON case_document_sections (section_status)""",
+        # Migrate existing single-key case_document_sections to composite key
+        # (safe if table was just created with composite key — the DO block checks first)
+        """DO $$ BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.table_constraints
+                WHERE table_name = 'case_document_sections'
+                  AND constraint_type = 'PRIMARY KEY'
+                  AND constraint_name IN (
+                      SELECT constraint_name FROM information_schema.key_column_usage
+                      WHERE table_name = 'case_document_sections'
+                      GROUP BY constraint_name
+                      HAVING COUNT(*) = 1
+                  )
+            ) THEN
+                -- Old single-column PK exists; drop data and recreate with composite key
+                DELETE FROM case_document_sections;
+                ALTER TABLE case_document_sections DROP CONSTRAINT case_document_sections_pkey;
+                ALTER TABLE case_document_sections ADD PRIMARY KEY (case_id, section_schema_hash);
+            END IF;
+        END $$""",
         # Chat tool_result idempotency: drop old (tool_call_id) index if exists, recreate as (session_id, tool_call_id)
         "DROP INDEX IF EXISTS idx_chat_messages_tool_result_unique",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_tool_result_unique

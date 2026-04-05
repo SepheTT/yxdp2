@@ -1,0 +1,114 @@
+{
+  "skill_code": "platform-ppi-analysis-v1",
+  "skill_name": "PPI 用药分析（平台版 V1）",
+  "skill_category": "record",
+  "applicable_review_type": "chart_qc_case_review",
+  "skill_scope": "case",
+  "capability_type": "chart_qc",
+  "execution_profile": "medical_strict",
+  "clinical_intent": "针对住院患者 PPI（质子泵抑制剂）使用进行专项分析：评估适应证、疗程合理性、药物选择和减停方案。",
+  "logic_notes": "平台版 V1：消费 gastro_facts_v1 和 medication_context_facts_v1 扩展事实包。重点关注：PPI 使用指征、超疗程使用、无指征预防性使用、联合用药风险。",
+  "section_schema_preset": "inpatient_cn_base_v1",
+  "facts_contract_preset": "chart_qc_inpatient_v1",
+  "report_template_preset": "chart_qc_inpatient_v1",
+  "enabled_extensions": [
+    "document_structure_facts_v1",
+    "medication_context_facts_v1",
+    "gastro_facts_v1"
+  ],
+  "authoring_meta": {
+    "preset_bundle_id": "chart_qc_inpatient_v1",
+    "preset_refs": {
+      "section_schema_id": "inpatient_cn_base_v1",
+      "facts_contract_id": "chart_qc_inpatient_v1",
+      "report_template_id": "chart_qc_inpatient_v1"
+    },
+    "demo_skill": true,
+    "local_policy_notes": "本院 PPI 使用管理：预防性使用不超过 14 天需明确指征，超过 14 天需专科会诊意见。无消化道症状的单纯预防用药应优先考虑 H2RA。"
+  },
+  "skill_config": {
+    "clinical_domains": ["chart_qc", "gastroenterology"],
+    "required_case_views": ["patient_facts", "clinical_typing", "missing_critical_info"],
+    "required_assets": ["reference_kb"],
+    "run_contract": {
+      "needs_case": true,
+      "supports_case_upload": true,
+      "needs_data_source": false,
+      "needs_kb_selector": true,
+      "needs_rule_selector": false
+    },
+    "derived_views": {
+      "enabled": true,
+      "optional_views": ["medication_timeline_draft"],
+      "persistence": "run_local"
+    },
+    "evidence_policy": {
+      "priority": ["case_chunk", "reference_kb"]
+    },
+    "ui_manifest": {
+      "display_name": "PPI 用药分析",
+      "short_description": "评估 PPI 使用适应证、疗程合理性和减停方案。",
+      "badges": ["病例分析", "平台版", "消化科", "需要知识库"],
+      "empty_state_hint": "请选择住院病历后运行，平台会自动识别 PPI 相关用药和内镜报告。"
+    }
+  },
+  "compiled_dsl": {
+    "domain_profile": {
+      "primary_domain": "gastroenterology",
+      "required_topics": ["PPI", "质子泵抑制剂", "抑酸", "胃镜", "消化道出血", "应激性溃疡"],
+      "medication_classes": ["PPI", "H2RA", "胃黏膜保护"],
+      "evidence_intents": ["PPI 适应证", "疗程评估", "减停方案", "联合用药"],
+      "confidence": 0.65
+    },
+    "rules": [
+      {
+        "rule_id": "ppi_indication_check",
+        "checkpoint": "评估 PPI 使用适应证",
+        "condition": "患者是否有明确的 PPI 使用指征（消化性溃疡、GERD、应激性溃疡高危、消化道出血、HP 根除方案）。",
+        "action": "标注 PPI 使用指征是否明确，若无明确指征建议停用或换用 H2RA。",
+        "emits_finding": true,
+        "severity": "high",
+        "rule_type": "decision",
+        "requires_medication": true,
+        "target_med_group": "gastric",
+        "retrieval_query_template": "PPI 适应证 质子泵 奥美拉唑 泮托拉唑 指南 推荐"
+      },
+      {
+        "rule_id": "ppi_duration_review",
+        "checkpoint": "评估 PPI 使用疗程",
+        "condition": "PPI 使用是否超过指南推荐疗程，预防性使用是否超过 14 天。",
+        "action": "标注 PPI 使用起始时间、当前时长、推荐疗程、是否需要减量或停用。",
+        "emits_finding": true,
+        "severity": "medium",
+        "rule_type": "decision",
+        "requires_medication": true,
+        "target_med_group": "gastric",
+        "retrieval_query_template": "PPI 疗程 预防 超期 停药 减量 指南"
+      },
+      {
+        "rule_id": "ppi_drug_interaction",
+        "checkpoint": "评估 PPI 与其他药物的交互",
+        "condition": "PPI 是否与氯吡格雷等药物存在临床显著交互风险。",
+        "action": "标注潜在交互药物、交互机制、风险等级和替代方案建议。",
+        "emits_finding": true,
+        "severity": "medium",
+        "rule_type": "decision",
+        "requires_medication": true,
+        "target_med_group": "gastric",
+        "retrieval_query_template": "PPI 氯吡格雷 药物交互 CYP2C19 奥美拉唑 泮托拉唑 指南"
+      },
+      {
+        "rule_id": "ppi_step_down_plan",
+        "checkpoint": "检查 PPI 减停方案",
+        "condition": "住院期间 PPI 使用超过 7 天时，是否有明确的减量或停药计划。",
+        "action": "标注是否有减停计划，建议制定 PPI 减停方案或出院带药时降级为 H2RA。",
+        "emits_finding": true,
+        "severity": "low",
+        "rule_type": "decision",
+        "requires_medication": true,
+        "target_med_group": "gastric",
+        "retrieval_query_template": "PPI 减停 降级 H2RA 出院 带药 指南"
+      }
+    ]
+  }
+}

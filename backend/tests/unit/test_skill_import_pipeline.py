@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -429,8 +429,18 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertEqual(bundle.get("resolved_sources", {}).get("section_schema"), "preset")
         self.assertEqual(bundle.get("authoring_meta", {}).get("compat_mode"), "legacy_chart_qc_defaults")
 
-    def test_load_skill_version_builds_document_sections_bundle_for_chart_qc(self) -> None:
-        from app.graph.nodes.load_skill_version import load_skill_version
+    def test_build_document_sections_node_builds_bundle_for_chart_qc(self) -> None:
+        """Verify the dedicated build_document_sections node builds the bundle.
+
+        PR-A2b moved document_sections_bundle building from load_skill_version
+        into a separate workflow node.
+        """
+        from app.graph.nodes.build_document_sections import build_document_sections
+        from app.services.document_section_service import load_section_preset
+        from app.services.skill_authoring_service import (
+            load_facts_contract_preset,
+            load_report_template_preset,
+        )
 
         fixture_text = (
             Path(__file__).resolve().parents[1]
@@ -438,34 +448,29 @@ class SkillImportPipelineTests(unittest.TestCase):
             / "document_sections"
             / "sample_inpatient_record_a.txt"
         ).read_text(encoding="utf-8")
-        row = {
-            "skill_id": "skill-1",
-            "skill_code": "chart-qc",
-            "skill_version_id": "ver-1",
-            "version_label": "v1",
-            "compiled_dsl_json": json.dumps({"rules": [{"check": "病历质控", "emits_finding": True}]}),
-            "validation_result": "pass",
-            "skill_scope": "case",
-            "capability_type": "chart_qc",
-            "bound_doc_count": 1,
-            "section_schema_json": None,
-            "facts_contract_json": None,
-            "report_template_json": None,
-            "authoring_meta_json": None,
-        }
         state = {
+            "run_id": "test-run-1",
+            "case_id": "test-case-1",
+            "case_version": 1,
             "review_types": ["chart_qc_case_review"],
             "runtime_options": {},
             "parsed_text": fixture_text,
             "files": [{"original_name": "sample_inpatient_record_a.parsed.txt"}],
+            "skill_authoring_bundle": {
+                "chart_qc_case_review": {
+                    "section_schema": load_section_preset("inpatient_cn_base_v1"),
+                    "facts_contract": load_facts_contract_preset("chart_qc_inpatient_v1"),
+                    "report_template": load_report_template_preset("chart_qc_inpatient_v1"),
+                },
+            },
+            "document_sections_bundle": {},
         }
+        conn = MagicMock()
         with (
-            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
-            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
-            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
-            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+            patch("app.graph.nodes.build_document_sections.get_cached_document_sections", return_value=None),
+            patch("app.graph.nodes.build_document_sections.persist_document_sections_cache"),
         ):
-            out = load_skill_version(state, object())
+            out = build_document_sections(state, conn)
 
         document_bundle = out.get("document_sections_bundle", {}).get("chart_qc_case_review", {})
         self.assertEqual(document_bundle.get("schema_id"), "inpatient_cn_base_v1")

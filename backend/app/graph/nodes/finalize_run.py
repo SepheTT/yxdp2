@@ -7,6 +7,73 @@ from app.graph.routers import compute_final_outcome
 from app.graph.state import GraphState
 
 
+def _build_platform_context(state: GraphState) -> dict | None:
+    """Build a snapshot of platform substrate context for the result page."""
+    authoring_bundle = state.get("skill_authoring_bundle") or {}
+    doc_sections_bundle = state.get("document_sections_bundle") or {}
+    extension_facts = state.get("extension_facts") or {}
+    patient_facts = state.get("patient_facts") or {}
+    clinical_facts = state.get("clinical_decision_facts") or {}
+
+    if not authoring_bundle:
+        return None
+
+    context: dict = {}
+
+    # Section schema summary (per review_type)
+    for review_type, authoring in authoring_bundle.items():
+        if not isinstance(authoring, dict):
+            continue
+        schema = authoring.get("section_schema") or {}
+        sections_list = schema.get("sections") or []
+        context.setdefault("section_schemas", {})[review_type] = {
+            "schema_id": schema.get("schema_id"),
+            "schema_name": schema.get("schema_name"),
+            "section_count": len(sections_list),
+        }
+
+    # Document sections summary (per review_type)
+    for review_type, bundle in doc_sections_bundle.items():
+        if not isinstance(bundle, dict):
+            continue
+        scan = bundle.get("scan_summary") or {}
+        context.setdefault("document_sections", {})[review_type] = {
+            "sections_found": scan.get("sections_found") or scan.get("summary", {}).get("sections_found") or 0,
+            "total_chars": scan.get("total_chars") or 0,
+            "total_pages": scan.get("total_pages") or 0,
+            "not_identified_count": len(scan.get("not_identified_in_file") or []),
+        }
+
+    # Facts summary
+    context["patient_facts_summary"] = {
+        "medication_count": len(patient_facts.get("medications") or patient_facts.get("document_profile", {}).get("medication_names") or []),
+        "diagnosis_count": len(patient_facts.get("diagnoses") or []),
+        "has_allergies": bool(patient_facts.get("known_allergies") or patient_facts.get("allergies")),
+    }
+    context["clinical_facts_summary"] = {
+        "has_clinical_typing": bool(clinical_facts.get("clinical_typing")),
+        "has_missing_info": bool(clinical_facts.get("missing_critical_info")),
+    }
+
+    # Extension facts summary
+    if extension_facts:
+        ext_summary: dict = {}
+        for review_type, facts in extension_facts.items():
+            if not isinstance(facts, dict):
+                continue
+            ext_summary[review_type] = {
+                ext_id: {"field_count": len(fields) if isinstance(fields, dict) else 0}
+                for ext_id, fields in facts.items()
+                if not str(ext_id).startswith("_")
+            }
+        if ext_summary:
+            context["extension_facts"] = ext_summary
+
+    context["extension_facts_status"] = str(state.get("extension_facts_status") or "skipped")
+
+    return context
+
+
 def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     errors = state.get("errors") or []
     warnings = state.get("warnings") or []
@@ -53,6 +120,9 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
         },
     }
 
+    # Build platform context snapshot for result page display
+    platform_context = _build_platform_context(state)
+
     execute(
         conn,
         """
@@ -67,6 +137,7 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
             analysis_result_json = %s,
             derived_views_json = %s,
             derived_views_status = %s,
+            platform_context_json = %s,
             ended_at = %s,
             duration_ms = %s
         WHERE run_id = %s
@@ -82,6 +153,7 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
             dumps_json(analysis_result),
             dumps_json(derived_views) if derived_views else None,
             derived_views_status,
+            dumps_json(platform_context) if platform_context else None,
             utc_now_iso(),
             duration_ms,
             state["run_id"],
