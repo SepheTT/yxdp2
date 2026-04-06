@@ -228,6 +228,7 @@ def get_authoring(
         SELECT skill_version_id, version_label,
                section_schema_json, facts_contract_json,
                report_template_json, authoring_meta_json,
+               reasoning_schema_json,
                clinical_intent, logic_notes, is_published,
                compiled_dsl_json, validation_result, validation_messages_json
         FROM skill_versions
@@ -247,6 +248,7 @@ def get_authoring(
     facts_contract = loads_json(version.get("facts_contract_json"), None)
     report_template = loads_json(version.get("report_template_json"), None)
     authoring_meta = loads_json(version.get("authoring_meta_json"), None)
+    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
 
     authoring_bundle = resolve_skill_authoring_bundle(
         review_type=review_type,
@@ -352,6 +354,7 @@ def get_authoring(
         "enabled_extensions": enabled_extensions if isinstance(enabled_extensions, list) else [],
         "local_policy_notes": local_policy_notes,
         "required_case_views": required_case_views if isinstance(required_case_views, list) else [],
+        "reasoning_schema": reasoning_schema,
     })
 
 
@@ -380,6 +383,8 @@ def update_authoring(
         version_payload["report_template"] = payload.report_template
     if payload.authoring_meta is not None:
         version_payload["authoring_meta"] = payload.authoring_meta
+    if payload.reasoning_schema is not None:
+        version_payload["reasoning_schema"] = payload.reasoning_schema
     if payload.clinical_intent is not None:
         version_payload["clinical_intent"] = payload.clinical_intent
     if payload.logic_notes is not None:

@@ -3709,6 +3709,7 @@ export type ChartAuthoringResponse = {
   enabled_extensions: string[];
   local_policy_notes: string;
   required_case_views: string[];
+  reasoning_schema: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -3750,6 +3751,7 @@ export async function chartStudioUpdateAuthoring(
     clinical_intent?: string;
     logic_notes?: string;
     required_case_views?: string[];
+    reasoning_schema?: Record<string, unknown>;
   },
 ): Promise<{ skill_id: string; version_id: string }> {
   return requestJson(`/chart-studio/${skillId}/authoring`, {

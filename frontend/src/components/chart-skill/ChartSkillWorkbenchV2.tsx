@@ -72,6 +72,11 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       // Load reasoning_schema if exists, otherwise init empty
       // For now, reasoning_schema is stored inline or mock
       // TODO: load from reasoning_schema_json when backend supports it
+      // Load reasoning_schema from API response
+      if (data.reasoning_schema && typeof data.reasoning_schema === "object") {
+        setReasoningSchema(data.reasoning_schema as unknown as ReasoningSchema);
+      }
+
       const hasContent = data.version.clinical_intent || data.enabled_extensions?.length;
       setOverviewExpanded(!hasContent);
       setGlobalExpanded(false);
@@ -110,7 +115,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         report_template: currentReportTemplate,
         authoring_meta: updatedMeta,
         required_case_views: requiredCaseViews,
-        // TODO: save reasoning_schema_json when backend supports it
+        reasoning_schema: reasoningSchema.reasoning_units.length > 0 ? (reasoningSchema as unknown as Record<string, unknown>) : undefined,
       });
       toast.success("已保存");
       await loadAuthoring();
