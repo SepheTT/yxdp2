@@ -3777,8 +3777,10 @@ export type ChartDraftResponse = {
   suggested_extensions: string[];
   suggested_report_template: Record<string, unknown>;
   suggested_facts_contract?: Record<string, unknown>;
+  suggested_reasoning_units?: Array<Record<string, unknown>>;
   draft_source?: string;
   draft_total_items?: number;
+  draft_total_units?: number;
 };
 
 export async function chartStudioGenerateDraft(

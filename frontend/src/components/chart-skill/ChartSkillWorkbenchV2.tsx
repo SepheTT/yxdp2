@@ -115,7 +115,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         report_template: currentReportTemplate,
         authoring_meta: updatedMeta,
         required_case_views: requiredCaseViews,
-        reasoning_schema: reasoningSchema.reasoning_units.length > 0 ? (reasoningSchema as unknown as Record<string, unknown>) : undefined,
+        reasoning_schema: reasoningSchema.reasoning_units.length > 0 ? (reasoningSchema as unknown as Record<string, unknown>) : null,
       });
       toast.success("已保存");
       await loadAuthoring();
@@ -125,7 +125,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, authoring, loadAuthoring]);
+  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring]);
 
   // ── Validate ──
   const handleValidate = useCallback(async () => {

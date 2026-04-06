@@ -225,22 +225,40 @@ class ReviewWorkflow:
         graph.add_edge("build_document_sections", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
         def _select_reasoning_engine(state: GraphState) -> str:
-            """Route to rule-based or platform reasoning based on skill meta."""
+            """Route to combined, rule-based, or platform reasoning.
+
+            If any review_type uses platform_prompt, run both engines sequentially:
+            platform first (run_reasoning_units), then rules (run_skill_reasoning).
+            Each engine skips review_types that don't match its mode.
+            """
             meta_bundle = state.get("skill_meta_bundle") or {}
+            has_platform = False
+            has_rules = False
             for rt in state.get("review_types") or []:
                 mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
                 if mode == "platform_prompt":
-                    return "platform"
+                    has_platform = True
+                else:
+                    has_rules = True
+            if has_platform and has_rules:
+                return "combined"
+            if has_platform:
+                return "platform"
             return "rules"
 
         graph.add_conditional_edges(
             "derive_skill_views",
             _select_reasoning_engine,
-            {"rules": "run_skill_reasoning", "platform": "run_reasoning_units"},
+            {
+                "rules": "run_skill_reasoning",
+                "platform": "run_reasoning_units",
+                "combined": "run_reasoning_units",
+            },
         )
 
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
-        graph.add_edge("run_reasoning_units", "retrieve_evidence")
+        # Platform-only: straight to evidence
+        graph.add_edge("run_reasoning_units", "run_skill_reasoning")
         graph.add_conditional_edges(
             "retrieve_evidence",
             _check_kb_blocked,

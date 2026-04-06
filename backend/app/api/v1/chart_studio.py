@@ -466,15 +466,43 @@ def validate_authoring(
     if not isinstance(facts_contract, dict):
         pass  # Already handled by validator
 
+    # Check reasoning_schema
+    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+    if isinstance(reasoning_schema, dict) and reasoning_schema.get("reasoning_units"):
+        units = reasoning_schema["reasoning_units"]
+        unit_ids = set()
+        checkpoint_ids = set()
+        for unit in units:
+            if not isinstance(unit, dict):
+                continue
+            uid = unit.get("unit_id", "")
+            if uid in unit_ids:
+                blockers.append({"code": "duplicate_unit_id", "message": f"审查单元 ID 重复: {uid}"})
+            unit_ids.add(uid)
+            uname = unit.get("unit_name", "")
+            utype = unit.get("unit_type", "review")
+            if utype == "review" and not unit.get("task_template", "").strip():
+                warnings.append({"code": "empty_task_template", "message": f"审查单元「{uname}」缺少任务说明"})
+            if utype == "review" and not unit.get("checkpoints"):
+                blockers.append({"code": "empty_checkpoints", "message": f"审查单元「{uname}」没有检查点"})
+            for cp in unit.get("checkpoints") or []:
+                cpid = cp.get("id", "")
+                if cpid in checkpoint_ids:
+                    blockers.append({"code": "duplicate_checkpoint", "message": f"检查点 ID 重复: {cpid}"})
+                checkpoint_ids.add(cpid)
+            if not unit.get("section_selectors") and not unit.get("fact_selectors"):
+                warnings.append({"code": "no_data_deps", "message": f"审查单元「{uname}」没有数据依赖"})
+
     # Check report_template
     report_template = payload.report_template or loads_json(version.get("report_template_json"), None)
     if not isinstance(report_template, dict):
         warnings.append({"code": "missing_report_template", "message": "缺少报告模板，将使用默认预设"})
 
-    # Check compiled DSL
+    # Check compiled DSL — only warn if no reasoning_schema either
     dsl = loads_json(version.get("compiled_dsl_json"), None)
-    if not isinstance(dsl, dict) or not dsl.get("rules"):
-        warnings.append({"code": "no_compiled_rules", "message": "尚未编译规则，需先完成规则编辑"})
+    has_reasoning = isinstance(reasoning_schema, dict) and len(reasoning_schema.get("reasoning_units") or []) > 0
+    if not has_reasoning and (not isinstance(dsl, dict) or not dsl.get("rules")):
+        warnings.append({"code": "no_compiled_rules", "message": "尚未编译规则且没有审查单元"})
 
     # Check KB bindings
     kb_count = fetch_one(
