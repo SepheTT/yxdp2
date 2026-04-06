@@ -225,27 +225,29 @@ class ReviewWorkflow:
         graph.add_edge("build_document_sections", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
         def _select_reasoning_engine(state: GraphState) -> str:
-            """Route to rule-based or platform reasoning.
+            """Route reasoning based on whether any review_type uses platform mode.
 
-            Current limitation: mixed mode (some review_types rule-based, some platform)
-            is not supported — the first platform_prompt review_type wins.
-            This avoids run_skill_reasoning overwriting platform findings.
+            Both engines are safe to run sequentially:
+            - run_reasoning_units skips non-platform review_types
+            - run_skill_reasoning skips review_types with no rules
+            - run_skill_reasoning appends to (not replaces) existing findings
             """
             meta_bundle = state.get("skill_meta_bundle") or {}
             for rt in state.get("review_types") or []:
                 mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
                 if mode == "platform_prompt":
-                    return "platform"
-            return "rules"
+                    return "platform_then_rules"
+            return "rules_only"
 
         graph.add_conditional_edges(
             "derive_skill_views",
             _select_reasoning_engine,
-            {"rules": "run_skill_reasoning", "platform": "run_reasoning_units"},
+            {"rules_only": "run_skill_reasoning", "platform_then_rules": "run_reasoning_units"},
         )
 
+        # Platform path: units first, then rules (rules appends, skips non-rule review_types)
+        graph.add_edge("run_reasoning_units", "run_skill_reasoning")
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
-        graph.add_edge("run_reasoning_units", "retrieve_evidence")
         graph.add_conditional_edges(
             "retrieve_evidence",
             _check_kb_blocked,

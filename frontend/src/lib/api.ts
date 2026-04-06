@@ -3803,6 +3803,7 @@ export async function chartStudioValidate(
     section_schema?: Record<string, unknown>;
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
+    reasoning_schema?: Record<string, unknown>;
   },
 ): Promise<ChartValidationResult> {
   return requestJson(`/chart-studio/${skillId}/validate`, {

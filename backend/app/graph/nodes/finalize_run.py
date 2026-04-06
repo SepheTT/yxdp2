@@ -100,6 +100,9 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     if manual_review_recommended:
         report["manual_review_recommended"] = True
     derived_views_notice = str(report.get("derived_views_notice") or "").strip() or None
+    # Include platform document outputs (summary/education units) in analysis
+    platform_doc_outputs = state.get("platform_document_outputs") or []
+
     analysis_result = {
         "case_basic": state.get("case_basic") or {
             "case_id": state.get("case_id"),
@@ -107,6 +110,7 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
         },
         "clinical_facts": state.get("clinical_decision_facts") or {},
         "findings": state.get("aggregated_findings") or state.get("findings") or [],
+        "platform_document_outputs": platform_doc_outputs,
         "report": report,
         "derived_views_status": derived_views_status,
         "derived_views_notice": derived_views_notice,

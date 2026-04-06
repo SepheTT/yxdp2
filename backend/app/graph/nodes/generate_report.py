@@ -107,7 +107,9 @@ def generate_report(state: GraphState) -> GraphState:
         if llm_findings:
             findings = llm_findings
 
-    if not findings and not blocked:
+    # Don't fallback if platform document outputs exist (summary/education skills)
+    has_platform_docs = bool(state.get("platform_document_outputs"))
+    if not findings and not blocked and not has_platform_docs:
         review_types = state.get("review_types") or []
         if not review_types:
             state.setdefault("warnings", []).append({

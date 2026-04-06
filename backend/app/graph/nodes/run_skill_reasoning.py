@@ -610,7 +610,9 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
             if added:
                 produced_by_review[review_type] = produced_count + added
         backfill_finding_ids(all_findings)
-        state["findings"] = all_findings
+        # Append to existing findings (may have been populated by run_reasoning_units)
+        existing_findings = state.get("findings") or []
+        state["findings"] = existing_findings + all_findings
     elif not state.get("findings"):
         # Neither LLM nor fallback produced findings
         for diag in llm_diag_by_review.values():

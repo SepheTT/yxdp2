@@ -130,12 +130,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   // ── Validate ──
   const handleValidate = useCallback(async () => {
     try {
-      const result = await chartStudioValidate(skillId);
+      const result = await chartStudioValidate(skillId, {
+        reasoning_schema: reasoningSchema.reasoning_units.length > 0
+          ? (reasoningSchema as unknown as Record<string, unknown>)
+          : undefined,
+      });
       setValidation(result);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "校验失败");
     }
-  }, [skillId]);
+  }, [skillId, reasoningSchema]);
 
   useEffect(() => { if (authoring) handleValidate(); }, [authoring, handleValidate]);
 

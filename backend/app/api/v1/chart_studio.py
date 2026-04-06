@@ -469,8 +469,8 @@ def validate_authoring(
     if not isinstance(facts_contract, dict):
         pass  # Already handled by validator
 
-    # Check reasoning_schema
-    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+    # Check reasoning_schema (prefer payload override over stored version)
+    reasoning_schema = payload.reasoning_schema or loads_json(version.get("reasoning_schema_json"), None)
     if isinstance(reasoning_schema, dict) and reasoning_schema.get("reasoning_units"):
         units = reasoning_schema["reasoning_units"]
         unit_ids = set()
