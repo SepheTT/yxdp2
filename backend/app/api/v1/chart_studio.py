@@ -641,9 +641,15 @@ def generate_draft(
 ):
     """Generate a structured draft suggestion from clinical intent.
 
-    V1: deterministic rule-based generation (no LLM).
+    V2: uses LLM to generate checklist items, with rule-based fallback.
     Returns suggested configurations with source annotations.
     """
+    from app.services.chart_draft_service import (
+        generate_draft_with_llm,
+        draft_to_facts_contract,
+        draft_to_report_template,
+    )
+
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(404, "skill not found")
@@ -652,28 +658,44 @@ def generate_draft(
     intent = str(payload.clinical_intent or "").strip()
     focus_areas = [str(f).strip() for f in payload.focus_areas if str(f).strip()]
 
-    # 1. Suggest extensions
+    # Get existing section types for context
+    version = fetch_one(
+        conn,
+        "SELECT section_schema_json FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    existing_sections: list[str] = []
+    if version:
+        ss = loads_json(version.get("section_schema_json"), None)
+        if isinstance(ss, dict):
+            existing_sections = [
+                s.get("section_type", "") for s in (ss.get("sections") or [])
+                if isinstance(s, dict) and s.get("section_type")
+            ]
+
+    # 1. LLM draft generation (with fallback)
+    llm_draft = generate_draft_with_llm(
+        clinical_intent=intent,
+        focus_areas=focus_areas,
+        target_department=payload.target_department,
+        existing_sections=existing_sections,
+    )
+
+    # 2. Also do rule-based extension inference
     suggested_extensions = _infer_extensions_from_intent(intent, focus_areas)
 
-    # 2. Suggest report template
-    suggested_report_sections = _infer_report_sections_from_intent(intent)
-    suggested_report_template = {
-        "template_id": "draft_generated",
-        "template_name": f"草稿报告模板 — {intent[:30] or '默认'}",
-        "format": "markdown",
-        "sections": suggested_report_sections,
-        "severity_order": ["严重缺陷", "一般缺陷", "提示"],
-        "footer_note": "本报告由 AI 质控系统自动生成，建议结合临床实际复核。",
-    }
-
-    # 3. Suggest section schema (use base preset)
+    # 3. Section schema from preset
     suggested_section_schema_id = "inpatient_cn_base_v1"
     try:
         suggested_section_schema = load_section_preset(suggested_section_schema_id)
     except ValueError:
         suggested_section_schema = None
 
-    # 4. Build draft bundle
+    # 4. Convert LLM draft to platform format
+    draft_contract = draft_to_facts_contract(llm_draft)
+    draft_report = draft_to_report_template(llm_draft)
+
+    # 5. Build suggestions list
     suggestions: list[dict[str, Any]] = []
 
     if suggested_section_schema:
@@ -686,6 +708,14 @@ def generate_draft(
         })
 
     suggestions.append({
+        "field": "checklist_items",
+        "source": llm_draft.get("source", "llm"),
+        "reason": f"AI 根据临床意图生成（共 {llm_draft.get('total_items', 0)} 个检查项）",
+        "value": draft_contract,
+        "value_summary": f"{len(llm_draft.get('checklist_categories', []))} 个检查类别，{llm_draft.get('total_items', 0)} 个检查项",
+    })
+
+    suggestions.append({
         "field": "enabled_extensions",
         "source": "intent_inference",
         "reason": f"根据临床意图推断（关键词: {', '.join(focus_areas) or intent[:20] or '通用'}）",
@@ -695,10 +725,10 @@ def generate_draft(
 
     suggestions.append({
         "field": "report_template",
-        "source": "intent_inference",
+        "source": llm_draft.get("source", "llm"),
         "reason": "根据临床意图生成报告框架",
-        "value": suggested_report_template,
-        "value_summary": f"{len(suggested_report_sections)} 个报告章节",
+        "value": draft_report,
+        "value_summary": f"{len(draft_report.get('sections', []))} 个报告章节",
     })
 
     return ok({
@@ -707,5 +737,8 @@ def generate_draft(
         "focus_areas": focus_areas,
         "suggestions": suggestions,
         "suggested_extensions": suggested_extensions,
-        "suggested_report_template": suggested_report_template,
+        "suggested_report_template": draft_report,
+        "suggested_facts_contract": draft_contract,
+        "draft_source": llm_draft.get("source", "unknown"),
+        "draft_total_items": llm_draft.get("total_items", 0),
     })
