@@ -486,10 +486,19 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     It returns structured findings with evidence_queries for downstream retrieval.
     """
     skill_dsl_bundle: dict[str, dict[str, Any]] = state.get("skill_dsl_bundle") or {}
+    skill_meta_bundle: dict[str, dict[str, Any]] = state.get("skill_meta_bundle") or {}
     patient_facts: dict[str, Any] = state.get("patient_facts") or {}
     review_types: list[str] = state.get("review_types") or []
 
     if not review_types:
+        return state
+
+    rule_review_types = [
+        review_type
+        for review_type in review_types
+        if (skill_meta_bundle.get(review_type) or {}).get("reasoning_mode") != "platform_prompt"
+    ]
+    if not rule_review_types:
         return state
 
     all_findings: list[dict[str, Any]] = []
@@ -500,7 +509,7 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
     missing_facts_raw: dict[str, list[str]] = dict(state.get("missing_facts_raw") or {})
     checked_facts: dict[str, str] = dict(state.get("checked_facts") or {})
 
-    for review_type in review_types:
+    for review_type in rule_review_types:
         dsl = skill_dsl_bundle.get(review_type) or {}
         rules = dsl.get("rules")
         if not isinstance(rules, list) or not rules:
@@ -610,15 +619,22 @@ def run_skill_reasoning(state: GraphState) -> GraphState:
             if added:
                 produced_by_review[review_type] = produced_count + added
         backfill_finding_ids(all_findings)
-        state["findings"] = all_findings
-    elif not state.get("findings"):
+        # Append to existing findings (may have been populated by run_reasoning_units)
+        existing_findings = state.get("findings") or []
+        state["findings"] = existing_findings + all_findings
+    elif (
+        rule_review_types
+        and not state.get("findings")
+        and not state.get("platform_document_outputs")
+        and not state.get("platform_reasoning_executed")
+    ):
         # Neither LLM nor fallback produced findings
         for diag in llm_diag_by_review.values():
             if not str(diag.get("reason_detail") or "").strip():
                 diag["reason_detail"] = "llm_no_findings"
         _run_legacy_fallback_all(
             state,
-            review_types,
+            rule_review_types,
             patient_facts,
             reason="llm_no_findings",
             diagnostics_by_review=llm_diag_by_review,

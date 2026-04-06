@@ -67,6 +67,13 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
+function asRecordArray(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(isObjectRecord);
+}
+
 function parseSelectorIds(value: string): string[] {
   const seen = new Set<string>();
   return value
@@ -168,6 +175,49 @@ function statusBadgeVariant(
     case "queued":
     case "skipped":
       return "secondary";
+    default:
+      return "outline";
+  }
+}
+
+function outcomeBadgeVariant(
+  outcome?: string | null,
+): "secondary" | "success" | "warning" | "danger" | "info" | "outline" {
+  switch (outcome) {
+    case "normal":
+      return "success";
+    case "blocked":
+      return "warning";
+    case "insufficient_info":
+      return "secondary";
+    default:
+      return "outline";
+  }
+}
+
+function outcomeLabel(outcome?: string | null): string {
+  switch (outcome) {
+    case "normal":
+      return "正常完成";
+    case "blocked":
+      return "已阻断";
+    case "insufficient_info":
+      return "信息不足";
+    default:
+      return outcome || "-";
+  }
+}
+
+function riskBadgeVariant(
+  risk?: string | null,
+): "secondary" | "success" | "warning" | "danger" | "info" | "outline" {
+  switch (risk) {
+    case "high":
+      return "danger";
+    case "medium":
+      return "warning";
+    case "low":
+      return "success";
     default:
       return "outline";
   }
@@ -1003,16 +1053,22 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     );
   }
 
-  const generalOutput = asRecord(runDetail?.analysis_result).output;
-  const generalArtifacts = Array.isArray(asRecord(runDetail?.analysis_result).artifacts)
-    ? (asRecord(runDetail?.analysis_result).artifacts as Array<Record<string, unknown>>)
+  const analysisResult = asRecord(runDetail?.analysis_result);
+  const generalOutput = asRecord(analysisResult.output);
+  const generalArtifacts = Array.isArray(analysisResult.artifacts)
+    ? (analysisResult.artifacts as Array<Record<string, unknown>>)
     : [];
-  const generalWarnings = Array.isArray(asRecord(runDetail?.analysis_result).warnings)
-    ? (asRecord(runDetail?.analysis_result).warnings as string[])
+  const generalWarnings = Array.isArray(analysisResult.warnings)
+    ? (analysisResult.warnings as string[])
     : [];
-  const caseWarnings = Array.isArray(runDetail?.warnings)
-    ? runDetail.warnings
-    : [];
+  const caseWarnings = Array.isArray(runDetail?.warnings) ? runDetail.warnings : [];
+  const caseReport = asRecord(analysisResult.report);
+  const caseFinalOutcome = typeof caseReport.final_outcome === "string" ? caseReport.final_outcome : "";
+  const caseOverallRisk = typeof caseReport.overall_risk_level === "string" ? caseReport.overall_risk_level : "";
+  const caseOverallSummary = typeof caseReport.overall_summary === "string" ? caseReport.overall_summary : "";
+  const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
+  const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
+  const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
   const needsCase = Boolean(runContract.needs_case);
   const supportsCaseUpload = Boolean(runContract.supports_case_upload);
 
@@ -1424,6 +1480,39 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </Alert>
                 ) : null}
 
+                {runDetail?.runner_scope === "case" && (caseOverallSummary || caseFinalOutcome || caseOverallRisk) ? (
+                  <div className="space-y-3">
+                    <Label>病例结论总览</Label>
+                    <div className="grid gap-4 md:grid-cols-3">
+                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                        <div className="text-xs text-muted-foreground">最终结论</div>
+                        <div className="mt-2">
+                          <Badge variant={outcomeBadgeVariant(caseFinalOutcome)}>
+                            {outcomeLabel(caseFinalOutcome)}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                        <div className="text-xs text-muted-foreground">总体风险</div>
+                        <div className="mt-2">
+                          <Badge variant={riskBadgeVariant(caseOverallRisk)}>
+                            {caseOverallRisk || "-"}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3 md:col-span-1">
+                        <div className="text-xs text-muted-foreground">平台文档输出</div>
+                        <div className="mt-1 text-sm font-medium">{platformDocumentOutputs.length} 个</div>
+                      </div>
+                    </div>
+                    {caseOverallSummary ? (
+                      <div className="rounded-2xl border border-border/70 bg-background px-4 py-4 text-sm leading-6 text-muted-foreground">
+                        {caseOverallSummary}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {runDetail?.runner_scope === "general" && generalOutput ? (
                   <div className="space-y-2">
                     <Label>输出结果</Label>
@@ -1465,11 +1554,143 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                 ) : null}
 
-                {runDetail?.runner_scope === "case" && caseWarnings.length > 0 ? (
+                {runDetail?.runner_scope === "case" && platformDocumentOutputs.length > 0 ? (
+                  <div className="space-y-3">
+                    <Label>平台文档输出</Label>
+                    <div className="space-y-3">
+                      {platformDocumentOutputs.map((doc, index) => {
+                        const output = asRecord(doc.output);
+                        const sections = asRecordArray(output.sections);
+                        const keyPoints = asStringArray(output.key_points);
+                        const safetyWarnings = asStringArray(output.safety_warnings);
+                        const sourceQuotes = asStringArray(output.source_quotes);
+                        const errorMessage = typeof doc.error === "string" ? doc.error : "";
+                        const unitType = typeof doc.unit_type === "string" ? doc.unit_type : "summary";
+                        return (
+                          <div
+                            key={`platform-doc-${index}`}
+                            className="rounded-2xl border border-border/70 bg-background px-4 py-4 shadow-sm"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="text-sm font-medium">
+                                {String(doc.unit_name || output.title || `文档输出 ${index + 1}`)}
+                              </div>
+                              <Badge variant="outline">{unitType}</Badge>
+                              {errorMessage ? <Badge variant="warning">校验未通过</Badge> : <Badge variant="success">已生成</Badge>}
+                            </div>
+                            {typeof output.title === "string" && output.title ? (
+                              <p className="mt-2 text-sm text-muted-foreground">{output.title}</p>
+                            ) : null}
+                            {typeof output.summary === "string" && output.summary ? (
+                              <div className="mt-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                                {output.summary}
+                              </div>
+                            ) : null}
+                            {typeof output.body === "string" && output.body ? (
+                              <div className="mt-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                                {output.body}
+                              </div>
+                            ) : null}
+                            {sections.length > 0 ? (
+                              <div className="mt-3 space-y-3">
+                                {sections.map((section, sectionIndex) => (
+                                  <div
+                                    key={`platform-doc-${index}-section-${sectionIndex}`}
+                                    className="rounded-xl border border-border/60 bg-muted/20 px-3 py-3"
+                                  >
+                                    <div className="text-sm font-medium">
+                                      {String(section.heading || `章节 ${sectionIndex + 1}`)}
+                                    </div>
+                                    {typeof section.content === "string" && section.content ? (
+                                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{section.content}</p>
+                                    ) : null}
+                                    {typeof section.evidence_quote === "string" && section.evidence_quote ? (
+                                      <div className="mt-2 rounded-lg border border-emerald-200/60 bg-emerald-50/60 px-3 py-2 text-xs leading-5 text-emerald-900">
+                                        病历原文：{section.evidence_quote}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                            {keyPoints.length > 0 ? (
+                              <div className="mt-3 space-y-2">
+                                <div className="text-xs font-medium text-muted-foreground">关键要点</div>
+                                <div className="space-y-2">
+                                  {keyPoints.map((point, pointIndex) => (
+                                    <div
+                                      key={`platform-doc-${index}-point-${pointIndex}`}
+                                      className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-sm leading-6 text-muted-foreground"
+                                    >
+                                      {point}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                            {safetyWarnings.length > 0 ? (
+                              <div className="mt-3 space-y-2">
+                                <div className="text-xs font-medium text-muted-foreground">安全提醒</div>
+                                <div className="space-y-2">
+                                  {safetyWarnings.map((warning, warningIndex) => (
+                                    <Alert key={`platform-doc-${index}-warning-${warningIndex}`}>
+                                      <AlertDescription>{warning}</AlertDescription>
+                                    </Alert>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                            {sourceQuotes.length > 0 ? (
+                              <div className="mt-3 space-y-2">
+                                <div className="text-xs font-medium text-muted-foreground">病历原文引用</div>
+                                <div className="space-y-2">
+                                  {sourceQuotes.map((quote, quoteIndex) => (
+                                    <div
+                                      key={`platform-doc-${index}-quote-${quoteIndex}`}
+                                      className="rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-3 py-2 text-xs leading-5 text-emerald-900"
+                                    >
+                                      {quote}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                            {errorMessage ? (
+                              <Alert className="mt-3" variant="destructive">
+                                <AlertDescription>{errorMessage}</AlertDescription>
+                              </Alert>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {runDetail?.runner_scope === "case" && platformWarnings.length > 0 ? (
+                  <div className="space-y-2">
+                    <Label>平台执行校验</Label>
+                    <div className="space-y-2">
+                      {platformWarnings.map((warning, index) => {
+                        const warningRecord = asRecord(warning);
+                        const message = typeof warningRecord.message === "string"
+                          ? warningRecord.message
+                          : formatJson(warning);
+                        return (
+                          <Alert key={`platform-warning-${index}`}>
+                            <AlertDescription>{message}</AlertDescription>
+                          </Alert>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {runDetail?.runner_scope === "case" && otherCaseWarnings.length > 0 ? (
                   <div className="space-y-2">
                     <Label>运行警告</Label>
                     <div className="space-y-2">
-                      {caseWarnings.map((warning, index) => {
+                      {otherCaseWarnings.map((warning, index) => {
                         const warningRecord = asRecord(warning);
                         const message = typeof warningRecord.message === "string"
                           ? warningRecord.message

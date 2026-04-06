@@ -92,6 +92,7 @@ skill_versions = Table(
     Column("facts_contract_json", Text),
     Column("report_template_json", Text),
     Column("authoring_meta_json", Text),
+    Column("reasoning_schema_json", Text),
     Column("rule_templates_json", Text),
     Column("risk_mapping_rules_json", Text),
     Column("compiled_dsl_json", Text),
@@ -953,6 +954,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS facts_contract_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS report_template_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_meta_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"

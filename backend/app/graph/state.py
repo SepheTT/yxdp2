@@ -58,6 +58,8 @@ class GraphState(TypedDict, total=False):
     derived_views: dict[str, Any]
     derived_views_status: str
     report_sections: dict[str, Any]
+    platform_document_outputs: list[dict[str, Any]]
+    platform_reasoning_executed: bool
     aggregator_version: str
     missing_facts: list[str]
     missing_facts_raw: dict[str, list[str]]

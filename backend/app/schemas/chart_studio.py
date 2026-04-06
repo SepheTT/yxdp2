@@ -10,6 +10,7 @@ class UpdateAuthoringRequest(BaseModel):
     facts_contract: Optional[dict[str, Any]] = None
     report_template: Optional[dict[str, Any]] = None
     authoring_meta: Optional[dict[str, Any]] = None
+    reasoning_schema: Optional[dict[str, Any]] = None
     clinical_intent: Optional[str] = None
     logic_notes: Optional[str] = None
     required_case_views: Optional[list[str]] = None
@@ -19,6 +20,7 @@ class ValidateAuthoringRequest(BaseModel):
     section_schema: Optional[dict[str, Any]] = None
     facts_contract: Optional[dict[str, Any]] = None
     report_template: Optional[dict[str, Any]] = None
+    reasoning_schema: Optional[dict[str, Any]] = None
 
 
 class GenerateDraftRequest(BaseModel):

@@ -228,6 +228,7 @@ def get_authoring(
         SELECT skill_version_id, version_label,
                section_schema_json, facts_contract_json,
                report_template_json, authoring_meta_json,
+               reasoning_schema_json,
                clinical_intent, logic_notes, is_published,
                compiled_dsl_json, validation_result, validation_messages_json
         FROM skill_versions
@@ -247,6 +248,7 @@ def get_authoring(
     facts_contract = loads_json(version.get("facts_contract_json"), None)
     report_template = loads_json(version.get("report_template_json"), None)
     authoring_meta = loads_json(version.get("authoring_meta_json"), None)
+    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
 
     authoring_bundle = resolve_skill_authoring_bundle(
         review_type=review_type,
@@ -352,6 +354,7 @@ def get_authoring(
         "enabled_extensions": enabled_extensions if isinstance(enabled_extensions, list) else [],
         "local_policy_notes": local_policy_notes,
         "required_case_views": required_case_views if isinstance(required_case_views, list) else [],
+        "reasoning_schema": reasoning_schema,
     })
 
 
@@ -380,6 +383,10 @@ def update_authoring(
         version_payload["report_template"] = payload.report_template
     if payload.authoring_meta is not None:
         version_payload["authoring_meta"] = payload.authoring_meta
+    # reasoning_schema: None means "explicitly clear", missing/undefined means "inherit"
+    # Use model_fields_set to distinguish "sent null" from "not sent"
+    if "reasoning_schema" in payload.model_fields_set:
+        version_payload["reasoning_schema"] = payload.reasoning_schema
     if payload.clinical_intent is not None:
         version_payload["clinical_intent"] = payload.clinical_intent
     if payload.logic_notes is not None:
@@ -428,7 +435,8 @@ def validate_authoring(
         conn,
         """
         SELECT skill_version_id, compiled_dsl_json, validation_result,
-               section_schema_json, facts_contract_json, report_template_json
+               section_schema_json, facts_contract_json, report_template_json,
+               reasoning_schema_json
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY created_at DESC
@@ -461,15 +469,46 @@ def validate_authoring(
     if not isinstance(facts_contract, dict):
         pass  # Already handled by validator
 
+    # Check reasoning_schema. Support payload override including explicit null/empty schema.
+    if "reasoning_schema" in payload.model_fields_set:
+        reasoning_schema = payload.reasoning_schema
+    else:
+        reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+    if isinstance(reasoning_schema, dict) and reasoning_schema.get("reasoning_units"):
+        units = reasoning_schema["reasoning_units"]
+        unit_ids = set()
+        checkpoint_ids = set()
+        for unit in units:
+            if not isinstance(unit, dict):
+                continue
+            uid = unit.get("unit_id", "")
+            if uid in unit_ids:
+                blockers.append({"code": "duplicate_unit_id", "message": f"审查单元 ID 重复: {uid}"})
+            unit_ids.add(uid)
+            uname = unit.get("unit_name", "")
+            utype = unit.get("unit_type", "review")
+            if utype == "review" and not unit.get("task_template", "").strip():
+                warnings.append({"code": "empty_task_template", "message": f"审查单元「{uname}」缺少任务说明"})
+            if utype == "review" and not unit.get("checkpoints"):
+                blockers.append({"code": "empty_checkpoints", "message": f"审查单元「{uname}」没有检查点"})
+            for cp in unit.get("checkpoints") or []:
+                cpid = cp.get("id", "")
+                if cpid in checkpoint_ids:
+                    blockers.append({"code": "duplicate_checkpoint", "message": f"检查点 ID 重复: {cpid}"})
+                checkpoint_ids.add(cpid)
+            if not unit.get("section_selectors") and not unit.get("fact_selectors"):
+                warnings.append({"code": "no_data_deps", "message": f"审查单元「{uname}」没有数据依赖"})
+
     # Check report_template
     report_template = payload.report_template or loads_json(version.get("report_template_json"), None)
     if not isinstance(report_template, dict):
         warnings.append({"code": "missing_report_template", "message": "缺少报告模板，将使用默认预设"})
 
-    # Check compiled DSL
+    # Check compiled DSL — only warn if no reasoning_schema either
     dsl = loads_json(version.get("compiled_dsl_json"), None)
-    if not isinstance(dsl, dict) or not dsl.get("rules"):
-        warnings.append({"code": "no_compiled_rules", "message": "尚未编译规则，需先完成规则编辑"})
+    has_reasoning = isinstance(reasoning_schema, dict) and len(reasoning_schema.get("reasoning_units") or []) > 0
+    if not has_reasoning and (not isinstance(dsl, dict) or not dsl.get("rules")):
+        warnings.append({"code": "no_compiled_rules", "message": "尚未编译规则且没有审查单元"})
 
     # Check KB bindings
     kb_count = fetch_one(
@@ -516,7 +555,8 @@ def publish_chart_skill(
     version = fetch_one(
         conn,
         """
-        SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json
+        SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json,
+               reasoning_schema_json
         FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1
         """,
         (skill_id,),
@@ -537,6 +577,26 @@ def publish_chart_skill(
     fc_blockers, _ = validate_facts_contract(fc)
     if fc_blockers:
         raise HTTPException(422, f"发布失败：事实契约存在阻断项 — {fc_blockers[0]['message']}")
+
+    # Validate reasoning_schema if present
+    rs = loads_json(version.get("reasoning_schema_json"), None)
+    if isinstance(rs, dict) and rs.get("reasoning_units"):
+        unit_ids: set[str] = set()
+        cp_ids: set[str] = set()
+        for unit in rs["reasoning_units"]:
+            if not isinstance(unit, dict):
+                continue
+            uid = unit.get("unit_id", "")
+            if uid in unit_ids:
+                raise HTTPException(422, f"发布失败：审查单元 ID 重复 — {uid}")
+            unit_ids.add(uid)
+            if unit.get("unit_type") == "review" and not unit.get("checkpoints"):
+                raise HTTPException(422, f"发布失败：审查单元「{unit.get('unit_name', '')}」没有检查点")
+            for cp in unit.get("checkpoints") or []:
+                cpid = cp.get("id", "")
+                if cpid in cp_ids:
+                    raise HTTPException(422, f"发布失败：检查点 ID 重复 — {cpid}")
+                cp_ids.add(cpid)
 
     # Create auto-pass sandbox record so publish_version's sandbox check passes.
     # sandbox_runs requires test_file_id NOT NULL — use a sentinel file.
@@ -691,9 +751,12 @@ def generate_draft(
     except ValueError:
         suggested_section_schema = None
 
-    # 4. Convert LLM draft to platform format
-    draft_contract = draft_to_facts_contract(llm_draft)
-    draft_report = draft_to_report_template(llm_draft)
+    # 4. Build response
+    reasoning_units = llm_draft.get("reasoning_units") or []
+
+    # Also keep legacy format for backward compat
+    draft_contract = draft_to_facts_contract(llm_draft) if llm_draft.get("checklist_categories") else {}
+    draft_report = draft_to_report_template(llm_draft) if llm_draft.get("checklist_categories") else {}
 
     # 5. Build suggestions list
     suggestions: list[dict[str, Any]] = []
@@ -708,11 +771,11 @@ def generate_draft(
         })
 
     suggestions.append({
-        "field": "checklist_items",
+        "field": "reasoning_units",
         "source": llm_draft.get("source", "llm"),
-        "reason": f"AI 根据临床意图生成（共 {llm_draft.get('total_items', 0)} 个检查项）",
-        "value": draft_contract,
-        "value_summary": f"{len(llm_draft.get('checklist_categories', []))} 个检查类别，{llm_draft.get('total_items', 0)} 个检查项",
+        "reason": f"AI 根据临床意图生成（共 {llm_draft.get('total_units', 0)} 个审查单元，{llm_draft.get('total_items', 0)} 个检查点）",
+        "value": reasoning_units,
+        "value_summary": f"{llm_draft.get('total_units', 0)} 个审查单元，{llm_draft.get('total_items', 0)} 个检查点",
     })
 
     suggestions.append({
@@ -723,22 +786,16 @@ def generate_draft(
         "value_summary": f"{len(suggested_extensions)} 个扩展包",
     })
 
-    suggestions.append({
-        "field": "report_template",
-        "source": llm_draft.get("source", "llm"),
-        "reason": "根据临床意图生成报告框架",
-        "value": draft_report,
-        "value_summary": f"{len(draft_report.get('sections', []))} 个报告章节",
-    })
-
     return ok({
         "skill_id": skill_id,
         "intent": intent,
         "focus_areas": focus_areas,
         "suggestions": suggestions,
         "suggested_extensions": suggested_extensions,
-        "suggested_report_template": draft_report,
-        "suggested_facts_contract": draft_contract,
+        "suggested_reasoning_units": reasoning_units,
+        "suggested_report_template": draft_report or {},
+        "suggested_facts_contract": draft_contract or {},
         "draft_source": llm_draft.get("source", "unknown"),
         "draft_total_items": llm_draft.get("total_items", 0),
+        "draft_total_units": llm_draft.get("total_units", 0),
     })

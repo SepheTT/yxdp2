@@ -3709,6 +3709,7 @@ export type ChartAuthoringResponse = {
   enabled_extensions: string[];
   local_policy_notes: string;
   required_case_views: string[];
+  reasoning_schema: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -3750,6 +3751,7 @@ export async function chartStudioUpdateAuthoring(
     clinical_intent?: string;
     logic_notes?: string;
     required_case_views?: string[];
+    reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<{ skill_id: string; version_id: string }> {
   return requestJson(`/chart-studio/${skillId}/authoring`, {
@@ -3775,8 +3777,10 @@ export type ChartDraftResponse = {
   suggested_extensions: string[];
   suggested_report_template: Record<string, unknown>;
   suggested_facts_contract?: Record<string, unknown>;
+  suggested_reasoning_units?: Array<Record<string, unknown>>;
   draft_source?: string;
   draft_total_items?: number;
+  draft_total_units?: number;
 };
 
 export async function chartStudioGenerateDraft(
@@ -3799,6 +3803,7 @@ export async function chartStudioValidate(
     section_schema?: Record<string, unknown>;
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
+    reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<ChartValidationResult> {
   return requestJson(`/chart-studio/${skillId}/validate`, {

@@ -1,14 +1,14 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { ChartSkillWorkbench } from "@/components/chart-skill/ChartSkillWorkbench";
+import { ChartSkillWorkbenchV2 } from "@/components/chart-skill/ChartSkillWorkbenchV2";
 import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function ChartSkillWorkbenchPage() {
   const { skillId } = useParams<{ skillId: string }>();
   const searchParams = useSearchParams();
   return (
-    <ChartSkillWorkbench
+    <ChartSkillWorkbenchV2
       skillId={skillId}
       backHref={normalizeStudioReturnHref(searchParams.get("returnTo"))}
     />

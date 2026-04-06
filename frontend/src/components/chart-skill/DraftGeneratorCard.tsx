@@ -59,13 +59,27 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
       });
       setDraft(result);
 
-      const contract = result.suggested_facts_contract as Record<string, unknown> | undefined;
-      const outputs = (contract?.outputs || []) as Array<Record<string, unknown>>;
-      const cats: ChecklistCategory[] = outputs.map((o) => ({
-        category_name: String(o.checklist_category || ""),
-        description: String((o.checklist as Record<string, unknown>)?.description || ""),
-        items: ((o.checklist as Record<string, unknown>)?.items || []) as ChecklistItem[],
-      }));
+      // Parse reasoning_units (new format) or fall back to facts_contract
+      const suggestedUnits = (result.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
+      let cats: ChecklistCategory[];
+
+      if (suggestedUnits.length > 0) {
+        // reasoning_units format
+        cats = suggestedUnits.map((u) => ({
+          category_name: String(u.unit_name || ""),
+          description: String(u.task_template || ""),
+          items: ((u.checkpoints || []) as ChecklistItem[]),
+        }));
+      } else {
+        // Legacy facts_contract format
+        const contract = result.suggested_facts_contract as Record<string, unknown> | undefined;
+        const outputs = (contract?.outputs || []) as Array<Record<string, unknown>>;
+        cats = outputs.map((o) => ({
+          category_name: String(o.checklist_category || ""),
+          description: String((o.checklist as Record<string, unknown>)?.description || ""),
+          items: ((o.checklist as Record<string, unknown>)?.items || []) as ChecklistItem[],
+        }));
+      }
       setCategories(cats);
 
       // Default: all items selected

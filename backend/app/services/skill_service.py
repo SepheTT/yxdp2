@@ -490,6 +490,7 @@ def _hydrate_version(row: dict) -> dict:
     item["facts_contract"] = loads_json(item.pop("facts_contract_json", None), None)
     item["report_template"] = loads_json(item.pop("report_template_json", None), None)
     item["authoring_meta"] = loads_json(item.pop("authoring_meta_json", None), None)
+    item["reasoning_schema"] = loads_json(item.pop("reasoning_schema_json", None), None)
     item["rule_templates"] = loads_json(item.pop("rule_templates_json"), [])
     item["risk_mapping_rules"] = loads_json(item.pop("risk_mapping_rules_json"), [])
     item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
@@ -737,6 +738,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         conn,
         """
         SELECT section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+               reasoning_schema_json,
                input_schema_json, output_schema_json, skill_config_json, rule_templates_json,
                risk_mapping_rules_json, compiled_dsl_json, validation_result, validation_messages_json,
                logic_notes, runtime_mode
@@ -780,6 +782,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     facts_contract = _resolve_structured_object("facts_contract", "facts_contract_json")
     report_template = _resolve_structured_object("report_template", "report_template_json")
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
+    reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
     resolved_authoring_bundle = resolve_skill_authoring_bundle(
         review_type=str(skill_row.get("applicable_review_type") or ""),
         capability_type=normalize_capability_type(skill_row.get("capability_type")),
@@ -921,10 +924,11 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
           contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+          reasoning_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -940,6 +944,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(facts_contract) if facts_contract is not None else None,
             dumps_json(report_template) if report_template is not None else None,
             dumps_json(authoring_meta) if authoring_meta is not None else None,
+            dumps_json(reasoning_schema) if reasoning_schema is not None else None,
             dumps_json(payload.get("rule_templates", [])),
             dumps_json(payload.get("risk_mapping_rules", [])),
             dumps_json(compiled_dsl),

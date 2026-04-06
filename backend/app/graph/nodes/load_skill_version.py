@@ -321,6 +321,7 @@ def _find_selected_published_skill(
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -349,6 +350,7 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -376,6 +378,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -520,11 +523,27 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         if citation_registry:
             rule_citation_registry_bundle[review_type] = citation_registry
             skill_meta_bundle[review_type]["rule_citation_count"] = len(citation_registry)
-        if actionable_rule_count <= 0:
+        # Check if skill has reasoning_schema (platform workbench path)
+        reasoning_schema = loads_json(row.get("reasoning_schema_json"), None)
+        has_reasoning_schema = (
+            isinstance(reasoning_schema, dict)
+            and len(reasoning_schema.get("reasoning_units") or []) > 0
+        )
+        if has_reasoning_schema:
+            skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
+            skill_meta_bundle[review_type]["reasoning_schema"] = reasoning_schema
+            # Store clinical_intent and logic_notes for platform reasoning
+            skill_meta_bundle[review_type]["clinical_intent"] = str(row.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(row.get("logic_notes") or "")
+        elif actionable_rule_count > 0:
+            skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
+        else:
+            # No rules AND no reasoning_schema — check for fallback options
             runtime_opts = state.get("runtime_options", {}) or {}
             override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
             override_authorized = bool(runtime_opts.get("debug_override_authorized"))
             if override_reason and override_authorized:
+                skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
                 state.setdefault("warnings", []).append(
                     {
                         "node": "load_skill_version",
