@@ -135,60 +135,168 @@ def generate_draft_with_llm(
                 else:
                     raise
 
+        # Parse reasoning_units (new format) or checklist_categories (old format)
+        reasoning_units = raw.get("reasoning_units") or []
         categories = raw.get("checklist_categories") or []
         severity_levels = raw.get("severity_levels") or ["严重不合理", "不合理", "需关注"]
-        report_sections = raw.get("report_sections") or []
 
-        # Normalize item IDs to strings (LLM may return integers)
-        for cat in categories:
-            if not isinstance(cat, dict):
-                continue
-            for item in cat.get("items", []):
-                if isinstance(item, dict) and not isinstance(item.get("id"), str):
-                    item["id"] = str(item.get("id", ""))
+        # If LLM returned reasoning_units format, convert to standardized schema
+        if reasoning_units:
+            units = _normalize_reasoning_units(reasoning_units)
+            total_items = sum(len(u.get("checkpoints", [])) for u in units)
+            if total_items == 0 and all(u.get("unit_type") == "review" for u in units):
+                logger.warning("LLM draft returned review units with 0 checkpoints")
+                return _fallback_result(clinical_intent)
+            return {
+                "reasoning_units": units,
+                "severity_levels": severity_levels,
+                "source": "llm",
+                "total_items": total_items,
+                "total_units": len(units),
+            }
 
-        total_items = sum(len(cat.get("items", [])) for cat in categories if isinstance(cat, dict))
-        if total_items == 0:
-            logger.warning("LLM draft returned 0 checklist items, falling back to rule-based")
-            return _fallback_result(clinical_intent)
+        # Fallback: old checklist_categories format → convert to reasoning_units
+        if categories:
+            units = _categories_to_reasoning_units(categories)
+            total_items = sum(len(u.get("checkpoints", [])) for u in units)
+            if total_items == 0:
+                logger.warning("LLM draft returned 0 checklist items")
+                return _fallback_result(clinical_intent)
+            return {
+                "reasoning_units": units,
+                "severity_levels": severity_levels,
+                "source": "llm",
+                "total_items": total_items,
+                "total_units": len(units),
+            }
 
-        return {
-            "checklist_categories": categories,
-            "severity_levels": severity_levels,
-            "report_sections": report_sections,
-            "source": "llm",
-            "total_items": total_items,
-        }
+        logger.warning("LLM draft returned no reasoning_units or checklist_categories")
+        return _fallback_result(clinical_intent)
 
     except Exception as exc:
         logger.warning("LLM draft generation failed: %s, falling back to rule-based", exc)
         return _fallback_result(clinical_intent)
 
 
+def _normalize_reasoning_units(raw_units: list) -> list[dict[str, Any]]:
+    """Normalize LLM-generated reasoning_units into standard schema."""
+    units = []
+    for i, ru in enumerate(raw_units):
+        if not isinstance(ru, dict):
+            continue
+        unit_id = f"unit_{i}_{int(__import__('time').time())}"
+        unit_type = str(ru.get("unit_type", "review")).strip()
+        if unit_type not in ("review", "summary", "education"):
+            unit_type = "review"
+
+        # Normalize checkpoints
+        checkpoints = []
+        for cp in ru.get("checkpoints") or []:
+            if not isinstance(cp, dict):
+                continue
+            checkpoints.append({
+                "id": str(cp.get("id", f"CP-{len(checkpoints)+1:02d}")),
+                "check": str(cp.get("check", "")),
+                "severity": str(cp.get("severity", "需关注")),
+                "source": "inline",
+                "rule_ref": "",
+            })
+
+        # Normalize section_selectors from section_roles
+        section_roles = ru.get("section_roles") or []
+        section_selectors = []
+        if section_roles:
+            section_selectors.append({
+                "by": "semantic_role",
+                "values": [str(r) for r in section_roles if r],
+                "required": True,
+            })
+
+        # Normalize fact_selectors from fact_paths
+        fact_selectors = []
+        for fp in ru.get("fact_paths") or []:
+            fp = str(fp).strip()
+            if fp:
+                alias = fp.rsplit(".", 1)[-1] if "." in fp else fp
+                fact_selectors.append({"path": fp, "required": True, "alias": alias})
+
+        # Evidence plan
+        evidence_intents = [str(e) for e in (ru.get("evidence_intents") or []) if e]
+
+        units.append({
+            "unit_id": unit_id,
+            "unit_name": str(ru.get("unit_name", f"审查单元 {i+1}")),
+            "unit_type": unit_type,
+            "section_selectors": section_selectors,
+            "fact_selectors": fact_selectors,
+            "evidence_plan": {
+                "intents": evidence_intents,
+                "query_templates": [],
+                "max_chunks": 8,
+                "citation_policy": "require_for_fail",
+            },
+            "checkpoints": checkpoints,
+            "system_template": "",
+            "task_template": str(ru.get("task_template", "")),
+            "policy_notes": "",
+            "output_schema": {
+                "schema_version": "v0",
+                "type": "checklist_review" if unit_type == "review" else "summary_document",
+                "per_item": ["result", "evidence", "detail", "severity"] if unit_type == "review" else None,
+                "citation_policy": "require_for_fail",
+            },
+            "completion_policy": {
+                "all_checkpoints_required": unit_type == "review",
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "block",
+            },
+        })
+    return units
+
+
+def _categories_to_reasoning_units(categories: list) -> list[dict[str, Any]]:
+    """Convert old checklist_categories format to reasoning_units."""
+    units = []
+    for cat in categories:
+        if not isinstance(cat, dict):
+            continue
+        # Treat each category as a review unit
+        raw_unit = {
+            "unit_name": cat.get("category_name", ""),
+            "unit_type": "review",
+            "task_template": str(cat.get("description", "")),
+            "section_roles": ["admission_record", "orders", "discharge_summary"],
+            "fact_paths": ["patient_facts.medications", "patient_facts.diagnoses"],
+            "evidence_intents": [cat.get("category_name", "")],
+            "checkpoints": cat.get("items", []),
+        }
+        units.append(raw_unit)
+    return _normalize_reasoning_units(units)
+
+
 def _fallback_result(clinical_intent: str) -> dict[str, Any]:
     """Minimal rule-based fallback when LLM is unavailable."""
+    fallback_units = _normalize_reasoning_units([{
+        "unit_name": "基本审查",
+        "unit_type": "review",
+        "task_template": f"基于「{clinical_intent[:50]}」进行基础用药合理性审查（系统默认，请根据实际需要修改）",
+        "section_roles": ["admission_record", "orders", "discharge_summary"],
+        "fact_paths": ["patient_facts.medications", "patient_facts.diagnoses"],
+        "evidence_intents": [clinical_intent[:30] if clinical_intent else "用药合理性"],
+        "checkpoints": [
+            {"id": "CK-01", "check": "是否有明确的临床诊断", "severity": "严重不合理"},
+            {"id": "CK-02", "check": "用药是否有明确指征", "severity": "不合理"},
+            {"id": "CK-03", "check": "给药剂量是否在推荐范围内", "severity": "不合理"},
+            {"id": "CK-04", "check": "治疗疗程是否合理", "severity": "需关注"},
+            {"id": "CK-05", "check": "是否核实患者药物过敏史", "severity": "严重不合理"},
+        ],
+    }])
     return {
-        "checklist_categories": [
-            {
-                "category_name": "基本检查",
-                "description": f"基于「{clinical_intent[:30]}」的基础检查项（系统默认，请根据实际需要修改）",
-                "items": [
-                    {"id": "CK-01", "group": "基本要素", "field": "诊断明确性", "check": "是否有明确的临床诊断", "severity": "严重不合理"},
-                    {"id": "CK-02", "group": "基本要素", "field": "用药指征", "check": "用药是否有明确指征", "severity": "不合理"},
-                    {"id": "CK-03", "group": "基本要素", "field": "剂量合理性", "check": "给药剂量是否在推荐范围内", "severity": "不合理"},
-                    {"id": "CK-04", "group": "基本要素", "field": "疗程评估", "check": "治疗疗程是否合理", "severity": "需关注"},
-                    {"id": "CK-05", "group": "安全性", "field": "过敏史核查", "check": "是否核实患者药物过敏史", "severity": "严重不合理"},
-                ],
-            },
-        ],
+        "reasoning_units": fallback_units,
         "severity_levels": ["严重不合理", "不合理", "需关注"],
-        "report_sections": [
-            {"key": "overview", "title": "一、点评概览", "kind": "metrics_table"},
-            {"key": "details", "title": "二、问题明细", "kind": "grouped_issue_tables"},
-            {"key": "warnings", "title": "三、完整性警告", "kind": "warnings_list"},
-        ],
         "source": "llm_fallback_rule",
         "total_items": 5,
+        "total_units": 1,
     }
 
 

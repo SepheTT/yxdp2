@@ -696,9 +696,12 @@ def generate_draft(
     except ValueError:
         suggested_section_schema = None
 
-    # 4. Convert LLM draft to platform format
-    draft_contract = draft_to_facts_contract(llm_draft)
-    draft_report = draft_to_report_template(llm_draft)
+    # 4. Build response
+    reasoning_units = llm_draft.get("reasoning_units") or []
+
+    # Also keep legacy format for backward compat
+    draft_contract = draft_to_facts_contract(llm_draft) if llm_draft.get("checklist_categories") else {}
+    draft_report = draft_to_report_template(llm_draft) if llm_draft.get("checklist_categories") else {}
 
     # 5. Build suggestions list
     suggestions: list[dict[str, Any]] = []
@@ -713,11 +716,11 @@ def generate_draft(
         })
 
     suggestions.append({
-        "field": "checklist_items",
+        "field": "reasoning_units",
         "source": llm_draft.get("source", "llm"),
-        "reason": f"AI 根据临床意图生成（共 {llm_draft.get('total_items', 0)} 个检查项）",
-        "value": draft_contract,
-        "value_summary": f"{len(llm_draft.get('checklist_categories', []))} 个检查类别，{llm_draft.get('total_items', 0)} 个检查项",
+        "reason": f"AI 根据临床意图生成（共 {llm_draft.get('total_units', 0)} 个审查单元，{llm_draft.get('total_items', 0)} 个检查点）",
+        "value": reasoning_units,
+        "value_summary": f"{llm_draft.get('total_units', 0)} 个审查单元，{llm_draft.get('total_items', 0)} 个检查点",
     })
 
     suggestions.append({
@@ -728,22 +731,16 @@ def generate_draft(
         "value_summary": f"{len(suggested_extensions)} 个扩展包",
     })
 
-    suggestions.append({
-        "field": "report_template",
-        "source": llm_draft.get("source", "llm"),
-        "reason": "根据临床意图生成报告框架",
-        "value": draft_report,
-        "value_summary": f"{len(draft_report.get('sections', []))} 个报告章节",
-    })
-
     return ok({
         "skill_id": skill_id,
         "intent": intent,
         "focus_areas": focus_areas,
         "suggestions": suggestions,
         "suggested_extensions": suggested_extensions,
-        "suggested_report_template": draft_report,
-        "suggested_facts_contract": draft_contract,
+        "suggested_reasoning_units": reasoning_units,
+        "suggested_report_template": draft_report or {},
+        "suggested_facts_contract": draft_contract or {},
         "draft_source": llm_draft.get("source", "unknown"),
         "draft_total_items": llm_draft.get("total_items", 0),
+        "draft_total_units": llm_draft.get("total_units", 0),
     })

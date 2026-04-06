@@ -304,9 +304,21 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 <DraftGeneratorCard
                   skillId={skillId}
                   clinicalIntent={clinicalIntent}
-                  onApplySuggestions={() => {
-                    // TODO: adapt draft generator to produce reasoning_units
-                    toast.info("草稿生成器将在后续版本中适配审查单元模式");
+                  onApplySuggestions={(draft) => {
+                    // Apply reasoning_units from draft
+                    const draftAny = draft as Record<string, unknown>;
+                    const suggestedUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
+                    if (suggestedUnits.length > 0) {
+                      setReasoningSchema((prev) => ({
+                        ...prev,
+                        reasoning_units: suggestedUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                      }));
+                      setDirty(true);
+                      toast.success(`已采纳 ${suggestedUnits.length} 个审查单元`);
+                    }
+                    if (draftAny.suggested_extensions) {
+                      setEnabledExtensions(draftAny.suggested_extensions as string[]);
+                    }
                   }}
                 />
               </CardContent>
