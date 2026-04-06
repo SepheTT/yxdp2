@@ -170,10 +170,17 @@ def create_chart_skill(
     }
     preset_id = (payload.preset_bundle_id or "").strip()
     if preset_id:
+        # Section schema preset may have a different ID than the bundle
+        section_preset_id = preset_id
         try:
             version_payload["section_schema"] = load_section_preset(preset_id)
         except ValueError:
-            pass
+            # Fallback to base section preset
+            section_preset_id = "inpatient_cn_base_v1"
+            try:
+                version_payload["section_schema"] = load_section_preset(section_preset_id)
+            except ValueError:
+                pass
         try:
             version_payload["facts_contract"] = load_facts_contract_preset(preset_id)
         except ValueError:
@@ -185,7 +192,7 @@ def create_chart_skill(
         version_payload["authoring_meta"] = {
             "preset_bundle_id": preset_id,
             "preset_refs": {
-                "section_schema_id": preset_id,
+                "section_schema_id": section_preset_id,
                 "facts_contract_id": preset_id,
                 "report_template_id": preset_id,
             },
@@ -289,8 +296,8 @@ def get_authoring(
     kb_bindings = fetch_all(
         conn,
         """
-        SELECT b.doc_id, b.binding_role, b.enabled, b.priority,
-               d.doc_title, d.doc_type
+        SELECT b.binding_id, b.doc_id, b.binding_role, b.enabled, b.priority,
+               d.doc_title, d.doc_type, d.source_file_id
         FROM skill_kb_bindings b
         LEFT JOIN kb_documents d ON d.doc_id = b.doc_id
         WHERE b.skill_id = %s AND b.enabled IS TRUE
@@ -300,7 +307,9 @@ def get_authoring(
     )
     kb_summary = [
         {
+            "binding_id": str(row.get("binding_id") or ""),
             "doc_id": str(row.get("doc_id") or ""),
+            "file_id": str(row.get("source_file_id") or ""),
             "doc_title": str(row.get("doc_title") or ""),
             "doc_type": str(row.get("doc_type") or ""),
             "binding_role": str(row.get("binding_role") or "reference"),
@@ -315,6 +324,10 @@ def get_authoring(
     # Extension facts config
     resolved_contract = authoring_bundle.get("facts_contract") or {}
     enabled_extensions = resolved_contract.get("enabled_extensions") or []
+
+    # required_case_views from skill_config
+    raw_skill_config = loads_json(version.get("skill_config_json"), {})
+    required_case_views = raw_skill_config.get("required_case_views") or []
 
     return ok({
         "skill_id": skill_id,
@@ -338,6 +351,7 @@ def get_authoring(
         "kb_bindings": kb_summary,
         "enabled_extensions": enabled_extensions if isinstance(enabled_extensions, list) else [],
         "local_policy_notes": local_policy_notes,
+        "required_case_views": required_case_views if isinstance(required_case_views, list) else [],
     })
 
 
@@ -370,6 +384,17 @@ def update_authoring(
         version_payload["clinical_intent"] = payload.clinical_intent
     if payload.logic_notes is not None:
         version_payload["logic_notes"] = payload.logic_notes
+
+    # Merge required_case_views into skill_config
+    if payload.required_case_views is not None:
+        prev_version = fetch_one(
+            conn,
+            "SELECT skill_config_json FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+            (skill_id,),
+        )
+        prev_config = loads_json((prev_version or {}).get("skill_config_json"), {})
+        prev_config["required_case_views"] = payload.required_case_views
+        version_payload["skill_config"] = prev_config
 
     try:
         version_id = create_skill_version(conn, skill_id, version_payload)

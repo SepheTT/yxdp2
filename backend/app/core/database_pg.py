@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 from typing import Any, Optional
 
 from sqlalchemy import (
@@ -33,6 +34,9 @@ from sqlalchemy.engine import Engine
 from app.core.config import get_settings
 
 metadata = MetaData()
+logger = logging.getLogger(__name__)
+
+SCHEMA_MIGRATION_LOCK_ID = 2026040501
 
 # ─── Table Definitions ───────────────────────────────────────────────
 
@@ -930,7 +934,6 @@ def get_engine() -> Engine:
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
-    metadata.create_all(engine)
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
@@ -1045,14 +1048,20 @@ def init_pg_tables() -> None:
         # (safe if table was just created with composite key — the DO block checks first)
         """DO $$ BEGIN
             IF EXISTS (
-                SELECT 1 FROM information_schema.table_constraints
-                WHERE table_name = 'case_document_sections'
-                  AND constraint_type = 'PRIMARY KEY'
-                  AND constraint_name IN (
-                      SELECT constraint_name FROM information_schema.key_column_usage
-                      WHERE table_name = 'case_document_sections'
-                      GROUP BY constraint_name
-                      HAVING COUNT(*) = 1
+                SELECT 1
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND t.relname = 'case_document_sections'
+                  AND c.contype = 'p'
+                  AND cardinality(c.conkey) = 1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM pg_attribute a
+                      WHERE a.attrelid = c.conrelid
+                        AND a.attnum = c.conkey[1]
+                        AND a.attname = 'case_id'
                   )
             ) THEN
                 -- Old single-column PK exists; drop data and recreate with composite key
@@ -1068,6 +1077,14 @@ def init_pg_tables() -> None:
            WHERE tool_call_id IS NOT NULL AND message_type = 'tool_result'""",
     ]
     with engine.connect() as conn:
+        logger.info("Waiting for schema migration lock")
+        conn.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": SCHEMA_MIGRATION_LOCK_ID},
+        )
+        logger.info("Schema migration lock acquired")
+        metadata.create_all(conn)
+
         # Dedup tool_results before creating unique index (prevents startup failure)
         conn.execute(text("""
             DELETE FROM chat_messages WHERE message_id IN (

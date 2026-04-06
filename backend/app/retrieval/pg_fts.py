@@ -51,7 +51,7 @@ def get_retrieval_chunks_table() -> str:
     return _table_name()
 
 
-def ensure_pg_schema() -> bool:
+def ensure_pg_schema(conn: Any | None = None) -> bool:
     if not pg_available():
         return False
 
@@ -100,11 +100,16 @@ def ensure_pg_schema() -> bool:
     """
 
     try:
-        with _connect() as conn:
-            conn.autocommit = True
+        if conn is not None:
             with conn.cursor() as cur:
                 cur.execute(schema_sql)
                 cur.execute(library_cols_sql)
+        else:
+            with _connect() as managed_conn:
+                managed_conn.autocommit = True
+                with managed_conn.cursor() as cur:
+                    cur.execute(schema_sql)
+                    cur.execute(library_cols_sql)
         return True
     except Exception:
         return False

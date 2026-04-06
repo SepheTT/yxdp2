@@ -44,6 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
+import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 
 type GeneralInputValue = string | boolean;
 
@@ -1506,6 +1507,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     </pre>
                   </div>
                 ) : null}
+
+                {runDetail?.platform_context && (
+                  <PlatformContextSection context={runDetail.platform_context} />
+                )}
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">

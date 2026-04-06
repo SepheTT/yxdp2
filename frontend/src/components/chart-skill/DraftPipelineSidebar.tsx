@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import type { ChartAuthoringResponse, ChartValidationResult } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { ValidationPanel } from "./ValidationPanel";
 
@@ -13,8 +14,16 @@ type Props = {
   enabledExtensionCount: number;
   kbBindingCount: number;
   hasLocalPolicy: boolean;
+  requiredCaseViews: string[];
+  onRequiredCaseViewsChange: (views: string[]) => void;
   onValidate: () => void;
 };
+
+const CASE_VIEW_OPTIONS = [
+  { value: "patient_facts", label: "自动整理患者信息" },
+  { value: "clinical_typing", label: "自动进行临床分型" },
+  { value: "missing_critical_info", label: "自动检查关键信息缺失" },
+] as const;
 
 export function DraftPipelineSidebar({
   authoring,
@@ -22,6 +31,8 @@ export function DraftPipelineSidebar({
   enabledExtensionCount,
   kbBindingCount,
   hasLocalPolicy,
+  requiredCaseViews,
+  onRequiredCaseViewsChange,
   onValidate,
 }: Props) {
   const version = authoring.version;
@@ -110,6 +121,33 @@ export function DraftPipelineSidebar({
               <span className="text-muted-foreground">本地策略</span>
               <span>{hasLocalPolicy ? "已配置" : "未配置"}</span>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* System preparation */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">系统准备工作</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {CASE_VIEW_OPTIONS.map((opt) => (
+              <label key={opt.value} className="flex items-center gap-2 text-xs cursor-pointer">
+                <Checkbox
+                  checked={requiredCaseViews.includes(opt.value)}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      onRequiredCaseViewsChange([...requiredCaseViews, opt.value]);
+                    } else {
+                      onRequiredCaseViewsChange(requiredCaseViews.filter((v) => v !== opt.value));
+                    }
+                  }}
+                />
+                {opt.label}
+              </label>
+            ))}
+            <p className="text-[10px] text-muted-foreground pt-1">
+              运行前系统自动完成的信息提取步骤
+            </p>
           </CardContent>
         </Card>
 

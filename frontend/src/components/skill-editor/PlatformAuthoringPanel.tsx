@@ -735,6 +735,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
   };
 
   const handleRemove = (index: number) => {
+    if (!window.confirm(`确定删除第 ${index + 1} 项吗？`)) return;
     const next = items.filter((_, i) => i !== index);
     onChange(next);
     if (expandedIndex === index) setExpandedIndex(null);

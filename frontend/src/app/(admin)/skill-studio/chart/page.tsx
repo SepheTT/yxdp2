@@ -43,13 +43,17 @@ export default function ChartSkillListPage() {
     setLoading(true);
     try {
       const [skillData, presetData] = await Promise.all([
-        listSkills({ category: "record" }),
+        listSkills({}),
         chartStudioListPresets(),
       ]);
       setSkills(
         (skillData || []).filter(
           (s: SkillItem) =>
-            s.capability_type === "chart_qc" || s.skill_category === "record",
+            s.skill_scope === "case" ||
+            s.capability_type === "chart_qc" ||
+            s.skill_category === "record" ||
+            s.skill_category === "药学点评" ||
+            s.skill_category === "医疗质控",
         ),
       );
       setPresets(presetData);

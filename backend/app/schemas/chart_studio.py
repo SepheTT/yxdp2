@@ -12,6 +12,7 @@ class UpdateAuthoringRequest(BaseModel):
     authoring_meta: Optional[dict[str, Any]] = None
     clinical_intent: Optional[str] = None
     logic_notes: Optional[str] = None
+    required_case_views: Optional[list[str]] = None
 
 
 class ValidateAuthoringRequest(BaseModel):

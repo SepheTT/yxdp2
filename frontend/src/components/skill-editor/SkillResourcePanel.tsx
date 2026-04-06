@@ -272,6 +272,7 @@ export default function SkillResourcePanel({
   }
 
   async function handleUnbind(bindingId: string) {
+    if (!window.confirm("确定解绑此资源吗？")) return;
     try {
       await deleteFileBinding(skillId, bindingId);
       showToast("success", "已解绑");
@@ -317,6 +318,7 @@ export default function SkillResourcePanel({
   }
 
   async function handleDeleteScript(filename: string) {
+    if (!window.confirm(`确定删除脚本「${filename}」吗？此操作不可撤销。`)) return;
     try {
       await deleteSkillScript(skillId, filename);
       showToast("success", `已删除 ${filename}`);

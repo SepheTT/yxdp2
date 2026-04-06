@@ -661,6 +661,55 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
     mock_case_hits = _build_mock_case_hits(case_chunks, doc_title=_case_doc_title(state)) if use_skill_run_mock_fast_path else []
 
+    # ── rule_ref → citation registry shortcut ──
+    # Build a flat citation registry from all review types for rule_ref direct matching
+    _flat_citation_registry: dict[str, list[dict[str, Any]]] = {}
+    _citation_bundle = state.get("rule_citation_registry_bundle") or {}
+    if isinstance(_citation_bundle, dict):
+        for _rt_citations in _citation_bundle.values():
+            if isinstance(_rt_citations, dict):
+                for _ref_key, _entries in _rt_citations.items():
+                    if isinstance(_entries, list) and _entries:
+                        _flat_citation_registry.setdefault(str(_ref_key), []).extend(_entries)
+
+    def _try_rule_ref_citation(finding: dict[str, Any]) -> list[dict] | None:
+        """If finding carries rule_ref(s) and registry has matching entries, return them as evidence hits."""
+        from app.services.document_rule_citation_service import normalize_rule_ref
+        rule_refs: list[str] = []
+        # Finding may carry rule_ref directly or via source checklist item metadata
+        raw_ref = finding.get("rule_ref") or finding.get("source_rule_ref") or ""
+        if raw_ref:
+            rule_refs.append(str(raw_ref))
+        # Also check trigger_conditions for embedded rule_ref patterns
+        for tc in (finding.get("trigger_conditions") or []):
+            tc_ref = tc.get("rule_ref") if isinstance(tc, dict) else None
+            if tc_ref:
+                rule_refs.append(str(tc_ref))
+
+        if not rule_refs or not _flat_citation_registry:
+            return None
+
+        citation_hits: list[dict] = []
+        for ref in rule_refs:
+            normalized = normalize_rule_ref(ref)
+            if not normalized:
+                continue
+            entries = _flat_citation_registry.get(normalized, [])
+            for entry in entries[:3]:  # max 3 entries per rule_ref
+                if not isinstance(entry, dict):
+                    continue
+                citation_hits.append({
+                    "chunk_id": f"rule_citation:{normalized}",
+                    "doc_title": str(entry.get("doc_title") or ""),
+                    "text": str(entry.get("quote_text") or ""),
+                    "retrieval_score": 1.0,
+                    "source_type": str(entry.get("source_type") or "rule_asset"),
+                    "heading": str(entry.get("heading") or ""),
+                    "line_no": int(entry.get("line_no") or 0),
+                    "_rule_ref": normalized,
+                })
+        return citation_hits if citation_hits else None
+
     def _retrieve_for_finding(
         finding: dict[str, Any],
         index: int,
@@ -676,6 +725,19 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 "evidence_source": "skipped",
                 "candidate_chunk_ids": [],
                 "rerank_rationale": "insufficient finding does not bind evidence",
+            }
+
+        # ── Priority: rule_ref direct citation match ──
+        citation_hits = _try_rule_ref_citation(finding)
+        if citation_hits:
+            finding["_evidence_candidates"] = citation_hits
+            return finding, citation_hits, {
+                "finding_id": finding_id,
+                "query": finding.get("rule_ref") or finding.get("source_rule_ref") or "",
+                "evidence_source": "rule_citation_registry",
+                "candidate_chunk_ids": [h.get("chunk_id") for h in citation_hits],
+                "rerank_rationale": f"rule_ref direct match: {len(citation_hits)} citation(s) from registry",
+                "retrieval_path": "rule_ref_direct",
             }
 
         if use_skill_run_mock_fast_path:

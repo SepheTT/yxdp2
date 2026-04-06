@@ -533,7 +533,13 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
     return skill_id
 
 
-def _ensure_seed_reference_kb(conn, *, now: str, skill_ids: list[str]) -> None:
+def _ensure_seed_reference_kb(
+    conn,
+    *,
+    now: str,
+    skill_ids: list[str],
+    ensure_retrieval_schema: bool = True,
+) -> None:
     row = fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (SEED_REFERENCE_DOC_ID,))
     if not row:
         execute(
@@ -634,7 +640,7 @@ def _ensure_seed_reference_kb(conn, *, now: str, skill_ids: list[str]) -> None:
                 ("specific", True, 100, "reference", str(binding["binding_id"])),
             )
 
-    if not ensure_pg_schema():
+    if ensure_retrieval_schema and not ensure_pg_schema(conn=conn):
         return
 
     table_name = get_retrieval_chunks_table()
@@ -877,7 +883,7 @@ def _ensure_seed_directory_table(conn, *, now: str, skill_id: str) -> None:
         )
 
 
-def ensure_seed_data(conn) -> None:
+def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
     now = utc_now_iso()
 
     # ── PR1-RBAC: Seed admin user if users table is empty ──
@@ -1025,6 +1031,7 @@ def ensure_seed_data(conn) -> None:
             sample_skill_ids["sample-case-medication-analysis-v1"],
             sample_skill_ids["sample-case-chart-qc-v1"],
         ],
+        ensure_retrieval_schema=ensure_retrieval_schema,
     )
     # Platform demo skills (PR-B5)
     platform_demo_ids: list[str] = []
@@ -1041,7 +1048,12 @@ def ensure_seed_data(conn) -> None:
 
     # Bind reference KB to platform demo skills
     if platform_demo_ids:
-        _ensure_seed_reference_kb(conn, now=now, skill_ids=platform_demo_ids)
+        _ensure_seed_reference_kb(
+            conn,
+            now=now,
+            skill_ids=platform_demo_ids,
+            ensure_retrieval_schema=False,
+        )
 
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
     _ensure_seed_directory_table(
