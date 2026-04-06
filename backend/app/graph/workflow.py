@@ -33,6 +33,7 @@ from app.graph.nodes.parse_pdf import parse_pdf
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+from app.graph.nodes.run_reasoning_units import run_reasoning_units
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
@@ -185,6 +186,7 @@ class ReviewWorkflow:
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
+        graph.add_node("run_reasoning_units", _wrap("run_reasoning_units", run_reasoning_units))
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
         graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
@@ -222,9 +224,23 @@ class ReviewWorkflow:
         graph.add_edge("blocked_skills", "finalize")
         graph.add_edge("build_document_sections", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
-        graph.add_edge("derive_skill_views", "run_skill_reasoning")
+        def _select_reasoning_engine(state: GraphState) -> str:
+            """Route to rule-based or platform reasoning based on skill meta."""
+            meta_bundle = state.get("skill_meta_bundle") or {}
+            for rt in state.get("review_types") or []:
+                mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
+                if mode == "platform_prompt":
+                    return "platform"
+            return "rules"
+
+        graph.add_conditional_edges(
+            "derive_skill_views",
+            _select_reasoning_engine,
+            {"rules": "run_skill_reasoning", "platform": "run_reasoning_units"},
+        )
 
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
+        graph.add_edge("run_reasoning_units", "retrieve_evidence")
         graph.add_conditional_edges(
             "retrieve_evidence",
             _check_kb_blocked,
