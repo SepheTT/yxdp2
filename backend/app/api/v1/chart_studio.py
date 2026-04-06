@@ -383,7 +383,9 @@ def update_authoring(
         version_payload["report_template"] = payload.report_template
     if payload.authoring_meta is not None:
         version_payload["authoring_meta"] = payload.authoring_meta
-    if payload.reasoning_schema is not None:
+    # reasoning_schema: None means "explicitly clear", missing/undefined means "inherit"
+    # Use model_fields_set to distinguish "sent null" from "not sent"
+    if "reasoning_schema" in payload.model_fields_set:
         version_payload["reasoning_schema"] = payload.reasoning_schema
     if payload.clinical_intent is not None:
         version_payload["clinical_intent"] = payload.clinical_intent
@@ -433,7 +435,8 @@ def validate_authoring(
         conn,
         """
         SELECT skill_version_id, compiled_dsl_json, validation_result,
-               section_schema_json, facts_contract_json, report_template_json
+               section_schema_json, facts_contract_json, report_template_json,
+               reasoning_schema_json
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY created_at DESC
@@ -549,7 +552,8 @@ def publish_chart_skill(
     version = fetch_one(
         conn,
         """
-        SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json
+        SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json,
+               reasoning_schema_json
         FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1
         """,
         (skill_id,),
@@ -570,6 +574,26 @@ def publish_chart_skill(
     fc_blockers, _ = validate_facts_contract(fc)
     if fc_blockers:
         raise HTTPException(422, f"发布失败：事实契约存在阻断项 — {fc_blockers[0]['message']}")
+
+    # Validate reasoning_schema if present
+    rs = loads_json(version.get("reasoning_schema_json"), None)
+    if isinstance(rs, dict) and rs.get("reasoning_units"):
+        unit_ids: set[str] = set()
+        cp_ids: set[str] = set()
+        for unit in rs["reasoning_units"]:
+            if not isinstance(unit, dict):
+                continue
+            uid = unit.get("unit_id", "")
+            if uid in unit_ids:
+                raise HTTPException(422, f"发布失败：审查单元 ID 重复 — {uid}")
+            unit_ids.add(uid)
+            if unit.get("unit_type") == "review" and not unit.get("checkpoints"):
+                raise HTTPException(422, f"发布失败：审查单元「{unit.get('unit_name', '')}」没有检查点")
+            for cp in unit.get("checkpoints") or []:
+                cpid = cp.get("id", "")
+                if cpid in cp_ids:
+                    raise HTTPException(422, f"发布失败：检查点 ID 重复 — {cpid}")
+                cp_ids.add(cpid)
 
     # Create auto-pass sandbox record so publish_version's sandbox check passes.
     # sandbox_runs requires test_file_id NOT NULL — use a sentinel file.

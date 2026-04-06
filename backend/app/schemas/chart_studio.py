@@ -20,6 +20,7 @@ class ValidateAuthoringRequest(BaseModel):
     section_schema: Optional[dict[str, Any]] = None
     facts_contract: Optional[dict[str, Any]] = None
     report_template: Optional[dict[str, Any]] = None
+    reasoning_schema: Optional[dict[str, Any]] = None
 
 
 class GenerateDraftRequest(BaseModel):

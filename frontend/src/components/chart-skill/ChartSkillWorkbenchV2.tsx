@@ -304,17 +304,39 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 <DraftGeneratorCard
                   skillId={skillId}
                   clinicalIntent={clinicalIntent}
-                  onApplySuggestions={(draft) => {
-                    // Apply reasoning_units from draft
+                  onApplySuggestions={(draft, selectedItems) => {
                     const draftAny = draft as Record<string, unknown>;
-                    const suggestedUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
-                    if (suggestedUnits.length > 0) {
+                    const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
+                    if (allUnits.length > 0 && selectedItems) {
+                      // Filter units: keep only those whose category has selected items
+                      const filteredUnits = allUnits.filter((u) => {
+                        const unitName = String(u.unit_name || "");
+                        const selectedIds = selectedItems.get(unitName);
+                        return selectedIds && selectedIds.size > 0;
+                      }).map((u) => {
+                        // Also filter checkpoints within each unit
+                        const unitName = String(u.unit_name || "");
+                        const selectedIds = selectedItems.get(unitName);
+                        if (!selectedIds) return u;
+                        const allCps = (u.checkpoints || []) as Array<Record<string, unknown>>;
+                        const filteredCps = allCps.filter((cp) => selectedIds.has(String(cp.id || "")));
+                        return { ...u, checkpoints: filteredCps };
+                      });
                       setReasoningSchema((prev) => ({
                         ...prev,
-                        reasoning_units: suggestedUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                        reasoning_units: filteredUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
                       }));
                       setDirty(true);
-                      toast.success(`已采纳 ${suggestedUnits.length} 个审查单元`);
+                      const totalCps = filteredUnits.reduce((s, u) => s + ((u.checkpoints as unknown[]) || []).length, 0);
+                      toast.success(`已采纳 ${filteredUnits.length} 个审查单元（${totalCps} 个检查点）`);
+                    } else if (allUnits.length > 0) {
+                      // No selection info — adopt all
+                      setReasoningSchema((prev) => ({
+                        ...prev,
+                        reasoning_units: allUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                      }));
+                      setDirty(true);
+                      toast.success(`已采纳 ${allUnits.length} 个审查单元`);
                     }
                     if (draftAny.suggested_extensions) {
                       setEnabledExtensions(draftAny.suggested_extensions as string[]);

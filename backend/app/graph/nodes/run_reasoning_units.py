@@ -112,8 +112,9 @@ def run_reasoning_units(state: GraphState) -> GraphState:
         state["findings"] = existing + all_findings
 
     if report_sections:
-        existing_reports = state.get("report_sections") or []
-        state["report_sections"] = existing_reports + report_sections
+        # Use a dedicated key to avoid being overwritten by aggregate_findings
+        existing = state.get("platform_document_outputs") or []
+        state["platform_document_outputs"] = existing + report_sections
 
     return state
 
@@ -413,7 +414,14 @@ def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: i
 
     if isinstance(data, dict) and "_error" in data:
         logger.warning("LLM error for document unit '%s': %s", unit_name, data["_error"])
-        return None
+        return {
+            "unit_name": unit_name,
+            "unit_type": unit.get("unit_type", "summary"),
+            "review_type": review_type,
+            "unit_idx": unit_idx,
+            "output": None,
+            "error": str(data["_error"]),
+        }
 
     return {
         "unit_name": unit_name,
