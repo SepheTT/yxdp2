@@ -161,21 +161,37 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
     }
   }, [skillId, authoring, dirty, loadAuthoring]);
 
-  const handleApplyDraft = useCallback((draft: ChartDraftResponse, selectedCategories?: Set<string>) => {
+  const handleApplyDraft = useCallback((draft: ChartDraftResponse, selectedItems?: Map<string, Set<string>>) => {
     if (draft.suggested_extensions) {
       setEnabledExtensions(draft.suggested_extensions);
     }
-    // Apply checklist items — only selected categories
-    if (draft.suggested_facts_contract) {
+    // Apply checklist items — filter by selected items per category
+    if (draft.suggested_facts_contract && selectedItems) {
       const allOutputs = ((draft.suggested_facts_contract as Record<string, unknown>).outputs || []) as Array<Record<string, unknown>>;
-      const filteredOutputs = selectedCategories
-        ? allOutputs.filter((o) => selectedCategories.has(String(o.checklist_category || "")))
-        : allOutputs;
+
+      // Filter outputs: only include categories that have at least 1 selected item
+      const filteredOutputs: Array<Record<string, unknown>> = [];
+      let adoptedCount = 0;
+      for (const output of allOutputs) {
+        const catName = String(output.checklist_category || "");
+        const selectedIds = selectedItems.get(catName);
+        if (!selectedIds || selectedIds.size === 0) continue;
+
+        const checklist = (output.checklist || {}) as Record<string, unknown>;
+        const allItems = (checklist.items || []) as Array<Record<string, unknown>>;
+        const keptItems = allItems.filter((it) => selectedIds.has(String(it.id || "")));
+        if (keptItems.length === 0) continue;
+
+        filteredOutputs.push({
+          ...output,
+          checklist: { ...checklist, items: keptItems },
+        });
+        adoptedCount += keptItems.length;
+      }
 
       setAuthoring((prev) => {
         if (!prev) return prev;
         const currentContract = (prev.authoring.facts_contract ?? {}) as Record<string, unknown>;
-        // Merge: keep existing outputs that aren't being replaced, add selected new ones
         const existingOutputs = (currentContract.outputs || []) as Array<Record<string, unknown>>;
         const newCategoryNames = new Set(filteredOutputs.map((o) => String(o.checklist_category || "")));
         const keptOutputs = existingOutputs.filter((o) => !newCategoryNames.has(String(o.checklist_category || "")));
@@ -190,6 +206,8 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
           },
         };
       });
+
+      toast.success(`已采纳 ${adoptedCount} 个检查项，请保存`);
     }
     // Apply report template
     if (draft.suggested_report_template) {
@@ -205,8 +223,6 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
       });
     }
     setDirty(true);
-    const selectedCount = selectedCategories?.size ?? 0;
-    toast.success(`已采纳 ${selectedCount} 个类别的检查项，请保存`);
   }, []);
 
   if (loading) {

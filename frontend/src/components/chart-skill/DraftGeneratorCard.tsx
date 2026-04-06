@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   Loader2,
@@ -36,14 +36,15 @@ type ChecklistCategory = {
 type Props = {
   skillId: string;
   clinicalIntent: string;
-  onApplySuggestions: (draft: ChartDraftResponse, selectedCategories: Set<string>) => void;
+  onApplySuggestions: (draft: ChartDraftResponse, selectedItems: Map<string, Set<string>>) => void;
 };
 
 export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions }: Props) {
   const [generating, setGenerating] = useState(false);
   const [draft, setDraft] = useState<ChartDraftResponse | null>(null);
   const [categories, setCategories] = useState<ChecklistCategory[]>([]);
-  const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
+  // Map<category_name, Set<item_id>> — tracks which items are selected
+  const [selectedItems, setSelectedItems] = useState<Map<string, Set<string>>>(new Map());
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
   const handleGenerate = useCallback(async () => {
@@ -58,7 +59,6 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
       });
       setDraft(result);
 
-      // Extract categories from suggested_facts_contract
       const contract = result.suggested_facts_contract as Record<string, unknown> | undefined;
       const outputs = (contract?.outputs || []) as Array<Record<string, unknown>>;
       const cats: ChecklistCategory[] = outputs.map((o) => ({
@@ -68,8 +68,12 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
       }));
       setCategories(cats);
 
-      // Default: all selected
-      setSelectedCategories(new Set(cats.map((c) => c.category_name)));
+      // Default: all items selected
+      const allSelected = new Map<string, Set<string>>();
+      for (const cat of cats) {
+        allSelected.set(cat.category_name, new Set(cat.items.map((it) => it.id)));
+      }
+      setSelectedItems(allSelected);
       setExpandedCategory(cats[0]?.category_name || null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "生成失败");
@@ -78,23 +82,59 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
     }
   }, [skillId, clinicalIntent]);
 
-  const toggleCategory = useCallback((name: string) => {
-    setSelectedCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) {
-        next.delete(name);
+  // ── Item-level selection ──
+  const toggleItem = useCallback((catName: string, itemId: string) => {
+    setSelectedItems((prev) => {
+      const next = new Map(prev);
+      const catSet = new Set(next.get(catName) || []);
+      if (catSet.has(itemId)) {
+        catSet.delete(itemId);
       } else {
-        next.add(name);
+        catSet.add(itemId);
+      }
+      next.set(catName, catSet);
+      return next;
+    });
+  }, []);
+
+  // ── Category-level selection ──
+  const toggleCategory = useCallback((catName: string, items: ChecklistItem[]) => {
+    setSelectedItems((prev) => {
+      const next = new Map(prev);
+      const catSet = prev.get(catName) || new Set();
+      const allSelected = items.every((it) => catSet.has(it.id));
+      if (allSelected) {
+        // Deselect all
+        next.set(catName, new Set());
+      } else {
+        // Select all
+        next.set(catName, new Set(items.map((it) => it.id)));
       }
       return next;
     });
   }, []);
 
-  const selectedItemCount = categories
-    .filter((c) => selectedCategories.has(c.category_name))
-    .reduce((sum, c) => sum + c.items.length, 0);
+  const selectAll = useCallback(() => {
+    const allSelected = new Map<string, Set<string>>();
+    for (const cat of categories) {
+      allSelected.set(cat.category_name, new Set(cat.items.map((it) => it.id)));
+    }
+    setSelectedItems(allSelected);
+  }, [categories]);
 
+  const selectNone = useCallback(() => {
+    setSelectedItems(new Map());
+  }, []);
+
+  // ── Counts ──
   const totalItemCount = categories.reduce((sum, c) => sum + c.items.length, 0);
+  const selectedItemCount = useMemo(() => {
+    let count = 0;
+    for (const itemSet of selectedItems.values()) {
+      count += itemSet.size;
+    }
+    return count;
+  }, [selectedItems]);
 
   return (
     <Card>
@@ -116,7 +156,7 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          根据临床意图自动生成检查项初稿。生成后可逐类预览、选择性采纳。
+          根据临床意图自动生成检查项初稿。生成后可逐项预览，选择性采纳。
         </p>
       </CardHeader>
       <CardContent>
@@ -138,18 +178,21 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
               <span>共 {totalItemCount} 个检查项</span>
             </div>
 
-            {/* Category list with expandable items */}
+            {/* Category list */}
             {categories.map((cat) => {
-              const isSelected = selectedCategories.has(cat.category_name);
+              const catSet = selectedItems.get(cat.category_name) || new Set();
+              const allChecked = cat.items.length > 0 && cat.items.every((it) => catSet.has(it.id));
+              const someChecked = cat.items.some((it) => catSet.has(it.id));
               const isExpanded = expandedCategory === cat.category_name;
+              const selectedInCat = cat.items.filter((it) => catSet.has(it.id)).length;
 
               return (
                 <div key={cat.category_name} className="rounded-md border">
                   {/* Category header */}
                   <div className="flex items-center gap-2 px-3 py-2">
                     <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={() => toggleCategory(cat.category_name)}
+                      checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                      onCheckedChange={() => toggleCategory(cat.category_name, cat.items)}
                     />
                     <div
                       className="flex items-center gap-2 flex-1 cursor-pointer"
@@ -162,31 +205,46 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
                       )}
                       <Package className="h-3.5 w-3.5 text-muted-foreground" />
                       <span className="text-sm font-medium flex-1">{cat.category_name}</span>
-                      <span className="text-xs text-muted-foreground">{cat.items.length} 项</span>
+                      <span className="text-xs text-muted-foreground">
+                        {selectedInCat}/{cat.items.length} 项
+                      </span>
                     </div>
                   </div>
 
-                  {/* Expanded items */}
+                  {/* Expanded items with individual checkboxes */}
                   {isExpanded && (
                     <div className="border-t bg-muted/20 px-3 py-2">
                       {cat.description && (
                         <p className="text-xs text-muted-foreground mb-2">{cat.description}</p>
                       )}
-                      <div className="space-y-1">
-                        {cat.items.map((item) => (
-                          <div key={item.id} className="flex items-start gap-2 text-xs py-1">
-                            <span className="text-muted-foreground font-mono shrink-0 w-12">{item.id}</span>
-                            <span className="flex-1">
-                              <span className="font-medium">{item.field || "—"}</span>
-                              {item.check && (
-                                <span className="text-muted-foreground ml-1">— {item.check}</span>
+                      <div className="space-y-0.5">
+                        {cat.items.map((item) => {
+                          const isItemSelected = catSet.has(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              className={`flex items-start gap-2 text-xs py-1.5 px-1 rounded ${
+                                isItemSelected ? "" : "opacity-50"
+                              }`}
+                            >
+                              <Checkbox
+                                className="mt-0.5"
+                                checked={isItemSelected}
+                                onCheckedChange={() => toggleItem(cat.category_name, item.id)}
+                              />
+                              <span className="text-muted-foreground font-mono shrink-0 w-12">{item.id}</span>
+                              <span className="flex-1">
+                                <span className="font-medium">{item.field || "—"}</span>
+                                {item.check && (
+                                  <span className="text-muted-foreground ml-1">— {item.check}</span>
+                                )}
+                              </span>
+                              {item.severity && (
+                                <Badge variant="outline" className="text-[10px] h-4 shrink-0">{item.severity}</Badge>
                               )}
-                            </span>
-                            {item.severity && (
-                              <Badge variant="outline" className="text-[10px] h-4 shrink-0">{item.severity}</Badge>
-                            )}
-                          </div>
-                        ))}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -197,32 +255,20 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
             {/* Action bar */}
             <div className="flex items-center justify-between pt-2">
               <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-xs h-7"
-                  onClick={() => setSelectedCategories(new Set(categories.map((c) => c.category_name)))}
-                >
+                <Button size="sm" variant="ghost" className="text-xs h-7" onClick={selectAll}>
                   全选
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-xs h-7"
-                  onClick={() => setSelectedCategories(new Set())}
-                >
+                <Button size="sm" variant="ghost" className="text-xs h-7" onClick={selectNone}>
                   全不选
                 </Button>
               </div>
               <Button
                 size="sm"
-                disabled={selectedCategories.size === 0}
-                onClick={() => {
-                  if (draft) onApplySuggestions(draft, selectedCategories);
-                }}
+                disabled={selectedItemCount === 0}
+                onClick={() => { if (draft) onApplySuggestions(draft, selectedItems); }}
               >
                 <CheckCircle2 className="mr-1 h-3 w-3" />
-                采纳选中 ({selectedItemCount} 项)
+                采纳选中（{selectedItemCount} 项）
               </Button>
             </div>
           </div>
