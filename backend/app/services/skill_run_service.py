@@ -843,9 +843,9 @@ def batch_run_summary(
         owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
         is_owner = (owner_uid == user_id) or is_admin
 
-        # Quick checks
+        # medical_strict skills can run via case workflow (skill-runs page)
         if skill.get("execution_profile") != "general_flexible":
-            results[sid] = {"can_run": False, "run_block_reason": "medical_strict", "effective_install_source": None}
+            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
             continue
         if skill.get("status") != "published":
             results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
