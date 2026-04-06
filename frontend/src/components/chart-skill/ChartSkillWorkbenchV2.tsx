@@ -133,7 +133,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const result = await chartStudioValidate(skillId, {
         reasoning_schema: reasoningSchema.reasoning_units.length > 0
           ? (reasoningSchema as unknown as Record<string, unknown>)
-          : undefined,
+          : null,
       });
       setValidation(result);
     } catch (err) {

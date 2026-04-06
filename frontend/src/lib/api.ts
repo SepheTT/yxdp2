@@ -3751,7 +3751,7 @@ export async function chartStudioUpdateAuthoring(
     clinical_intent?: string;
     logic_notes?: string;
     required_case_views?: string[];
-    reasoning_schema?: Record<string, unknown>;
+    reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<{ skill_id: string; version_id: string }> {
   return requestJson(`/chart-studio/${skillId}/authoring`, {
@@ -3803,7 +3803,7 @@ export async function chartStudioValidate(
     section_schema?: Record<string, unknown>;
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
-    reasoning_schema?: Record<string, unknown>;
+    reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<ChartValidationResult> {
   return requestJson(`/chart-studio/${skillId}/validate`, {

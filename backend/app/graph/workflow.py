@@ -229,7 +229,7 @@ class ReviewWorkflow:
 
             Both engines are safe to run sequentially:
             - run_reasoning_units skips non-platform review_types
-            - run_skill_reasoning skips review_types with no rules
+            - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
             - run_skill_reasoning appends to (not replaces) existing findings
             """
             meta_bundle = state.get("skill_meta_bundle") or {}
@@ -245,7 +245,7 @@ class ReviewWorkflow:
             {"rules_only": "run_skill_reasoning", "platform_then_rules": "run_reasoning_units"},
         )
 
-        # Platform path: units first, then rules (rules appends, skips non-rule review_types)
+        # Platform path: units first, then rules (rules appends, skips platform_prompt review_types)
         graph.add_edge("run_reasoning_units", "run_skill_reasoning")
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
         graph.add_conditional_edges(

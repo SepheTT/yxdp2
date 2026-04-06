@@ -85,8 +85,8 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     else:
         status = "success"
 
-    final_outcome = compute_final_outcome(state)
     report = state.get("report", {})
+    final_outcome = str(report.get("final_outcome") or compute_final_outcome(state))
     ended_at = datetime.now(timezone.utc)
     duration_ms = int((ended_at - started_at).total_seconds() * 1000)
     derived_views = state.get("derived_views") or {}

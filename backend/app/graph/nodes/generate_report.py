@@ -93,6 +93,7 @@ def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
     report_sections = state.get("report_sections")
+    platform_document_outputs = state.get("platform_document_outputs") or []
     blocked = bool(state.get("flags", {}).get("blocked", False))
     final_outcome = compute_final_outcome(state)
 
@@ -108,7 +109,7 @@ def generate_report(state: GraphState) -> GraphState:
             findings = llm_findings
 
     # Don't fallback if platform document outputs exist (summary/education skills)
-    has_platform_docs = bool(state.get("platform_document_outputs"))
+    has_platform_docs = bool(platform_document_outputs)
     if not findings and not blocked and not has_platform_docs:
         review_types = state.get("review_types") or []
         if not review_types:
@@ -138,6 +139,8 @@ def generate_report(state: GraphState) -> GraphState:
             findings = [fallback_finding]
             state["findings"] = findings
             final_outcome = "insufficient_info"
+    elif not blocked and has_platform_docs and not findings and final_outcome == "insufficient_info":
+        final_outcome = "normal"
 
     llm_input = {
         "blocked": blocked,
@@ -157,7 +160,10 @@ def generate_report(state: GraphState) -> GraphState:
 
     summary = _sanitize_summary(llm_result.get("overall_summary"))
     if not summary:
-        summary = _fallback_summary(findings)
+        if has_platform_docs and not findings:
+            summary = f"已生成 {len(platform_document_outputs)} 个平台文档输出。"
+        else:
+            summary = _fallback_summary(findings)
     risk_level = str(llm_result.get("overall_risk_level") or "").lower()
     max_finding_risk = _fallback_overall_risk(findings, blocked)
     if risk_level not in {"high", "medium", "low"}:
@@ -171,6 +177,8 @@ def generate_report(state: GraphState) -> GraphState:
         "overall_risk_level": risk_level,
         "findings": state.get("findings", []),  # full findings for audit
     }
+    if platform_document_outputs:
+        report["platform_document_outputs"] = platform_document_outputs
 
     # Attach framework info for frontend display
     if state.get("missing_facts"):
