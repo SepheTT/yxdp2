@@ -161,28 +161,37 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
     }
   }, [skillId, authoring, dirty, loadAuthoring]);
 
-  const handleApplyDraft = useCallback((draft: ChartDraftResponse) => {
+  const handleApplyDraft = useCallback((draft: ChartDraftResponse, selectedCategories?: Set<string>) => {
     if (draft.suggested_extensions) {
       setEnabledExtensions(draft.suggested_extensions);
     }
-    // Apply LLM-generated checklist items (facts_contract)
+    // Apply checklist items — only selected categories
     if (draft.suggested_facts_contract) {
+      const allOutputs = ((draft.suggested_facts_contract as Record<string, unknown>).outputs || []) as Array<Record<string, unknown>>;
+      const filteredOutputs = selectedCategories
+        ? allOutputs.filter((o) => selectedCategories.has(String(o.checklist_category || "")))
+        : allOutputs;
+
       setAuthoring((prev) => {
         if (!prev) return prev;
         const currentContract = (prev.authoring.facts_contract ?? {}) as Record<string, unknown>;
+        // Merge: keep existing outputs that aren't being replaced, add selected new ones
+        const existingOutputs = (currentContract.outputs || []) as Array<Record<string, unknown>>;
+        const newCategoryNames = new Set(filteredOutputs.map((o) => String(o.checklist_category || "")));
+        const keptOutputs = existingOutputs.filter((o) => !newCategoryNames.has(String(o.checklist_category || "")));
         return {
           ...prev,
           authoring: {
             ...prev.authoring,
             facts_contract: {
               ...currentContract,
-              outputs: (draft.suggested_facts_contract as Record<string, unknown>).outputs,
+              outputs: [...keptOutputs, ...filteredOutputs],
             },
           },
         };
       });
     }
-    // Apply LLM-generated report template
+    // Apply report template
     if (draft.suggested_report_template) {
       setAuthoring((prev) => {
         if (!prev) return prev;
@@ -196,8 +205,8 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
       });
     }
     setDirty(true);
-    const itemCount = (draft as Record<string, unknown>).draft_total_items;
-    toast.success(itemCount ? `已生成 ${itemCount} 个检查项，请保存` : "草稿建议已采纳，请保存");
+    const selectedCount = selectedCategories?.size ?? 0;
+    toast.success(`已采纳 ${selectedCount} 个类别的检查项，请保存`);
   }, []);
 
   if (loading) {
@@ -275,6 +284,12 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
             onNotesChange={(v) => { setLogicNotes(v); setDirty(true); }}
           />
 
+          <DraftGeneratorCard
+            skillId={skillId}
+            clinicalIntent={clinicalIntent}
+            onApplySuggestions={handleApplyDraft}
+          />
+
           <CaseReadingPanel
             authoring={authoring.authoring}
             resolvedSources={authoring.resolved_sources}
@@ -327,12 +342,6 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
             }}
           />
 
-
-          <DraftGeneratorCard
-            skillId={skillId}
-            clinicalIntent={clinicalIntent}
-            onApplySuggestions={handleApplyDraft}
-          />
         </div>
 
         {/* Right sidebar */}
