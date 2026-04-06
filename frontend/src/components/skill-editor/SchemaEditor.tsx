@@ -264,6 +264,8 @@ export default function SchemaEditor({ fields, onChange }: SchemaEditorProps) {
 
   const deleteField = useCallback(
     (index: number) => {
+      const fieldName = fields[index]?.label || fields[index]?.key || `字段 ${index + 1}`;
+      if (!window.confirm(`确定删除输入字段「${fieldName}」吗？`)) return;
       onChange(fields.filter((_, i) => i !== index));
     },
     [fields, onChange]

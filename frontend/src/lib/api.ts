@@ -397,6 +397,7 @@ export type SkillRunDetail = {
   duration_ms?: number | null;
   warnings?: Array<unknown>;
   events: SkillRunEvent[];
+  platform_context?: PlatformContext | null;
 };
 
 export type RuleCollectionOption = {
@@ -3686,7 +3687,9 @@ export type ChartAuthoringBundle = {
 };
 
 export type ChartKbBinding = {
+  binding_id: string;
   doc_id: string;
+  file_id: string;
   doc_title: string;
   doc_type: string;
   binding_role: string;
@@ -3705,6 +3708,7 @@ export type ChartAuthoringResponse = {
   kb_bindings: ChartKbBinding[];
   enabled_extensions: string[];
   local_policy_notes: string;
+  required_case_views: string[];
 };
 
 export type ChartValidationResult = {
@@ -3745,6 +3749,7 @@ export async function chartStudioUpdateAuthoring(
     authoring_meta?: Record<string, unknown>;
     clinical_intent?: string;
     logic_notes?: string;
+    required_case_views?: string[];
   },
 ): Promise<{ skill_id: string; version_id: string }> {
   return requestJson(`/chart-studio/${skillId}/authoring`, {

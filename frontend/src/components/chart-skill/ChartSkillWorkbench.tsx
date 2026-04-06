@@ -19,7 +19,6 @@ import { FactsContractPanel } from "./FactsContractPanel";
 import { InputAssetsPanel } from "./InputAssetsPanel";
 import { FactBuildingPanel } from "./FactBuildingPanel";
 import { ClinicalLogicPanel } from "./ClinicalLogicPanel";
-import { ReasoningPolicyPanel } from "./ReasoningPolicyPanel";
 import { ReportDesignPanel } from "./ReportDesignPanel";
 import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { ValidationPanel } from "./ValidationPanel";
@@ -44,6 +43,7 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
   const [logicNotes, setLogicNotes] = useState("");
   const [enabledExtensions, setEnabledExtensions] = useState<string[]>([]);
   const [localPolicyNotes, setLocalPolicyNotes] = useState("");
+  const [requiredCaseViews, setRequiredCaseViews] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
 
   const loadAuthoring = useCallback(async () => {
@@ -56,6 +56,7 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
       setLogicNotes(data.version.logic_notes || "");
       setEnabledExtensions(data.enabled_extensions || []);
       setLocalPolicyNotes(data.local_policy_notes || "");
+      setRequiredCaseViews(data.required_case_views || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load authoring data");
     } finally {
@@ -66,6 +67,17 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
   useEffect(() => {
     loadAuthoring();
   }, [loadAuthoring]);
+
+  // Warn on page leave with unsaved changes
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -78,11 +90,18 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
       const currentMeta = (authoring?.authoring.authoring_meta ?? {}) as Record<string, unknown>;
       const updatedMeta = { ...currentMeta, local_policy_notes: localPolicyNotes };
 
+      // Build section_schema and report_template from current authoring state
+      const currentSectionSchema = (authoring?.authoring.section_schema ?? undefined) as Record<string, unknown> | undefined;
+      const currentReportTemplate = (authoring?.authoring.report_template ?? undefined) as Record<string, unknown> | undefined;
+
       await chartStudioUpdateAuthoring(skillId, {
         clinical_intent: clinicalIntent,
         logic_notes: logicNotes,
+        section_schema: currentSectionSchema,
         facts_contract: updatedContract,
+        report_template: currentReportTemplate,
         authoring_meta: updatedMeta,
+        required_case_views: requiredCaseViews,
       });
       toast.success("已保存");
       await loadAuthoring();
@@ -192,9 +211,12 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
             )}
           </p>
         </div>
+        {dirty && (
+          <span className="text-xs text-amber-600 dark:text-amber-400">● 未保存</span>
+        )}
         <Button
           size="sm"
-          variant="outline"
+          variant={dirty ? "default" : "outline"}
           disabled={!dirty || saving}
           onClick={handleSave}
         >
@@ -223,13 +245,28 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
           />
 
           <CaseReadingPanel
-            sectionSummary={authoring.section_summary}
+            authoring={authoring.authoring}
             resolvedSources={authoring.resolved_sources}
+            onSectionSchemaChange={(schema) => {
+              setAuthoring((prev) =>
+                prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev
+              );
+              setDirty(true);
+            }}
           />
 
           <FactsContractPanel
             authoring={authoring.authoring}
             resolvedSources={authoring.resolved_sources}
+            onFactsContractChange={(contract) => {
+              setAuthoring((prev) =>
+                prev ? { ...prev, authoring: { ...prev.authoring, facts_contract: contract } } : prev
+              );
+              setDirty(true);
+            }}
+            severityOptions={
+              ((authoring.authoring.report_template as Record<string, unknown> | null)?.severity_order as string[]) || []
+            }
           />
 
           <FactBuildingPanel
@@ -237,22 +274,28 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
             onToggle={handleExtensionToggle}
           />
 
-          <InputAssetsPanel kbBindings={authoring.kb_bindings} />
+          <InputAssetsPanel
+            skillId={skillId}
+            kbBindings={authoring.kb_bindings}
+            onBindingsChanged={loadAuthoring}
+          />
 
           <ClinicalLogicPanel
-            version={authoring.version}
-            ruleCount={authoring.version.rule_count}
+            localPolicyNotes={localPolicyNotes}
+            onChange={(v) => { setLocalPolicyNotes(v); setDirty(true); }}
           />
 
           <ReportDesignPanel
             authoring={authoring.authoring}
             resolvedSources={authoring.resolved_sources}
+            onReportTemplateChange={(template) => {
+              setAuthoring((prev) =>
+                prev ? { ...prev, authoring: { ...prev.authoring, report_template: template } } : prev
+              );
+              setDirty(true);
+            }}
           />
 
-          <ReasoningPolicyPanel
-            localPolicyNotes={localPolicyNotes}
-            onChange={(v) => { setLocalPolicyNotes(v); setDirty(true); }}
-          />
 
           <DraftGeneratorCard
             skillId={skillId}
@@ -268,6 +311,8 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
           enabledExtensionCount={enabledExtensions.length}
           kbBindingCount={authoring.kb_bindings.length}
           hasLocalPolicy={localPolicyNotes.trim().length > 0}
+          requiredCaseViews={requiredCaseViews}
+          onRequiredCaseViewsChange={(views) => { setRequiredCaseViews(views); setDirty(true); }}
           onValidate={handleValidate}
         />
       </div>

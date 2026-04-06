@@ -30,6 +30,7 @@ from app.services.bootstrap import ensure_seed_data
 from app.services.kb_service import ensure_kb_chunk_index
 
 logger = logging.getLogger(__name__)
+STARTUP_BOOTSTRAP_LOCK_ID = 2026040502
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -104,12 +105,21 @@ def _sync_kb_background() -> None:
 @app.on_event("startup")
 async def startup() -> None:
     init_pool()
-    init_db()
-    require_stack_or_raise()
     with get_conn() as conn:
-        ensure_seed_data(conn)
-        ensure_kb_chunk_index(conn, force=False)
-        conn.commit()
+        logger.info("Waiting for startup bootstrap lock")
+        conn.execute("SELECT pg_advisory_lock(%s)", (STARTUP_BOOTSTRAP_LOCK_ID,)).fetchone()
+        logger.info("Startup bootstrap lock acquired")
+        try:
+            init_db()
+            require_stack_or_raise()
+            ensure_seed_data(conn, ensure_retrieval_schema=False)
+            ensure_kb_chunk_index(conn, force=False)
+            conn.commit()
+            logger.info("Seed data initialized successfully")
+        finally:
+            conn.rollback()
+            conn.execute("SELECT pg_advisory_unlock(%s)", (STARTUP_BOOTSTRAP_LOCK_ID,)).fetchone()
+            conn.commit()
     from app.services.upload_service import cleanup_stale_uploads
     cleanup_stale_uploads()
     from app.services.general_agent_runtime_service import janitor_cleanup_stale
