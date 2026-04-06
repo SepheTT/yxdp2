@@ -165,8 +165,39 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
     if (draft.suggested_extensions) {
       setEnabledExtensions(draft.suggested_extensions);
     }
+    // Apply LLM-generated checklist items (facts_contract)
+    if (draft.suggested_facts_contract) {
+      setAuthoring((prev) => {
+        if (!prev) return prev;
+        const currentContract = (prev.authoring.facts_contract ?? {}) as Record<string, unknown>;
+        return {
+          ...prev,
+          authoring: {
+            ...prev.authoring,
+            facts_contract: {
+              ...currentContract,
+              outputs: (draft.suggested_facts_contract as Record<string, unknown>).outputs,
+            },
+          },
+        };
+      });
+    }
+    // Apply LLM-generated report template
+    if (draft.suggested_report_template) {
+      setAuthoring((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          authoring: {
+            ...prev.authoring,
+            report_template: draft.suggested_report_template,
+          },
+        };
+      });
+    }
     setDirty(true);
-    toast.success("草稿建议已采纳，请保存");
+    const itemCount = (draft as Record<string, unknown>).draft_total_items;
+    toast.success(itemCount ? `已生成 ${itemCount} 个检查项，请保存` : "草稿建议已采纳，请保存");
   }, []);
 
   if (loading) {

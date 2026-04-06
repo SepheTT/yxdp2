@@ -3774,6 +3774,9 @@ export type ChartDraftResponse = {
   suggestions: ChartDraftSuggestion[];
   suggested_extensions: string[];
   suggested_report_template: Record<string, unknown>;
+  suggested_facts_contract?: Record<string, unknown>;
+  draft_source?: string;
+  draft_total_items?: number;
 };
 
 export async function chartStudioGenerateDraft(
