@@ -52,33 +52,101 @@ def generate_draft_with_llm(
 ) -> dict[str, Any]:
     """Generate checklist draft using LLM.
 
+    Uses direct chat completion with JSON response parsing
+    instead of structured output (which has issues with complex nested schemas).
+
     Returns a dict with:
       - checklist_categories: list of categories with items
       - severity_levels: recommended severity grades
       - report_sections: suggested report structure
       - source: "llm" or "llm_fallback_rule"
     """
-    from app.llm import get_llm_client
+    import json as _json
+    from app.core.config import get_settings
+    from app.llm.prompt_loader import load_prompt
 
-    context = {
-        "clinical_intent": clinical_intent,
-        "focus_areas": focus_areas,
-        "target_department": target_department or "",
-        "existing_sections": existing_sections or [],
-    }
+    settings = get_settings()
+    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+        return _fallback_result(clinical_intent)
+
+    task_prompt = load_prompt("tasks", "generate_chart_skill_draft")
+
+    user_message = (
+        f"{task_prompt}\n\n"
+        f"## 用户输入\n\n"
+        f"- 临床意图：{clinical_intent}\n"
+        f"- 关注方向：{', '.join(focus_areas) if focus_areas else '无'}\n"
+        f"- 目标科室：{target_department or '未指定'}\n"
+        f"- 已有文书类型：{', '.join(existing_sections) if existing_sections else '无'}\n\n"
+        f"请直接返回 JSON，不要包含 markdown 代码块标记。"
+    )
 
     try:
-        result, meta = get_llm_client().call_structured(
-            task_name="generate_chart_skill_draft",
-            context=context,
-            output_model=ChartSkillDraftOutput,
+        import httpx
+        response = httpx.post(
+            f"{settings.llm_api_base}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+            json={
+                "model": "MiniMax-M2.5",
+                "messages": [
+                    {"role": "system", "content": "你是临床药学专家。只返回 JSON 格式的结构化输出，不要包含任何解释文字或 markdown 标记。"},
+                    {"role": "user", "content": user_message},
+                ],
+                "temperature": 0.3,
+                "max_tokens": 8000,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=60.0,
         )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
 
-        categories = result.get("checklist_categories") or []
-        severity_levels = result.get("severity_levels") or ["严重不合理", "不合理", "需关注"]
-        report_sections = result.get("report_sections") or []
+        # Strip markdown code block if present
+        content = content.strip()
+        if "```" in content:
+            import re
+            # Remove ```json ... ``` wrapping
+            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
 
-        # Validate: must have at least 1 category with items
+        # Try parsing; if truncated JSON, attempt repair
+        try:
+            raw = _json.loads(content)
+        except _json.JSONDecodeError:
+            # Common issue: LLM output truncated or has trailing comma
+            # Try to repair by finding the last valid closing brace
+            repaired = content.rstrip().rstrip(",")
+            # Count unclosed brackets and add closing ones
+            open_braces = repaired.count("{") - repaired.count("}")
+            open_brackets = repaired.count("[") - repaired.count("]")
+            repaired += "]" * max(0, open_brackets) + "}" * max(0, open_braces)
+            try:
+                raw = _json.loads(repaired)
+                logger.info("Repaired truncated JSON from LLM (%d chars)", len(content))
+            except _json.JSONDecodeError:
+                # Second attempt: strip trailing garbage after last complete object
+                last_brace = content.rfind("}")
+                if last_brace > 0:
+                    snippet = content[:last_brace + 1]
+                    open_b = snippet.count("{") - snippet.count("}")
+                    open_k = snippet.count("[") - snippet.count("]")
+                    snippet += "]" * max(0, open_k) + "}" * max(0, open_b)
+                    raw = _json.loads(snippet)
+                    logger.info("Recovered partial JSON from LLM (%d/%d chars)", last_brace, len(content))
+                else:
+                    raise
+
+        categories = raw.get("checklist_categories") or []
+        severity_levels = raw.get("severity_levels") or ["严重不合理", "不合理", "需关注"]
+        report_sections = raw.get("report_sections") or []
+
+        # Normalize item IDs to strings (LLM may return integers)
+        for cat in categories:
+            if not isinstance(cat, dict):
+                continue
+            for item in cat.get("items", []):
+                if isinstance(item, dict) and not isinstance(item.get("id"), str):
+                    item["id"] = str(item.get("id", ""))
+
         total_items = sum(len(cat.get("items", [])) for cat in categories if isinstance(cat, dict))
         if total_items == 0:
             logger.warning("LLM draft returned 0 checklist items, falling back to rule-based")
@@ -89,7 +157,6 @@ def generate_draft_with_llm(
             "severity_levels": severity_levels,
             "report_sections": report_sections,
             "source": "llm",
-            "llm_mode": meta.get("llm_mode", "unknown"),
             "total_items": total_items,
         }
 
