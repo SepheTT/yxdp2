@@ -91,7 +91,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 merged_findings: list[dict] = []
 
                 for batch_idx, batch_cps in enumerate(batches):
-                    # Build a temporary unit with only this batch's checkpoints
+                    cp_ids = [cp.get("id","") for cp in batch_cps]
+                    logger.info("  batch %d/%d: checkpoints %s", batch_idx + 1, len(batches), cp_ids)
                     batch_unit = dict(unit, checkpoints=batch_cps)
                     prompt = _assemble_prompt(
                         unit=batch_unit,
@@ -103,8 +104,12 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     llm_response = _call_llm(prompt, batch_unit, settings)
                     parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx,
                                                    checkpoints=batch_cps)
-                    merged_results.extend(parsed.get("results") or [])
-                    merged_findings.extend(parsed.get("findings") or [])
+                    batch_results = parsed.get("results") or []
+                    batch_findings = parsed.get("findings") or []
+                    logger.info("  batch %d/%d done: %d results, %d findings (parsed_ok=%s)",
+                                batch_idx + 1, len(batches), len(batch_results), len(batch_findings), parsed.get("parsed_ok"))
+                    merged_results.extend(batch_results)
+                    merged_findings.extend(batch_findings)
 
                 # Validate completion against ALL checkpoints using merged results
                 merged_parsed = {
