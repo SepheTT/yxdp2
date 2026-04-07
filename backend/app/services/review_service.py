@@ -1936,6 +1936,24 @@ def get_review_detail(
             finding["citation_summary"] = _build_citation_summary(evidence)
             finding["conclusion_text"] = _build_conclusion_text(finding)
 
+    # Enrich findings with stability fields from analysis_result_json
+    ar_json = run.get("analysis_result_json")
+    if ar_json and findings:
+        ar = loads_json(ar_json, {})
+        ar_findings = ar.get("findings") or []
+        # Build lookup by finding_id (analysis_result uses short IDs, DB uses run_id::short_id)
+        ar_by_short_id: dict[str, dict] = {}
+        for af in ar_findings:
+            short_id = str(af.get("finding_id") or "")
+            ar_by_short_id[short_id] = af
+        for finding in findings:
+            full_id = finding.get("finding_id", "")
+            short_id = full_id.split("::", 1)[1] if "::" in full_id else full_id
+            ar_finding = ar_by_short_id.get(short_id, {})
+            finding["insufficient_cause"] = ar_finding.get("insufficient_cause")
+            finding["degraded_from"] = ar_finding.get("degraded_from")
+            finding["raw_reasoning_path"] = ar_finding.get("raw_reasoning_path")
+
     citation_mix = _compute_citation_mix(findings)
 
     audit = fetch_one(

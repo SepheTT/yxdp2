@@ -161,12 +161,24 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         cp_info = cp_lookup.get(cp_id, {})
                         old_result = sus.get("result", "")
 
+                        # Build context summary for confirmation (truncated to avoid token bloat)
+                        _ctx_sections = (section_texts or "")[:800]
+                        _ctx_facts = (fact_data or "")[:400]
+                        _ctx_block = ""
+                        if _ctx_sections or _ctx_facts:
+                            _ctx_block = "\n\n## 病历关键信息（供参考）\n"
+                            if _ctx_facts:
+                                _ctx_block += f"### 患者事实\n{_ctx_facts}\n"
+                            if _ctx_sections:
+                                _ctx_block += f"### 病历原文摘要\n{_ctx_sections}\n"
+
                         if reason == "insufficient_with_content":
                             confirm_prompt = (
                                 "你之前对以下检查点判定为 insufficient_info（信息不足），但你的推理中提到了具体信息。\n\n"
                                 f"检查点：{cp_info.get('check', cp_id)}\n\n"
-                                f"你的推理：{sus.get('reasoning', '')}\n\n"
-                                "请再次确认判定结果。回答 fail、insufficient_info 或 na。\n"
+                                f"你的推理：{sus.get('reasoning', '')}\n"
+                                f"{_ctx_block}\n"
+                                "请基于以上信息再次确认判定结果。回答 fail、insufficient_info 或 na。\n"
                                 "- fail：病历中有相关信息且表明存在问题\n"
                                 "- insufficient_info：病历中确实找不到相关信息\n"
                                 "- na：该检查点不适用于本患者\n\n"
@@ -176,8 +188,9 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                             confirm_prompt = (
                                 "你之前对以下高风险检查点判定为 pass（合理），请再次仔细确认。\n\n"
                                 f"检查点（{cp_info.get('severity', '')}）：{cp_info.get('check', cp_id)}\n\n"
-                                f"你的推理：{sus.get('reasoning', '')}\n\n"
-                                "请再次确认：这个检查点在该患者的病历中确实没有问题吗？\n"
+                                f"你的推理：{sus.get('reasoning', '')}\n"
+                                f"{_ctx_block}\n"
+                                "请基于以上病历信息再次确认：这个检查点在该患者的病历中确实没有问题吗？\n"
                                 "- 如果确实没有问题，回答 pass\n"
                                 "- 如果存在问题，回答 fail\n"
                                 "- 如果不适用，回答 na\n\n"
@@ -237,6 +250,54 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     unit_idx,
                     state,
                 )
+
+                # High-severity pass gate: severity=严重不合理 checkpoints
+                # that returned pass must have substantive reasoning as evidence.
+                # Otherwise downgrade to needs_plan (has reasoning) or insufficient (no reasoning).
+                result_by_id = {str(r.get("id","")): r for r in merged_results}
+                for cp in all_cp:
+                    cp_id = str(cp.get("id", ""))
+                    cp_severity = str(cp.get("severity", ""))
+                    if cp_severity != "严重不合理":
+                        continue
+                    r = result_by_id.get(cp_id)
+                    if not r or r.get("result") not in ("pass", "na"):
+                        continue
+                    reasoning = str(r.get("reasoning") or "").strip()
+                    has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
+                    if len(reasoning) < 20:
+                        # No reasoning at all → insufficient
+                        logger.info("  high-severity pass gate: cp=%s → insufficient (reasoning too short)", cp_id)
+                        r["result"] = "insufficient_info"
+                        unit_findings.append(_make_completion_finding(
+                            unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
+                            checkpoint_id=cp_id,
+                            checkpoint_text=str(cp.get("check") or ""),
+                            severity=cp_severity,
+                            finding_type="insufficient_info",
+                            reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
+                        ))
+                    elif not has_chart_ref:
+                        # Has reasoning but no chart reference → needs_plan
+                        logger.info("  high-severity pass gate: cp=%s → needs_plan (no chart ref)", cp_id)
+                        r["result"] = "fail"
+                        unit_findings.append({
+                            "finding_type": "needs_plan",
+                            "risk_level": _severity_to_risk(cp_severity),
+                            "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
+                            "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
+                            "recommendation": "请核实该检查点在病历中的具体情况。",
+                            "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
+                            "evidence_queries": [],
+                            "dedupe_key": f"{unit_name}::{cp_id}",
+                            "review_type": review_type,
+                            "_source_unit": unit_name,
+                            "_source_unit_idx": unit_idx,
+                            "_checkpoint_id": cp_id,
+                            "_checkpoint_severity": cp_severity,
+                            "_checkpoint_evidence": "",
+                        })
+
                 all_findings.extend(unit_findings)
             else:
                 # summary / education → single call, no batching needed
@@ -516,7 +577,7 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
                 "messages": [
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.1,
+                "temperature": 0.0,
                 "max_tokens": 4000,
                 "response_format": {"type": "json_object"},
             },

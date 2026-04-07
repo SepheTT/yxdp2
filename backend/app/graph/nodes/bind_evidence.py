@@ -71,7 +71,7 @@ def bind_evidence_node(state: GraphState) -> GraphState:
                 ).strip()
             else:
                 # Both evidence_spans AND evidence_links empty → degrade
-                _apply_insufficient_template(finding, "无可验证证据（检索与病历均未命中）")
+                _apply_insufficient_template(finding, "无可验证证据（检索与病历均未命中）", cause="evidence_missing")
                 state.setdefault("warnings", []).append(
                     {
                         "node": "bind_evidence",
