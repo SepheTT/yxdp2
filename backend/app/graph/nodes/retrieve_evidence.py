@@ -833,8 +833,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
         query_terms = _normalize_query_terms(query_terms, max_items=36, max_term_len=60)
         query = " ".join(query_terms).strip()
-        if len(query) > 220:
-            query = query[:220]
+        if len(query) > 500:
+            query = query[:500]
         if not query:
             query = "病历 用药 诊断 检验 病程"
 
