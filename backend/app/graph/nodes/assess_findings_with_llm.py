@@ -868,6 +868,10 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
     for finding in state.get("findings", []):
         if finding.get("finding_type") == "insufficient_info":
             continue
+        # Platform reasoning_units findings already have structured reasoning —
+        # skip LLM re-assessment to preserve the original reasoning_path
+        if finding.get("_source_unit"):
+            continue
         evidence = finding.get("evidence") or []
         if not evidence:
             continue

@@ -37,18 +37,78 @@ def _build_platform_context(state: GraphState) -> dict | None:
         if not isinstance(bundle, dict):
             continue
         scan = bundle.get("scan_summary") or {}
+        section_details = scan.get("sections") or []
+        section_names = [
+            {"section_type": str(s.get("section_type", "")), "instance_name": str(s.get("section_type", ""))[:30]}
+            for s in section_details if isinstance(s, dict)
+        ][:30]
+        # not_identified_in_file may contain dicts or strings
+        raw_not_identified = scan.get("not_identified_in_file") or []
+        not_identified = []
+        for item in raw_not_identified[:20]:
+            if isinstance(item, dict):
+                not_identified.append(str(item.get("section_type") or item.get("note") or str(item))[:40])
+            else:
+                not_identified.append(str(item)[:40])
         context.setdefault("document_sections", {})[review_type] = {
             "sections_found": scan.get("sections_found") or scan.get("summary", {}).get("sections_found") or 0,
             "total_chars": scan.get("total_chars") or 0,
             "total_pages": scan.get("total_pages") or 0,
-            "not_identified_count": len(scan.get("not_identified_in_file") or []),
+            "not_identified_count": len(not_identified),
+            "section_names": section_names,
+            "not_identified": not_identified,
         }
 
     # Facts summary
+    # Prefer structured medications (have proper name field) over document_profile
+    import re as _re
+    _NOISE_PREFIXES = ("给予", "口服", "停用", "家属拒绝", "改用", "加用")
+    _NON_MED_PATTERNS = _re.compile(r"(反应蛋白|二聚体|降解产物|白蛋白|血红蛋白|血小板|白细胞|红细胞)")
+
+    def _clean_med_name(name: str) -> str:
+        n = str(name).strip()
+        for prefix in _NOISE_PREFIXES:
+            if n.startswith(prefix):
+                n = n[len(prefix):].strip()
+        return n
+
+    def _is_valid_med(name: str) -> bool:
+        n = str(name).strip()
+        if len(n) < 2 or len(n) > 30:
+            return False
+        if _NON_MED_PATTERNS.search(n):
+            return False
+        return True
+
+    meds_raw = patient_facts.get("medications") or []
+    dp = patient_facts.get("document_profile") or {}
+    med_names_raw = dp.get("medication_names") or []
+
+    # Use structured medications first (better quality)
+    seen_meds: set[str] = set()
+    medications: list[str] = []
+    for m in meds_raw:
+        name = _clean_med_name(m.get("name", "") if isinstance(m, dict) else m)
+        if name and _is_valid_med(name) and name not in seen_meds:
+            seen_meds.add(name)
+            medications.append(name[:60])
+    # Supplement from document_profile if structured list is sparse
+    if len(medications) < 5:
+        for m in med_names_raw:
+            name = _clean_med_name(m)
+            if name and _is_valid_med(name) and name not in seen_meds:
+                seen_meds.add(name)
+                medications.append(name[:60])
+    medications = medications[:20]
+    diag_raw = patient_facts.get("diagnoses") or []
+    allergy_raw = patient_facts.get("known_allergies") or patient_facts.get("allergies") or []
     context["patient_facts_summary"] = {
-        "medication_count": len(patient_facts.get("medications") or patient_facts.get("document_profile", {}).get("medication_names") or []),
-        "diagnosis_count": len(patient_facts.get("diagnoses") or []),
-        "has_allergies": bool(patient_facts.get("known_allergies") or patient_facts.get("allergies")),
+        "medication_count": len(medications),
+        "diagnosis_count": len(diag_raw),
+        "has_allergies": bool(allergy_raw),
+        "medications": medications,
+        "diagnoses": [str(d.get("name", "") if isinstance(d, dict) else d)[:60] for d in diag_raw if str(d.get("name", "") if isinstance(d, dict) else d).strip()][:10],
+        "allergies": [str(a)[:40] for a in (allergy_raw if isinstance(allergy_raw, list) else []) if str(a).strip()][:10],
     }
     context["clinical_facts_summary"] = {
         "has_clinical_typing": bool(clinical_facts.get("clinical_typing")),
@@ -62,7 +122,14 @@ def _build_platform_context(state: GraphState) -> dict | None:
             if not isinstance(facts, dict):
                 continue
             ext_summary[review_type] = {
-                ext_id: {"field_count": len(fields) if isinstance(fields, dict) else 0}
+                ext_id: {
+                    "field_count": len(fields) if isinstance(fields, dict) else 0,
+                    "fields": {
+                        k: (str(v)[:200] + "…" if len(str(v)) > 200 else str(v))
+                        for k, v in (list(fields.items())[:10] if isinstance(fields, dict) else [])
+                        if not str(k).startswith("_")
+                    },
+                }
                 for ext_id, fields in facts.items()
                 if not str(ext_id).startswith("_")
             }

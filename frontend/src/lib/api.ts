@@ -110,7 +110,7 @@ export type FindingItem = {
   conclusion_text?: string | null;
   citation_summary?: string[];
   risk_level?: "high" | "medium" | "low" | null;
-  trigger_conditions: Record<string, unknown> | string[];
+  trigger_conditions: Record<string, unknown> | Array<string | Record<string, unknown>>;
   reasoning_path?: string | null;
   recommendation?: string | null;
   confidence_score?: number | null;
@@ -198,17 +198,22 @@ export type PlatformContext = {
     total_chars?: number;
     total_pages?: number;
     not_identified_count?: number;
+    section_names?: Array<{ section_type?: string; instance_name?: string }>;
+    not_identified?: string[];
   }>;
   patient_facts_summary?: {
     medication_count?: number;
     diagnosis_count?: number;
     has_allergies?: boolean;
+    medications?: string[];
+    diagnoses?: string[];
+    allergies?: string[];
   };
   clinical_facts_summary?: {
     has_clinical_typing?: boolean;
     has_missing_info?: boolean;
   };
-  extension_facts?: Record<string, Record<string, { field_count?: number }>>;
+  extension_facts?: Record<string, Record<string, { field_count?: number; fields?: Record<string, string> }>>;
   extension_facts_status?: string;
 };
 

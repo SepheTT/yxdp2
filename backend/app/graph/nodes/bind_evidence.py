@@ -50,6 +50,11 @@ def bind_evidence_node(state: GraphState) -> GraphState:
         if finding.get("finding_type") == "insufficient_info":
             continue
 
+        # Platform reasoning_units findings: checkpoint IS the rule basis,
+        # KB evidence is supplementary, not a gate. Skip degradation logic.
+        if finding.get("_source_unit"):
+            continue
+
         if len(evidence) == 0:
             # Check evidence_spans from structured trigger_conditions
             trigger = finding.get("trigger_conditions")

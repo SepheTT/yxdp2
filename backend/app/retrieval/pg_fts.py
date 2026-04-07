@@ -51,7 +51,13 @@ def get_retrieval_chunks_table() -> str:
     return _table_name()
 
 
+_schema_verified = False
+
+
 def ensure_pg_schema(conn: Any | None = None) -> bool:
+    global _schema_verified
+    if _schema_verified:
+        return True
     if not pg_available():
         return False
 
@@ -110,6 +116,7 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
                 with managed_conn.cursor() as cur:
                     cur.execute(schema_sql)
                     cur.execute(library_cols_sql)
+        _schema_verified = True
         return True
     except Exception:
         return False

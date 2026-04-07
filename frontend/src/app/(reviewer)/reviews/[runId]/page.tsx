@@ -84,7 +84,7 @@ const CLINICAL_OUTCOME_COLOR: Record<string, string> = {
 
 const FINDING_TYPE_LABEL: Record<string, string> = {
   issue: "问题",
-  needs_plan: "待完善",
+  needs_plan: "待核验",
   ok: "合理",
   insufficient: "信息不足",
   reasonable: "合理",
@@ -210,7 +210,7 @@ const TRIGGER_KEY_LABELS: Record<string, string> = {
   主诉: "主诉"
 };
 
-function formatTriggerConditions(rawConditions?: Record<string, unknown> | string[] | null): TriggerConditionItem[] {
+function formatTriggerConditions(rawConditions?: Record<string, unknown> | Array<string | Record<string, unknown>> | null): TriggerConditionItem[] {
   if (!rawConditions) {
     return [{ label: "条件", value: "-" }];
   }
@@ -234,12 +234,30 @@ function formatTriggerConditions(rawConditions?: Record<string, unknown> | strin
     return output.length ? output : [{ label: "条件", value: "-" }];
   }
 
-  // Legacy string array format
+  // Array format — could be list[dict] (reasoning_units) or list[str] (legacy)
   const items = Array.isArray(rawConditions) ? rawConditions : [];
   if (!items.length) {
     return [{ label: "条件", value: "-" }];
   }
 
+  // list[dict] from reasoning_units: [{checkpoint_id, check, severity}]
+  if (typeof items[0] === "object" && items[0] !== null && !Array.isArray(items[0])) {
+    const output: TriggerConditionItem[] = [];
+    for (const item of items) {
+      const obj = item as Record<string, unknown>;
+      const cpId = String(obj.checkpoint_id || "");
+      const check = String(obj.check || "");
+      const severity = String(obj.severity || "");
+      if (!cpId) continue;
+      const value = check
+        ? `${cpId}: ${check}${severity ? ` [${severity}]` : ""}`
+        : cpId;
+      output.push({ label: "检查点", value });
+    }
+    return output.length ? output : [{ label: "条件", value: "-" }];
+  }
+
+  // Legacy string array format
   const output: TriggerConditionItem[] = [];
   const seen = new Set<string>();
   for (const raw of items) {
@@ -428,7 +446,7 @@ function EvidenceTableBlock({
                 <TableCell>{ev.page_no}</TableCell>
                 <TableCell>{ev.paragraph_id}</TableCell>
                 <TableCell>
-                  <span className="block max-w-[320px] truncate" title={normalizeQuote(ev.quote_text)}>
+                  <span className="block whitespace-pre-wrap break-words">
                     {normalizeQuote(ev.quote_text)}
                   </span>
                 </TableCell>
@@ -566,6 +584,9 @@ function StructuredFindingCard({
   const reasoningItems = formatReasoningBlocks(finding.reasoning_path);
   const citationText = (Array.isArray(finding.citation_summary) ? finding.citation_summary : []).join("；") || "-";
   const summary = findingVerdictText(finding.finding_type, finding.medication_name, finding.conclusion_text);
+  const allEvidence = Array.isArray(finding.evidence) ? finding.evidence : [];
+  const caseEvidence = allEvidence.filter((ev) => ev.source_scope === "case");
+  const kbEvidence = allEvidence.filter((ev) => ev.source_scope !== "case");
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -635,10 +656,23 @@ function StructuredFindingCard({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">证据明细</div>
-              <EvidenceTableBlock evidence={Array.isArray(finding.evidence) ? finding.evidence : []} />
-            </div>
+            {caseEvidence.length > 0 && (
+              <DetailBulletList
+                title="病历证据"
+                items={caseEvidence.map((ev) => `[${ev.doc_title || "病历"}] ${normalizeQuote(ev.quote_text)}`)}
+              />
+            )}
+
+            {kbEvidence.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">指南证据明细</div>
+                <EvidenceTableBlock evidence={kbEvidence} />
+              </div>
+            )}
+
+            {caseEvidence.length === 0 && kbEvidence.length === 0 && (
+              <div className="text-xs text-muted-foreground px-1">无证据</div>
+            )}
           </div>
         </CollapsibleContent>
       </div>
@@ -1005,20 +1039,33 @@ export default function ReviewDetailPage(): JSX.Element {
                             无
                           </div>
                         ) : (
-                          <div className="rounded-[10px] border border-border/80 divide-y">
-                            {otherDoctorItems.map((item, idx) => (
-                              <div key={item.finding_id || `doctor-other-${idx}`} className="px-4 py-3">
-                                <div className="flex flex-col gap-1.5">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-medium text-foreground">{item.problem || "-"}</span>
-                                    <Badge variant={statusBadgeVariant(FINDING_RESULT_COLOR[item.finding_type] ?? "info")}>
-                                      {formatFindingTypeLabel(item.finding_type)}
-                                    </Badge>
-                                  </div>
-                                  <p className="text-sm leading-6 text-muted-foreground">{item.reason || "-"}</p>
-                                </div>
-                              </div>
+                          <div className="space-y-3">
+                            {otherDoctorItems.filter(item => !["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
+                              <DoctorReportIssueCard
+                                key={item.finding_id || `doctor-other-${idx}`}
+                                item={item}
+                                index={idx}
+                              />
                             ))}
+                            {otherDoctorItems.some(item => ["insufficient", "insufficient_info"].includes(item.finding_type)) && (
+                              <>
+                                <div className="flex items-center gap-3 pt-2">
+                                  <Separator className="flex-1" />
+                                  <span className="whitespace-nowrap text-xs text-muted-foreground">以下检查点因病历信息不足，暂无法给出确定性结论</span>
+                                  <Separator className="flex-1" />
+                                </div>
+                                <div className="rounded-[10px] border border-border/80 divide-y">
+                                  {otherDoctorItems.filter(item => ["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
+                                    <div key={item.finding_id || `doctor-insuf-${idx}`} className="px-4 py-2.5">
+                                      <div className="flex items-center gap-2">
+                                        <Badge variant="secondary" className="text-[10px]">信息不足</Badge>
+                                        <span className="text-sm text-muted-foreground">{item.problem || "-"}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
                           </div>
                         )}
                       </CardContent>
