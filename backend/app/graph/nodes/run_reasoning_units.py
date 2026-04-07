@@ -330,7 +330,11 @@ def _assemble_prompt(
             '- "recommendation": 如果不合理，给出处理建议（不超过100字），合理或信息不足写空字符串\n'
             '- "severity": 严重程度\n'
             '- "kb_query_hints": 用于检索指南的关键词（1-3个短语），fail时必填，pass/na可省略\n\n'
-            "不得编造病历中不存在的信息。只返回 JSON。"
+            "重要判定原则：\n"
+            "- 如果病历中能找到与检查点相关的信息，且该信息表明存在问题（未执行、未评估、不符合指南等），必须判定为 fail，不得保守判定为 insufficient_info\n"
+            "- insufficient_info 仅用于病历中完全找不到与该检查点相关的任何信息的情况\n"
+            "- 不得编造病历中不存在的信息\n"
+            "- 只返回 JSON"
         )
     elif unit_type == "summary":
         summary_requirement = (
@@ -399,7 +403,7 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
                 "messages": [
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.2,
+                "temperature": 0.1,
                 "max_tokens": 4000,
                 "response_format": {"type": "json_object"},
             },
@@ -488,11 +492,17 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
         recommendation = str(item.get("recommendation") or "").strip()
 
-        # Consistency fix: if LLM returned insufficient_info but reasoning clearly says issue
+        # Consistency fix: if LLM returned insufficient_info but reasoning clearly indicates an issue
         if result == "insufficient_info" and reasoning:
-            reasoning_start = reasoning[:60]
-            if any(kw in reasoning_start for kw in ("不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷")):
-                logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_start[:40])
+            reasoning_check = reasoning[:120]
+            _issue_keywords = (
+                "不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷",
+                "未评估", "未进行", "未记录", "未给予", "未启动", "未调整",
+                "未识别", "未包含", "漏诊", "漏治", "缺失", "中断",
+                "不应使用", "不应继续", "存在问题", "存在漏",
+            )
+            if any(kw in reasoning_check for kw in _issue_keywords):
+                logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_check[:50])
                 result = "fail"
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
