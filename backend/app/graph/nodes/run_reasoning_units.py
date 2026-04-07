@@ -81,33 +81,55 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             # 2. Select facts
             fact_data = _select_facts(unit, patient_facts, clinical_facts)
 
-            # 3. Assemble prompt
-            prompt = _assemble_prompt(
-                unit=unit,
-                clinical_intent=clinical_intent,
-                logic_notes=logic_notes,
-                section_texts=section_texts,
-                fact_data=fact_data,
-            )
-
-            # 4. Call LLM
-            llm_response = _call_llm(prompt, unit, settings)
-
-            # 5. Parse into findings or report sections
+            # 3-5. For review units with many checkpoints, split into batches
             if unit_type == "review":
-                parsed_review = _parse_review_response(llm_response, unit, review_type, unit_idx,
-                                                      checkpoints=unit.get("checkpoints") or [])
-                # 6. Validate against completion_policy
+                _MAX_CPS_PER_BATCH = 3
+                all_cp = list(checkpoints)
+                batches = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
+
+                merged_results: list[dict] = []
+                merged_findings: list[dict] = []
+
+                for batch_idx, batch_cps in enumerate(batches):
+                    # Build a temporary unit with only this batch's checkpoints
+                    batch_unit = dict(unit, checkpoints=batch_cps)
+                    prompt = _assemble_prompt(
+                        unit=batch_unit,
+                        clinical_intent=clinical_intent,
+                        logic_notes=logic_notes,
+                        section_texts=section_texts,
+                        fact_data=fact_data,
+                    )
+                    llm_response = _call_llm(prompt, batch_unit, settings)
+                    parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx,
+                                                   checkpoints=batch_cps)
+                    merged_results.extend(parsed.get("results") or [])
+                    merged_findings.extend(parsed.get("findings") or [])
+
+                # Validate completion against ALL checkpoints using merged results
+                merged_parsed = {
+                    "parsed_ok": True,
+                    "results": merged_results,
+                    "findings": merged_findings,
+                }
                 unit_findings = _validate_completion(
-                    parsed_review,
-                    unit,
+                    merged_parsed,
+                    unit,  # original unit with all checkpoints
                     review_type,
                     unit_idx,
                     state,
                 )
                 all_findings.extend(unit_findings)
             else:
-                # summary / education → store as report section, not as findings
+                # summary / education → single call, no batching needed
+                prompt = _assemble_prompt(
+                    unit=unit,
+                    clinical_intent=clinical_intent,
+                    logic_notes=logic_notes,
+                    section_texts=section_texts,
+                    fact_data=fact_data,
+                )
+                llm_response = _call_llm(prompt, unit, settings)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
