@@ -199,7 +199,7 @@ def _normalize_reasoning_units(raw_units: list) -> list[dict[str, Any]]:
                 continue
             check_text = str(cp.get("check") or cp.get("checkpoint") or cp.get("content") or "")
             checkpoints.append({
-                "id": str(cp.get("id", f"CP-{len(checkpoints)+1:02d}")),
+                "id": str(cp.get("id", f"{i+1}.{len(checkpoints)+1}")),
                 "check": check_text,
                 "severity": str(cp.get("severity", "需关注")),
                 "source": "inline",
