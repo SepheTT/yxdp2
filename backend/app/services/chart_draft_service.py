@@ -96,7 +96,7 @@ def generate_draft_with_llm(
                     {"role": "user", "content": user_message},
                 ],
                 "temperature": 0.3,
-                "max_tokens": 8000,
+                "max_tokens": 16000,
                 "response_format": {"type": "json_object"},
             },
             timeout=120.0,
