@@ -99,7 +99,7 @@ def generate_draft_with_llm(
                 "max_tokens": 8000,
                 "response_format": {"type": "json_object"},
             },
-            timeout=60.0,
+            timeout=120.0,
         )
         response.raise_for_status()
         content = response.json()["choices"][0]["message"]["content"]
@@ -177,7 +177,7 @@ def generate_draft_with_llm(
         return _fallback_result(clinical_intent)
 
     except Exception as exc:
-        logger.warning("LLM draft generation failed: %s, falling back to rule-based", exc)
+        logger.warning("LLM draft generation failed: %s, falling back to rule-based", exc, exc_info=True)
         return _fallback_result(clinical_intent)
 
 
@@ -197,9 +197,10 @@ def _normalize_reasoning_units(raw_units: list) -> list[dict[str, Any]]:
         for cp in ru.get("checkpoints") or []:
             if not isinstance(cp, dict):
                 continue
+            check_text = str(cp.get("check") or cp.get("checkpoint") or cp.get("content") or "")
             checkpoints.append({
                 "id": str(cp.get("id", f"CP-{len(checkpoints)+1:02d}")),
-                "check": str(cp.get("check", "")),
+                "check": check_text,
                 "severity": str(cp.get("severity", "需关注")),
                 "source": "inline",
                 "rule_ref": "",
@@ -223,8 +224,11 @@ def _normalize_reasoning_units(raw_units: list) -> list[dict[str, Any]]:
                 alias = fp.rsplit(".", 1)[-1] if "." in fp else fp
                 fact_selectors.append({"path": fp, "required": True, "alias": alias})
 
-        # Evidence plan
-        evidence_intents = [str(e) for e in (ru.get("evidence_intents") or []) if e]
+        # Evidence plan — LLM may return string instead of array
+        raw_intents = ru.get("evidence_intents") or []
+        if isinstance(raw_intents, str):
+            raw_intents = [raw_intents]
+        evidence_intents = [str(e) for e in raw_intents if e]
 
         units.append({
             "unit_id": unit_id,
