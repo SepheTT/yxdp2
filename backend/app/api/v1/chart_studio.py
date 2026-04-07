@@ -736,6 +736,7 @@ def generate_draft(
     # 1. LLM draft generation (with fallback)
     llm_draft = generate_draft_with_llm(
         clinical_intent=intent,
+        skill_description=str(payload.skill_description or "").strip(),
         focus_areas=focus_areas,
         target_department=payload.target_department,
         existing_sections=existing_sections,

@@ -308,6 +308,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 <DraftGeneratorCard
                   skillId={skillId}
                   clinicalIntent={clinicalIntent}
+                  skillDescription={logicNotes}
                   onApplySuggestions={(draft, selectedItems) => {
                     const draftAny = draft as Record<string, unknown>;
                     const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;

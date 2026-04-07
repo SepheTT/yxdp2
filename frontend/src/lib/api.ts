@@ -3792,6 +3792,7 @@ export async function chartStudioGenerateDraft(
   skillId: string,
   data: {
     clinical_intent?: string;
+    skill_description?: string;
     focus_areas?: string[];
     target_department?: string;
   },

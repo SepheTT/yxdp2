@@ -36,10 +36,11 @@ type ChecklistCategory = {
 type Props = {
   skillId: string;
   clinicalIntent: string;
+  skillDescription?: string;
   onApplySuggestions: (draft: ChartDraftResponse, selectedItems: Map<string, Set<string>>) => void;
 };
 
-export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions }: Props) {
+export function DraftGeneratorCard({ skillId, clinicalIntent, skillDescription, onApplySuggestions }: Props) {
   const [generating, setGenerating] = useState(false);
   const [draft, setDraft] = useState<ChartDraftResponse | null>(null);
   const [categories, setCategories] = useState<ChecklistCategory[]>([]);
@@ -56,6 +57,7 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, onApplySuggestions
     try {
       const result = await chartStudioGenerateDraft(skillId, {
         clinical_intent: clinicalIntent,
+        skill_description: skillDescription || "",
       });
       setDraft(result);
 

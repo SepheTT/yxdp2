@@ -46,6 +46,7 @@ class ChartSkillDraftOutput(BaseModel):
 def generate_draft_with_llm(
     *,
     clinical_intent: str,
+    skill_description: str = "",
     focus_areas: list[str],
     target_department: str | None = None,
     existing_sections: list[str] | None = None,
@@ -71,10 +72,12 @@ def generate_draft_with_llm(
 
     task_prompt = load_prompt("tasks", "generate_chart_skill_draft")
 
+    skill_desc_section = f"- 技能说明：{skill_description}\n" if skill_description else ""
     user_message = (
         f"{task_prompt}\n\n"
         f"## 用户输入\n\n"
         f"- 临床意图：{clinical_intent}\n"
+        f"{skill_desc_section}"
         f"- 关注方向：{', '.join(focus_areas) if focus_areas else '无'}\n"
         f"- 目标科室：{target_department or '未指定'}\n"
         f"- 已有文书类型：{', '.join(existing_sections) if existing_sections else '无'}\n\n"

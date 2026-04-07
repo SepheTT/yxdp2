@@ -25,6 +25,7 @@ class ValidateAuthoringRequest(BaseModel):
 
 class GenerateDraftRequest(BaseModel):
     clinical_intent: str = ""
+    skill_description: str = ""
     focus_areas: list[str] = Field(default_factory=list)
     target_department: Optional[str] = None
 
