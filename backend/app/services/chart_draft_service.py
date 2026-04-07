@@ -105,11 +105,18 @@ def generate_draft_with_llm(
         content = response.json()["choices"][0]["message"]["content"]
 
         # Strip markdown code block if present
+        import re
         content = content.strip()
-        if "```" in content:
-            import re
-            # Remove ```json ... ``` wrapping
+        # Handle ```json ... ``` wrapping (LLM sometimes ignores response_format)
+        md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
+        if md_match:
+            content = md_match.group(1).strip()
+        elif "```" in content:
             content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+        # Also strip any leading non-JSON characters
+        first_brace = content.find("{")
+        if first_brace > 0:
+            content = content[first_brace:]
 
         # Try parsing; if truncated JSON, attempt repair
         try:
