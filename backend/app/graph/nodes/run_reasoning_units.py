@@ -487,6 +487,13 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         # Extract fields from expanded LLM output (v2), with v1 fallback
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
         recommendation = str(item.get("recommendation") or "").strip()
+
+        # Consistency fix: if LLM returned insufficient_info but reasoning clearly says issue
+        if result == "insufficient_info" and reasoning:
+            reasoning_start = reasoning[:60]
+            if any(kw in reasoning_start for kw in ("不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷")):
+                logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_start[:40])
+                result = "fail"
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
             kb_query_hints = [kb_query_hints]
