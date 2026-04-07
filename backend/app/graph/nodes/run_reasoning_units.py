@@ -111,33 +111,79 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     merged_results.extend(batch_results)
                     merged_findings.extend(batch_findings)
 
-                # Second-pass confirmation for suspicious insufficient_info results
-                # If LLM returned insufficient_info but reasoning has substantive content,
-                # re-ask the LLM to confirm the judgment
-                suspicious = [
-                    r for r in merged_results
-                    if r.get("result") == "insufficient_info"
-                    and len(r.get("reasoning") or "") > 30
-                    and any(kw in (r.get("reasoning") or "")[:200] for kw in
-                            ("结论", "人话解释", "判定依据", "病历具体情况",
-                             "未", "不", "停用", "存在", "出现", "但"))
-                ]
+                # Second-pass confirmation for two categories:
+                # A. insufficient_info with substantive reasoning → might be fail
+                # B. pass/na on high-severity checkpoints → might be false negative
+                cp_lookup = {cp.get("id",""): cp for cp in all_cp}
+
+                suspicious: list[tuple[dict, str]] = []  # (result_dict, reason)
+
+                # Category A: insufficient_info with real content
+                for r in merged_results:
+                    if r.get("result") != "insufficient_info":
+                        continue
+                    reasoning = r.get("reasoning") or ""
+                    if len(reasoning) < 20:
+                        continue
+                    # Broader keyword detection
+                    if any(kw in reasoning[:200] for kw in
+                           ("结论", "人话解释", "判定依据", "病历具体情况",
+                            "未", "不", "停用", "存在", "出现", "但", "建议",
+                            "缺乏", "疗程", "调整", "中断", "恢复")):
+                        suspicious.append((r, "insufficient_with_content"))
+
+                # Category B: pass/na on severity=严重不合理 checkpoints
+                result_by_id = {str(r.get("id","")): r for r in merged_results}
+                for cp in all_cp:
+                    cp_id = cp.get("id", "")
+                    cp_severity = cp.get("severity", "")
+                    if cp_severity != "严重不合理":
+                        continue
+                    r = result_by_id.get(cp_id)
+                    if r and r.get("result") in ("pass", "na"):
+                        suspicious.append((r, "high_severity_pass"))
+
                 if suspicious and not (settings.llm_mock_mode or not settings.llm_api_key):
-                    logger.info("  second-pass confirmation for %d suspicious insufficient results", len(suspicious))
-                    for sus in suspicious:
+                    # Dedupe by cp_id
+                    seen_ids: set[str] = set()
+                    deduped: list[tuple[dict, str]] = []
+                    for s, reason in suspicious:
+                        sid = s.get("id", "")
+                        if sid not in seen_ids:
+                            seen_ids.add(sid)
+                            deduped.append((s, reason))
+                    suspicious = deduped
+
+                    logger.info("  second-pass: %d suspicious results to confirm", len(suspicious))
+                    import httpx
+                    for sus, reason in suspicious:
                         cp_id = sus.get("id", "")
-                        cp_info = {cp.get("id",""): cp for cp in all_cp}.get(cp_id, {})
-                        confirm_prompt = (
-                            "你之前对以下检查点判定为 insufficient_info（信息不足），但你的推理中提到了具体的病历信息。\n\n"
-                            f"检查点：{cp_info.get('check', cp_id)}\n\n"
-                            f"你的推理：{sus.get('reasoning', '')}\n\n"
-                            "请再次确认：\n"
-                            "- 如果病历中确实存在与该检查点相关的信息，且该信息表明存在问题，请判定为 fail\n"
-                            "- 如果病历中有相关信息但无法确定是否存在问题，请判定为 insufficient_info\n"
-                            "- 如果该检查点确实不适用于本患者，请判定为 na\n\n"
-                            '只返回一个 JSON：{"result": "fail" 或 "insufficient_info" 或 "na"}'
-                        )
-                        import httpx
+                        cp_info = cp_lookup.get(cp_id, {})
+                        old_result = sus.get("result", "")
+
+                        if reason == "insufficient_with_content":
+                            confirm_prompt = (
+                                "你之前对以下检查点判定为 insufficient_info（信息不足），但你的推理中提到了具体信息。\n\n"
+                                f"检查点：{cp_info.get('check', cp_id)}\n\n"
+                                f"你的推理：{sus.get('reasoning', '')}\n\n"
+                                "请再次确认判定结果。回答 fail、insufficient_info 或 na。\n"
+                                "- fail：病历中有相关信息且表明存在问题\n"
+                                "- insufficient_info：病历中确实找不到相关信息\n"
+                                "- na：该检查点不适用于本患者\n\n"
+                                "只回答一个词：fail 或 insufficient_info 或 na"
+                            )
+                        else:
+                            confirm_prompt = (
+                                "你之前对以下高风险检查点判定为 pass（合理），请再次仔细确认。\n\n"
+                                f"检查点（{cp_info.get('severity', '')}）：{cp_info.get('check', cp_id)}\n\n"
+                                f"你的推理：{sus.get('reasoning', '')}\n\n"
+                                "请再次确认：这个检查点在该患者的病历中确实没有问题吗？\n"
+                                "- 如果确实没有问题，回答 pass\n"
+                                "- 如果存在问题，回答 fail\n"
+                                "- 如果不适用，回答 na\n\n"
+                                "只回答一个词：pass 或 fail 或 na"
+                            )
+
                         try:
                             resp = httpx.post(
                                 f"{settings.llm_api_base}/chat/completions",
@@ -146,18 +192,26 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                                     "model": "MiniMax-M2.5",
                                     "messages": [{"role": "user", "content": confirm_prompt}],
                                     "temperature": 0.0,
-                                    "max_tokens": 100,
-                                    "response_format": {"type": "json_object"},
+                                    "max_tokens": 50,
                                 },
                                 timeout=30.0,
                             )
                             resp.raise_for_status()
-                            confirm_data = json.loads(resp.json()["choices"][0]["message"]["content"])
-                            new_result = str(confirm_data.get("result", "")).strip().lower()
-                            if new_result in ("fail", "na") and new_result != sus["result"]:
-                                logger.info("  cp=%s confirmed: %s → %s", cp_id, sus["result"], new_result)
+                            raw_answer = resp.json()["choices"][0]["message"]["content"].strip().lower()
+                            # Extract result from free text (no JSON required)
+                            import re
+                            new_result = ""
+                            for candidate in ("insufficient_info", "fail", "pass", "na"):
+                                if candidate in raw_answer:
+                                    new_result = candidate
+                                    break
+                            if not new_result:
+                                logger.warning("  cp=%s: unrecognized confirmation answer: %s", cp_id, raw_answer[:50])
+                                continue
+                            if new_result != old_result:
+                                logger.info("  cp=%s confirmed: %s → %s (reason=%s)", cp_id, old_result, new_result, reason)
                                 sus["result"] = new_result
-                                # Update corresponding finding
+                                # Update corresponding finding if exists
                                 for mf in merged_findings:
                                     if mf.get("_checkpoint_id") == cp_id:
                                         if new_result == "fail":
@@ -165,8 +219,10 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                                         elif new_result == "na":
                                             mf["finding_type"] = "na"
                                         break
+                            else:
+                                logger.info("  cp=%s confirmed: stays %s", cp_id, old_result)
                         except Exception as exc:
-                            logger.warning("  second-pass confirmation failed for cp=%s: %s", cp_id, exc)
+                            logger.warning("  second-pass failed for cp=%s: %s", cp_id, exc)
 
                 # Validate completion against ALL checkpoints using merged results
                 merged_parsed = {
