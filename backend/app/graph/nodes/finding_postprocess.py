@@ -114,14 +114,35 @@ _TEMPLATE_RECOMMEND_PATTERNS = [
     re.compile(r"维持当前方案.*补充.*指南条款"),
 ]
 
-def _apply_insufficient_template(finding: dict[str, Any], reason: str) -> None:
-    """Unified template for degrading a finding to insufficient."""
+def _apply_insufficient_template(finding: dict[str, Any], reason: str, *, cause: str = "unclassified") -> None:
+    """Unified template for degrading a finding to insufficient.
+
+    Preserves original reasoning instead of overwriting it.
+    """
+    original_type = finding.get("finding_type", "")
+    original_reasoning = finding.get("reasoning_path") or ""
+    original_recommendation = finding.get("recommendation") or ""
+
     finding["finding_type"] = "insufficient"
-    finding["reasoning_path"] = f"缺失关键信息：{reason}"
-    finding["recommendation"] = "请补充完整病历关键信息后重新运行分析。"
+    # Preserve original reasoning, append insufficient explanation
+    if original_reasoning and "缺失关键信息" not in original_reasoning:
+        finding["reasoning_path"] = f"{original_reasoning}\n\n[降级说明] 缺失关键信息：{reason}"
+        finding["raw_reasoning_path"] = original_reasoning
+    else:
+        finding["reasoning_path"] = f"缺失关键信息：{reason}"
+        finding["raw_reasoning_path"] = ""
+    # Preserve original recommendation
+    if original_recommendation and "请补充完整病历" not in original_recommendation:
+        finding["raw_recommendation"] = original_recommendation
+    else:
+        finding["raw_recommendation"] = ""
+    finding["recommendation"] = original_recommendation or "请补充完整病历关键信息后重新运行分析。"
     finding["risk_level"] = "low"
     finding["action_item"] = None
     finding["missing_fact"] = reason[:60]
+    finding["insufficient_cause"] = cause
+    if original_type and original_type != "insufficient":
+        finding["degraded_from"] = original_type
 
 
 # Clinical fact keywords — if reasoning contains NONE of these, it's likely a template
@@ -189,11 +210,11 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
 
         # Step 1.5: Ensure any newly-normalized insufficient goes through template
         if finding["finding_type"] == "insufficient" and ft != "insufficient":
-            _apply_insufficient_template(finding, finding.get("missing_fact") or "信息不足")
+            _apply_insufficient_template(finding, finding.get("missing_fact") or "信息不足", cause="chart_missing")
 
         # Step 2: Detect template/boilerplate reasoning → degrade
         if _is_template_reasoning(finding):
-            _apply_insufficient_template(finding, "LLM 未产出有效临床判定（模板复述）")
+            _apply_insufficient_template(finding, "LLM 未产出有效临床判定（模板复述）", cause="llm_inconsistent")
             validation_stats["template_degraded"] += 1
 
         # Step 3: Tag (not degrade) findings lacking target_medication
@@ -221,7 +242,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
             if finding["finding_type"] == "issue":
                 finding["finding_type"] = "insufficient"
             if finding["finding_type"] == "insufficient":
-                _apply_insufficient_template(finding, "信息核查项不产出问题判定")
+                _apply_insufficient_template(finding, "信息核查项不产出问题判定", cause="policy_blocked")
             if finding.get("risk_level") == "high":
                 finding["risk_level"] = "medium"
 
@@ -240,7 +261,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
             struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
             continue
         if verdict == "degrade":
-            _apply_insufficient_template(finding, reason or "结构验证不通过")
+            _apply_insufficient_template(finding, reason or "结构验证不通过", cause="policy_blocked")
             validation_stats["struct_degraded"] += 1
             struct_reasons[reason] = struct_reasons.get(reason, 0) + 1
         accepted.append(finding)

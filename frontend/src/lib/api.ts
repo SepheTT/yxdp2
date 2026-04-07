@@ -118,6 +118,9 @@ export type FindingItem = {
   evidence: EvidenceItem[];
   dedupe_key?: string | null;
   target_medications?: string[];
+  insufficient_cause?: string | null;
+  degraded_from?: string | null;
+  raw_reasoning_path?: string | null;
 };
 
 export type DoctorReportItem = {

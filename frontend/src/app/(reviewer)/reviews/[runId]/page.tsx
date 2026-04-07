@@ -93,6 +93,15 @@ const FINDING_TYPE_LABEL: Record<string, string> = {
   insufficient_info: "信息不足"
 };
 
+const INSUFFICIENT_CAUSE_LABEL: Record<string, string> = {
+  chart_missing: "病历未记录",
+  extractor_gap: "系统未提取",
+  evidence_missing: "证据链不足",
+  policy_blocked: "策略阻断",
+  llm_inconsistent: "判定不一致",
+  unclassified: "待分类",
+};
+
 const FINDING_RESULT_COLOR: Record<string, string> = {
   issue: "error",
   needs_plan: "warning",
@@ -606,6 +615,16 @@ function StructuredFindingCard({
                 </Badge>
                 <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
                 {finding.blocked ? <Badge variant="warning">blocked</Badge> : null}
+                {finding.insufficient_cause && ["insufficient", "insufficient_info"].includes(finding.finding_type) ? (
+                  <Badge variant="outline" className="text-[10px]" title={`原因：${INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}`}>
+                    {INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}
+                  </Badge>
+                ) : null}
+                {finding.degraded_from ? (
+                  <Badge variant="outline" className="text-[10px] text-amber-600">
+                    原判定：{formatFindingTypeLabel(finding.degraded_from)}
+                  </Badge>
+                ) : null}
               </div>
               <div className="text-sm font-semibold text-foreground">
                 结论 {index + 1}
