@@ -121,27 +121,39 @@ def generate_draft_with_llm(
         # Try parsing; if truncated JSON, attempt repair
         try:
             raw = _json.loads(content)
-        except _json.JSONDecodeError:
-            # Common issue: LLM output truncated or has trailing comma
-            # Try to repair by finding the last valid closing brace
-            repaired = content.rstrip().rstrip(",")
-            # Count unclosed brackets and add closing ones
+        except _json.JSONDecodeError as first_err:
+            logger.warning("Draft JSON parse failed at pos %d: %s. Content[%d:%d]: %s",
+                           first_err.pos, first_err.msg,
+                           max(0, first_err.pos - 40), first_err.pos + 40,
+                           content[max(0, first_err.pos - 40):first_err.pos + 40])
+            # Repair attempt 1: fix common LLM JSON issues
+            repaired = content
+            # Fix unescaped newlines inside strings (common with checkpoint descriptions)
+            repaired = re.sub(r'(?<=\w)\n(?=\s*")', ',\n', repaired)
+            # Fix trailing commas before ] or }
+            repaired = re.sub(r',\s*([}\]])', r'\1', repaired)
+            # Strip trailing comma and close unclosed brackets
+            repaired = repaired.rstrip().rstrip(",")
             open_braces = repaired.count("{") - repaired.count("}")
             open_brackets = repaired.count("[") - repaired.count("]")
             repaired += "]" * max(0, open_brackets) + "}" * max(0, open_braces)
             try:
                 raw = _json.loads(repaired)
-                logger.info("Repaired truncated JSON from LLM (%d chars)", len(content))
+                logger.info("Repaired JSON from LLM (%d chars)", len(content))
             except _json.JSONDecodeError:
-                # Second attempt: strip trailing garbage after last complete object
+                # Repair attempt 2: truncate to last complete object
                 last_brace = content.rfind("}")
                 if last_brace > 0:
                     snippet = content[:last_brace + 1]
+                    snippet = re.sub(r',\s*([}\]])', r'\1', snippet)
                     open_b = snippet.count("{") - snippet.count("}")
                     open_k = snippet.count("[") - snippet.count("]")
                     snippet += "]" * max(0, open_k) + "}" * max(0, open_b)
-                    raw = _json.loads(snippet)
-                    logger.info("Recovered partial JSON from LLM (%d/%d chars)", last_brace, len(content))
+                    try:
+                        raw = _json.loads(snippet)
+                        logger.info("Recovered partial JSON (%d/%d chars)", last_brace, len(content))
+                    except _json.JSONDecodeError:
+                        raise
                 else:
                     raise
 
