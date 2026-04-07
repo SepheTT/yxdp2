@@ -41,8 +41,12 @@ def _extract_medication_name(
             return str(title).strip()
         # fall through to reasoning/recommendation heuristic below
 
+    # ---- list[dict] format (reasoning_units checkpoints) ----
+    if isinstance(trigger_conditions, list) and trigger_conditions and isinstance(trigger_conditions[0], dict):
+        pass  # no medication info in checkpoint format, fall through
+
     # ---- list[str] format (legacy) ----
-    if isinstance(trigger_conditions, list):
+    elif isinstance(trigger_conditions, list):
         for raw in trigger_conditions:
             text = str(raw or "")
             related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
@@ -241,7 +245,17 @@ def _build_conclusion_text(finding: dict) -> str:
     return f"{verdict}{citation_text}{warning_text}"
 
 
-def _split_trigger_items(trigger_conditions: "dict | list[str]") -> list[str]:
+def _split_trigger_items(trigger_conditions: "dict | list") -> list[str]:
+    # ---- list[dict] format (reasoning_units checkpoints) ----
+    if isinstance(trigger_conditions, list) and trigger_conditions and isinstance(trigger_conditions[0], dict):
+        output: list[str] = []
+        for item in trigger_conditions:
+            cp_id = str(item.get("checkpoint_id") or "").strip()
+            check = str(item.get("check") or "").strip()
+            text = f"检查点={cp_id}: {check}" if check else f"检查点={cp_id}"
+            output.append(text)
+        return output
+
     # ---- dict format (new structured trigger_conditions) ----
     if isinstance(trigger_conditions, dict):
         output: list[str] = []
@@ -389,6 +403,15 @@ def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> li
 
 def _finding_problem_title(finding: dict) -> str:
     tc = finding.get("trigger_conditions")
+    # list[dict] format (reasoning_units checkpoints) — extract check text
+    if isinstance(tc, list) and tc and isinstance(tc[0], dict):
+        for item in tc:
+            check = str(item.get("check") or "").strip()
+            if check:
+                return check[:60]
+            cp_id = str(item.get("checkpoint_id") or "").strip()
+            if cp_id:
+                return f"检查点 {cp_id}"
     # If trigger_conditions is a dict, try its title first
     if isinstance(tc, dict):
         title = tc.get("title", "")
@@ -600,8 +623,13 @@ def _build_doctor_report(detail: dict) -> dict:
         groups: dict[str, list[dict]] = {}
         ungrouped: list[dict] = []
         for f in raw_findings:
-            tc = f.get("trigger_conditions")
-            dk = tc.get("dedupe_key") if isinstance(tc, dict) else None
+            dk = f.get("dedupe_key")  # top-level dedupe_key (reasoning_units)
+            if not dk:
+                tc = f.get("trigger_conditions")
+                if isinstance(tc, dict):
+                    dk = tc.get("dedupe_key")
+                elif isinstance(tc, list) and tc and isinstance(tc[0], dict):
+                    dk = str(tc[0].get("checkpoint_id") or "")
             if dk:
                 groups.setdefault(str(dk), []).append(f)
             else:
@@ -2030,9 +2058,10 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
                 finding.get("trigger_conditions") or [],
                 reasoning_path=finding.get("reasoning_path"),
                 recommendation=finding.get("recommendation"),
-            ) or "该用药"
+            )
+            title = medication or _finding_problem_title(finding)
             lines.append(
-                f"### {idx}) {medication} · {finding.get('finding_type')} · risk={finding.get('risk_level') or 'unknown'}"
+                f"### {idx}) {title} · {finding.get('finding_type')} · risk={finding.get('risk_level') or 'unknown'}"
             )
             lines.append(f"- 结论：{finding.get('conclusion_text') or _build_conclusion_text(finding)}")
             lines.append("- 推理链路：")

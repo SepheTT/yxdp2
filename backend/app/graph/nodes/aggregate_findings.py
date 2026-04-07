@@ -323,10 +323,15 @@ def aggregate_findings(state: GraphState) -> GraphState:
     }
 
     def _get_dedupe_key(f: dict[str, Any]) -> str:
-        """Extract dedupe_key from structured trigger or fallback to rule_id."""
+        """Extract dedupe_key: top-level > trigger dict > list[dict] checkpoint_id > rule_id."""
+        dk = f.get("dedupe_key", "")
+        if dk:
+            return dk
         trigger = f.get("trigger_conditions")
         if isinstance(trigger, dict):
             return trigger.get("dedupe_key", "") or f.get("rule_id", "")
+        if isinstance(trigger, list) and trigger and isinstance(trigger[0], dict):
+            return str(trigger[0].get("checkpoint_id") or "")
         return f.get("rule_id", "")
 
     def _merge_into(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
@@ -392,10 +397,13 @@ def aggregate_findings(state: GraphState) -> GraphState:
             _add_missing_fact(sections["insufficient"], finding)
 
     # Step 1b: Post-dedupe evidence check — demote without evidence to insufficient
+    # Platform reasoning_units findings: checkpoints ARE the rule basis, skip evidence gate
     for bucket_name in ("issue", "needs_plan"):
         kept: list[dict[str, Any]] = []
         for finding in sections[bucket_name]:
-            if _has_evidence(finding):
+            if finding.get("_source_unit"):
+                kept.append(finding)  # platform findings: checkpoint = evidence basis
+            elif _has_evidence(finding):
                 kept.append(finding)
             else:
                 _add_missing_fact(sections["insufficient"], finding)
@@ -405,6 +413,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
     for bucket_name in ("issue", "needs_plan"):
         kept2: list[dict[str, Any]] = []
         for finding in sections[bucket_name]:
+            if finding.get("_source_unit"):
+                kept2.append(finding)  # platform findings bypass postprocess tags
+                continue
             if finding.get("_no_target_med") and not _has_evidence(finding):
                 _add_missing_fact(sections["insufficient"], finding)
                 continue
@@ -424,6 +435,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
     if _env_gate:
         kept3b: list[dict[str, Any]] = []
         for finding in sections["needs_plan"]:
+            if finding.get("_source_unit"):
+                kept3b.append(finding)  # platform findings bypass evidence gate
+                continue
             reason = _apply_evidence_gate(finding)
             if reason:
                 sections["insufficient"].append(finding)
@@ -453,6 +467,10 @@ def aggregate_findings(state: GraphState) -> GraphState:
     # Phase 1d-b: issue findings — per-tier switch, chain downgrade before dedupe
     kept3: list[dict[str, Any]] = []
     for finding in sections["issue"]:
+        if finding.get("_source_unit"):
+            kept3.append(finding)  # platform findings bypass evidence gate
+            continue
+
         rl = str(finding.get("risk_level") or "").lower()
         tier_enabled = strict_high_risk_gate if rl == "high" else _env_gate
 

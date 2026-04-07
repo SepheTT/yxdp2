@@ -446,6 +446,8 @@ def _select_mock_case_hits(
     trigger_conds = finding.get("trigger_conditions") or []
     if isinstance(trigger_conds, dict):
         trigger_conds = [str(value) for value in trigger_conds.values() if value]
+    elif isinstance(trigger_conds, list) and trigger_conds and isinstance(trigger_conds[0], dict):
+        trigger_conds = [str(item.get("check") or item.get("checkpoint_id") or "") for item in trigger_conds if isinstance(item, dict)]
     else:
         trigger_conds = [str(item) for item in trigger_conds]
 
@@ -780,6 +782,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         trigger_conds = finding.get("trigger_conditions") or []
         if isinstance(trigger_conds, dict):
             trigger_conds = [str(v) for v in trigger_conds.values() if v]
+        elif isinstance(trigger_conds, list) and trigger_conds and isinstance(trigger_conds[0], dict):
+            trigger_conds = [str(item.get("check") or item.get("checkpoint_id") or "") for item in trigger_conds if isinstance(item, dict)]
         trigger_terms = _extract_short_tokens([str(item) for item in trigger_conds], limit=10)
         focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
 
@@ -789,12 +793,23 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             max_items=10,
             max_term_len=80,
         )
+        # Extract case-relevant terms from reasoning_path "病历具体情况：" section
+        _reasoning_text = str(finding.get("reasoning_path") or "")
+        _case_section = ""
+        if "病历具体情况：" in _reasoning_text:
+            _case_section = _reasoning_text.split("病历具体情况：", 1)[1].split("\n")[0].strip()
+        _case_terms = _extract_short_tokens([_case_section], limit=8) if _case_section else []
+
         if evidence_queries:
             query_terms.extend(evidence_queries)
         else:
             # Fallback: use trigger/focus terms + review-type-specific terms
             query_terms.extend(trigger_terms)
             query_terms.extend(focus_terms)
+
+        # Supplement with case-section terms for better case evidence matching
+        if _case_terms:
+            query_terms.extend(_case_terms)
 
         if target_medication:
             query_terms.extend(_medication_aliases(target_medication))

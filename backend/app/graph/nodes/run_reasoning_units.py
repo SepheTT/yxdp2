@@ -95,7 +95,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
             # 5. Parse into findings or report sections
             if unit_type == "review":
-                parsed_review = _parse_review_response(llm_response, unit, review_type, unit_idx)
+                parsed_review = _parse_review_response(llm_response, unit, review_type, unit_idx,
+                                                      checkpoints=unit.get("checkpoints") or [])
                 # 6. Validate against completion_policy
                 unit_findings = _validate_completion(
                     parsed_review,
@@ -292,11 +293,16 @@ def _assemble_prompt(
             "## 输出要求\n"
             '返回 JSON 对象 {"results": [...]}\n'
             "results 数组中每项包含：\n"
-            '- "id": 检查点编号\n'
+            '- "id": 检查点编号（必须与上方检查点列表中的编号完全一致）\n'
             '- "result": "pass" / "fail" / "na" / "insufficient_info"\n'
-            '- "evidence": 引用病历原文（不超过50字），找不到写空字符串\n'
-            '- "detail": 一句话说明（不超过50字）\n'
-            '- "severity": 严重程度\n\n'
+            '- "reasoning": 判定理由，格式须为：\n'
+            "  结论：一句话结论\n"
+            "  人话解释：通俗解释判定原因\n"
+            "  判定依据：病历事实与指南/规范的对照分析\n"
+            "  病历具体情况：病历中与该检查点相关的原文记录（尽量完整引用，不要截断）\n"
+            '- "recommendation": 如果不合理，给出处理建议（不超过100字），合理或信息不足写空字符串\n'
+            '- "severity": 严重程度\n'
+            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语），fail时必填，pass/na可省略\n\n'
             "不得编造病历中不存在的信息。只返回 JSON。"
         )
     elif unit_type == "summary":
@@ -337,7 +343,7 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
         require_chart_quote = bool(policy.get("all_checkpoints_required"))
         if checkpoints:
             mock_results = [
-                {"id": cp.get("id", ""), "result": "pass", "evidence": "", "detail": "mock模式", "severity": cp.get("severity", "")}
+                {"id": cp.get("id", ""), "result": "pass", "reasoning": "结论：mock模式\n人话解释：mock模式", "recommendation": "", "severity": cp.get("severity", "")}
                 for cp in checkpoints
             ]
             return json.dumps({"results": mock_results}, ensure_ascii=False)
@@ -362,7 +368,7 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
             f"{settings.llm_api_base}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
             json={
-                "model": settings.llm_model_name,
+                "model": "MiniMax-M2.5",
                 "messages": [
                     {"role": "user", "content": prompt},
                 ],
@@ -386,9 +392,15 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
         return json.dumps({"_error": str(exc)[:200]}, ensure_ascii=False)
 
 
-def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any]:
+def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int,
+                           checkpoints: list[dict] | None = None) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
+    checkpoint_lookup = {
+        str(cp.get("id") or "").strip(): cp
+        for cp in (checkpoints or [])
+        if str(cp.get("id") or "").strip()
+    }
 
     try:
         data = json.loads(raw)
@@ -428,35 +440,58 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
     elif isinstance(data, list):
         items = data
 
+    logger.info(
+        "Unit '%s' LLM response: %d items, ids=%s",
+        unit_name, len(items),
+        [str(item.get("id", "")) for item in items[:8] if isinstance(item, dict)],
+    )
+
     normalized_results: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
     for item in items:
         if not isinstance(item, dict):
             continue
         result = str(item.get("result", "")).strip().lower()
+        cp_id = str(item.get("id", "")).strip()
+        cp_info = checkpoint_lookup.get(cp_id, {})
+        cp_check = str(cp_info.get("check") or "").strip()
+        cp_severity = str(item.get("severity") or cp_info.get("severity") or "").strip()
+
+        # Extract fields from expanded LLM output (v2), with v1 fallback
+        reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
+        recommendation = str(item.get("recommendation") or "").strip()
+        kb_query_hints = item.get("kb_query_hints") or []
+        if isinstance(kb_query_hints, str):
+            kb_query_hints = [kb_query_hints]
+
         normalized = {
-            "id": str(item.get("id", "")).strip(),
+            "id": cp_id,
             "result": result,
-            "evidence": str(item.get("evidence", "") or ""),
-            "detail": str(item.get("detail", "") or ""),
-            "severity": str(item.get("severity", "") or ""),
+            "reasoning": reasoning,
+            "recommendation": recommendation,
+            "severity": cp_severity,
         }
         normalized_results.append(normalized)
         if result in ("pass", "na"):
             continue
+
+        # Build title from checkpoint text
+        title_text = cp_check or reasoning[:60] if reasoning else cp_id
         findings.append({
             "finding_type": "issue" if result == "fail" else "insufficient_info",
-            "risk_level": _severity_to_risk(normalized["severity"]),
-            "title": f"[{unit_name}] {normalized['id']}: {normalized['detail']}",
-            "reasoning_path": normalized["detail"],
-            "trigger_conditions": [{"checkpoint_id": normalized["id"], "check": ""}],
-            "evidence_queries": [normalized["evidence"]] if normalized["evidence"] else [],
+            "risk_level": _severity_to_risk(cp_severity),
+            "title": f"[{unit_name}] {cp_id}: {title_text}",
+            "reasoning_path": reasoning,
+            "recommendation": recommendation,
+            "trigger_conditions": [{"checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity}],
+            "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
+            "dedupe_key": f"{unit_name}::{cp_id}",
             "review_type": review_type,
             "_source_unit": unit_name,
             "_source_unit_idx": unit_idx,
-            "_checkpoint_id": normalized["id"],
-            "_checkpoint_severity": normalized["severity"],
-            "_checkpoint_evidence": normalized["evidence"],
+            "_checkpoint_id": cp_id,
+            "_checkpoint_severity": cp_severity,
+            "_checkpoint_evidence": "",
         })
 
     return {
@@ -602,6 +637,15 @@ def _validate_completion(
     }
 
     if policy.get("all_checkpoints_required") and checkpoints:
+        cp_ids = [str(cp.get("id") or "").strip() for cp in checkpoints]
+        matched = [cid for cid in cp_ids if cid in results_by_id]
+        missing = [cid for cid in cp_ids if cid and cid not in results_by_id]
+        logger.info(
+            "Unit '%s' completion check: %d checkpoints, %d matched, %d missing. "
+            "checkpoint_ids=%s, result_ids=%s",
+            unit_name, len(cp_ids), len(matched), len(missing),
+            cp_ids[:5], list(results_by_id.keys())[:5],
+        )
         for cp in checkpoints:
             cp_id = str(cp.get("id") or "").strip()
             if not cp_id or cp_id in results_by_id:
@@ -664,8 +708,11 @@ def _validate_completion(
         if str(result.get("result") or "").strip().lower() != "fail":
             continue
         cp_id = str(result.get("id") or "").strip()
+        # Check for chart evidence: legacy "evidence" field or "病历具体情况" in reasoning
         evidence = str(result.get("evidence") or "").strip()
-        if evidence:
+        reasoning_text = str(result.get("reasoning") or "").strip()
+        has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
+        if has_chart_ref:
             continue
         finding = findings_by_cp.get(cp_id)
         if finding is None:

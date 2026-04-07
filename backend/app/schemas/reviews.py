@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -96,7 +96,7 @@ class FindingItem(BaseModel):
     conclusion_text: Optional[str] = None
     citation_summary: list[str] = Field(default_factory=list)
     risk_level: Optional[RiskLevel] = None
-    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    trigger_conditions: Optional[Union[Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
     dedupe_key: Optional[str] = None
     target_medications: list[str] = Field(default_factory=list)
     reasoning_path: Optional[str] = None
@@ -169,7 +169,7 @@ class AggregatedFindingItem(BaseModel):
     missing_fact: Optional[str] = None
     confidence_score: Optional[float] = None
     blocked: bool = False
-    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    trigger_conditions: Optional[Union[Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
     evidence: list[dict] = Field(default_factory=list)
     case_evidence: list[str] = Field(default_factory=list)
     kb_evidence: list[str] = Field(default_factory=list)

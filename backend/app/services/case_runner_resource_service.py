@@ -371,7 +371,13 @@ def resolve_case_skill_resources(
                         "rule_ids": missing_rule_ids,
                     }
                 )
-        if "rule_assets" in required_assets and not resolved_rule_assets:
+        # reasoning_schema replaces rule_assets as execution driver
+        _reasoning_schema = loads_json(version_row.get("reasoning_schema_json"), None)
+        _has_reasoning_units = (
+            isinstance(_reasoning_schema, dict)
+            and len((_reasoning_schema.get("reasoning_units") or []))  > 0
+        )
+        if "rule_assets" in required_assets and not resolved_rule_assets and not _has_reasoning_units:
             errors.append(
                 {
                     "node": "resolve_rule_assets",
