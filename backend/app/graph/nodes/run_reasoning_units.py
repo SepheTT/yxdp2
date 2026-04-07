@@ -111,6 +111,63 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     merged_results.extend(batch_results)
                     merged_findings.extend(batch_findings)
 
+                # Second-pass confirmation for suspicious insufficient_info results
+                # If LLM returned insufficient_info but reasoning has substantive content,
+                # re-ask the LLM to confirm the judgment
+                suspicious = [
+                    r for r in merged_results
+                    if r.get("result") == "insufficient_info"
+                    and len(r.get("reasoning") or "") > 30
+                    and any(kw in (r.get("reasoning") or "")[:200] for kw in
+                            ("结论", "人话解释", "判定依据", "病历具体情况",
+                             "未", "不", "停用", "存在", "出现", "但"))
+                ]
+                if suspicious and not (settings.llm_mock_mode or not settings.llm_api_key):
+                    logger.info("  second-pass confirmation for %d suspicious insufficient results", len(suspicious))
+                    for sus in suspicious:
+                        cp_id = sus.get("id", "")
+                        cp_info = {cp.get("id",""): cp for cp in all_cp}.get(cp_id, {})
+                        confirm_prompt = (
+                            "你之前对以下检查点判定为 insufficient_info（信息不足），但你的推理中提到了具体的病历信息。\n\n"
+                            f"检查点：{cp_info.get('check', cp_id)}\n\n"
+                            f"你的推理：{sus.get('reasoning', '')}\n\n"
+                            "请再次确认：\n"
+                            "- 如果病历中确实存在与该检查点相关的信息，且该信息表明存在问题，请判定为 fail\n"
+                            "- 如果病历中有相关信息但无法确定是否存在问题，请判定为 insufficient_info\n"
+                            "- 如果该检查点确实不适用于本患者，请判定为 na\n\n"
+                            '只返回一个 JSON：{"result": "fail" 或 "insufficient_info" 或 "na"}'
+                        )
+                        import httpx
+                        try:
+                            resp = httpx.post(
+                                f"{settings.llm_api_base}/chat/completions",
+                                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                                json={
+                                    "model": "MiniMax-M2.5",
+                                    "messages": [{"role": "user", "content": confirm_prompt}],
+                                    "temperature": 0.0,
+                                    "max_tokens": 100,
+                                    "response_format": {"type": "json_object"},
+                                },
+                                timeout=30.0,
+                            )
+                            resp.raise_for_status()
+                            confirm_data = json.loads(resp.json()["choices"][0]["message"]["content"])
+                            new_result = str(confirm_data.get("result", "")).strip().lower()
+                            if new_result in ("fail", "na") and new_result != sus["result"]:
+                                logger.info("  cp=%s confirmed: %s → %s", cp_id, sus["result"], new_result)
+                                sus["result"] = new_result
+                                # Update corresponding finding
+                                for mf in merged_findings:
+                                    if mf.get("_checkpoint_id") == cp_id:
+                                        if new_result == "fail":
+                                            mf["finding_type"] = "issue"
+                                        elif new_result == "na":
+                                            mf["finding_type"] = "na"
+                                        break
+                        except Exception as exc:
+                            logger.warning("  second-pass confirmation failed for cp=%s: %s", cp_id, exc)
+
                 # Validate completion against ALL checkpoints using merged results
                 merged_parsed = {
                     "parsed_ok": True,
