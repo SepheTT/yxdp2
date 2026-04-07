@@ -81,6 +81,9 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             # 2. Select facts
             fact_data = _select_facts(unit, patient_facts, clinical_facts)
 
+            # 2b. Build unit_fact_pack — stable structured facts for this unit
+            unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
+
             # 3-5. For review units with many checkpoints, split into batches
             if unit_type == "review":
                 _MAX_CPS_PER_BATCH = 3
@@ -100,6 +103,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         logic_notes=logic_notes,
                         section_texts=section_texts,
                         fact_data=fact_data,
+                        unit_fact_pack=unit_fact_pack,
                     )
                     llm_response = _call_llm(prompt, batch_unit, settings)
                     parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx,
@@ -264,7 +268,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     if not r or r.get("result") not in ("pass", "na"):
                         continue
                     reasoning = str(r.get("reasoning") or "").strip()
-                    has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
+                    chart_quote = str(r.get("chart_quote") or "").strip()
+                    has_chart_ref = bool(chart_quote) or "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
                     if len(reasoning) < 20:
                         # No reasoning at all → insufficient
                         logger.info("  high-severity pass gate: cp=%s → insufficient (reasoning too short)", cp_id)
@@ -307,6 +312,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     logic_notes=logic_notes,
                     section_texts=section_texts,
                     fact_data=fact_data,
+                    unit_fact_pack=unit_fact_pack,
                 )
                 llm_response = _call_llm(prompt, unit, settings)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
@@ -442,6 +448,91 @@ def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> str:
     return "\n".join(parts)
 
 
+def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict, state: dict) -> str:
+    """Build a stable, structured fact pack for this unit.
+
+    This combines:
+    1. Core timeline facts (medication_timeline, medication_changes, adverse_events)
+    2. Derived views (if available)
+    3. Key patient facts selected by unit's fact_selectors
+
+    The fact pack is shared across all batches within this unit,
+    ensuring consistent context for checkpoint evaluation.
+    """
+    parts: list[str] = []
+
+    # Medication timeline
+    timeline = patient_facts.get("medication_timeline") or []
+    if timeline:
+        tl_lines = []
+        for entry in timeline:
+            line = f"- {entry.get('time', '?')} {entry.get('drug_name', '?')}: {entry.get('action', '?')}"
+            if entry.get("dose"):
+                line += f" ({entry['dose']})"
+            if entry.get("reason"):
+                line += f" 原因：{entry['reason']}"
+            tl_lines.append(line)
+        parts.append("### 用药时间线\n" + "\n".join(tl_lines))
+
+    # Medication changes
+    changes = patient_facts.get("medication_changes") or []
+    if changes:
+        ch_lines = []
+        for mc in changes:
+            if isinstance(mc, dict):
+                line = f"- {mc.get('time', '?')} {mc.get('drug_name', '?')} → {mc.get('change_type', '?')}"
+                if mc.get("reason"):
+                    line += f"（{mc['reason']}）"
+                if mc.get("source_quote"):
+                    line += f" 「{mc['source_quote'][:50]}」"
+                ch_lines.append(line)
+        if ch_lines:
+            parts.append("### 用药变更事件\n" + "\n".join(ch_lines))
+
+    # Adverse events
+    ae = patient_facts.get("adverse_events") or []
+    if ae:
+        ae_lines = []
+        for event in ae:
+            if isinstance(event, dict):
+                line = f"- {event.get('time', '?')} {event.get('event', '?')}"
+                if event.get("related_drug"):
+                    line += f"（相关药物：{event['related_drug']}）"
+                if event.get("action_taken"):
+                    line += f" → {event['action_taken']}"
+                ae_lines.append(line)
+        if ae_lines:
+            parts.append("### 不良事件\n" + "\n".join(ae_lines))
+
+    # Discharge medications
+    discharge_meds = patient_facts.get("discharge_medications") or []
+    if discharge_meds:
+        dm_lines = [f"- {m.get('name', '?')} {m.get('dose', '')} {m.get('frequency', '')}" for m in discharge_meds if isinstance(m, dict)]
+        if dm_lines:
+            parts.append("### 出院带药\n" + "\n".join(dm_lines))
+
+    # Followup plan
+    fp = patient_facts.get("followup_plan")
+    if fp:
+        parts.append(f"### 随访计划\n{fp}")
+
+    # Core diagnoses
+    diagnoses = patient_facts.get("diagnoses") or []
+    if diagnoses:
+        parts.append("### 诊断\n" + "、".join(str(d) for d in diagnoses[:10]))
+
+    # Derived views (if available in state)
+    derived = state.get("derived_views") or {}
+    for view_key in ("medication_timeline_draft", "risk_event_draft", "clinical_phase_draft"):
+        view = derived.get(view_key)
+        if view and isinstance(view, str) and len(view) > 10:
+            parts.append(f"### {view_key}\n{view[:600]}")
+        elif view and isinstance(view, dict):
+            parts.append(f"### {view_key}\n{json.dumps(view, ensure_ascii=False)[:600]}")
+
+    return "\n\n".join(parts) if parts else ""
+
+
 def _assemble_prompt(
     *,
     unit: dict,
@@ -449,6 +540,7 @@ def _assemble_prompt(
     logic_notes: str,
     section_texts: str,
     fact_data: str,
+    unit_fact_pack: str = "",
 ) -> str:
     """Assemble the complete LLM prompt for one reasoning unit."""
     unit_type = unit.get("unit_type", "review")
@@ -482,31 +574,39 @@ def _assemble_prompt(
             cp_lines.append(f"- {cp.get('id', '')} [{severity}] {cp.get('check', '')}")
         parts.append(f"## 检查点（必须逐项回答）\n" + "\n".join(cp_lines))
 
+    # Three-section input: stable facts → patient info → case text
+    if unit_fact_pack:
+        parts.append(f"## 已提取的稳定事实（优先参考）\n{unit_fact_pack}")
+
     if fact_data:
-        parts.append(f"## 患者信息\n{fact_data}")
+        parts.append(f"## 患者基本信息\n{fact_data}")
 
     if section_texts:
-        parts.append(f"## 病历原文\n{section_texts}")
+        parts.append(f"## 病历原文（用于补充验证）\n{section_texts}")
 
-    # Output format — use JSON object with results array (compatible with json_object mode)
+    # Output format — judgement atoms (code maps to final result)
     if unit_type == "review":
         parts.append(
             "## 输出要求\n"
             '返回 JSON 对象 {"results": [...]}\n'
             "results 数组中每项包含：\n"
             '- "id": 检查点编号（必须与上方检查点列表中的编号完全一致）\n'
-            '- "result": "pass" / "fail" / "na" / "insufficient_info"\n'
+            '- "has_relevant_chart_info": true/false — 病历中是否存在与该检查点相关的信息\n'
+            '- "issue_detected": true/false — 是否发现问题（未执行、未评估、不符合指南等）\n'
+            '- "not_applicable": true/false — 该检查点是否不适用于本患者\n'
+            '- "chart_quote": 病历中相关的原文记录（尽量完整引用），找不到写空字符串\n'
             '- "reasoning": 判定理由，格式须为：\n'
             "  结论：一句话结论\n"
             "  人话解释：通俗解释判定原因\n"
             "  判定依据：病历事实与指南/规范的对照分析\n"
-            "  病历具体情况：病历中与该检查点相关的原文记录（尽量完整引用，不要截断）\n"
-            '- "recommendation": 如果不合理，给出处理建议（不超过100字），合理或信息不足写空字符串\n'
+            "  病历具体情况：相关的病历原文摘录\n"
+            '- "recommendation": 如果存在问题，给出处理建议（不超过100字），无问题写空字符串\n'
             '- "severity": 严重程度\n'
-            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语），fail时必填，pass/na可省略\n\n'
-            "重要判定原则：\n"
-            "- 如果病历中能找到与检查点相关的信息，且该信息表明存在问题（未执行、未评估、不符合指南等），必须判定为 fail，不得保守判定为 insufficient_info\n"
-            "- insufficient_info 仅用于病历中完全找不到与该检查点相关的任何信息的情况\n"
+            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语），有问题时必填\n\n'
+            "重要原则：\n"
+            "- has_relevant_chart_info：只要在病历/稳定事实中找到了与该检查点相关的任何信息，就回答 true\n"
+            "- issue_detected：如果找到了信息且信息表明存在问题，就回答 true\n"
+            "- not_applicable：如果该检查点对本患者不适用（如非房颤患者的抗凝检查），回答 true\n"
             "- 不得编造病历中不存在的信息\n"
             "- 只返回 JSON"
         )
@@ -548,7 +648,8 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
         require_chart_quote = bool(policy.get("all_checkpoints_required"))
         if checkpoints:
             mock_results = [
-                {"id": cp.get("id", ""), "result": "pass", "reasoning": "结论：mock模式\n人话解释：mock模式", "recommendation": "", "severity": cp.get("severity", "")}
+                {"id": cp.get("id", ""), "has_relevant_chart_info": True, "issue_detected": False, "not_applicable": False,
+                 "chart_quote": "mock", "reasoning": "结论：mock模式\n人话解释：mock模式", "recommendation": "", "severity": cp.get("severity", "")}
                 for cp in checkpoints
             ]
             return json.dumps({"results": mock_results}, ensure_ascii=False)
@@ -656,28 +757,47 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
     for item in items:
         if not isinstance(item, dict):
             continue
-        result = str(item.get("result", "")).strip().lower()
         cp_id = str(item.get("id", "")).strip()
         cp_info = checkpoint_lookup.get(cp_id, {})
         cp_check = str(cp_info.get("check") or "").strip()
         cp_severity = str(item.get("severity") or cp_info.get("severity") or "").strip()
 
-        # Extract fields from expanded LLM output (v2), with v1 fallback
+        # Extract fields
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
         recommendation = str(item.get("recommendation") or "").strip()
+        chart_quote = str(item.get("chart_quote") or "").strip()
 
-        # Consistency fix: if LLM returned insufficient_info but reasoning clearly indicates an issue
-        if result == "insufficient_info" and reasoning:
-            reasoning_check = reasoning[:120]
-            _issue_keywords = (
-                "不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷",
-                "未评估", "未进行", "未记录", "未给予", "未启动", "未调整",
-                "未识别", "未包含", "漏诊", "漏治", "缺失", "中断",
-                "不应使用", "不应继续", "存在问题", "存在漏",
-            )
-            if any(kw in reasoning_check for kw in _issue_keywords):
-                logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_check[:50])
+        # Judgement atoms → deterministic result mapping
+        has_chart_info = item.get("has_relevant_chart_info")
+        issue_detected = item.get("issue_detected")
+        not_applicable = item.get("not_applicable")
+
+        if has_chart_info is not None:
+            # New judgement atoms format — code determines result
+            if not_applicable:
+                result = "na"
+            elif not has_chart_info:
+                result = "insufficient_info"
+            elif issue_detected:
                 result = "fail"
+            else:
+                result = "pass"
+        else:
+            # Legacy format fallback — direct result field
+            result = str(item.get("result", "")).strip().lower()
+            # Legacy consistency fix
+            if result == "insufficient_info" and reasoning:
+                reasoning_check = reasoning[:120]
+                _issue_keywords = (
+                    "不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷",
+                    "未评估", "未进行", "未记录", "未给予", "未启动", "未调整",
+                    "未识别", "未包含", "漏诊", "漏治", "缺失", "中断",
+                    "不应使用", "不应继续", "存在问题", "存在漏",
+                )
+                if any(kw in reasoning_check for kw in _issue_keywords):
+                    logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_check[:50])
+                    result = "fail"
+
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
             kb_query_hints = [kb_query_hints]
