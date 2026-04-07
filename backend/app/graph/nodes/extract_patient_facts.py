@@ -462,6 +462,8 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
     merged: dict = {
         "diagnoses": [],
         "medications": [],
+        "medication_changes": [],
+        "adverse_events": [],
         "lab_results": [],
         "vitals": [],
         "procedures": [],
@@ -469,6 +471,8 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
         "allergies": None,
         "comorbidities": [],
         "chief_complaint": None,
+        "discharge_medications": [],
+        "followup_plan": None,
     }
 
     seen_diagnoses: set[str] = set()
@@ -514,6 +518,20 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
             if key and key not in seen_comorbidities:
                 seen_comorbidities.add(key)
                 merged["comorbidities"].append(str(c).strip())
+
+        # Medication changes (keep all — different events)
+        merged["medication_changes"].extend(facts.get("medication_changes") or [])
+
+        # Adverse events (keep all)
+        merged["adverse_events"].extend(facts.get("adverse_events") or [])
+
+        # Discharge medications
+        for dm in (facts.get("discharge_medications") or []):
+            merged["discharge_medications"].append(dm)
+
+        # Followup plan — take first non-empty
+        if not merged["followup_plan"] and facts.get("followup_plan"):
+            merged["followup_plan"] = facts["followup_plan"]
 
         # Allergies — take first non-empty
         if not merged["allergies"] and facts.get("allergies"):
@@ -789,8 +807,42 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         + ([chief_complaint] if chief_complaint else [])
     )[:24]
 
+    # New timeline/event fields from segment extraction
+    medication_changes = [
+        item if isinstance(item, dict) else {"drug_name": str(item), "change_type": "started"}
+        for item in (llm_merged.get("medication_changes") or [])
+    ]
+    adverse_events = [
+        item if isinstance(item, dict) else {"event": str(item)}
+        for item in (llm_merged.get("adverse_events") or [])
+    ]
+    discharge_medications = _normalize_medication_items(llm_merged.get("discharge_medications") or [], default_source="discharge")
+    followup_plan = llm_merged.get("followup_plan") or None
+
+    # Build medication_timeline from medications + medication_changes
+    medication_timeline: list[dict] = []
+    for med in medications:
+        entry = {"drug_name": med.get("name", ""), "action": "active"}
+        if med.get("start"):
+            entry["time"] = med["start"]
+            entry["action"] = "started"
+        if med.get("dose"):
+            entry["dose"] = med["dose"]
+        if med.get("frequency"):
+            entry["frequency"] = med["frequency"]
+        medication_timeline.append(entry)
+    for mc in medication_changes:
+        if isinstance(mc, dict):
+            medication_timeline.append({
+                "drug_name": mc.get("drug_name", ""),
+                "action": mc.get("change_type", "changed"),
+                "time": mc.get("time"),
+                "reason": mc.get("reason"),
+                "source_quote": mc.get("source_quote"),
+            })
+
     patient_facts = {
-        "schema_version": "patient_facts_v1",
+        "schema_version": "patient_facts_v2",
         "manual_notes": manual_notes,
         "manual_notes_user": manual_notes_user,
         "chief_complaint": chief_complaint,
@@ -799,6 +851,11 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         "comorbidities": comorbidities,
         "diagnoses": diagnoses,
         "medications": medications,
+        "medication_timeline": medication_timeline,
+        "medication_changes": medication_changes,
+        "adverse_events": adverse_events,
+        "discharge_medications": discharge_medications,
+        "followup_plan": followup_plan,
         "lab_results": lab_results,
         "vitals": vitals,
         "procedures": procedures,

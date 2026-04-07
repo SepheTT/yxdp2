@@ -53,6 +53,24 @@ class MedicationItem(BaseModel):
     route: Optional[str] = None
     start: Optional[str] = None
     stop: Optional[str] = None
+    source: Optional[str] = None
+
+
+class MedicationChange(BaseModel):
+    drug_name: str
+    change_type: Literal["started", "stopped", "dose_changed", "switched", "added"] = "started"
+    time: Optional[str] = None
+    reason: Optional[str] = None
+    source_quote: Optional[str] = None
+
+
+class AdverseEvent(BaseModel):
+    event: str
+    time: Optional[str] = None
+    severity: Optional[str] = None
+    related_drug: Optional[str] = None
+    action_taken: Optional[str] = None
+    source_quote: Optional[str] = None
 
 
 class LabResult(BaseModel):
@@ -70,6 +88,8 @@ class CourseEvent(BaseModel):
 class ExtractSegmentFactsResult(BaseModel):
     diagnoses: List[str] = Field(default_factory=list)
     medications: List[MedicationItem] = Field(default_factory=list)
+    medication_changes: List[MedicationChange] = Field(default_factory=list)
+    adverse_events: List[AdverseEvent] = Field(default_factory=list)
     lab_results: List[LabResult] = Field(default_factory=list)
     vitals: List[Dict[str, Any]] = Field(default_factory=list)
     procedures: List[str] = Field(default_factory=list)
@@ -77,6 +97,8 @@ class ExtractSegmentFactsResult(BaseModel):
     allergies: Optional[str] = None
     comorbidities: List[str] = Field(default_factory=list)
     chief_complaint: Optional[str] = None
+    discharge_medications: List[MedicationItem] = Field(default_factory=list)
+    followup_plan: Optional[str] = None
 
 
 # --- Phase 2: Skill-driven LLM reasoning ---
