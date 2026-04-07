@@ -13,6 +13,135 @@ from pydantic import BaseModel, Field
 logger = logging.getLogger(__name__)
 
 
+def _parse_markdown_units(text: str) -> list[dict[str, Any]]:
+    """Parse LLM markdown output into normalized reasoning_units.
+
+    Expected format:
+        ## 单元名称 [review]
+        任务：任务说明
+        文书：admission_record, orders
+        数据：patient_facts.medications, ...
+        证据：检索意图1, 检索意图2
+        - [严重不合理] 检查点内容
+        - [不合理] 检查点内容
+    """
+    import re
+    import time as _time
+
+    if not text or not text.strip():
+        return []
+
+    units: list[dict[str, Any]] = []
+    # Split by ## headers
+    sections = re.split(r"(?=^## )", text.strip(), flags=re.MULTILINE)
+
+    for idx, section in enumerate(sections):
+        section = section.strip()
+        if not section.startswith("## "):
+            continue
+
+        # Parse header: ## 名称 [类型]
+        header_match = re.match(r"^##\s+(.+?)\s*\[(\w+)\]\s*$", section.split("\n")[0])
+        if not header_match:
+            header_match = re.match(r"^##\s+(.+?)$", section.split("\n")[0])
+            if not header_match:
+                continue
+            unit_name = header_match.group(1).strip()
+            unit_type = "review"
+        else:
+            unit_name = header_match.group(1).strip()
+            unit_type = header_match.group(2).strip().lower()
+
+        if unit_type not in ("review", "summary", "education"):
+            unit_type = "review"
+
+        # Parse fields
+        task_template = ""
+        section_roles: list[str] = []
+        fact_paths: list[str] = []
+        evidence_intents: list[str] = []
+        checkpoints: list[dict[str, Any]] = []
+
+        lines = section.split("\n")[1:]  # skip header
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+
+            # Field lines
+            if line.startswith("任务：") or line.startswith("任务:"):
+                task_template = line.split("：", 1)[1].strip() if "：" in line else line.split(":", 1)[1].strip()
+            elif line.startswith("文书：") or line.startswith("文书:"):
+                raw = line.split("：", 1)[1].strip() if "：" in line else line.split(":", 1)[1].strip()
+                section_roles = [r.strip() for r in raw.split(",") if r.strip()]
+            elif line.startswith("数据：") or line.startswith("数据:"):
+                raw = line.split("：", 1)[1].strip() if "：" in line else line.split(":", 1)[1].strip()
+                fact_paths = [f.strip() for f in raw.split(",") if f.strip()]
+            elif line.startswith("证据：") or line.startswith("证据:"):
+                raw = line.split("：", 1)[1].strip() if "：" in line else line.split(":", 1)[1].strip()
+                evidence_intents = [e.strip() for e in raw.split(",") if e.strip()]
+            elif line.startswith("- ["):
+                # Checkpoint: - [严重不合理] 内容
+                cp_match = re.match(r"^-\s*\[([^\]]+)\]\s*(.+)$", line)
+                if cp_match:
+                    severity = cp_match.group(1).strip()
+                    check_text = cp_match.group(2).strip()
+                    checkpoints.append({
+                        "id": f"{idx}.{len(checkpoints)+1}",
+                        "check": check_text,
+                        "severity": severity,
+                        "source": "inline",
+                        "rule_ref": "",
+                    })
+
+        # Build section_selectors
+        section_selectors = []
+        if section_roles:
+            section_selectors.append({
+                "by": "semantic_role",
+                "values": section_roles,
+                "required": True,
+            })
+
+        # Build fact_selectors
+        fact_selectors = []
+        for fp in fact_paths:
+            alias = fp.rsplit(".", 1)[-1] if "." in fp else fp
+            fact_selectors.append({"path": fp, "required": True, "alias": alias})
+
+        unit_id = f"unit_{idx}_{int(_time.time())}"
+        units.append({
+            "unit_id": unit_id,
+            "unit_name": unit_name,
+            "unit_type": unit_type,
+            "section_selectors": section_selectors,
+            "fact_selectors": fact_selectors,
+            "evidence_plan": {
+                "intents": evidence_intents,
+                "query_templates": [],
+                "max_chunks": 8,
+                "citation_policy": "require_for_fail",
+            },
+            "checkpoints": checkpoints,
+            "system_template": "",
+            "task_template": task_template,
+            "policy_notes": "",
+            "output_schema": {
+                "schema_version": "v0",
+                "type": "checklist_review" if unit_type == "review" else "summary_document",
+                "per_item": ["result", "evidence", "detail", "severity"] if unit_type == "review" else None,
+                "citation_policy": "require_for_fail",
+            },
+            "completion_policy": {
+                "all_checkpoints_required": unit_type == "review",
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        })
+
+    return units
+
+
 # ── Pydantic output model for LLM structured output ──
 
 class DraftChecklistItem(BaseModel):
@@ -80,8 +209,7 @@ def generate_draft_with_llm(
         f"{skill_desc_section}"
         f"- 关注方向：{', '.join(focus_areas) if focus_areas else '无'}\n"
         f"- 目标科室：{target_department or '未指定'}\n"
-        f"- 已有文书类型：{', '.join(existing_sections) if existing_sections else '无'}\n\n"
-        f"请直接返回 JSON，不要包含 markdown 代码块标记。"
+        f"- 已有文书类型：{', '.join(existing_sections) if existing_sections else '无'}\n"
     )
 
     try:
@@ -92,108 +220,31 @@ def generate_draft_with_llm(
             json={
                 "model": "MiniMax-M2.5",
                 "messages": [
-                    {"role": "system", "content": "你是临床药学专家。只返回 JSON 格式的结构化输出，不要包含任何解释文字或 markdown 标记。"},
+                    {"role": "system", "content": "你是临床药学专家。按要求的 markdown 格式输出审查单元，不要用 JSON。"},
                     {"role": "user", "content": user_message},
                 ],
                 "temperature": 0.3,
                 "max_tokens": 16000,
-                "response_format": {"type": "json_object"},
             },
             timeout=120.0,
         )
         response.raise_for_status()
         content = response.json()["choices"][0]["message"]["content"]
+        logger.info("Draft LLM returned %d chars", len(content or ""))
 
-        # Strip markdown code block if present
-        import re
-        content = content.strip()
-        # Handle ```json ... ``` wrapping (LLM sometimes ignores response_format)
-        md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
-        if md_match:
-            content = md_match.group(1).strip()
-        elif "```" in content:
-            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
-        # Also strip any leading non-JSON characters
-        first_brace = content.find("{")
-        if first_brace > 0:
-            content = content[first_brace:]
+        units = _parse_markdown_units(content)
+        if not units:
+            logger.warning("No units parsed from LLM markdown output")
+            return _fallback_result(clinical_intent)
 
-        # Try parsing; if truncated JSON, attempt repair
-        try:
-            raw = _json.loads(content)
-        except _json.JSONDecodeError as first_err:
-            logger.warning("Draft JSON parse failed at pos %d: %s. Content[%d:%d]: %s",
-                           first_err.pos, first_err.msg,
-                           max(0, first_err.pos - 40), first_err.pos + 40,
-                           content[max(0, first_err.pos - 40):first_err.pos + 40])
-            # Repair attempt 1: fix common LLM JSON issues
-            repaired = content
-            # Fix unescaped newlines inside strings (common with checkpoint descriptions)
-            repaired = re.sub(r'(?<=\w)\n(?=\s*")', ',\n', repaired)
-            # Fix trailing commas before ] or }
-            repaired = re.sub(r',\s*([}\]])', r'\1', repaired)
-            # Strip trailing comma and close unclosed brackets
-            repaired = repaired.rstrip().rstrip(",")
-            open_braces = repaired.count("{") - repaired.count("}")
-            open_brackets = repaired.count("[") - repaired.count("]")
-            repaired += "]" * max(0, open_brackets) + "}" * max(0, open_braces)
-            try:
-                raw = _json.loads(repaired)
-                logger.info("Repaired JSON from LLM (%d chars)", len(content))
-            except _json.JSONDecodeError:
-                # Repair attempt 2: truncate to last complete object
-                last_brace = content.rfind("}")
-                if last_brace > 0:
-                    snippet = content[:last_brace + 1]
-                    snippet = re.sub(r',\s*([}\]])', r'\1', snippet)
-                    open_b = snippet.count("{") - snippet.count("}")
-                    open_k = snippet.count("[") - snippet.count("]")
-                    snippet += "]" * max(0, open_k) + "}" * max(0, open_b)
-                    try:
-                        raw = _json.loads(snippet)
-                        logger.info("Recovered partial JSON (%d/%d chars)", last_brace, len(content))
-                    except _json.JSONDecodeError:
-                        raise
-                else:
-                    raise
-
-        # Parse reasoning_units (new format) or checklist_categories (old format)
-        reasoning_units = raw.get("reasoning_units") or []
-        categories = raw.get("checklist_categories") or []
-        severity_levels = raw.get("severity_levels") or ["严重不合理", "不合理", "需关注"]
-
-        # If LLM returned reasoning_units format, convert to standardized schema
-        if reasoning_units:
-            units = _normalize_reasoning_units(reasoning_units)
-            total_items = sum(len(u.get("checkpoints", [])) for u in units)
-            if total_items == 0 and all(u.get("unit_type") == "review" for u in units):
-                logger.warning("LLM draft returned review units with 0 checkpoints")
-                return _fallback_result(clinical_intent)
-            return {
-                "reasoning_units": units,
-                "severity_levels": severity_levels,
-                "source": "llm",
-                "total_items": total_items,
-                "total_units": len(units),
-            }
-
-        # Fallback: old checklist_categories format → convert to reasoning_units
-        if categories:
-            units = _categories_to_reasoning_units(categories)
-            total_items = sum(len(u.get("checkpoints", [])) for u in units)
-            if total_items == 0:
-                logger.warning("LLM draft returned 0 checklist items")
-                return _fallback_result(clinical_intent)
-            return {
-                "reasoning_units": units,
-                "severity_levels": severity_levels,
-                "source": "llm",
-                "total_items": total_items,
-                "total_units": len(units),
-            }
-
-        logger.warning("LLM draft returned no reasoning_units or checklist_categories")
-        return _fallback_result(clinical_intent)
+        total_items = sum(len(u.get("checkpoints", [])) for u in units)
+        return {
+            "reasoning_units": units,
+            "severity_levels": ["严重不合理", "不合理", "需关注"],
+            "source": "llm",
+            "total_items": total_items,
+            "total_units": len(units),
+        }
 
     except Exception as exc:
         logger.warning("LLM draft generation failed: %s, falling back to rule-based", exc, exc_info=True)
