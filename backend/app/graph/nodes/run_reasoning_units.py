@@ -381,12 +381,21 @@ def _judge_results(results: list[dict], findings: list[dict], checkpoints: list[
                 "messages": [{"role": "user", "content": judge_prompt}],
                 "temperature": 0.0,
                 "max_tokens": 500,
-                "response_format": {"type": "json_object"},
             },
-            timeout=30.0,
+            timeout=60.0,
         )
         resp.raise_for_status()
         content = resp.json()["choices"][0]["message"]["content"].strip()
+        # Strip markdown code block if present
+        import re
+        md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
+        if md_match:
+            content = md_match.group(1).strip()
+        elif content.startswith("```"):
+            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+        first_brace = content.find("{")
+        if first_brace > 0:
+            content = content[first_brace:]
         judge_data = json.loads(content)
         judgements = judge_data.get("judgements") or []
 
@@ -419,18 +428,25 @@ def _judge_results(results: list[dict], findings: list[dict], checkpoints: list[
 
     except Exception as exc:
         logger.warning("  judge call failed: %s, falling back to reasoning-based extraction", exc)
-        # Fallback: extract result from reasoning text
+        # Fallback: extract result from reasoning text (scan full text, not just first 80 chars)
         for r in results:
-            if r.get("result") == "pending":
+            if r.get("result") in ("pending", ""):
                 reasoning = r.get("reasoning", "")
-                conclusion = reasoning[:80]
-                if any(kw in conclusion for kw in ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予", "未启动", "未调整", "漏诊")):
-                    r["result"] = "fail"
-                elif any(kw in conclusion for kw in ("不适用", "不涉及")):
+                # Issue keywords — scan full text
+                _fail_kw = ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予",
+                            "未启动", "未调整", "漏诊", "漏治", "已停用", "未开具",
+                            "未包含", "缺失", "中断", "不足", "未明确", "未体现",
+                            "不规范", "不充分", "存在风险", "存在缺陷", "发现问题")
+                _na_kw = ("不适用", "不涉及", "非本患者")
+                _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有")
+                _pass_kw = ("符合指南", "合理", "未发现问题", "符合要求", "规范")
+                if any(kw in reasoning for kw in _na_kw):
                     r["result"] = "na"
-                elif any(kw in conclusion for kw in ("信息不足", "无法判定", "未找到")):
+                elif any(kw in reasoning for kw in _fail_kw):
+                    r["result"] = "fail"
+                elif any(kw in reasoning[:120] for kw in _insuf_kw):
                     r["result"] = "insufficient_info"
-                elif any(kw in conclusion for kw in ("符合", "合理", "未发现问题")):
+                elif any(kw in reasoning[:120] for kw in _pass_kw):
                     r["result"] = "pass"
                 else:
                     r["result"] = "insufficient_info"
