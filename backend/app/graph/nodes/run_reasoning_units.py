@@ -81,7 +81,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
             if unit_type == "review":
-                _MAX_CPS_PER_BATCH = 3
+                _MAX_CPS_PER_BATCH = 5
                 all_cp = list(checkpoints)
                 batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
 
@@ -100,10 +100,6 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
                     merged_results.extend(parsed.get("results") or [])
                     merged_findings.extend(parsed.get("findings") or [])
-
-                # One judge call per unit (not per batch)
-                if merged_results and not (settings.llm_mock_mode or not settings.llm_api_key):
-                    _judge_results(merged_results, merged_findings, all_cp, settings)
 
                 logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
 
@@ -313,144 +309,38 @@ def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> str:
     return "\n".join(parts)
 
 
-def _judge_results(results: list[dict], findings: list[dict], checkpoints: list[dict], settings: Any) -> None:
-    """Second-pass: judge each analysis result with a separate LLM call.
-
-    First call wrote the analysis (reasoning). This call reads the analysis
-    and makes a simple judgement: issue / pass / insufficient / na.
-    """
-    import httpx
-
-    cp_lookup = {str(cp.get("id","")): cp for cp in checkpoints}
-
-    # Build one batch judgement prompt for all results at once
-    judgement_items = []
-    for r in results:
-        cp_id = r.get("id", "")
-        cp_info = cp_lookup.get(cp_id, {})
-        reasoning = r.get("reasoning", "")
-        if not reasoning:
-            r["result"] = "insufficient_info"
-            continue
-        judgement_items.append({
-            "id": cp_id,
-            "check": cp_info.get("check", cp_id),
-            "reasoning": reasoning[:300],
-        })
-
-    if not judgement_items:
-        return
-
-    # Build prompt for batch judgement
-    items_text = "\n\n".join(
-        f"检查点 {item['id']}：{item['check']}\n分析：{item['reasoning']}"
-        for item in judgement_items
-    )
-    judge_prompt = (
-        "以下是对多个检查点的临床分析结果。请基于每条分析内容，判定每个检查点的结论。\n\n"
-        f"{items_text}\n\n"
-        '请返回 JSON：{"judgements": [{"id": "检查点编号", "result": "判定结果"}]}\n\n'
-        "判定结果只能是以下四种之一：\n"
-        "- issue：分析中明确指出了问题（不合理、未执行、未评估、存在风险等）\n"
-        "- pass：分析中明确指出没有问题（符合指南、合理等）\n"
-        "- insufficient：分析中明确指出病历信息不足，无法判定\n"
-        "- na：分析中明确指出该检查点不适用于本患者\n\n"
-        "只返回 JSON。"
-    )
-
+def _extract_label_from_reasoning(reasoning: str) -> str:
+    """Extract inline label from reasoning: 结论：[issue] xxx → 'fail'"""
     import re
-    judge_success = False
-    for attempt in range(2):
-        try:
-            resp = httpx.post(
-                f"{settings.llm_api_base}/chat/completions",
-                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                json={
-                    "model": "MiniMax-M2.5",
-                    "messages": [{"role": "user", "content": judge_prompt}],
-                    "temperature": 0.0,
-                    "max_tokens": 500,
-                },
-                timeout=90.0,
-            )
-            resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"].strip()
-            # Strip markdown
-            md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
-            if md_match:
-                content = md_match.group(1).strip()
-            elif "```" in content:
-                content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
-            first_brace = content.find("{")
-            if first_brace > 0:
-                content = content[first_brace:]
-            if not content:
-                if attempt == 0:
-                    import time as _time
-                    _time.sleep(2)
-                    continue
-                break
-            judge_data = json.loads(content)
-            judgements = judge_data.get("judgements") or []
+    match = re.search(r"结论[：:]\s*\[(issue|pass|insufficient|na)\]", reasoning, re.IGNORECASE)
+    if match:
+        label = match.group(1).lower()
+        if label == "issue":
+            return "fail"
+        if label == "insufficient":
+            return "insufficient_info"
+        return label  # pass or na
+    return ""
 
-            judge_map = {str(j.get("id","")): str(j.get("result","")).strip().lower() for j in judgements if isinstance(j, dict)}
-            for r in results:
-                cp_id = r.get("id", "")
-                judged = judge_map.get(cp_id)
-                if judged in ("issue", "pass", "insufficient", "na"):
-                    old = r.get("result", "pending")
-                    r["result"] = "fail" if judged == "issue" else ("insufficient_info" if judged == "insufficient" else judged)
-                    if old != r["result"]:
-                        logger.info("  judge cp=%s: %s → %s", cp_id, old, r["result"])
 
-            # Update findings
-            result_map = {r.get("id",""): r.get("result","") for r in results}
-            to_remove = []
-            for i, f in enumerate(findings):
-                cp_id = f.get("_checkpoint_id", "")
-                judged_result = result_map.get(cp_id, "")
-                if judged_result in ("pass", "na"):
-                    to_remove.append(i)
-                elif judged_result == "fail":
-                    f["finding_type"] = "issue"
-                elif judged_result == "insufficient_info":
-                    f["finding_type"] = "insufficient_info"
-            for i in reversed(to_remove):
-                findings.pop(i)
-
-            judge_success = True
-            break
-        except Exception as exc:
-            if attempt == 0:
-                logger.warning("  judge call attempt 1 failed: %s, retrying...", str(exc)[:80])
-                import time as _time
-                _time.sleep(3)
-            else:
-                logger.warning("  judge call failed after retry: %s, falling back", str(exc)[:80])
-
-    if not judge_success:
-        # Fallback: extract result from reasoning text (scan full text, not just first 80 chars)
-        for r in results:
-            if r.get("result") in ("pending", ""):
-                reasoning = r.get("reasoning", "")
-                # Issue keywords — scan full text
-                _fail_kw = ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予",
-                            "未启动", "未调整", "漏诊", "漏治", "已停用", "未开具",
-                            "未包含", "缺失", "中断", "不足", "未明确", "未体现",
-                            "不规范", "不充分", "存在风险", "存在缺陷", "发现问题")
-                _na_kw = ("不适用", "不涉及", "非本患者")
-                _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有")
-                _pass_kw = ("符合指南", "合理", "未发现问题", "符合要求", "规范")
-                if any(kw in reasoning for kw in _na_kw):
-                    r["result"] = "na"
-                elif any(kw in reasoning for kw in _fail_kw):
-                    r["result"] = "fail"
-                elif any(kw in reasoning[:120] for kw in _insuf_kw):
-                    r["result"] = "insufficient_info"
-                elif any(kw in reasoning[:120] for kw in _pass_kw):
-                    r["result"] = "pass"
-                else:
-                    r["result"] = "insufficient_info"
+def _keyword_fallback(reasoning: str) -> str:
+    """Last-resort: extract result from reasoning keywords."""
+    _na_kw = ("不适用", "不涉及", "非本患者")
+    _fail_kw = ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予",
+                "未启动", "未调整", "漏诊", "漏治", "已停用", "未开具",
+                "未包含", "缺失", "中断", "不足", "未明确", "未体现",
+                "不规范", "不充分", "存在风险", "存在缺陷", "发现问题")
+    _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有")
+    _pass_kw = ("符合指南", "合理", "未发现问题", "符合要求")
+    if any(kw in reasoning for kw in _na_kw):
+        return "na"
+    if any(kw in reasoning for kw in _fail_kw):
+        return "fail"
+    if any(kw in reasoning[:150] for kw in _insuf_kw):
+        return "insufficient_info"
+    if any(kw in reasoning[:150] for kw in _pass_kw):
+        return "pass"
+    return "insufficient_info"
 
 
 def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict, state: dict) -> str:
@@ -589,7 +479,7 @@ def _assemble_prompt(
     if section_texts:
         parts.append(f"## 病历原文（用于补充验证）\n{section_texts}")
 
-    # Output format — analysis only (no judgement, second call will judge)
+    # Output format — analysis + inline label
     if unit_type == "review":
         parts.append(
             "## 输出要求\n"
@@ -597,19 +487,24 @@ def _assemble_prompt(
             "results 数组中每项包含：\n"
             '- "id": 检查点编号（必须与上方检查点列表中的编号完全一致）\n'
             '- "reasoning": 分析内容，格式须为：\n'
-            "  结论：一句话结论（如「存在问题」「符合指南」「信息不足无法判定」「不适用于本患者」）\n"
+            "  结论：[标签] 一句话结论\n"
             "  人话解释：通俗解释原因\n"
             "  判定依据：病历事实与指南/规范的对照分析\n"
             "  病历具体情况：相关的病历原文摘录（尽量完整引用）\n"
             '- "recommendation": 如果存在问题，给出处理建议（不超过100字），无问题写空字符串\n'
             '- "severity": 严重程度\n'
             '- "kb_query_hints": 用于检索指南的关键词（1-3个短语）\n\n'
-            "重要原则：\n"
-            "- 你只需要写分析，不需要做最终判定\n"
-            "- 如果病历中能找到相关信息且存在问题，结论要明确写「存在问题」或「不合理」\n"
-            "- 如果病历中完全找不到相关信息，结论写「信息不足无法判定」\n"
-            "- 如果该检查点不适用于本患者，结论写「不适用于本患者」\n"
-            "- 如果没有发现问题，结论写「符合指南」或「未发现问题」\n"
+            "## 标签规则（必须严格遵守）\n"
+            "结论行必须以方括号标签开头，只能是以下四种之一：\n"
+            "- [issue] — 病历中存在问题（不合理、未执行、未评估等）\n"
+            "- [pass] — 未发现问题，符合指南\n"
+            "- [insufficient] — 病历中完全找不到相关信息，无法判定\n"
+            "- [na] — 该检查点不适用于本患者\n\n"
+            "示例：\n"
+            "  结论：[issue] 他汀强度不足，仅使用中等强度瑞舒伐他汀10mg\n"
+            "  结论：[pass] 抗血小板药物选择合理，符合指南推荐\n"
+            "  结论：[insufficient] 病历中未找到血糖相关记录\n"
+            "  结论：[na] 患者非房颤，抗凝检查点不适用\n\n"
             "- 不得编造病历中不存在的信息\n"
             "- 只返回 JSON"
         )
@@ -769,9 +664,14 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
         recommendation = str(item.get("recommendation") or "").strip()
 
-        # Result will be determined by second-pass judgement call (see below)
-        # For now, store as pending
-        result = str(item.get("result", "")).strip().lower() if item.get("result") else "pending"
+        # Extract result from inline label: 结论：[issue] xxx
+        result = _extract_label_from_reasoning(reasoning)
+        if not result:
+            # Fallback: try legacy result field
+            result = str(item.get("result", "")).strip().lower() if item.get("result") else ""
+        if not result:
+            # Last resort: keyword fallback
+            result = _keyword_fallback(reasoning)
 
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
