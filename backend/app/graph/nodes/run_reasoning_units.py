@@ -67,7 +67,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
         section_schema = authoring.get("section_schema") or {}
         role_map = _build_section_type_to_roles(section_schema)
 
-        for unit_idx, unit in enumerate(units):
+        def _execute_one_unit(unit_idx: int, unit: dict) -> tuple[list[dict], list[dict] | None]:
+            """Execute a single reasoning unit. Returns (findings, doc_output_or_None)."""
             unit_name = unit.get("unit_name", f"unit_{unit_idx}")
             unit_type = unit.get("unit_type", "review")
             checkpoints = unit.get("checkpoints") or []
@@ -75,68 +76,41 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             logger.info("Executing reasoning unit %d/%d: %s (%s, %d checkpoints)",
                         unit_idx + 1, len(units), unit_name, unit_type, len(checkpoints))
 
-            # 1. Select document sections by semantic_role (from section_files with text)
             section_texts = _select_sections(unit, section_files, role_map)
-
-            # 2. Select facts
             fact_data = _select_facts(unit, patient_facts, clinical_facts)
-
-            # 2b. Build unit_fact_pack — stable structured facts for this unit
             unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
-            # 3-5. For review units with many checkpoints, split into batches
             if unit_type == "review":
                 _MAX_CPS_PER_BATCH = 3
                 all_cp = list(checkpoints)
-                batches = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
+                batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
 
                 merged_results: list[dict] = []
                 merged_findings: list[dict] = []
 
-                for batch_idx, batch_cps in enumerate(batches):
+                for batch_idx, batch_cps in enumerate(batch_list):
                     cp_ids = [cp.get("id","") for cp in batch_cps]
-                    logger.info("  batch %d/%d: checkpoints %s", batch_idx + 1, len(batches), cp_ids)
+                    logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
                     batch_unit = dict(unit, checkpoints=batch_cps)
                     prompt = _assemble_prompt(
-                        unit=batch_unit,
-                        clinical_intent=clinical_intent,
-                        logic_notes=logic_notes,
-                        section_texts=section_texts,
-                        fact_data=fact_data,
-                        unit_fact_pack=unit_fact_pack,
+                        unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
+                        section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
                     )
                     llm_response = _call_llm(prompt, batch_unit, settings)
-                    parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx,
-                                                   checkpoints=batch_cps)
-                    batch_results = parsed.get("results") or []
-                    batch_findings = parsed.get("findings") or []
+                    parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
+                    merged_results.extend(parsed.get("results") or [])
+                    merged_findings.extend(parsed.get("findings") or [])
 
-                    # Second call: judge each result based on its analysis
-                    if batch_results and not (settings.llm_mock_mode or not settings.llm_api_key):
-                        _judge_results(batch_results, batch_findings, batch_cps, settings)
+                # One judge call per unit (not per batch)
+                if merged_results and not (settings.llm_mock_mode or not settings.llm_api_key):
+                    _judge_results(merged_results, merged_findings, all_cp, settings)
 
-                    logger.info("  batch %d/%d done: %d results, %d findings (parsed_ok=%s)",
-                                batch_idx + 1, len(batches), len(batch_results), len(batch_findings), parsed.get("parsed_ok"))
-                    merged_results.extend(batch_results)
-                    merged_findings.extend(batch_findings)
+                logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
 
-                # Validate completion against ALL checkpoints using merged results
-                merged_parsed = {
-                    "parsed_ok": True,
-                    "results": merged_results,
-                    "findings": merged_findings,
-                }
-                unit_findings = _validate_completion(
-                    merged_parsed,
-                    unit,  # original unit with all checkpoints
-                    review_type,
-                    unit_idx,
-                    state,
-                )
+                merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
+                unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
 
-                # High-severity pass gate: severity=严重不合理 checkpoints
-                # that returned pass must have substantive reasoning as evidence.
-                # Otherwise downgrade to needs_plan (has reasoning) or insufficient (no reasoning).
+                # High-severity pass gate
                 result_by_id = {str(r.get("id","")): r for r in merged_results}
                 for cp in all_cp:
                     cp_id = str(cp.get("id", ""))
@@ -147,57 +121,69 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     if not r or r.get("result") not in ("pass", "na"):
                         continue
                     reasoning = str(r.get("reasoning") or "").strip()
-                    chart_quote = str(r.get("chart_quote") or "").strip()
-                    has_chart_ref = bool(chart_quote) or "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
+                    has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
                     if len(reasoning) < 20:
-                        # No reasoning at all → insufficient
-                        logger.info("  high-severity pass gate: cp=%s → insufficient (reasoning too short)", cp_id)
                         r["result"] = "insufficient_info"
                         unit_findings.append(_make_completion_finding(
                             unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
-                            checkpoint_id=cp_id,
-                            checkpoint_text=str(cp.get("check") or ""),
-                            severity=cp_severity,
-                            finding_type="insufficient_info",
+                            checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
+                            severity=cp_severity, finding_type="insufficient_info",
                             reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
                         ))
                     elif not has_chart_ref:
-                        # Has reasoning but no chart reference → needs_plan
-                        logger.info("  high-severity pass gate: cp=%s → needs_plan (no chart ref)", cp_id)
                         r["result"] = "fail"
                         unit_findings.append({
-                            "finding_type": "needs_plan",
-                            "risk_level": _severity_to_risk(cp_severity),
+                            "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
                             "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
                             "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
                             "recommendation": "请核实该检查点在病历中的具体情况。",
                             "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
-                            "evidence_queries": [],
-                            "dedupe_key": f"{unit_name}::{cp_id}",
-                            "review_type": review_type,
-                            "_source_unit": unit_name,
-                            "_source_unit_idx": unit_idx,
-                            "_checkpoint_id": cp_id,
-                            "_checkpoint_severity": cp_severity,
-                            "_checkpoint_evidence": "",
+                            "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
+                            "review_type": review_type, "_source_unit": unit_name,
+                            "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
+                            "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
                         })
 
-                all_findings.extend(unit_findings)
+                return unit_findings, None
             else:
-                # summary / education → single call, no batching needed
                 prompt = _assemble_prompt(
-                    unit=unit,
-                    clinical_intent=clinical_intent,
-                    logic_notes=logic_notes,
-                    section_texts=section_texts,
-                    fact_data=fact_data,
-                    unit_fact_pack=unit_fact_pack,
+                    unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
+                    section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
                 )
                 llm_response = _call_llm(prompt, unit, settings)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
-                    report_sections.append(doc_output)
+                return [], doc_output
+
+        # Execute all units in parallel (max 4 concurrent)
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        max_parallel = min(4, len(units))
+        if max_parallel > 1:
+            logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
+            with ThreadPoolExecutor(max_workers=max_parallel) as executor:
+                futures = {
+                    executor.submit(_execute_one_unit, idx, unit): idx
+                    for idx, unit in enumerate(units)
+                }
+                for future in as_completed(futures):
+                    idx = futures[future]
+                    try:
+                        unit_findings, doc_output = future.result()
+                        all_findings.extend(unit_findings)
+                        if doc_output:
+                            report_sections.append(doc_output)
+                    except Exception as exc:
+                        logger.error("Unit %d execution failed: %s", idx, exc)
+        else:
+            for idx, unit in enumerate(units):
+                try:
+                    unit_findings, doc_output = _execute_one_unit(idx, unit)
+                    all_findings.extend(unit_findings)
+                    if doc_output:
+                        report_sections.append(doc_output)
+                except Exception as exc:
+                    logger.error("Unit %d execution failed: %s", idx, exc)
 
     duration_ms = int((time.monotonic() - t0) * 1000)
     logger.info("Platform reasoning completed: %d findings, %d report sections in %dms",
