@@ -158,7 +158,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         # Execute all units in parallel (max 4 concurrent)
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        max_parallel = min(4, len(units))
+        max_parallel = min(2, len(units))
         if max_parallel > 1:
             logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
             with ThreadPoolExecutor(max_workers=max_parallel) as executor:
@@ -358,62 +358,77 @@ def _judge_results(results: list[dict], findings: list[dict], checkpoints: list[
         "只返回 JSON。"
     )
 
-    try:
-        resp = httpx.post(
-            f"{settings.llm_api_base}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-            json={
-                "model": "MiniMax-M2.5",
-                "messages": [{"role": "user", "content": judge_prompt}],
-                "temperature": 0.0,
-                "max_tokens": 500,
-            },
-            timeout=60.0,
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"].strip()
-        # Strip markdown code block if present
-        import re
-        md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
-        if md_match:
-            content = md_match.group(1).strip()
-        elif content.startswith("```"):
-            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
-        first_brace = content.find("{")
-        if first_brace > 0:
-            content = content[first_brace:]
-        judge_data = json.loads(content)
-        judgements = judge_data.get("judgements") or []
+    import re
+    judge_success = False
+    for attempt in range(2):
+        try:
+            resp = httpx.post(
+                f"{settings.llm_api_base}/chat/completions",
+                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                json={
+                    "model": "MiniMax-M2.5",
+                    "messages": [{"role": "user", "content": judge_prompt}],
+                    "temperature": 0.0,
+                    "max_tokens": 500,
+                },
+                timeout=90.0,
+            )
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"].strip()
+            # Strip markdown
+            md_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)```", content)
+            if md_match:
+                content = md_match.group(1).strip()
+            elif "```" in content:
+                content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+            first_brace = content.find("{")
+            if first_brace > 0:
+                content = content[first_brace:]
+            if not content:
+                if attempt == 0:
+                    import time as _time
+                    _time.sleep(2)
+                    continue
+                break
+            judge_data = json.loads(content)
+            judgements = judge_data.get("judgements") or []
 
-        # Apply judgements
-        judge_map = {str(j.get("id","")): str(j.get("result","")).strip().lower() for j in judgements if isinstance(j, dict)}
-        for r in results:
-            cp_id = r.get("id", "")
-            judged = judge_map.get(cp_id)
-            if judged in ("issue", "pass", "insufficient", "na"):
-                old = r.get("result", "pending")
-                r["result"] = "fail" if judged == "issue" else ("insufficient_info" if judged == "insufficient" else judged)
-                if old != r["result"]:
-                    logger.info("  judge cp=%s: %s → %s", cp_id, old, r["result"])
+            judge_map = {str(j.get("id","")): str(j.get("result","")).strip().lower() for j in judgements if isinstance(j, dict)}
+            for r in results:
+                cp_id = r.get("id", "")
+                judged = judge_map.get(cp_id)
+                if judged in ("issue", "pass", "insufficient", "na"):
+                    old = r.get("result", "pending")
+                    r["result"] = "fail" if judged == "issue" else ("insufficient_info" if judged == "insufficient" else judged)
+                    if old != r["result"]:
+                        logger.info("  judge cp=%s: %s → %s", cp_id, old, r["result"])
 
-        # Update findings to match judged results
-        result_map = {r.get("id",""): r.get("result","") for r in results}
-        # Remove findings whose result changed to pass/na
-        to_remove = []
-        for i, f in enumerate(findings):
-            cp_id = f.get("_checkpoint_id", "")
-            judged_result = result_map.get(cp_id, "")
-            if judged_result in ("pass", "na"):
-                to_remove.append(i)
-            elif judged_result == "fail":
-                f["finding_type"] = "issue"
-            elif judged_result == "insufficient_info":
-                f["finding_type"] = "insufficient_info"
-        for i in reversed(to_remove):
-            findings.pop(i)
+            # Update findings
+            result_map = {r.get("id",""): r.get("result","") for r in results}
+            to_remove = []
+            for i, f in enumerate(findings):
+                cp_id = f.get("_checkpoint_id", "")
+                judged_result = result_map.get(cp_id, "")
+                if judged_result in ("pass", "na"):
+                    to_remove.append(i)
+                elif judged_result == "fail":
+                    f["finding_type"] = "issue"
+                elif judged_result == "insufficient_info":
+                    f["finding_type"] = "insufficient_info"
+            for i in reversed(to_remove):
+                findings.pop(i)
 
-    except Exception as exc:
-        logger.warning("  judge call failed: %s, falling back to reasoning-based extraction", exc)
+            judge_success = True
+            break
+        except Exception as exc:
+            if attempt == 0:
+                logger.warning("  judge call attempt 1 failed: %s, retrying...", str(exc)[:80])
+                import time as _time
+                _time.sleep(3)
+            else:
+                logger.warning("  judge call failed after retry: %s, falling back", str(exc)[:80])
+
+    if not judge_success:
         # Fallback: extract result from reasoning text (scan full text, not just first 80 chars)
         for r in results:
             if r.get("result") in ("pending", ""):
