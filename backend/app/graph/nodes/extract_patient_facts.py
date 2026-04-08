@@ -688,19 +688,60 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     if segments:
 
         def _extract_one_segment(i: int, segment: str) -> tuple[int, Optional[dict], Optional[dict]]:
-            seg_context = {
-                "segment_index": i + 1,
-                "total_segments": len(segments),
-                "segment_text": segment,
-                "patient_context": {
-                    "chief_complaint": ctx.get("chief_complaint", ""),
-                    "manual_notes": ctx.get("manual_notes", ""),
-                },
-            }
+            from app.core.config import get_settings
+            from app.llm.prompt_loader import load_prompt
+            import httpx
+
+            settings = get_settings()
+            if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+                seg_context = {
+                    "segment_index": i + 1,
+                    "total_segments": len(segments),
+                    "segment_text": segment,
+                    "patient_context": {"chief_complaint": ctx.get("chief_complaint", ""), "manual_notes": ctx.get("manual_notes", "")},
+                }
+                try:
+                    seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
+                    return i, seg_facts, seg_meta
+                except Exception:
+                    return i, None, None
+
+            # Direct LLM call (bypass call_structured to avoid system prompt interference)
+            task_prompt = load_prompt("tasks", "extract_segment_facts")
+            task_prompt = task_prompt.replace("{{segment_index}}", str(i + 1)).replace("{{total_segments}}", str(len(segments)))
+
+            user_message = (
+                f"{task_prompt}\n\n"
+                f"## 患者背景\n主诉：{ctx.get('chief_complaint', '未知')}\n\n"
+                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}"
+            )
             try:
-                seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
+                resp = httpx.post(
+                    f"{settings.llm_api_base}/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                    json={
+                        "model": "MiniMax-M2.5",
+                        "messages": [{"role": "user", "content": user_message}],
+                        "temperature": 0.0,
+                        "max_tokens": 4000,
+                        "response_format": {"type": "json_object"},
+                    },
+                    timeout=120.0,
+                )
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"].strip()
+                import re
+                if "```" in content:
+                    content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+                first_brace = content.find("{")
+                if first_brace > 0:
+                    content = content[first_brace:]
+                seg_facts = json.loads(content)
+                seg_meta = {"task": "extract_segment_facts", "model_name": "MiniMax-M2.5", "segment_index": i}
                 return i, seg_facts, seg_meta
-            except Exception:
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("Segment %d extraction failed: %s", i, exc)
                 return i, None, None
 
         with ThreadPoolExecutor(max_workers=min(4, len(segments))) as executor:
