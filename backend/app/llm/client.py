@@ -131,6 +131,12 @@ class LLMClient:
             parsed = output_model.model_validate(raw).model_dump()
         except (ValidationError, TypeError, ValueError) as exc:
             validation_error = f"{type(exc).__name__}: {str(exc)[:280]}"
+            import logging
+            logging.getLogger(__name__).warning(
+                "Pydantic validation failed for %s: %s. Raw keys: %s",
+                task_name, validation_error[:100],
+                list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__,
+            )
             fallback = self._mock_response(task_name, context)
             try:
                 parsed = output_model.model_validate(fallback).model_dump()
