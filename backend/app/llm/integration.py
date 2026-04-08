@@ -41,6 +41,7 @@ def llm_rerank_evidence(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=EvidenceRerankResult,
         allowed_tools=["search_chunks", "get_chunk"],
+        model_override="MiniMax-M2.5",
     )
 
 
@@ -50,6 +51,7 @@ def llm_generate_report(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=ReportGenerationResult,
         allowed_tools=["bind_evidence"],
+        model_override="MiniMax-M2.5",
     )
 
 
@@ -59,6 +61,7 @@ def llm_assess_medication_finding(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=FindingAssessmentResult,
         allowed_tools=["search_chunks", "bind_evidence"],
+        model_override="MiniMax-M2.5",
     )
 
 
@@ -69,6 +72,7 @@ def llm_skill_reasoning(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=SkillReasoningResult,
         allowed_tools=["search_chunks", "get_chunk"],
+        model_override="MiniMax-M2.5",
     )
 
 
@@ -78,5 +82,6 @@ def llm_compile_skill(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=SkillCompileResult,
         allowed_tools=["validate_skill_dsl"],
+        model_override="MiniMax-M2.5",
     )
 
