@@ -110,136 +110,15 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                                                    checkpoints=batch_cps)
                     batch_results = parsed.get("results") or []
                     batch_findings = parsed.get("findings") or []
+
+                    # Second call: judge each result based on its analysis
+                    if batch_results and not (settings.llm_mock_mode or not settings.llm_api_key):
+                        _judge_results(batch_results, batch_findings, batch_cps, settings)
+
                     logger.info("  batch %d/%d done: %d results, %d findings (parsed_ok=%s)",
                                 batch_idx + 1, len(batches), len(batch_results), len(batch_findings), parsed.get("parsed_ok"))
                     merged_results.extend(batch_results)
                     merged_findings.extend(batch_findings)
-
-                # Second-pass confirmation for two categories:
-                # A. insufficient_info with substantive reasoning → might be fail
-                # B. pass/na on high-severity checkpoints → might be false negative
-                cp_lookup = {cp.get("id",""): cp for cp in all_cp}
-
-                suspicious: list[tuple[dict, str]] = []  # (result_dict, reason)
-
-                # Category A: insufficient_info with real content
-                for r in merged_results:
-                    if r.get("result") != "insufficient_info":
-                        continue
-                    reasoning = r.get("reasoning") or ""
-                    if len(reasoning) < 20:
-                        continue
-                    # Broader keyword detection
-                    if any(kw in reasoning[:200] for kw in
-                           ("结论", "人话解释", "判定依据", "病历具体情况",
-                            "未", "不", "停用", "存在", "出现", "但", "建议",
-                            "缺乏", "疗程", "调整", "中断", "恢复")):
-                        suspicious.append((r, "insufficient_with_content"))
-
-                # Category B: pass/na on severity=严重不合理 checkpoints
-                result_by_id = {str(r.get("id","")): r for r in merged_results}
-                for cp in all_cp:
-                    cp_id = cp.get("id", "")
-                    cp_severity = cp.get("severity", "")
-                    if cp_severity != "严重不合理":
-                        continue
-                    r = result_by_id.get(cp_id)
-                    if r and r.get("result") in ("pass", "na"):
-                        suspicious.append((r, "high_severity_pass"))
-
-                if suspicious and not (settings.llm_mock_mode or not settings.llm_api_key):
-                    # Dedupe by cp_id
-                    seen_ids: set[str] = set()
-                    deduped: list[tuple[dict, str]] = []
-                    for s, reason in suspicious:
-                        sid = s.get("id", "")
-                        if sid not in seen_ids:
-                            seen_ids.add(sid)
-                            deduped.append((s, reason))
-                    suspicious = deduped
-
-                    logger.info("  second-pass: %d suspicious results to confirm", len(suspicious))
-                    import httpx
-                    for sus, reason in suspicious:
-                        cp_id = sus.get("id", "")
-                        cp_info = cp_lookup.get(cp_id, {})
-                        old_result = sus.get("result", "")
-
-                        # Build context summary for confirmation (truncated to avoid token bloat)
-                        _ctx_sections = (section_texts or "")[:800]
-                        _ctx_facts = (fact_data or "")[:400]
-                        _ctx_block = ""
-                        if _ctx_sections or _ctx_facts:
-                            _ctx_block = "\n\n## 病历关键信息（供参考）\n"
-                            if _ctx_facts:
-                                _ctx_block += f"### 患者事实\n{_ctx_facts}\n"
-                            if _ctx_sections:
-                                _ctx_block += f"### 病历原文摘要\n{_ctx_sections}\n"
-
-                        if reason == "insufficient_with_content":
-                            confirm_prompt = (
-                                "你之前对以下检查点判定为 insufficient_info（信息不足），但你的推理中提到了具体信息。\n\n"
-                                f"检查点：{cp_info.get('check', cp_id)}\n\n"
-                                f"你的推理：{sus.get('reasoning', '')}\n"
-                                f"{_ctx_block}\n"
-                                "请基于以上信息再次确认判定结果。回答 fail、insufficient_info 或 na。\n"
-                                "- fail：病历中有相关信息且表明存在问题\n"
-                                "- insufficient_info：病历中确实找不到相关信息\n"
-                                "- na：该检查点不适用于本患者\n\n"
-                                "只回答一个词：fail 或 insufficient_info 或 na"
-                            )
-                        else:
-                            confirm_prompt = (
-                                "你之前对以下高风险检查点判定为 pass（合理），请再次仔细确认。\n\n"
-                                f"检查点（{cp_info.get('severity', '')}）：{cp_info.get('check', cp_id)}\n\n"
-                                f"你的推理：{sus.get('reasoning', '')}\n"
-                                f"{_ctx_block}\n"
-                                "请基于以上病历信息再次确认：这个检查点在该患者的病历中确实没有问题吗？\n"
-                                "- 如果确实没有问题，回答 pass\n"
-                                "- 如果存在问题，回答 fail\n"
-                                "- 如果不适用，回答 na\n\n"
-                                "只回答一个词：pass 或 fail 或 na"
-                            )
-
-                        try:
-                            resp = httpx.post(
-                                f"{settings.llm_api_base}/chat/completions",
-                                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                                json={
-                                    "model": "MiniMax-M2.5",
-                                    "messages": [{"role": "user", "content": confirm_prompt}],
-                                    "temperature": 0.0,
-                                    "max_tokens": 50,
-                                },
-                                timeout=30.0,
-                            )
-                            resp.raise_for_status()
-                            raw_answer = resp.json()["choices"][0]["message"]["content"].strip().lower()
-                            # Extract result from free text (no JSON required)
-                            import re
-                            new_result = ""
-                            for candidate in ("insufficient_info", "fail", "pass", "na"):
-                                if candidate in raw_answer:
-                                    new_result = candidate
-                                    break
-                            if not new_result:
-                                logger.warning("  cp=%s: unrecognized confirmation answer: %s", cp_id, raw_answer[:50])
-                                continue
-                            if new_result != old_result:
-                                logger.info("  cp=%s confirmed: %s → %s (reason=%s)", cp_id, old_result, new_result, reason)
-                                sus["result"] = new_result
-                                # Update corresponding finding if exists
-                                for mf in merged_findings:
-                                    if mf.get("_checkpoint_id") == cp_id:
-                                        if new_result == "fail":
-                                            mf["finding_type"] = "issue"
-                                        elif new_result == "na":
-                                            mf["finding_type"] = "na"
-                                        break
-                            else:
-                                logger.info("  cp=%s confirmed: stays %s", cp_id, old_result)
-                        except Exception as exc:
-                            logger.warning("  second-pass failed for cp=%s: %s", cp_id, exc)
 
                 # Validate completion against ALL checkpoints using merged results
                 merged_parsed = {
@@ -448,6 +327,115 @@ def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> str:
     return "\n".join(parts)
 
 
+def _judge_results(results: list[dict], findings: list[dict], checkpoints: list[dict], settings: Any) -> None:
+    """Second-pass: judge each analysis result with a separate LLM call.
+
+    First call wrote the analysis (reasoning). This call reads the analysis
+    and makes a simple judgement: issue / pass / insufficient / na.
+    """
+    import httpx
+
+    cp_lookup = {str(cp.get("id","")): cp for cp in checkpoints}
+
+    # Build one batch judgement prompt for all results at once
+    judgement_items = []
+    for r in results:
+        cp_id = r.get("id", "")
+        cp_info = cp_lookup.get(cp_id, {})
+        reasoning = r.get("reasoning", "")
+        if not reasoning:
+            r["result"] = "insufficient_info"
+            continue
+        judgement_items.append({
+            "id": cp_id,
+            "check": cp_info.get("check", cp_id),
+            "reasoning": reasoning[:300],
+        })
+
+    if not judgement_items:
+        return
+
+    # Build prompt for batch judgement
+    items_text = "\n\n".join(
+        f"检查点 {item['id']}：{item['check']}\n分析：{item['reasoning']}"
+        for item in judgement_items
+    )
+    judge_prompt = (
+        "以下是对多个检查点的临床分析结果。请基于每条分析内容，判定每个检查点的结论。\n\n"
+        f"{items_text}\n\n"
+        '请返回 JSON：{"judgements": [{"id": "检查点编号", "result": "判定结果"}]}\n\n'
+        "判定结果只能是以下四种之一：\n"
+        "- issue：分析中明确指出了问题（不合理、未执行、未评估、存在风险等）\n"
+        "- pass：分析中明确指出没有问题（符合指南、合理等）\n"
+        "- insufficient：分析中明确指出病历信息不足，无法判定\n"
+        "- na：分析中明确指出该检查点不适用于本患者\n\n"
+        "只返回 JSON。"
+    )
+
+    try:
+        resp = httpx.post(
+            f"{settings.llm_api_base}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+            json={
+                "model": "MiniMax-M2.5",
+                "messages": [{"role": "user", "content": judge_prompt}],
+                "temperature": 0.0,
+                "max_tokens": 500,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=30.0,
+        )
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"].strip()
+        judge_data = json.loads(content)
+        judgements = judge_data.get("judgements") or []
+
+        # Apply judgements
+        judge_map = {str(j.get("id","")): str(j.get("result","")).strip().lower() for j in judgements if isinstance(j, dict)}
+        for r in results:
+            cp_id = r.get("id", "")
+            judged = judge_map.get(cp_id)
+            if judged in ("issue", "pass", "insufficient", "na"):
+                old = r.get("result", "pending")
+                r["result"] = "fail" if judged == "issue" else ("insufficient_info" if judged == "insufficient" else judged)
+                if old != r["result"]:
+                    logger.info("  judge cp=%s: %s → %s", cp_id, old, r["result"])
+
+        # Update findings to match judged results
+        result_map = {r.get("id",""): r.get("result","") for r in results}
+        # Remove findings whose result changed to pass/na
+        to_remove = []
+        for i, f in enumerate(findings):
+            cp_id = f.get("_checkpoint_id", "")
+            judged_result = result_map.get(cp_id, "")
+            if judged_result in ("pass", "na"):
+                to_remove.append(i)
+            elif judged_result == "fail":
+                f["finding_type"] = "issue"
+            elif judged_result == "insufficient_info":
+                f["finding_type"] = "insufficient_info"
+        for i in reversed(to_remove):
+            findings.pop(i)
+
+    except Exception as exc:
+        logger.warning("  judge call failed: %s, falling back to reasoning-based extraction", exc)
+        # Fallback: extract result from reasoning text
+        for r in results:
+            if r.get("result") == "pending":
+                reasoning = r.get("reasoning", "")
+                conclusion = reasoning[:80]
+                if any(kw in conclusion for kw in ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予", "未启动", "未调整", "漏诊")):
+                    r["result"] = "fail"
+                elif any(kw in conclusion for kw in ("不适用", "不涉及")):
+                    r["result"] = "na"
+                elif any(kw in conclusion for kw in ("信息不足", "无法判定", "未找到")):
+                    r["result"] = "insufficient_info"
+                elif any(kw in conclusion for kw in ("符合", "合理", "未发现问题")):
+                    r["result"] = "pass"
+                else:
+                    r["result"] = "insufficient_info"
+
+
 def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict, state: dict) -> str:
     """Build a stable, structured fact pack for this unit.
 
@@ -584,29 +572,27 @@ def _assemble_prompt(
     if section_texts:
         parts.append(f"## 病历原文（用于补充验证）\n{section_texts}")
 
-    # Output format — judgement atoms (code maps to final result)
+    # Output format — analysis only (no judgement, second call will judge)
     if unit_type == "review":
         parts.append(
             "## 输出要求\n"
             '返回 JSON 对象 {"results": [...]}\n'
             "results 数组中每项包含：\n"
             '- "id": 检查点编号（必须与上方检查点列表中的编号完全一致）\n'
-            '- "has_relevant_chart_info": true/false — 病历中是否存在与该检查点相关的信息\n'
-            '- "issue_detected": true/false — 是否发现问题（未执行、未评估、不符合指南等）\n'
-            '- "not_applicable": true/false — 该检查点是否不适用于本患者\n'
-            '- "chart_quote": 病历中相关的原文记录（尽量完整引用），找不到写空字符串\n'
-            '- "reasoning": 判定理由，格式须为：\n'
-            "  结论：一句话结论\n"
-            "  人话解释：通俗解释判定原因\n"
+            '- "reasoning": 分析内容，格式须为：\n'
+            "  结论：一句话结论（如"存在问题"、"符合指南"、"信息不足无法判定"、"不适用于本患者"）\n"
+            "  人话解释：通俗解释原因\n"
             "  判定依据：病历事实与指南/规范的对照分析\n"
-            "  病历具体情况：相关的病历原文摘录\n"
+            "  病历具体情况：相关的病历原文摘录（尽量完整引用）\n"
             '- "recommendation": 如果存在问题，给出处理建议（不超过100字），无问题写空字符串\n'
             '- "severity": 严重程度\n'
-            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语），有问题时必填\n\n'
+            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语）\n\n'
             "重要原则：\n"
-            "- has_relevant_chart_info：只要在病历/稳定事实中找到了与该检查点相关的任何信息，就回答 true\n"
-            "- issue_detected：如果找到了信息且信息表明存在问题，就回答 true\n"
-            "- not_applicable：如果该检查点对本患者不适用（如非房颤患者的抗凝检查），回答 true\n"
+            "- 你只需要写分析，不需要做最终判定\n"
+            "- 如果病历中能找到相关信息且存在问题，结论要明确写"存在问题"或"不合理"\n"
+            "- 如果病历中完全找不到相关信息，结论写"信息不足无法判定"\n"
+            "- 如果该检查点不适用于本患者，结论写"不适用于本患者"\n"
+            "- 如果没有发现问题，结论写"符合指南"或"未发现问题"\n"
             "- 不得编造病历中不存在的信息\n"
             "- 只返回 JSON"
         )
@@ -765,38 +751,10 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         # Extract fields
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
         recommendation = str(item.get("recommendation") or "").strip()
-        chart_quote = str(item.get("chart_quote") or "").strip()
 
-        # Judgement atoms → deterministic result mapping
-        has_chart_info = item.get("has_relevant_chart_info")
-        issue_detected = item.get("issue_detected")
-        not_applicable = item.get("not_applicable")
-
-        if has_chart_info is not None:
-            # New judgement atoms format — code determines result
-            if not_applicable:
-                result = "na"
-            elif not has_chart_info:
-                result = "insufficient_info"
-            elif issue_detected:
-                result = "fail"
-            else:
-                result = "pass"
-        else:
-            # Legacy format fallback — direct result field
-            result = str(item.get("result", "")).strip().lower()
-            # Legacy consistency fix
-            if result == "insufficient_info" and reasoning:
-                reasoning_check = reasoning[:120]
-                _issue_keywords = (
-                    "不合理", "严重不合理", "不符合", "未按", "存在治疗缺陷",
-                    "未评估", "未进行", "未记录", "未给予", "未启动", "未调整",
-                    "未识别", "未包含", "漏诊", "漏治", "缺失", "中断",
-                    "不应使用", "不应继续", "存在问题", "存在漏",
-                )
-                if any(kw in reasoning_check for kw in _issue_keywords):
-                    logger.info("Correcting result for cp=%s: insufficient_info → fail (reasoning says: %s)", cp_id, reasoning_check[:50])
-                    result = "fail"
+        # Result will be determined by second-pass judgement call (see below)
+        # For now, store as pending
+        result = str(item.get("result", "")).strip().lower() if item.get("result") else "pending"
 
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
