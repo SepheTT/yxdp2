@@ -81,7 +81,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
             if unit_type == "review":
-                _MAX_CPS_PER_BATCH = 5
+                _MAX_CPS_PER_BATCH = 3
                 all_cp = list(checkpoints)
                 batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
 
