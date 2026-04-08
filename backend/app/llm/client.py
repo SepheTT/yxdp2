@@ -77,6 +77,7 @@ class LLMClient:
         context: Dict[str, Any],
         output_model: Type[BaseModel],
         allowed_tools: Optional[List[str]] = None,
+        model_override: Optional[str] = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
@@ -115,6 +116,7 @@ class LLMClient:
                     task_prompt=task_prompt,
                     template_prompt=template_prompt,
                     allowed_tools=allowed_tools,
+                    model_override=model_override,
                 )
                 llm_mode = "remote"
             except Exception as exc:  # noqa: BLE001
@@ -162,6 +164,7 @@ class LLMClient:
         task_prompt: str,
         template_prompt: str,
         allowed_tools: List[str],
+        model_override: Optional[str] = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -176,7 +179,7 @@ class LLMClient:
         ]
 
         payload: Dict[str, Any] = {
-            "model": self.settings.llm_model_name,
+            "model": model_override or self.settings.llm_model_name,
             "messages": [
                 {
                     "role": "system",

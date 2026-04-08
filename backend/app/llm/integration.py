@@ -20,6 +20,7 @@ def llm_extract_patient_facts(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=ExtractPatientFactsResult,
         allowed_tools=["search_chunks", "get_chunk"],
+        model_override="MiniMax-M2.5",
     )
 
 
@@ -30,6 +31,7 @@ def llm_extract_segment_facts(context: Dict[str, Any]) -> Tuple[dict, dict]:
         context=context,
         output_model=ExtractSegmentFactsResult,
         allowed_tools=["search_chunks", "get_chunk"],
+        model_override="MiniMax-M2.5",
     )
 
 
