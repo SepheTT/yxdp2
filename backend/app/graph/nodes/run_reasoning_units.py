@@ -106,42 +106,52 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
                 unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
 
-                # High-severity pass gate
-                result_by_id = {str(r.get("id","")): r for r in merged_results}
-                for cp in all_cp:
-                    cp_id = str(cp.get("id", ""))
-                    cp_severity = str(cp.get("severity", ""))
-                    if cp_severity != "严重不合理":
-                        continue
-                    r = result_by_id.get(cp_id)
-                    if not r or r.get("result") not in ("pass", "na"):
-                        continue
-                    reasoning = str(r.get("reasoning") or "").strip()
-                    has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
-                    if len(reasoning) < 20:
-                        r["result"] = "insufficient_info"
-                        unit_findings.append(_make_completion_finding(
-                            unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
-                            checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
-                            severity=cp_severity, finding_type="insufficient_info",
-                            reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
-                            rule_ref=str(cp.get("rule_ref") or ""),
-                            reference=str(cp.get("reference") or ""),
-                            source=str(cp.get("source") or "inline"),
-                        ))
-                    elif not has_chart_ref:
-                        r["result"] = "fail"
-                        unit_findings.append({
-                            "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
-                            "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
-                            "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
-                            "recommendation": "请核实该检查点在病历中的具体情况。",
-                            "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
-                            "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
-                            "review_type": review_type, "_source_unit": unit_name,
-                            "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
-                            "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
-                        })
+                # High-severity pass gate — only for non-platform (legacy rule-based) findings.
+                # Platform reasoning units already receive case text and structured facts
+                # in the prompt; if the LLM says pass with reasoning, we trust it.
+                # This gate remains as a safety net for the legacy skill_reasoning path
+                # where the LLM sometimes says "pass" on critical checkpoints without
+                # having seen the relevant case text.
+                # (Platform findings are identified by _source_unit on the finding dict,
+                # but at this point we haven't built findings for pass results — so we
+                # check whether this execution IS a platform unit by looking at unit_type.)
+                _is_platform_unit = unit.get("unit_type") == "review" and bool(unit.get("checkpoints"))
+                if not _is_platform_unit:
+                    result_by_id = {str(r.get("id","")): r for r in merged_results}
+                    for cp in all_cp:
+                        cp_id = str(cp.get("id", ""))
+                        cp_severity = str(cp.get("severity", ""))
+                        if cp_severity != "严重不合理":
+                            continue
+                        r = result_by_id.get(cp_id)
+                        if not r or r.get("result") not in ("pass", "na"):
+                            continue
+                        reasoning = str(r.get("reasoning") or "").strip()
+                        has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
+                        if len(reasoning) < 20:
+                            r["result"] = "insufficient_info"
+                            unit_findings.append(_make_completion_finding(
+                                unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
+                                checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
+                                severity=cp_severity, finding_type="insufficient_info",
+                                reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
+                                rule_ref=str(cp.get("rule_ref") or ""),
+                                reference=str(cp.get("reference") or ""),
+                                source=str(cp.get("source") or "inline"),
+                            ))
+                        elif not has_chart_ref:
+                            r["result"] = "fail"
+                            unit_findings.append({
+                                "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
+                                "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
+                                "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
+                                "recommendation": "请核实该检查点在病历中的具体情况。",
+                                "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
+                                "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
+                                "review_type": review_type, "_source_unit": unit_name,
+                                "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
+                                "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
+                            })
 
                 return unit_findings, None
             else:
@@ -952,25 +962,31 @@ def _validate_completion(
                 "message": f"unit {unit_name} checkpoint {cp_id} returned insufficient_info but policy forbids it",
             })
 
-    # Evidence-in-reasoning check: only downgrade fail results lacking chart references.
-    # Platform findings already cite case text via section_texts + fact_pack,
-    # so use broad chart-reference detection instead of exact heading match.
+    # Evidence-in-reasoning gate for non-platform findings only.
+    # Platform findings (from run_reasoning_units) already receive case text via
+    # section_texts + unit_fact_pack in the prompt. Their evidence constraint is
+    # handled downstream by bind_evidence / aggregate_findings, which both bypass
+    # platform findings via `_source_unit`. We do the same here for consistency.
     allow_insufficient = bool(policy.get("allow_insufficient_info", True))
     missing_evidence_action = str(policy.get("missing_evidence_action") or "block").strip().lower()
     if missing_evidence_action == "downgrade_to_insufficient" and not allow_insufficient:
         missing_evidence_action = "block"
-    _CHART_REF_KEYWORDS = ("病历具体情况", "病历", "病程记录", "医嘱", "入院记录", "出院记录",
-                           "检查报告", "化验", "诊断")
     for result in raw_results:
         if str(result.get("result") or "").strip().lower() != "fail":
             continue
         cp_id = str(result.get("id") or "").strip()
+        finding = findings_by_cp.get(cp_id)
+
+        # Platform findings: trust the LLM judgment, skip heuristic evidence gate
+        if finding and finding.get("_source_unit"):
+            continue
+
         evidence = str(result.get("evidence") or "").strip()
         reasoning_text = str(result.get("reasoning") or "").strip()
-        has_chart_ref = bool(evidence) or any(kw in reasoning_text for kw in _CHART_REF_KEYWORDS)
+        has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
         if has_chart_ref:
             continue
-        finding = findings_by_cp.get(cp_id)
+
         if finding is None:
             _cp_meta2 = cp_meta_by_id.get(cp_id, {})
             finding = _make_completion_finding(

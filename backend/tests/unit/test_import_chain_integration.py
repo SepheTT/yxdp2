@@ -340,5 +340,102 @@ class TestFindingSourcePropagation(unittest.TestCase):
         self.assertEqual(safe.get("platform_document_outputs"), [])
 
 
+class TestPlatformFindingNotDowngradedByHeuristic(unittest.TestCase):
+    """Regression: platform findings must survive _validate_completion without
+    being downgraded by chart-keyword heuristics — matching bind_evidence,
+    aggregate_findings, and assess_findings behavior."""
+
+    def test_issue_finding_survives_validate_completion(self):
+        """Simulates the real regression: cp=3.2 LLM says [issue] with clinical
+        reasoning but NO 'chart keyword' in heading. Before fix: downgraded to
+        insufficient_info. After fix: stays issue."""
+        from app.graph.nodes.run_reasoning_units import _validate_completion
+
+        parsed = {
+            "parsed_ok": True,
+            "results": [
+                {
+                    "id": "3.2",
+                    "result": "fail",
+                    "evidence": "",
+                    "reasoning": (
+                        "结论：[issue] 双联抗血小板治疗疗程不足\n"
+                        "人话解释：疗程仅14天，低于指南21-90天\n"
+                        "判定依据：根据指南推荐21-90天"
+                        # NOTE: no "病历具体情况" heading — this is the exact case
+                        # that previously triggered false downgrade
+                    ),
+                    "severity": "严重不合理",
+                },
+            ],
+            "findings": [
+                {
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "_source_unit": "抗血小板治疗评估",
+                    "_checkpoint_id": "3.2",
+                    "_checkpoint_severity": "严重不合理",
+                    "reasoning_path": "结论：[issue] 双联抗血小板治疗疗程不足",
+                    "review_type": "stroke_medication_review",
+                    "evidence_queries": [],
+                    "_source_unit_idx": 2,
+                    "_checkpoint_evidence": "",
+                },
+            ],
+        }
+        unit = {
+            "unit_name": "抗血小板治疗评估",
+            "checkpoints": [{"id": "3.2", "check": "双抗疗程", "severity": "严重不合理"}],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        state = {}
+        findings = _validate_completion(parsed, unit, "stroke_medication_review", 2, state)
+
+        issue_findings = [f for f in findings if f.get("_checkpoint_id") == "3.2"]
+        self.assertEqual(len(issue_findings), 1)
+        self.assertEqual(issue_findings[0]["finding_type"], "issue")
+        self.assertEqual(issue_findings[0]["risk_level"], "high")
+
+    def test_full_pipeline_platform_issue_preserved(self):
+        """End-to-end: parse → validate → finding stays issue for platform unit."""
+        from app.graph.nodes.run_reasoning_units import _parse_review_response, _validate_completion
+
+        unit = {
+            "unit_name": "出院二级预防评估",
+            "unit_type": "review",
+            "checkpoints": [
+                {"id": "6.1", "check": "出院抗血小板", "severity": "严重不合理",
+                 "source": "inline", "rule_ref": ""},
+                {"id": "6.2", "check": "出院他汀", "severity": "严重不合理",
+                 "source": "inline", "rule_ref": ""},
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        raw = json.dumps({"results": [
+            {"id": "6.1", "reasoning": "结论：[issue] 出院时未开具抗血小板药物\n判定依据：二级预防指南",
+             "recommendation": "恢复抗血小板", "severity": "high"},
+            {"id": "6.2", "reasoning": "结论：[issue] 出院时停他汀\n判定依据：需延续降脂",
+             "recommendation": "延续他汀", "severity": "high"},
+        ]})
+
+        parsed = _parse_review_response(raw, unit, "stroke", 5, checkpoints=unit["checkpoints"])
+        state = {}
+        findings = _validate_completion(parsed, unit, "stroke", 5, state)
+
+        issue_findings = [f for f in findings if f["finding_type"] == "issue"]
+        self.assertEqual(len(issue_findings), 2, f"Expected 2 issues, got: {[(f['_checkpoint_id'], f['finding_type']) for f in findings]}")
+        for f in issue_findings:
+            self.assertEqual(f["risk_level"], "high")
+            self.assertTrue(f.get("_source_unit"))
+
+
 if __name__ == "__main__":
     unittest.main()
