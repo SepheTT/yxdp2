@@ -89,7 +89,14 @@ def infer_launch_contract(
     if _has_document_units(reasoning_schema):
         return _job_contract(result_surface="artifact_preview")
 
-    # 4. Default
+    # 4. General-flexible skill without reasoning_schema → chat
+    #    These are conversational skills (translation, Q&A, etc.)
+    execution_profile = str(skill.get("execution_profile") or "").strip()
+    has_reasoning = isinstance(reasoning_schema, dict) and bool(reasoning_schema.get("reasoning_units"))
+    if execution_profile == "general_flexible" and not has_reasoning:
+        return _chat_contract()
+
+    # 5. Default
     return _job_contract(result_surface="review_detail")
 
 

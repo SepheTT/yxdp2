@@ -160,6 +160,34 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "job")
         self.assertEqual(c["result_surface"], "review_detail")
 
+    def test_general_flexible_without_reasoning_schema_is_chat(self):
+        """general_flexible skill without reasoning_schema → chat mode."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(),
+        )
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
+
+    def test_general_flexible_with_reasoning_schema_is_job(self):
+        """general_flexible skill WITH reasoning_schema stays job."""
+        schema = {"reasoning_units": [{"unit_type": "review", "unit_name": "检查"}]}
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(),
+            reasoning_schema=schema,
+        )
+        self.assertEqual(c["mode"], "job")
+
+    def test_medical_strict_without_reasoning_schema_is_job(self):
+        """medical_strict skill without reasoning_schema → still job."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(),
+        )
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
     def test_education_unit_triggers_artifact_preview(self):
         schema = {
             "reasoning_units": [
