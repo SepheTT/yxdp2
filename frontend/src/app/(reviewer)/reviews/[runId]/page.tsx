@@ -614,6 +614,11 @@ function StructuredFindingCard({
                   {riskLevelLabel(finding.risk_level)}
                 </Badge>
                 <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
+                {finding.source === "imported" && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    <Sparkles className="mr-0.5 size-2.5" />LLM 辅助判定
+                  </Badge>
+                )}
                 {finding.blocked ? <Badge variant="warning">blocked</Badge> : null}
                 {finding.insufficient_cause && ["insufficient", "insufficient_info"].includes(finding.finding_type) ? (
                   <Badge variant="outline" className="text-[10px]" title={`原因：${INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}`}>

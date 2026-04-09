@@ -888,14 +888,17 @@ def import_checkpoints(
     if not payload.base_version_id:
         raise HTTPException(422, "confirm 必须携带 base_version_id")
 
-    # Verify base_version_id exists
+    # Verify base_version_id exists AND belongs to this skill
     base_ver = fetch_one(
         conn,
-        "SELECT skill_version_id, reasoning_schema_json, section_schema_json FROM skill_versions WHERE skill_version_id = %s",
-        (payload.base_version_id,),
+        "SELECT skill_version_id, reasoning_schema_json, section_schema_json FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s",
+        (payload.base_version_id, skill_id),
     )
     if not base_ver:
-        raise HTTPException(404, f"base_version_id '{payload.base_version_id}' 不存在，请重新 preview")
+        raise HTTPException(
+            404,
+            f"base_version_id '{payload.base_version_id}' 不存在或不属于当前技能，请重新 preview",
+        )
 
     base_schema = loads_json(base_ver.get("reasoning_schema_json"), None)
     base_section_schema = loads_json(base_ver.get("section_schema_json"), None)

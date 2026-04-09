@@ -555,32 +555,43 @@ def list_skills(
     latest_map: dict[str, str] = {}
     published_map: dict[str, str] = {}
     intent_map: dict[str, str] = {}
+    # For launch_contract inference: store the "best" version row per skill
+    _lc_version_map: dict[str, dict] = {}
     if skill_ids:
         version_rows = fetch_all(
             conn,
             """
             WITH ranked AS (
                 SELECT skill_id, version_label, is_published, clinical_intent,
+                       runtime_mode, reasoning_schema_json,
                        ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                        ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
                 FROM skill_versions
                 WHERE skill_id = ANY(%s)
             )
-            SELECT skill_id, version_label, is_published, clinical_intent, rn_latest, rn_pub
+            SELECT skill_id, version_label, is_published, clinical_intent,
+                   runtime_mode, reasoning_schema_json,
+                   rn_latest, rn_pub
             FROM ranked
             WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
             """,
             (skill_ids,),
         )
         for vr in version_rows:
+            sid = vr["skill_id"]
             if vr["rn_latest"] == 1:
-                latest_map[vr["skill_id"]] = vr["version_label"]
+                latest_map[sid] = vr["version_label"]
                 if vr.get("clinical_intent"):
-                    intent_map[vr["skill_id"]] = vr["clinical_intent"]
+                    intent_map[sid] = vr["clinical_intent"]
             if vr["is_published"] and vr["rn_pub"] == 1:
-                published_map[vr["skill_id"]] = vr["version_label"]
+                published_map[sid] = vr["version_label"]
                 if vr.get("clinical_intent"):
-                    intent_map[vr["skill_id"]] = vr["clinical_intent"]
+                    intent_map[sid] = vr["clinical_intent"]
+            # Prefer published version for launch_contract, fallback to latest
+            if sid not in _lc_version_map or (vr["is_published"] and vr["rn_pub"] == 1):
+                _lc_version_map[sid] = vr
+
+    from app.services.launch_contract_service import infer_launch_contract
 
     for row in rows:
         sid = row["skill_id"]
@@ -593,6 +604,10 @@ def list_skills(
             execution_profile=str(row.get("execution_profile") or ""),
         )
         row["capability_type"] = normalize_capability_type(row.get("capability_type"))
+        row["launch_contract"] = infer_launch_contract(
+            skill=row,
+            version=_lc_version_map.get(sid),
+        )
 
     # Optionally append run summary (can_run / block_reason / install_source)
     if include_run_summary and rows:

@@ -25,8 +25,9 @@ export type Checkpoint = {
   id: string;
   check: string;
   severity: string;
-  source: "inline" | "library";
+  source: "inline" | "library" | "imported";
   rule_ref: string;
+  reference?: string;
 };
 
 export type OutputSchema = {

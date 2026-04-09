@@ -174,5 +174,42 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["result_surface"], "artifact_preview")
 
 
+class TestLaunchContractInListContext(unittest.TestCase):
+    """Verifies contract inference works with version row dicts from batch queries."""
+
+    def test_version_row_with_reasoning_schema_json(self):
+        """Simulates the dict shape from list_skills batch query."""
+        import json
+        skill = {"skill_id": "s1", "skill_name": "test"}
+        version_row = {
+            "skill_version_id": "v1",
+            "runtime_mode": "default",
+            "reasoning_schema_json": json.dumps({
+                "reasoning_units": [
+                    {"unit_type": "summary", "unit_name": "overview"},
+                ]
+            }),
+        }
+        c = infer_launch_contract(skill=skill, version=version_row)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_chat_runtime_mode_from_row(self):
+        skill = {"skill_id": "s2"}
+        version_row = {
+            "skill_version_id": "v2",
+            "runtime_mode": "chat",
+            "reasoning_schema_json": None,
+        }
+        c = infer_launch_contract(skill=skill, version=version_row)
+        self.assertEqual(c["mode"], "chat")
+
+    def test_no_version_row(self):
+        skill = {"skill_id": "s3"}
+        c = infer_launch_contract(skill=skill, version=None)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
+
 if __name__ == "__main__":
     unittest.main()

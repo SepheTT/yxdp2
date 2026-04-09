@@ -430,6 +430,7 @@ def merge_imported_units(
 
     # Build new units from categories
     available_roles = _extract_available_roles(section_schema)
+    existing_unit_ids = {str(u.get("unit_id") or "") for u in existing_units}
     new_units: list[dict[str, Any]] = []
     for cat in payload.get("categories") or []:
         cat_name = cat["category"]
@@ -446,14 +447,28 @@ def merge_imported_units(
                 "required": True,
             })
 
-        # Determine unit name
+        # Determine unit name (dedup against existing + already-added new units)
         existing_names = {u.get("unit_name", "") for u in existing_units + new_units}
         unit_name = cat_name
         if unit_name in existing_names:
             unit_name = f"{cat_name}（导入）"
+            suffix = 2
+            while unit_name in existing_names:
+                unit_name = f"{cat_name}（导入{suffix}）"
+                suffix += 1
+
+        # Determine unit_id (dedup against existing + already-added new units)
+        all_unit_ids = existing_unit_ids | {u.get("unit_id", "") for u in new_units}
+        base_unit_id = f"imported_{standard_key}_{cat_name}"
+        unit_id = base_unit_id
+        if unit_id in all_unit_ids:
+            suffix = 2
+            while f"{base_unit_id}__{suffix}" in all_unit_ids:
+                suffix += 1
+            unit_id = f"{base_unit_id}__{suffix}"
 
         unit = {
-            "unit_id": f"imported_{standard_key}_{cat_name}",
+            "unit_id": unit_id,
             "unit_name": unit_name,
             "unit_type": "review",
             "section_selectors": section_selectors,

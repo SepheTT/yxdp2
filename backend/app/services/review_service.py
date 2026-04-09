@@ -1948,6 +1948,12 @@ def get_review_detail(
             )
             finding["citation_summary"] = _build_citation_summary(evidence)
             finding["conclusion_text"] = _build_conclusion_text(finding)
+            # v7: extract source/rule_ref/reference from trigger_conditions
+            tc0 = finding["trigger_conditions"][0] if finding["trigger_conditions"] else {}
+            if isinstance(tc0, dict):
+                finding.setdefault("source", tc0.get("source"))
+                finding.setdefault("rule_ref", tc0.get("rule_ref"))
+                finding.setdefault("reference", tc0.get("reference"))
 
     # Enrich findings with stability fields from analysis_result_json
     ar_json = run.get("analysis_result_json")

@@ -412,6 +412,61 @@ class TestMergeImportedUnits(unittest.TestCase):
         )
         self.assertEqual(len(existing["reasoning_units"]), original_len)
 
+    def test_append_duplicate_unit_id_dedup(self):
+        """P1 fix: Append same standard/category twice must produce unique unit_ids."""
+        existing = merge_imported_units(
+            self._payload(),
+            existing_schema=None,
+            section_schema=None,
+        )
+        # Second append of the same standard
+        schema = merge_imported_units(
+            self._payload(),
+            existing_schema=existing,
+            section_schema=None,
+            conflict_strategy="append",
+        )
+        unit_ids = [u["unit_id"] for u in schema["reasoning_units"]]
+        # All unit_ids must be unique
+        self.assertEqual(len(unit_ids), len(set(unit_ids)), f"Duplicate unit_ids: {unit_ids}")
+        # Should have 2 units
+        self.assertEqual(len(unit_ids), 2)
+
+    def test_append_duplicate_unit_name_dedup(self):
+        """Append same standard twice must produce unique unit_names."""
+        existing = merge_imported_units(
+            self._payload(),
+            existing_schema=None,
+            section_schema=None,
+        )
+        schema = merge_imported_units(
+            self._payload(),
+            existing_schema=existing,
+            section_schema=None,
+            conflict_strategy="append",
+        )
+        unit_names = [u["unit_name"] for u in schema["reasoning_units"]]
+        self.assertEqual(len(unit_names), len(set(unit_names)), f"Duplicate unit_names: {unit_names}")
+
+    def test_replace_standard_no_stale_unit_ids(self):
+        """replace_standard removes old imported units, no stale IDs left."""
+        existing = merge_imported_units(
+            self._payload(),
+            existing_schema=None,
+            section_schema=None,
+        )
+        # Replace with updated version
+        updated_payload = self._payload()
+        updated_payload["categories"][0]["checkpoints"][0]["check"] = "更新后的检查内容"
+        schema = merge_imported_units(
+            updated_payload,
+            existing_schema=existing,
+            section_schema=None,
+            conflict_strategy="replace_standard",
+        )
+        self.assertEqual(len(schema["reasoning_units"]), 1)
+        self.assertEqual(schema["reasoning_units"][0]["checkpoints"][0]["check"], "更新后的检查内容")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -121,6 +121,10 @@ export type FindingItem = {
   insufficient_cause?: string | null;
   degraded_from?: string | null;
   raw_reasoning_path?: string | null;
+  // v7: checkpoint provenance
+  source?: "inline" | "library" | "imported" | string | null;
+  rule_ref?: string | null;
+  reference?: string | null;
 };
 
 export type DoctorReportItem = {
@@ -3879,5 +3883,62 @@ export async function chartStudioPublish(
   return requestJson(`/chart-studio/${skillId}/publish`, {
     method: "POST",
     body: "{}",
+  });
+}
+
+// ── Import checkpoints ──
+
+export type ImportPreviewResult = {
+  base_version_id: string;
+  standard_name: string;
+  source_format: string;
+  units_to_create: number;
+  checkpoints_to_create: number;
+  existing_standard: boolean;
+  affected_unit_ids: string[];
+  id_conflicts: string[];
+  id_renamed: Record<string, string>;
+  unit_name_conflicts: Record<string, string>;
+  unmapped_categories: string[];
+  warnings: string[];
+};
+
+export type ImportConfirmResult = {
+  base_version_id: string;
+  version_id: string;
+  units_created: number;
+  checkpoints_created: number;
+  units_replaced: number;
+  standard_name: string;
+};
+
+export async function chartStudioImportPreview(
+  skillId: string,
+  payload: {
+    source_format: "markdown" | "json";
+    file_name: string;
+    content: string;
+    conflict_strategy?: string;
+  },
+): Promise<{ preview: ImportPreviewResult }> {
+  return requestJson(`/chart-studio/${skillId}/import-checkpoints`, {
+    method: "POST",
+    body: JSON.stringify({ mode: "preview", ...payload }),
+  });
+}
+
+export async function chartStudioImportConfirm(
+  skillId: string,
+  payload: {
+    source_format: "markdown" | "json";
+    file_name: string;
+    content: string;
+    conflict_strategy: string;
+    base_version_id: string;
+  },
+): Promise<{ imported: ImportConfirmResult }> {
+  return requestJson(`/chart-studio/${skillId}/import-checkpoints`, {
+    method: "POST",
+    body: JSON.stringify({ mode: "confirm", ...payload }),
   });
 }
