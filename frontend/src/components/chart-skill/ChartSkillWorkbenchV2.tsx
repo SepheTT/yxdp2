@@ -459,6 +459,10 @@ function ImportCheckpointsButton({ skillId, onImported }: { skillId: string; onI
         content: text,
       });
       setPreview(res.preview);
+      // Default to replace if same standard already exists
+      if (res.preview.existing_standard) {
+        setStrategy("replace_standard");
+      }
       setStep("preview");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -481,7 +485,10 @@ function ImportCheckpointsButton({ skillId, onImported }: { skillId: string; onI
         conflict_strategy: strategy,
         base_version_id: preview.base_version_id,
       });
-      toast.success(`已导入 ${res.imported.checkpoints_created} 个检查点到 ${res.imported.units_created} 个单元`);
+      toast.success(
+        `已导入 ${res.imported.checkpoints_created} 个检查点到 ${res.imported.units_created} 个单元` +
+        `（新版本：${res.imported.version_id.slice(0, 8)}…）`
+      );
       setOpen(false);
       reset();
       onImported();

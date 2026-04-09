@@ -431,6 +431,14 @@ def merge_imported_units(
     # Build new units from categories
     available_roles = _extract_available_roles(section_schema)
     existing_unit_ids = {str(u.get("unit_id") or "") for u in existing_units}
+
+    # Collect existing checkpoint IDs for dedup
+    existing_cp_ids: set[str] = set()
+    for u in existing_units:
+        for cp in u.get("checkpoints") or []:
+            if isinstance(cp, dict):
+                existing_cp_ids.add(str(cp.get("id", "")))
+
     new_units: list[dict[str, Any]] = []
     for cat in payload.get("categories") or []:
         cat_name = cat["category"]
@@ -479,17 +487,7 @@ def merge_imported_units(
                 "max_chunks": 8,
                 "citation_policy": "require_for_fail",
             },
-            "checkpoints": [
-                {
-                    "id": cp["id"],
-                    "check": cp["check"],
-                    "severity": cp["severity"],
-                    "source": "imported",
-                    "rule_ref": cp.get("rule_ref", ""),
-                    "reference": cp.get("reference", ""),
-                }
-                for cp in checkpoints
-            ],
+            "checkpoints": _dedup_checkpoint_ids(checkpoints, existing_cp_ids),
             "system_template": "",
             "task_template": f"按照「{standard_name}」中「{cat_name}」相关要求，逐项审核病历。",
             "policy_notes": "",
@@ -522,6 +520,35 @@ def merge_imported_units(
     base = dict(existing_schema) if isinstance(existing_schema, dict) else {}
     base["reasoning_units"] = all_units
     return base
+
+
+def _dedup_checkpoint_ids(
+    checkpoints: list[dict[str, Any]],
+    existing_ids: set[str],
+) -> list[dict[str, Any]]:
+    """Build checkpoint dicts with deduplicated IDs against existing_ids.
+
+    Mutates existing_ids in place to track newly allocated IDs.
+    """
+    result = []
+    for cp in checkpoints:
+        cp_id = cp["id"]
+        if cp_id in existing_ids:
+            base = cp_id
+            suffix = 2
+            while f"{base}__{suffix}" in existing_ids:
+                suffix += 1
+            cp_id = f"{base}__{suffix}"
+        existing_ids.add(cp_id)
+        result.append({
+            "id": cp_id,
+            "check": cp["check"],
+            "severity": cp["severity"],
+            "source": "imported",
+            "rule_ref": cp.get("rule_ref", ""),
+            "reference": cp.get("reference", ""),
+        })
+    return result
 
 
 def _is_same_standard(unit: dict[str, Any], standard_name: str) -> bool:

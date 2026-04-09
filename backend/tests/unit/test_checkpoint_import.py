@@ -1,6 +1,7 @@
-"""Tests for checkpoint_import_service — MD parser, JSON parser, preview, merge."""
+"""Tests for checkpoint_import_service — MD parser, JSON parser, preview, merge, API."""
 import json
 import unittest
+import unittest.mock
 from app.services.checkpoint_import_service import (
     ImportError,
     build_preview,
@@ -466,6 +467,181 @@ class TestMergeImportedUnits(unittest.TestCase):
         )
         self.assertEqual(len(schema["reasoning_units"]), 1)
         self.assertEqual(schema["reasoning_units"][0]["checkpoints"][0]["check"], "更新后的检查内容")
+
+
+class TestImportCheckpointsEndpoint(unittest.TestCase):
+    """API-layer tests for import-checkpoints endpoint (mocked DB)."""
+
+    SAMPLE_MD_CONTENT = (
+        "# 标准名称：测试标准\n\n"
+        "## 入院记录\n"
+        "- [不合理] 规则001｜主诉缺失\n"
+    )
+
+    @unittest.mock.patch("app.api.v1.chart_studio.create_skill_version", return_value="ver_new")
+    @unittest.mock.patch("app.api.v1.chart_studio.utc_now_iso", return_value="2026-04-09")
+    @unittest.mock.patch("app.api.v1.chart_studio.fetch_one")
+    @unittest.mock.patch("app.api.v1.chart_studio._check_skill_write_access")
+    def test_confirm_rejects_cross_skill_base_version_id(
+        self,
+        mock_check_access,
+        mock_fetch_one,
+        mock_utc,
+        mock_create_version,
+    ):
+        """P0: confirm with base_version_id belonging to a different skill must be rejected."""
+        from fastapi import HTTPException
+        from app.api.v1.chart_studio import import_checkpoints
+        from app.schemas.chart_studio import ImportCheckpointsRequest
+
+        mock_check_access.return_value = None
+
+        # First call: skill lookup (skill A exists)
+        # Second call: latest version for preview (not used in confirm path but called for parsing)
+        # Third call: base_version_id lookup — returns None because skill_id doesn't match
+        mock_fetch_one.side_effect = [
+            {"skill_id": "skill_A", "skill_name": "Skill A"},  # skill lookup
+            {  # latest version (for preview path, skipped in confirm)
+                "skill_version_id": "ver_of_A",
+                "reasoning_schema_json": None,
+                "section_schema_json": None,
+            },
+            None,  # base_version_id lookup with AND skill_id = skill_A → not found
+        ]
+
+        payload = ImportCheckpointsRequest(
+            mode="confirm",
+            source_format="markdown",
+            file_name="test.md",
+            content=self.SAMPLE_MD_CONTENT,
+            conflict_strategy="append",
+            base_version_id="ver_of_B",  # belongs to skill B, not A
+        )
+
+        with self.assertRaises(HTTPException) as ctx:
+            import_checkpoints("skill_A", payload, conn=None, current_user=None)
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertIn("不存在或不属于当前技能", ctx.exception.detail)
+
+    @unittest.mock.patch("app.api.v1.chart_studio.create_skill_version", return_value="ver_new")
+    @unittest.mock.patch("app.api.v1.chart_studio.utc_now_iso", return_value="2026-04-09")
+    @unittest.mock.patch("app.api.v1.chart_studio.fetch_one")
+    @unittest.mock.patch("app.api.v1.chart_studio._check_skill_write_access")
+    def test_confirm_accepts_same_skill_base_version_id(
+        self,
+        mock_check_access,
+        mock_fetch_one,
+        mock_utc,
+        mock_create_version,
+    ):
+        """Confirm with valid base_version_id for the same skill should succeed."""
+        from app.api.v1.chart_studio import import_checkpoints
+        from app.schemas.chart_studio import ImportCheckpointsRequest
+
+        mock_check_access.return_value = None
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "skill_A", "skill_name": "Skill A"},  # skill lookup
+            {  # latest version
+                "skill_version_id": "ver_A1",
+                "reasoning_schema_json": None,
+                "section_schema_json": None,
+            },
+            {  # base_version_id lookup — found, belongs to skill_A
+                "skill_version_id": "ver_A1",
+                "reasoning_schema_json": None,
+                "section_schema_json": None,
+            },
+        ]
+
+        payload = ImportCheckpointsRequest(
+            mode="confirm",
+            source_format="markdown",
+            file_name="test.md",
+            content=self.SAMPLE_MD_CONTENT,
+            conflict_strategy="append",
+            base_version_id="ver_A1",
+        )
+
+        result = import_checkpoints("skill_A", payload, conn=None, current_user=None)
+        # Should succeed — result is an ok() wrapper
+        self.assertIn("imported", result.get("data", result))
+
+
+class TestImportedSchemaValidateCompatibility(unittest.TestCase):
+    """Verify imported schemas pass the validate endpoint's duplicate checks."""
+
+    def _payload(self):
+        return {
+            "standard_name": "测试标准",
+            "source_format": "markdown",
+            "categories": [
+                {
+                    "category": "入院记录",
+                    "checkpoints": [
+                        {"id": "QC-001", "check": "主诉缺失", "severity": "不合理", "rule_ref": "规则0038", "reference": "第一章"},
+                        {"id": "QC-002", "check": "现病史不完整", "severity": "严重不合理", "rule_ref": "规则0039", "reference": ""},
+                    ],
+                },
+                {
+                    "category": "出院记录",
+                    "checkpoints": [
+                        {"id": "QC-010", "check": "出院诊断缺失", "severity": "不合理", "rule_ref": "规则0100", "reference": ""},
+                    ],
+                },
+            ],
+        }
+
+    def test_no_duplicate_unit_ids_after_double_append(self):
+        """Double append must not produce duplicate unit_ids (validate would block)."""
+        first = merge_imported_units(self._payload(), existing_schema=None, section_schema=None)
+        second = merge_imported_units(self._payload(), existing_schema=first, section_schema=None, conflict_strategy="append")
+        unit_ids = [u["unit_id"] for u in second["reasoning_units"]]
+        self.assertEqual(len(unit_ids), len(set(unit_ids)))
+
+    def test_no_duplicate_checkpoint_ids_after_double_append(self):
+        """Double append must not produce duplicate checkpoint IDs."""
+        first = merge_imported_units(self._payload(), existing_schema=None, section_schema=None)
+        # On second import, preview renames conflicting IDs
+        build_preview(
+            self._payload(),
+            existing_schema=first,
+            section_schema=None,
+            base_version_id="v1",
+        )
+        # After preview, IDs in payload are renamed — merge uses these
+        second = merge_imported_units(self._payload(), existing_schema=first, section_schema=None, conflict_strategy="append")
+        all_cp_ids: list[str] = []
+        for u in second["reasoning_units"]:
+            for cp in u.get("checkpoints") or []:
+                all_cp_ids.append(cp["id"])
+        self.assertEqual(len(all_cp_ids), len(set(all_cp_ids)), f"Duplicate checkpoint IDs: {all_cp_ids}")
+
+    def test_replace_standard_produces_clean_schema(self):
+        """replace_standard should produce schema with no duplicates."""
+        first = merge_imported_units(self._payload(), existing_schema=None, section_schema=None)
+        replaced = merge_imported_units(self._payload(), existing_schema=first, section_schema=None, conflict_strategy="replace_standard")
+        unit_ids = [u["unit_id"] for u in replaced["reasoning_units"]]
+        self.assertEqual(len(unit_ids), len(set(unit_ids)))
+        all_cp_ids: list[str] = []
+        for u in replaced["reasoning_units"]:
+            for cp in u.get("checkpoints") or []:
+                all_cp_ids.append(cp["id"])
+        self.assertEqual(len(all_cp_ids), len(set(all_cp_ids)))
+
+    def test_imported_checkpoints_have_required_fields(self):
+        """Imported checkpoints must have source, rule_ref, reference."""
+        schema = merge_imported_units(self._payload(), existing_schema=None, section_schema=None)
+        for u in schema["reasoning_units"]:
+            self.assertIn("import_meta", u)
+            for cp in u.get("checkpoints") or []:
+                self.assertEqual(cp["source"], "imported")
+                self.assertIn("rule_ref", cp)
+                self.assertIn("reference", cp)
+
+
+import unittest.mock
 
 
 if __name__ == "__main__":
