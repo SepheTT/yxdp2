@@ -228,16 +228,7 @@ export function buildSidebarData(flags: {
     })
   }
 
-  // Admin management group (admin only)
-  if (isAdmin) {
-    groups.push({
-      title: '管理',
-      items: [
-        ...ADMIN_ITEMS,
-        ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
-      ],
-    })
-  }
+  // Admin management — no longer a sidebar group; entered via user menu → /platform-config
 
   groups.push({
     title: '',
