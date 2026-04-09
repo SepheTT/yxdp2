@@ -111,14 +111,24 @@ function SkillCard({
 
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
-            {allowRun && skill.can_run && (
-              <Link href={`/skills/${skill.skill_id}/run`}>
-                <Button size="sm">
-                  <Play className="mr-1 h-3.5 w-3.5" />
-                  运行
-                </Button>
-              </Link>
-            )}
+            {allowRun && skill.can_run && (() => {
+              const lc = skill.launch_contract;
+              const mode = lc?.mode ?? "job";
+              const href = mode === "chat"
+                ? `/chat/new?skill_id=${skill.skill_id}`
+                : mode === "workspace"
+                  ? `/skills/${skill.skill_id}/workspace`
+                  : `/skills/${skill.skill_id}/run`;
+              const label = lc?.entry_label ?? "运行";
+              return (
+                <Link href={href}>
+                  <Button size="sm">
+                    <Play className="mr-1 h-3.5 w-3.5" />
+                    {label}
+                  </Button>
+                </Link>
+              );
+            })()}
             {showActions && (
               <>
                 <Link href={`/skills/${skill.skill_id}/edit`}>

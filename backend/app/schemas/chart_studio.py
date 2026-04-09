@@ -30,6 +30,15 @@ class GenerateDraftRequest(BaseModel):
     target_department: Optional[str] = None
 
 
+class ImportCheckpointsRequest(BaseModel):
+    mode: str  # "preview" | "confirm"
+    source_format: str  # "markdown" | "json"
+    file_name: str = ""
+    content: str
+    conflict_strategy: str = "append"  # "append" | "replace_standard"
+    base_version_id: Optional[str] = None  # required for confirm
+
+
 class CreateChartSkillRequest(BaseModel):
     skill_name: str
     skill_code: str

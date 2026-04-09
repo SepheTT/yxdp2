@@ -281,6 +281,10 @@ def get_run_config_v2(
         execution_profile=str(skill.get("execution_profile") or ""),
     )
 
+    from app.services.launch_contract_service import infer_launch_contract
+
+    launch_contract = infer_launch_contract(skill=skill, version=version)
+
     return {
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
@@ -298,6 +302,7 @@ def get_run_config_v2(
             loads_json(version.get("skill_config_json"), {}) if version else {},
         ),
         "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
+        "launch_contract": launch_contract,
     }
 
 

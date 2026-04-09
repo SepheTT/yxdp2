@@ -1728,6 +1728,18 @@ def to_shared_safe_list_item(item: dict) -> dict:
     return item
 
 
+def _extract_platform_document_outputs(run: dict) -> list:
+    """Extract platform_document_outputs from analysis_result_json."""
+    ar_json = run.get("analysis_result_json")
+    if not ar_json:
+        return []
+    ar = loads_json(ar_json, {})
+    outputs = ar.get("platform_document_outputs")
+    if isinstance(outputs, list):
+        return outputs
+    return []
+
+
 def to_shared_safe_detail(detail: dict) -> dict:
     """Strip PII and case-specific data from a shared review detail."""
     detail["is_shared_safe"] = True
@@ -1739,6 +1751,7 @@ def to_shared_safe_detail(detail: dict) -> dict:
     detail.pop("aggregated_findings_json", None)
     detail.pop("missing_facts_raw_json", None)
     detail.pop("overall_summary", None)  # may contain patient-specific narrative
+    detail.pop("platform_document_outputs", None)  # v7: clear in shared-safe view
     for finding in detail.get("findings", []):
         kb_only = [
             e for e in finding.get("evidence", [])
@@ -2000,6 +2013,8 @@ def get_review_detail(
         "department_id": run.get("department_id"),
         # PR-B4: platform context for result page display
         "platform_context": loads_json(run.get("platform_context_json"), None),
+        # v7: platform document outputs (summary/education)
+        "platform_document_outputs": _extract_platform_document_outputs(run),
     }
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)

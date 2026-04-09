@@ -188,7 +188,57 @@ export type ReviewDetail = {
   can_share?: boolean;
   // PR-B4: platform context
   platform_context?: PlatformContext | null;
+  // v7: platform document outputs (summary/education)
+  platform_document_outputs?: PlatformDocumentOutput[] | null;
 };
+
+export type PlatformDocumentOutput = {
+  unit_name: string;
+  unit_type: "summary" | "education";
+  review_type: string;
+  unit_idx: number;
+  output: {
+    title?: string;
+    summary?: string;
+    body?: string;
+    key_points?: string[];
+    safety_warnings?: string[];
+    source_quotes?: string[];
+    sections?: Array<{
+      heading?: string;
+      content?: string;
+      evidence_quote?: string;
+    }>;
+    [key: string]: unknown;
+  } | null;
+  error?: string;
+};
+
+export type LaunchContract =
+  | {
+      mode: "job";
+      entry_label: string;
+      result_surface: "review_detail" | "artifact_preview";
+      supports_inline_edit: boolean;
+      export_formats: string[];
+      history_mode: "runs";
+    }
+  | {
+      mode: "chat";
+      entry_label: string;
+      result_surface: "chat_session";
+      supports_inline_edit: false;
+      export_formats: [];
+      history_mode: "session";
+    }
+  | {
+      mode: "workspace";
+      entry_label: string;
+      result_surface: "workspace_editor";
+      supports_inline_edit: true;
+      export_formats: string[];
+      history_mode: "session";
+    };
 
 export type PlatformContext = {
   section_schemas?: Record<string, {
@@ -305,6 +355,7 @@ export type SkillItem = {
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  launch_contract?: LaunchContract | null;
 };
 
 export type SkillRunConfig = {
@@ -343,6 +394,7 @@ export type SkillRunConfigV2 = {
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
+  launch_contract?: LaunchContract | null;
 };
 
 export type SkillRunCreatePayload = {
