@@ -952,18 +952,22 @@ def _validate_completion(
                 "message": f"unit {unit_name} checkpoint {cp_id} returned insufficient_info but policy forbids it",
             })
 
+    # Evidence-in-reasoning check: only downgrade fail results lacking chart references.
+    # Platform findings already cite case text via section_texts + fact_pack,
+    # so use broad chart-reference detection instead of exact heading match.
     allow_insufficient = bool(policy.get("allow_insufficient_info", True))
     missing_evidence_action = str(policy.get("missing_evidence_action") or "block").strip().lower()
     if missing_evidence_action == "downgrade_to_insufficient" and not allow_insufficient:
         missing_evidence_action = "block"
+    _CHART_REF_KEYWORDS = ("病历具体情况", "病历", "病程记录", "医嘱", "入院记录", "出院记录",
+                           "检查报告", "化验", "诊断")
     for result in raw_results:
         if str(result.get("result") or "").strip().lower() != "fail":
             continue
         cp_id = str(result.get("id") or "").strip()
-        # Check for chart evidence: legacy "evidence" field or "病历具体情况" in reasoning
         evidence = str(result.get("evidence") or "").strip()
         reasoning_text = str(result.get("reasoning") or "").strip()
-        has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
+        has_chart_ref = bool(evidence) or any(kw in reasoning_text for kw in _CHART_REF_KEYWORDS)
         if has_chart_ref:
             continue
         finding = findings_by_cp.get(cp_id)
