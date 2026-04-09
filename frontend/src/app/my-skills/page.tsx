@@ -114,11 +114,17 @@ function SkillCard({
             {allowRun && skill.can_run && (() => {
               const lc = skill.launch_contract;
               const mode = lc?.mode ?? "job";
+              if (mode === "workspace") {
+                return (
+                  <Button size="sm" disabled title="工作台模式即将支持">
+                    <Play className="mr-1 h-3.5 w-3.5" />
+                    {lc?.entry_label ?? "工作台"}
+                  </Button>
+                );
+              }
               const href = mode === "chat"
                 ? `/chat/new?skill_id=${skill.skill_id}`
-                : mode === "workspace"
-                  ? `/skills/${skill.skill_id}/workspace`
-                  : `/skills/${skill.skill_id}/run`;
+                : `/skills/${skill.skill_id}/run`;
               const label = lc?.entry_label ?? "运行";
               return (
                 <Link href={href}>

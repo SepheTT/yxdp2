@@ -246,7 +246,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           </p>
         </div>
         {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">● 未保存</span>}
-        <ImportCheckpointsButton skillId={skillId} onImported={() => { void loadAuthoring(); }} />
+        <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saving} onClick={handleSave}>
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
         </Button>
@@ -420,7 +420,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
 
 // ── Import Checkpoints Dialog ──
 
-function ImportCheckpointsButton({ skillId, onImported }: { skillId: string; onImported: () => void }) {
+function ImportCheckpointsButton({ skillId, dirty, onImported }: { skillId: string; dirty?: boolean; onImported: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<"pick" | "preview" | "confirming">("pick");
@@ -501,7 +501,13 @@ function ImportCheckpointsButton({ skillId, onImported }: { skillId: string; onI
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
+    <Dialog open={open} onOpenChange={(v) => {
+      if (v && dirty) {
+        if (!window.confirm("当前有未保存的修改，导入将基于已保存版本创建。确定继续？")) return;
+      }
+      setOpen(v);
+      if (!v) reset();
+    }}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
           <Upload className="mr-1 h-3.5 w-3.5" />导入标准

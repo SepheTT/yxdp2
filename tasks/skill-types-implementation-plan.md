@@ -780,11 +780,29 @@ confirm 成功后：
 
 `checkpoint_import_service.decode_content()` 支持 UTF-8 / BOM / GBK fallback。但当前 import API 接收 `content: string`（JSON body），浏览器 `file.text()` 默认 UTF-8。真正的 GBK 文件需要用户先转码，或改为 multipart 传原始 bytes。**本轮不做 multipart**，这是已知的实现限制。
 
+### workspace 页面状态
+
+`/skills/{id}/workspace` 页面尚未创建。当前无任何 skill 的 `runtime_mode` 为 `artifact_editor` 或 `deep_agent_workspace`，因此不会触发 workspace 推断。前端 SkillCard 在 `mode=workspace` 时按钮 disabled 并提示"即将支持"，不会把用户带到 404。
+
+### chat 完整 mode 分流 UI
+
+chat 发起 skill 后的完整 mode 分流（job 显示运行卡片、workspace 跳转等）本轮未做。chat 侧仍使用现有 `run_skill` 工具流。`launch_contract` 已冻结，后续接入时可直接读取。
+
+### 联调验证覆盖（2026-04-09 第 4 轮）
+
+通过 `test_import_chain_integration.py` 使用 FastAPI TestClient + mocked DB 完成了以下端到端链路验证：
+- preview → confirm → schema 字段完整性（source/rule_ref/reference/import_meta）
+- double append 无重复 unit_id / checkpoint_id
+- replace_standard 清除旧 imported units
+- cross-skill base_version_id 被拒绝
+- finding 构建透传 imported 字段（正常路径 + completion 路径）
+- shared-safe 清空 platform_document_outputs
+
 ---
 
 ## 后续任务（不在本轮）
 
-- `workspace` 模式完整工作台（文件树、版本历史、二次编辑指令）
+- `workspace` 模式完整工作台（文件树、版本历史、二次编辑指令）+ 对应页面
 - `chat` / `workspace` 的统一会话模型
 - chat 发起 skill 后的完整 mode 分流 UI
 - `launch_contract_json` DB 列 + authoring UI 显式设置
