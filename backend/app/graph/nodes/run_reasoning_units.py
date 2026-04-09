@@ -672,7 +672,8 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         cp_id = str(item.get("id", "")).strip()
         cp_info = checkpoint_lookup.get(cp_id, {})
         cp_check = str(cp_info.get("check") or "").strip()
-        cp_severity = str(item.get("severity") or cp_info.get("severity") or "").strip()
+        # Prefer checkpoint-defined severity (authoritative); LLM-returned severity is unreliable
+        cp_severity = str(cp_info.get("severity") or item.get("severity") or "").strip()
 
         # Extract fields
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()

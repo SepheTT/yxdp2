@@ -253,6 +253,48 @@ class TestFindingSourcePropagation(unittest.TestCase):
         self.assertEqual(f["trigger_conditions"][0]["source"], "imported")
         self.assertEqual(f["trigger_conditions"][0]["rule_ref"], "规则0038")
 
+    def test_checkpoint_severity_takes_priority_over_llm_severity(self):
+        """Checkpoint-defined severity must override LLM-returned severity for risk_level."""
+        from app.graph.nodes.run_reasoning_units import _parse_review_response
+
+        unit = {
+            "unit_name": "检查",
+            "checkpoints": [
+                {"id": "5.1", "check": "消化道出血后调整", "severity": "严重不合理",
+                 "source": "inline", "rule_ref": "", "reference": ""},
+            ],
+        }
+        # LLM returns severity="high" (English) instead of "严重不合理" (Chinese)
+        raw = json.dumps({"results": [
+            {"id": "5.1", "reasoning": "结论：[issue] 出血后方案调整不合理",
+             "recommendation": "调整", "severity": "high"},
+        ]})
+        parsed = _parse_review_response(raw, unit, "review", 0, checkpoints=unit["checkpoints"])
+        findings = parsed["findings"]
+        self.assertEqual(len(findings), 1)
+        # Must be "high" from _severity_to_risk("严重不合理"), not "low" from _severity_to_risk("high")
+        self.assertEqual(findings[0]["risk_level"], "high")
+
+    def test_llm_severity_fallback_when_checkpoint_has_none(self):
+        """If checkpoint has no severity, LLM-returned severity is used as fallback."""
+        from app.graph.nodes.run_reasoning_units import _parse_review_response
+
+        unit = {
+            "unit_name": "检查",
+            "checkpoints": [
+                {"id": "X.1", "check": "某检查", "source": "inline", "rule_ref": ""},
+                # Note: no "severity" key
+            ],
+        }
+        raw = json.dumps({"results": [
+            {"id": "X.1", "reasoning": "结论：[issue] 问题",
+             "recommendation": "修复", "severity": "不合理"},
+        ]})
+        parsed = _parse_review_response(raw, unit, "review", 0, checkpoints=unit["checkpoints"])
+        findings = parsed["findings"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["risk_level"], "medium")  # "不合理" → medium
+
     def test_make_completion_finding_propagates_imported_fields(self):
         """Missing checkpoint finding still carries imported fields."""
         from app.graph.nodes.run_reasoning_units import _make_completion_finding
