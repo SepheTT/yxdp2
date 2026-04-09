@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   type SkillItem,
   type SkillInstall,
   listSkills,
   listMyInstalls,
   setSkillVisibility,
+  createChatSession,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
@@ -116,30 +118,9 @@ function SkillCard({
 
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
-            {allowRun && skill.can_run && (() => {
-              const lc = skill.launch_contract;
-              const mode = lc?.mode ?? "job";
-              if (mode === "workspace") {
-                return (
-                  <Button size="sm" disabled title="工作台模式即将支持">
-                    <Play className="mr-1 h-3.5 w-3.5" />
-                    {lc?.entry_label ?? "工作台"}
-                  </Button>
-                );
-              }
-              const href = mode === "chat"
-                ? `/chat/new?skill_id=${skill.skill_id}`
-                : `/skills/${skill.skill_id}/run`;
-              const label = lc?.entry_label ?? "运行";
-              return (
-                <Link href={href}>
-                  <Button size="sm">
-                    <Play className="mr-1 h-3.5 w-3.5" />
-                    {label}
-                  </Button>
-                </Link>
-              );
-            })()}
+            {allowRun && skill.can_run && (
+              <SkillRunButton skill={skill} />
+            )}
             {showActions && (
               <>
                 <Link href={`/skills/${skill.skill_id}/edit`}>
@@ -472,5 +453,52 @@ export default function MySkillsPage(): JSX.Element {
         </PageSectionCard>
       </Main>
     </>
+  );
+}
+
+
+function SkillRunButton({ skill }: { skill: SkillItem }) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+  const lc = skill.launch_contract;
+  const mode = lc?.mode ?? "job";
+
+  if (mode === "workspace") {
+    return (
+      <Button size="sm" disabled title="工作台模式即将支持">
+        <Play className="mr-1 h-3.5 w-3.5" />
+        {lc?.entry_label ?? "工作台"}
+      </Button>
+    );
+  }
+
+  if (mode === "chat") {
+    const handleChat = async () => {
+      setLoading(true);
+      try {
+        const session = await createChatSession(skill.skill_name);
+        router.push(`/chat/${session.session_id}`);
+      } catch {
+        toast.error("创建对话失败");
+      } finally {
+        setLoading(false);
+      }
+    };
+    return (
+      <Button size="sm" disabled={loading} onClick={handleChat}>
+        <Play className="mr-1 h-3.5 w-3.5" />
+        {loading ? "创建中…" : (lc?.entry_label ?? "开始对话")}
+      </Button>
+    );
+  }
+
+  // Default: job mode
+  return (
+    <Link href={`/skills/${skill.skill_id}/run`}>
+      <Button size="sm">
+        <Play className="mr-1 h-3.5 w-3.5" />
+        {lc?.entry_label ?? "运行"}
+      </Button>
+    </Link>
   );
 }
