@@ -3909,6 +3909,7 @@ export type ImportConfirmResult = {
   units_created: number;
   checkpoints_created: number;
   units_replaced: number;
+  id_renamed: Record<string, string>;
   standard_name: string;
 };
 

@@ -1751,7 +1751,7 @@ def to_shared_safe_detail(detail: dict) -> dict:
     detail.pop("aggregated_findings_json", None)
     detail.pop("missing_facts_raw_json", None)
     detail.pop("overall_summary", None)  # may contain patient-specific narrative
-    detail.pop("platform_document_outputs", None)  # v7: clear in shared-safe view
+    detail["platform_document_outputs"] = []  # v7: return empty list in shared-safe view
     for finding in detail.get("findings", []):
         kb_only = [
             e for e in finding.get("evidence", [])

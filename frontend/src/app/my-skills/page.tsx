@@ -102,6 +102,11 @@ function SkillCard({
           {skill.current_version && (
             <Badge variant="outline">v{skill.current_version}</Badge>
           )}
+          {skill.launch_contract && (
+            <Badge variant="outline" className="text-[10px]">
+              {skill.launch_contract.mode === "chat" ? "对话" : skill.launch_contract.mode === "workspace" ? "文件工作台" : "分析生成"}
+            </Badge>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

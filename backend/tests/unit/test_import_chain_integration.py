@@ -293,9 +293,9 @@ class TestFindingSourcePropagation(unittest.TestCase):
         self.assertEqual(detail["findings"][0]["source"], "imported")
         self.assertEqual(detail["findings"][0]["rule_ref"], "规则0038")
 
-        # Shared-safe clears platform_document_outputs
+        # Shared-safe returns empty list for platform_document_outputs
         safe = to_shared_safe_detail(detail)
-        self.assertNotIn("platform_document_outputs", safe)
+        self.assertEqual(safe.get("platform_document_outputs"), [])
 
 
 if __name__ == "__main__":

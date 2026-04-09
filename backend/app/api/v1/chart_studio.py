@@ -903,9 +903,9 @@ def import_checkpoints(
     base_schema = loads_json(base_ver.get("reasoning_schema_json"), None)
     base_section_schema = loads_json(base_ver.get("section_schema_json"), None)
 
-    # Re-run preview to get id renames etc
+    # Re-run preview to apply id renames to normalised payload
     try:
-        build_preview(
+        confirm_preview = build_preview(
             normalised,
             existing_schema=base_schema,
             section_schema=base_section_schema,
@@ -939,6 +939,7 @@ def import_checkpoints(
             "units_created": total_units,
             "checkpoints_created": total_cps,
             "units_replaced": 0 if payload.conflict_strategy == "append" else total_units,
+            "id_renamed": confirm_preview.get("id_renamed", {}),
             "standard_name": normalised.get("standard_name", ""),
         },
     })
