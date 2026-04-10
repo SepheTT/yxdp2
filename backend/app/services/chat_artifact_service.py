@@ -17,7 +17,7 @@ _ARTIFACT_RE = re.compile(
     r'<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?[^>]*>([\s\S]*?)</artifact>'
 )
 
-_KNOWN_TYPES = {"html", "code"}
+_KNOWN_TYPES = {"markdown", "html", "code", "text"}
 _MAX_ARTIFACT_CHARS = 50_000
 _MAX_TITLE_CHARS = 100
 _TITLE_FORBIDDEN = set('"<>]:\n\r')
@@ -117,6 +117,62 @@ def restore_artifact_as_plaintext(content: str, artifact_json_raw: Optional[str]
         return content.replace(placeholder, plain, 1)
     except (json.JSONDecodeError, KeyError, TypeError):
         return content
+
+
+def bridge_ai_artifact_to_session(
+    conn,
+    *,
+    session_id: str,
+    user_id: str,
+    message_id: str,
+    artifact_dict: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Write an extracted AI artifact into session_artifacts + artifact_versions.
+
+    Called immediately after a successful extract_artifact() — no flag gate here
+    (upstream call site is already gated by settings.feature_chat_artifacts).
+    Returns the persisted artifact row, or None on failure.
+    """
+    try:
+        from app.services.chat_artifact_metrics import emit_artifact_metric
+        from app.services.session_artifact_service import (
+            append_artifact_id_to_message,
+            create_artifact,
+            normalize_content_type,
+        )
+        raw_type = str(artifact_dict.get("type") or "code")
+        norm_type = normalize_content_type(raw_type)
+        title = str(artifact_dict.get("title") or "AI 生成")
+        content = str(artifact_dict.get("content") or "")
+        size = len(content.encode("utf-8"))
+        artifact_row = create_artifact(
+            conn,
+            session_id=session_id,
+            user_id=user_id,
+            source_type="ai_generated",
+            source_message_id=message_id,
+            title=title,
+            content_type=norm_type,
+            size_bytes=size,
+            editable=True,
+            previewable=True,
+        )
+        if artifact_row and artifact_row.get("artifact_id"):
+            append_artifact_id_to_message(
+                conn, message_id, artifact_row["artifact_id"]
+            )
+            emit_artifact_metric(
+                "ai_artifact_indexing_total",
+                tags={"content_type": norm_type},
+                user_id=user_id,
+                session_id=session_id,
+            )
+        return artifact_row
+    except Exception:
+        logger.exception(
+            "bridge_ai_artifact_to_session failed for message %s", message_id
+        )
+        return None
 
 
 _SUMMARY_MAX_CHARS = 4000  # enough for incremental edits, prevents full 50k bloat

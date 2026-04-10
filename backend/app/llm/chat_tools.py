@@ -364,6 +364,34 @@ def _detect_output_format(text: str) -> str:
     return "text"
 
 
+def _resolve_skill_by_id(
+    conn, skill_id: str, user_id: str, is_admin: bool
+) -> Optional[Dict[str, Any]]:
+    """Resolve a published general_flexible skill by id with full access control.
+
+    Uses the same predicates as the skill_name ILIKE path in execute_run_skill.
+    Returns None when the skill is missing, not published, or the caller has no access.
+    """
+    from app.core.database import fetch_one
+    return fetch_one(conn, """
+        SELECT s.skill_id, s.skill_name FROM skills s
+        LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
+        WHERE s.skill_id = %s
+          AND s.execution_profile = 'general_flexible'
+          AND s.status = 'published'
+          AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+          )
+        LIMIT 1
+    """, (user_id, skill_id, is_admin, user_id))
+
+
 def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
     """Execute a general_flexible skill with mandatory audit record.
 
@@ -377,6 +405,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     safe_mode = (context or {}).get("safe_mode", False)
     run_id_override = (context or {}).get("_run_id_override")
     chat_session_id = (context or {}).get("chat_session_id")
+    default_skill_id = (context or {}).get("default_skill_id")
 
     if not input_text.strip():
         return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
@@ -384,7 +413,11 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     from app.core.database import fetch_one, get_conn
 
     with get_conn() as conn:
-        # 1. Find matching skill
+        # 1. Find matching skill — priority chain:
+        #    1) explicit skill_name (ILIKE)
+        #    2) session default_skill_id (from context)
+        #    3) auto-match via resolve_general_skill(input_text)
+        row = None
         if skill_name:
             escaped = _escape_like(skill_name)
             row = fetch_one(conn, """
@@ -411,6 +444,22 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                   s.updated_at DESC
                 LIMIT 1
             """, (is_admin, user_id, user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+        elif default_skill_id:
+            # Deterministic branch: session default skill
+            row = _resolve_skill_by_id(
+                conn, default_skill_id, user_id=user_id, is_admin=bool(is_admin)
+            )
+            if not row:
+                # default skill unavailable (downed/unowned) → fallback to auto-match
+                from app.services.general_task_service import resolve_general_skill
+                skill_id, _ = resolve_general_skill(
+                    conn, input_text, user_id=user_id, is_admin=is_admin
+                )
+                row = fetch_one(
+                    conn,
+                    "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s",
+                    (skill_id,),
+                ) if skill_id else None
         else:
             # Auto-match by input_text
             from app.services.general_task_service import resolve_general_skill
@@ -544,9 +593,37 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 ensure_ascii=False,
             )
 
-    from app.services.chat_inline_artifact_service import build_skill_tool_result
+    from app.services.chat_inline_artifact_service import (
+        build_skill_tool_result,
+        bridge_run_artifacts_to_session,
+    )
 
     response = build_skill_tool_result(row["skill_name"], result)
+
+    # Phase 1: JOB path session_artifacts bridge — always on (no feature flag).
+    # Only chat_session_id scopes make sense here; non-chat callers skip bridging.
+    if chat_session_id:
+        try:
+            from app.core.database import get_conn as _get_conn
+            with _get_conn() as bridge_conn:
+                metas = bridge_run_artifacts_to_session(
+                    bridge_conn,
+                    session_id=chat_session_id,
+                    user_id=user_id,
+                    run_id=str(result.get("run_id") or ""),
+                    skill_name=row["skill_name"],
+                    tool_result_payload=response,
+                )
+                bridge_conn.commit()
+            if metas:
+                response["artifact_metas"] = metas
+        except Exception:
+            import logging as _logging
+            _logging.getLogger(__name__).exception(
+                "bridge_run_artifacts_to_session failed (session=%s run=%s)",
+                chat_session_id, result.get("run_id"),
+            )
+
     return json.dumps(response, ensure_ascii=False)
 
 

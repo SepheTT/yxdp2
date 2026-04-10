@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { LogOut, Settings, User, ChevronsUpDown } from 'lucide-react'
+import { LogOut, Settings, User, ChevronsUpDown, Wrench } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -104,6 +104,14 @@ export function AppSidebar() {
                 个人设置
               </a>
             </DropdownMenuItem>
+            {role === 'admin' && (
+              <DropdownMenuItem asChild>
+                <a href="/platform-config" className="cursor-pointer">
+                  <Wrench className="mr-2 h-4 w-4" />
+                  平台配置
+                </a>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => logout()}

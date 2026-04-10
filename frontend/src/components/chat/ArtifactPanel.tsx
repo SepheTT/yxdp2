@@ -37,7 +37,15 @@ const PLATE_READONLY_MAX = 200 * 1024;
 /** Max markdown size for Plate editing */
 const PLATE_EDIT_MAX = 100 * 1024;
 import { useArtifactMessaging } from "./useArtifactMessaging";
-import { ApiRequestError, downloadChatArtifact, fetchChatArtifactText } from "@/lib/api";
+import {
+  ApiRequestError,
+  downloadChatArtifact,
+  fetchChatArtifactText,
+  fetchArtifactContent,
+  fetchArtifactVersions,
+  saveArtifactEdit,
+  type ArtifactVersionEntry,
+} from "@/lib/api";
 import { toast } from "sonner";
 import {
   markdownToWordHtml,
@@ -53,12 +61,17 @@ const PANEL_MAX_CHARS = 200_000;
 
 export type ArtifactPanelData = {
   id: string;
-  type: "code" | "html" | "markdown";
+  /** v5: "text" added to the union — previewed as plain <pre>, not CodeArtifact */
+  type: "code" | "html" | "markdown" | "text";
   code: string;
   language: string;
   title?: string;
   truncated?: boolean;
   interactive?: boolean; // true → iframe allows scripts (artifact mode)
+  /** v5: artifact index id. "live-<msgId>-0" prefix means temporary (pre-persistence) → read-only */
+  artifactId?: string;
+  currentVersion?: number;
+  editable?: boolean;
   storedArtifact?: {
     runId: string;
     filename: string;
@@ -81,6 +94,18 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const plateApiRef = useRef<PlateArtifactApi>(null);
   const { height: panelHeight } = useArtifactMessaging(panelIframeRef, 520);
 
+  // v5: version state
+  const isLiveArtifact = !!data.artifactId && data.artifactId.startsWith("live-");
+  const isPersistedArtifact = !!data.artifactId && !isLiveArtifact;
+  const [currentVersion, setCurrentVersion] = useState<number>(data.currentVersion || 1);
+  const [baseVersion, setBaseVersion] = useState<number>(data.currentVersion || 1);
+  const [viewingVersion, setViewingVersion] = useState<number | null>(null);
+  const [versions, setVersions] = useState<ArtifactVersionEntry[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const isViewingOld = viewingVersion != null && viewingVersion !== currentVersion;
+  const canEditNewVersion = isPersistedArtifact && (data.editable ?? false) && !isViewingOld;
+  const liveReadOnly = isLiveArtifact;
+
   // ─── State model ────────────────────────────────────────────
   // sourceContent: immutable original from backend (never overwritten by edits)
   // editedContent: mutable copy for editing (starts as sourceContent)
@@ -97,11 +122,124 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     setIsEditing(false);
     setStoredLoadError(null);
     setStoredRetryToken(0);
-  }, [data.id, data.code]);
+    setCurrentVersion(data.currentVersion || 1);
+    setBaseVersion(data.currentVersion || 1);
+    setViewingVersion(null);
+    setVersions([]);
+  }, [data.id, data.code, data.currentVersion]);
+
+  // Persisted artifacts should always hydrate from the authoritative artifact API,
+  // not from the stale message/tool_result snapshot that opened the panel.
+  useEffect(() => {
+    if (!isPersistedArtifact || !data.artifactId) return;
+    let cancelled = false;
+    fetchArtifactContent(data.artifactId)
+      .then((resp) => {
+        if (cancelled) return;
+        setCurrentVersion(resp.version_number);
+        setBaseVersion(resp.version_number);
+        if (viewingVersion == null || viewingVersion === resp.version_number) {
+          setSourceContent(resp.content_text);
+          setEditedContent(resp.content_text);
+        }
+      })
+      .catch(async () => {
+        // Keep the optimistic panel payload as a fallback if the authoritative fetch fails.
+        // For persisted stored_html artifacts, fall back to the original run file so the
+        // panel doesn't render empty while the content API is unavailable.
+        if (!data.storedArtifact || data.type !== "html") return;
+        try {
+          const html = await fetchChatArtifactText(
+            data.storedArtifact.runId,
+            data.storedArtifact.filename,
+          );
+          if (cancelled) return;
+          setSourceContent(html);
+          setEditedContent(html);
+        } catch {
+          // swallow and leave the optimistic payload in place
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.artifactId, isPersistedArtifact, viewingVersion]);
+
+  // Load versions list for persisted artifacts (non-live)
+  useEffect(() => {
+    if (!isPersistedArtifact || !data.artifactId) return;
+    let cancelled = false;
+    setVersionsLoading(true);
+    fetchArtifactVersions(data.artifactId, 1, 50)
+      .then((resp) => {
+        if (cancelled) return;
+        setVersions(resp.versions);
+      })
+      .catch(() => {
+        /* silent — version list is auxiliary */
+      })
+      .finally(() => {
+        if (!cancelled) setVersionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.artifactId, isPersistedArtifact, currentVersion]);
+
+  // When the user picks a specific version, fetch its content and put it into the
+  // source/edited state as read-only material.
+  useEffect(() => {
+    if (!isPersistedArtifact || !data.artifactId) return;
+    if (viewingVersion == null || viewingVersion === currentVersion) return;
+    let cancelled = false;
+    fetchArtifactContent(data.artifactId, viewingVersion)
+      .then((resp) => {
+        if (cancelled) return;
+        setSourceContent(resp.content_text);
+        setEditedContent(resp.content_text);
+        setIsEditing(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast.error(err instanceof Error ? err.message : "加载历史版本失败");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.artifactId, isPersistedArtifact, viewingVersion, currentVersion]);
+
+  // Save user edit — POST a new version with optimistic locking.
+  const handleSaveEdit = useCallback(async () => {
+    if (!isPersistedArtifact || !data.artifactId) return;
+    const latest = (usePlateEdit && plateApiRef.current)
+      ? plateApiRef.current.serializeToMarkdown()
+      : editedContent;
+    try {
+      const resp = await saveArtifactEdit(data.artifactId, latest, baseVersion);
+      toast.success(`已保存为 v${resp.version_number}`);
+      setCurrentVersion(resp.version_number);
+      setBaseVersion(resp.version_number);
+      setSourceContent(latest);
+      setEditedContent(latest);
+      setIsEditing(false);
+      // Refresh version list
+      if (data.artifactId) {
+        fetchArtifactVersions(data.artifactId, 1, 50)
+          .then((r) => setVersions(r.versions))
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 409) {
+        toast.error("内容已被更新，请刷新后重试");
+      } else {
+        toast.error(err instanceof Error ? err.message : "保存失败");
+      }
+    }
+  }, [baseVersion, data.artifactId, editedContent, isPersistedArtifact, usePlateEdit]);
 
   // Load stored HTML artifact
   useEffect(() => {
-    if (!data.storedArtifact || data.type !== "html") {
+    if (!data.storedArtifact || data.type !== "html" || isPersistedArtifact) {
       setIsStoredLoading(false);
       return;
     }
@@ -137,7 +275,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [data.id, data.storedArtifact, data.type, storedRetryToken]);
+  }, [data.id, data.storedArtifact, data.type, isPersistedArtifact, storedRetryToken]);
 
   const isTruncated = editedContent.length > PANEL_MAX_CHARS;
   const displayCode = isTruncated ? editedContent.slice(0, PANEL_MAX_CHARS) : editedContent;
@@ -221,7 +359,11 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     printHtmlInIframe(wrapPrintHtml(bodyHtml, data.title));
   }, [data.title, getExportHtml]);
 
-  const rawExt = data.type === "html" ? "html" : data.type === "markdown" ? "md" : (data.language || "txt");
+  const rawExt =
+    data.type === "html" ? "html"
+    : data.type === "markdown" ? "md"
+    : data.type === "text" ? "txt"
+    : (data.language || "txt");
 
   // ─── Render ─────────────────────────────────────────────────
 
@@ -235,12 +377,67 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           {isTruncated && (
             <p className="text-xs text-warning-fg mt-0.5">已截断显示（{(PANEL_MAX_CHARS / 1000).toFixed(0)}K 字符上限）</p>
           )}
+          {/* v5: version indicator */}
+          {isPersistedArtifact && (
+            <div className="mt-0.5 flex items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded border border-border"
+                  >
+                    v{viewingVersion ?? currentVersion}{isViewingOld ? "（只读）" : ""} ▾
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-64 overflow-auto">
+                  {versionsLoading && <DropdownMenuItem disabled>加载中...</DropdownMenuItem>}
+                  {!versionsLoading && versions.length === 0 && (
+                    <DropdownMenuItem disabled>暂无历史版本</DropdownMenuItem>
+                  )}
+                  {versions.map((v) => (
+                    <DropdownMenuItem
+                      key={v.version_number}
+                      onClick={() => setViewingVersion(v.version_number === currentVersion ? null : v.version_number)}
+                    >
+                      v{v.version_number} · {v.edit_source === "system" ? "系统生成" : "用户编辑"}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {isViewingOld && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground hover:text-foreground underline"
+                  onClick={() => setViewingVersion(null)}
+                >
+                  回到最新
+                </button>
+              )}
+            </div>
+          )}
+          {liveReadOnly && (
+            <p className="text-xs text-muted-foreground mt-0.5">v1（临时）· 等待系统处理完成后即可编辑</p>
+          )}
         </div>
         <ArtifactActions>
+          {isDirty && canEditNewVersion && isEditing && (
+            <Button size="sm" onClick={handleSaveEdit}>
+              保存为新版本
+            </Button>
+          )}
           <ArtifactAction
-            tooltip={isEditing ? "预览" : "编辑"}
+            tooltip={
+              liveReadOnly
+                ? "等待系统处理完成后即可编辑"
+                : isViewingOld
+                  ? "历史版本为只读，回到最新版本后可编辑"
+                  : isEditing ? "预览" : "编辑"
+            }
             icon={isEditing ? Eye : Pencil}
-            onClick={() => setIsEditing(!isEditing)}
+            onClick={() => {
+              if (liveReadOnly || isViewingOld) return;
+              setIsEditing(!isEditing);
+            }}
           />
           <ArtifactAction
             tooltip={copied ? "已复制" : (canCopy ? "复制" : "暂无可复制内容")}
@@ -364,6 +561,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               <MarkdownRenderer content={displayCode} />
             </div>
           )
+        ) : data.type === "text" ? (
+          <pre
+            data-testid="artifact-text-preview"
+            className="whitespace-pre-wrap p-4 font-sans text-sm leading-6 overflow-auto h-full bg-card text-foreground"
+          >
+            {displayCode}
+          </pre>
         ) : (
           <CodeArtifact
             code={displayCode}

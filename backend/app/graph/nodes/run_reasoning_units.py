@@ -106,39 +106,52 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
                 unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
 
-                # High-severity pass gate
-                result_by_id = {str(r.get("id","")): r for r in merged_results}
-                for cp in all_cp:
-                    cp_id = str(cp.get("id", ""))
-                    cp_severity = str(cp.get("severity", ""))
-                    if cp_severity != "严重不合理":
-                        continue
-                    r = result_by_id.get(cp_id)
-                    if not r or r.get("result") not in ("pass", "na"):
-                        continue
-                    reasoning = str(r.get("reasoning") or "").strip()
-                    has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
-                    if len(reasoning) < 20:
-                        r["result"] = "insufficient_info"
-                        unit_findings.append(_make_completion_finding(
-                            unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
-                            checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
-                            severity=cp_severity, finding_type="insufficient_info",
-                            reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
-                        ))
-                    elif not has_chart_ref:
-                        r["result"] = "fail"
-                        unit_findings.append({
-                            "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
-                            "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
-                            "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
-                            "recommendation": "请核实该检查点在病历中的具体情况。",
-                            "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
-                            "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
-                            "review_type": review_type, "_source_unit": unit_name,
-                            "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
-                            "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
-                        })
+                # High-severity pass gate — only for non-platform (legacy rule-based) findings.
+                # Platform reasoning units already receive case text and structured facts
+                # in the prompt; if the LLM says pass with reasoning, we trust it.
+                # This gate remains as a safety net for the legacy skill_reasoning path
+                # where the LLM sometimes says "pass" on critical checkpoints without
+                # having seen the relevant case text.
+                # (Platform findings are identified by _source_unit on the finding dict,
+                # but at this point we haven't built findings for pass results — so we
+                # check whether this execution IS a platform unit by looking at unit_type.)
+                _is_platform_unit = unit.get("unit_type") == "review" and bool(unit.get("checkpoints"))
+                if not _is_platform_unit:
+                    result_by_id = {str(r.get("id","")): r for r in merged_results}
+                    for cp in all_cp:
+                        cp_id = str(cp.get("id", ""))
+                        cp_severity = str(cp.get("severity", ""))
+                        if cp_severity != "严重不合理":
+                            continue
+                        r = result_by_id.get(cp_id)
+                        if not r or r.get("result") not in ("pass", "na"):
+                            continue
+                        reasoning = str(r.get("reasoning") or "").strip()
+                        has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
+                        if len(reasoning) < 20:
+                            r["result"] = "insufficient_info"
+                            unit_findings.append(_make_completion_finding(
+                                unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
+                                checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
+                                severity=cp_severity, finding_type="insufficient_info",
+                                reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
+                                rule_ref=str(cp.get("rule_ref") or ""),
+                                reference=str(cp.get("reference") or ""),
+                                source=str(cp.get("source") or "inline"),
+                            ))
+                        elif not has_chart_ref:
+                            r["result"] = "fail"
+                            unit_findings.append({
+                                "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
+                                "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
+                                "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
+                                "recommendation": "请核实该检查点在病历中的具体情况。",
+                                "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
+                                "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
+                                "review_type": review_type, "_source_unit": unit_name,
+                                "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
+                                "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
+                            })
 
                 return unit_findings, None
             else:
@@ -326,18 +339,21 @@ def _extract_label_from_reasoning(reasoning: str) -> str:
 def _keyword_fallback(reasoning: str) -> str:
     """Last-resort: extract result from reasoning keywords."""
     _na_kw = ("不适用", "不涉及", "非本患者")
-    _fail_kw = ("不合理", "存在问题", "未评估", "未进行", "未记录", "未给予",
+    _fail_kw = ("不合理", "存在问题", "未给予", "未进行",
                 "未启动", "未调整", "漏诊", "漏治", "已停用", "未开具",
-                "未包含", "缺失", "中断", "不足", "未明确", "未体现",
+                "未包含", "中断", "不足",
                 "不规范", "不充分", "存在风险", "存在缺陷", "发现问题")
-    _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有")
+    _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有",
+                 "未评估", "未记录", "缺失", "未明确", "未体现",
+                 "无法确认", "无法判断", "未提及")
     _pass_kw = ("符合指南", "合理", "未发现问题", "符合要求")
     if any(kw in reasoning for kw in _na_kw):
         return "na"
+    # Check insufficient BEFORE fail — conservative bias reduces boundary fluctuation
+    if any(kw in reasoning for kw in _insuf_kw):
+        return "insufficient_info"
     if any(kw in reasoning for kw in _fail_kw):
         return "fail"
-    if any(kw in reasoning[:150] for kw in _insuf_kw):
-        return "insufficient_info"
     if any(kw in reasoning[:150] for kw in _pass_kw):
         return "pass"
     return "insufficient_info"
@@ -496,16 +512,24 @@ def _assemble_prompt(
             '- "kb_query_hints": 用于检索指南的关键词（1-3个短语）\n\n'
             "## 标签规则（必须严格遵守）\n"
             "结论行必须以方括号标签开头，只能是以下四种之一：\n"
-            "- [issue] — 病历中存在问题（不合理、未执行、未评估等）\n"
-            "- [pass] — 未发现问题，符合指南\n"
-            "- [insufficient] — 病历中完全找不到相关信息，无法判定\n"
-            "- [na] — 该检查点不适用于本患者\n\n"
+            "- [issue] — 病历中有足够信息，且可以确定存在问题（如剂量明确但不达标、治疗方案与指南矛盾、病历明确记录了未执行某操作）\n"
+            "- [pass] — 病历中有足够信息，且可以确认符合指南要求\n"
+            "- [insufficient] — 病历中缺少做出判定所需的关键信息，无法确定是否存在问题\n"
+            "- [na] — 该检查点明确不适用于本患者（如患者无该诊断或该临床情况）\n\n"
+            "## 边界判定准则（优先于标签规则的细则）\n"
+            "1. 「病历未提及某项评估或治疗」≠「确认未执行」→ 标 [insufficient]，不得标 [issue]\n"
+            "2. 「有药物名称但缺少剂量/频次/疗程」→ 无法判定合理性 → 标 [insufficient]\n"
+            "3. 「病历有部分信息但关键判定数据缺失」→ 标 [insufficient]\n"
+            "4. 只有病历中存在明确的、可引用的事实依据时，才可标 [issue] 或 [pass]\n"
+            "5. 当犹豫 [issue] 还是 [insufficient] 时 → 选 [insufficient]\n\n"
             "示例：\n"
-            "  结论：[issue] 他汀强度不足，仅使用中等强度瑞舒伐他汀10mg\n"
-            "  结论：[pass] 抗血小板药物选择合理，符合指南推荐\n"
-            "  结论：[insufficient] 病历中未找到血糖相关记录\n"
+            "  结论：[issue] 病历记录瑞舒伐他汀10mg/日，属中等强度他汀，未达到卒中二级预防的强化标准\n"
+            "  结论：[insufficient] 医嘱中有瑞舒伐他汀但未记录具体剂量，无法判断是否达到强化标准\n"
+            "  结论：[insufficient] 病历中未找到抑郁筛查相关记录，无法判定是否进行了评估\n"
+            "  结论：[pass] 双联抗血小板方案（阿司匹林+氯吡格雷）使用21天后序贯单抗，符合指南\n"
             "  结论：[na] 患者非房颤，抗凝检查点不适用\n\n"
             "- 不得编造病历中不存在的信息\n"
+            "- 不得将「未提及」等同于「确认缺失」\n"
             "- 只返回 JSON"
         )
     elif unit_type == "summary":
@@ -658,7 +682,8 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         cp_id = str(item.get("id", "")).strip()
         cp_info = checkpoint_lookup.get(cp_id, {})
         cp_check = str(cp_info.get("check") or "").strip()
-        cp_severity = str(item.get("severity") or cp_info.get("severity") or "").strip()
+        # Prefer checkpoint-defined severity (authoritative); LLM-returned severity is unreliable
+        cp_severity = str(cp_info.get("severity") or item.get("severity") or "").strip()
 
         # Extract fields
         reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
@@ -690,16 +715,26 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
 
         # Build title from checkpoint text
         title_text = cp_check or reasoning[:60] if reasoning else cp_id
+        # Propagate imported checkpoint metadata (D7)
+        cp_rule_ref = str(cp_info.get("rule_ref") or "")
+        cp_reference = str(cp_info.get("reference") or "")
+        cp_source = str(cp_info.get("source") or "inline")
         findings.append({
             "finding_type": "issue" if result == "fail" else "insufficient_info",
             "risk_level": _severity_to_risk(cp_severity),
             "title": f"[{unit_name}] {cp_id}: {title_text}",
             "reasoning_path": reasoning,
             "recommendation": recommendation,
-            "trigger_conditions": [{"checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity}],
+            "trigger_conditions": [{
+                "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
+                "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
+            }],
             "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
             "dedupe_key": f"{unit_name}::{cp_id}",
             "review_type": review_type,
+            "rule_ref": cp_rule_ref,
+            "reference": cp_reference,
+            "source": cp_source,
             "_source_unit": unit_name,
             "_source_unit_idx": unit_idx,
             "_checkpoint_id": cp_id,
@@ -778,7 +813,7 @@ def _validate_document_completion(doc_output: dict[str, Any], unit: dict, state:
 
     if require_chart_quote and not _document_output_has_chart_quotes(output):
         unit_name = str(unit.get("unit_name") or "")
-        error_text = "输出未包含病历原文引用，未满足“必须引用病历原文”策略。"
+        error_text = '输出未包含病历原文引用，未满足「必须引用病历原文」策略。'
         if doc_output.get("error"):
             doc_output["error"] = f"{doc_output['error']} {error_text}".strip()
         else:
@@ -838,6 +873,13 @@ def _validate_completion(
     if not parsed_review.get("parsed_ok", False):
         return findings
 
+    # Checkpoint metadata lookup for rule_ref/reference/source propagation (D7)
+    cp_meta_by_id: dict[str, dict] = {}
+    for cp in checkpoints:
+        cid = str(cp.get("id") or "").strip()
+        if cid:
+            cp_meta_by_id[cid] = cp
+
     results_by_id = {
         str(item.get("id") or "").strip(): item
         for item in raw_results
@@ -871,7 +913,10 @@ def _validate_completion(
                 checkpoint_text=str(cp.get("check") or ""),
                 severity=str(cp.get("severity") or ""),
                 finding_type="insufficient_info" if policy.get("allow_insufficient_info", True) else "issue",
-                reasoning_path="LLM 未返回该检查点的判定结果，未满足“所有检查点必须回答”策略。",
+                reasoning_path="LLM 未返回该检查点的判定结果，未满足所有检查点必须回答策略。",
+                rule_ref=str(cp.get("rule_ref") or ""),
+                reference=str(cp.get("reference") or ""),
+                source=str(cp.get("source") or "inline"),
             )
             if not policy.get("allow_insufficient_info", True):
                 missing_finding["blocked"] = True
@@ -889,6 +934,7 @@ def _validate_completion(
             cp_id = str(result.get("id") or "").strip()
             finding = findings_by_cp.get(cp_id)
             if finding is None:
+                _cp_meta = cp_meta_by_id.get(cp_id, {})
                 finding = _make_completion_finding(
                     unit_name=unit_name,
                     review_type=review_type,
@@ -898,6 +944,9 @@ def _validate_completion(
                     severity=str(result.get("severity") or ""),
                     finding_type="issue",
                     reasoning_path="该检查点被标记为信息不足，但当前单元策略不允许信息不足判定。",
+                    rule_ref=str(_cp_meta.get("rule_ref") or ""),
+                    reference=str(_cp_meta.get("reference") or ""),
+                    source=str(_cp_meta.get("source") or "inline"),
                 )
                 findings.append(finding)
                 findings_by_cp[cp_id] = finding
@@ -913,6 +962,11 @@ def _validate_completion(
                 "message": f"unit {unit_name} checkpoint {cp_id} returned insufficient_info but policy forbids it",
             })
 
+    # Evidence-in-reasoning gate for non-platform findings only.
+    # Platform findings (from run_reasoning_units) already receive case text via
+    # section_texts + unit_fact_pack in the prompt. Their evidence constraint is
+    # handled downstream by bind_evidence / aggregate_findings, which both bypass
+    # platform findings via `_source_unit`. We do the same here for consistency.
     allow_insufficient = bool(policy.get("allow_insufficient_info", True))
     missing_evidence_action = str(policy.get("missing_evidence_action") or "block").strip().lower()
     if missing_evidence_action == "downgrade_to_insufficient" and not allow_insufficient:
@@ -921,14 +975,20 @@ def _validate_completion(
         if str(result.get("result") or "").strip().lower() != "fail":
             continue
         cp_id = str(result.get("id") or "").strip()
-        # Check for chart evidence: legacy "evidence" field or "病历具体情况" in reasoning
+        finding = findings_by_cp.get(cp_id)
+
+        # Platform findings: trust the LLM judgment, skip heuristic evidence gate
+        if finding and finding.get("_source_unit"):
+            continue
+
         evidence = str(result.get("evidence") or "").strip()
         reasoning_text = str(result.get("reasoning") or "").strip()
         has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
         if has_chart_ref:
             continue
-        finding = findings_by_cp.get(cp_id)
+
         if finding is None:
+            _cp_meta2 = cp_meta_by_id.get(cp_id, {})
             finding = _make_completion_finding(
                 unit_name=unit_name,
                 review_type=review_type,
@@ -938,6 +998,9 @@ def _validate_completion(
                 severity=str(result.get("severity") or ""),
                 finding_type="issue",
                 reasoning_path="该检查点判定为 fail，但未引用病历原文作为证据。",
+                rule_ref=str(_cp_meta2.get("rule_ref") or ""),
+                reference=str(_cp_meta2.get("reference") or ""),
+                source=str(_cp_meta2.get("source") or "inline"),
             )
             findings.append(finding)
             findings_by_cp[cp_id] = finding
@@ -973,6 +1036,9 @@ def _make_completion_finding(
     severity: str,
     finding_type: str,
     reasoning_path: str,
+    rule_ref: str = "",
+    reference: str = "",
+    source: str = "inline",
 ) -> dict[str, Any]:
     detail = checkpoint_text or "检查点执行不完整"
     return {
@@ -980,9 +1046,15 @@ def _make_completion_finding(
         "risk_level": _severity_to_risk(severity),
         "title": f"[{unit_name}] {checkpoint_id}: {detail}",
         "reasoning_path": reasoning_path,
-        "trigger_conditions": [{"checkpoint_id": checkpoint_id, "check": checkpoint_text}],
+        "trigger_conditions": [{
+            "checkpoint_id": checkpoint_id, "check": checkpoint_text,
+            "rule_ref": rule_ref, "reference": reference, "source": source,
+        }],
         "evidence_queries": [],
         "review_type": review_type,
+        "rule_ref": rule_ref,
+        "reference": reference,
+        "source": source,
         "_source_unit": unit_name,
         "_source_unit_idx": unit_idx,
         "_checkpoint_id": checkpoint_id,

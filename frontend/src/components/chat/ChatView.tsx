@@ -8,6 +8,7 @@ import {
   Check,
   FileText,
   Files,
+  FolderOpen,
   FolderPlus,
   Loader2,
   MessageSquare,
@@ -30,6 +31,8 @@ import type { LibraryFile } from "@/lib/api";
 import { toast } from "sonner";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
+import { SessionFilesPanel } from "@/components/chat/SessionFilesPanel";
+import { SkillContextBadge } from "@/components/chat/SkillContextBadge";
 import {
   Dialog,
   DialogContent,
@@ -146,6 +149,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact: _rawOpenArtifact, closeArtifact } = useArtifactPanel();
+  const [filesPanelOpen, setFilesPanelOpen] = useState(false);
   // Wrap openArtifact to notify parent (so it can close RunHistoryDrawer)
   const openArtifact = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
     _rawOpenArtifact(data);
@@ -155,6 +159,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
   // Expose imperative handle for external panels (RunHistoryDrawer)
   useImperativeHandle(ref, () => ({
@@ -585,6 +590,62 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               </div>
             </div>
           ) : null}
+          <div className="border-b border-border/70 bg-background/70 px-4 py-3 md:px-6">
+            <div className="mx-auto flex max-w-4xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
+                    {session.title || "新对话"}
+                  </h1>
+                  {session.session_type === "scheduled_notify" ? (
+                    <Badge variant="secondary">定时通知</Badge>
+                  ) : null}
+                  {session.session_type === "pinned_skill" ? (
+                    <Badge variant="info">Pinned Skill</Badge>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  最近更新 {formatSessionMetaTime(session.last_message_at || session.updated_at)}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {canManageDefaultSkill ? (
+                  <SkillContextBadge
+                    sessionId={sessionId}
+                    session={session}
+                    skills={skills}
+                    onSessionUpdate={onSessionUpdate}
+                  />
+                ) : null}
+                {chatArtifactsEnabled && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs text-muted-foreground"
+                    onClick={() => {
+                      if (!filesPanelOpen) closeArtifact();
+                      setFilesPanelOpen((o) => !o);
+                    }}
+                  >
+                    <FolderOpen className="mr-1 h-3.5 w-3.5" />
+                    会话文件
+                  </Button>
+                )}
+                {onRunHistoryOpen && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs text-muted-foreground"
+                    onClick={onRunHistoryOpen}
+                  >
+                    <FileText className="mr-1 h-3.5 w-3.5" />
+                    执行记录
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-4xl">
               {messages.length === 0 ? (
@@ -666,15 +727,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
 
-          {onRunHistoryOpen && (
-            <div className="flex items-center justify-end px-4 py-1">
-              <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={onRunHistoryOpen}>
-                <FileText className="h-3.5 w-3.5 mr-1" />
-                执行记录
-              </Button>
-            </div>
-          )}
-
           {readOnly ? (
             <div className="px-4 py-3 border-t border-border/70 bg-muted/30 text-sm text-muted-foreground text-center">
               {readOnlyNotice || "当前为只读模式"}
@@ -722,6 +774,34 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
             <DialogContent className="max-w-[95vw] h-[90vh] p-0">
               <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+            </DialogContent>
+          </Dialog>
+        )}
+
+        {filesPanelOpen && !artifactOpen && isLargeScreen && (
+          <div className="w-[30%] min-w-[280px] border-l border-border/80 bg-card/80 overflow-hidden">
+            <SessionFilesPanel
+              sessionId={sessionId}
+              onClose={() => setFilesPanelOpen(false)}
+              onOpenArtifact={(data) => {
+                setFilesPanelOpen(false);
+                openArtifact(data);
+              }}
+            />
+          </div>
+        )}
+
+        {filesPanelOpen && !artifactOpen && !isLargeScreen && (
+          <Dialog open onOpenChange={(open) => { if (!open) setFilesPanelOpen(false); }}>
+            <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+              <SessionFilesPanel
+                sessionId={sessionId}
+                onClose={() => setFilesPanelOpen(false)}
+                onOpenArtifact={(data) => {
+                  setFilesPanelOpen(false);
+                  openArtifact(data);
+                }}
+              />
             </DialogContent>
           </Dialog>
         )}
@@ -800,22 +880,36 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 if (shouldParseArtifacts) {
                   const segments = parseMessageSegments(part.text);
                   if (segments.length > 1 || (segments.length === 1 && segments[0].type === "artifact")) {
+                    // v5 dual-path: prefer persisted artifact_metas (real id + version), fall
+                    // back to live temp id "live-<msgId>-0" for the freshly streamed assistant msg.
+                    const persistedMetas = (message as Message & { artifact_metas?: import("@/lib/api").ArtifactMeta[] }).artifact_metas || [];
                     return (
                       <React.Fragment key={i}>
-                        {segments.map((seg, si) =>
-                          seg.type === "text" ? (
-                            <MarkdownRenderer key={si} content={seg.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
-                          ) : (
+                        {segments.map((seg, si) => {
+                          if (seg.type === "text") {
+                            return (
+                              <MarkdownRenderer
+                                key={si}
+                                content={seg.content}
+                                enableArtifactPanel={!!onOpenArtifact}
+                                onOpenArtifact={onOpenArtifact}
+                              />
+                            );
+                          }
+                          const meta = persistedMetas[0] || null;
+                          const artifactId = meta?.artifact_id || `live-${message.id}-0`;
+                          return (
                             <ArtifactCard
                               key={si}
                               segment={seg}
-                              artifactId={`${message.id}-artifact-${si}`}
+                              artifactId={artifactId}
                               isLatestAssistantMessage={isLatestAssistantMessage}
                               onOpenPanel={onOpenArtifact}
                               interactiveEnabled={chatArtifactsEnabled}
+                              meta={meta}
                             />
-                          )
-                        )}
+                          );
+                        })}
                       </React.Fragment>
                     );
                   }

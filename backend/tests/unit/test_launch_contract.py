@@ -1,0 +1,243 @@
+"""Tests for launch_contract_service — inference, validation, edge cases."""
+import unittest
+from app.services.launch_contract_service import (
+    infer_launch_contract,
+    validate_launch_contract,
+)
+
+
+class TestValidateLaunchContract(unittest.TestCase):
+    """D0: discriminated union validation."""
+
+    def test_valid_job_review_detail(self):
+        c = validate_launch_contract({"mode": "job", "result_surface": "review_detail"})
+        self.assertIsNotNone(c)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+        self.assertEqual(c["history_mode"], "runs")
+
+    def test_valid_job_artifact_preview(self):
+        c = validate_launch_contract({"mode": "job", "result_surface": "artifact_preview"})
+        self.assertIsNotNone(c)
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_valid_chat(self):
+        c = validate_launch_contract({"mode": "chat", "result_surface": "chat_session"})
+        self.assertIsNotNone(c)
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["history_mode"], "session")
+        self.assertFalse(c["supports_inline_edit"])
+
+    def test_valid_workspace(self):
+        c = validate_launch_contract({"mode": "workspace", "result_surface": "workspace_editor"})
+        self.assertIsNotNone(c)
+        self.assertTrue(c["supports_inline_edit"])
+        self.assertEqual(c["history_mode"], "session")
+
+    def test_invalid_job_chat_session(self):
+        """job + chat_session is not a valid combination."""
+        c = validate_launch_contract({"mode": "job", "result_surface": "chat_session"})
+        self.assertIsNone(c)
+
+    def test_invalid_chat_review_detail(self):
+        c = validate_launch_contract({"mode": "chat", "result_surface": "review_detail"})
+        self.assertIsNone(c)
+
+    def test_invalid_unknown_mode(self):
+        c = validate_launch_contract({"mode": "unknown", "result_surface": "review_detail"})
+        self.assertIsNone(c)
+
+    def test_invalid_empty(self):
+        c = validate_launch_contract({})
+        self.assertIsNone(c)
+
+    def test_preserves_entry_label(self):
+        c = validate_launch_contract({
+            "mode": "job",
+            "result_surface": "review_detail",
+            "entry_label": "自定义标签",
+        })
+        self.assertEqual(c["entry_label"], "自定义标签")
+
+    def test_preserves_export_formats(self):
+        c = validate_launch_contract({
+            "mode": "workspace",
+            "result_surface": "workspace_editor",
+            "export_formats": ["pdf", "docx"],
+        })
+        self.assertEqual(c["export_formats"], ["pdf", "docx"])
+
+
+class TestInferLaunchContract(unittest.TestCase):
+    """D0/D9: inference from skill/version fields."""
+
+    def _skill(self, **kw):
+        base = {"skill_id": "s1", "skill_name": "test"}
+        base.update(kw)
+        return base
+
+    def _version(self, **kw):
+        base = {"skill_version_id": "v1", "runtime_mode": "default"}
+        base.update(kw)
+        return base
+
+    def test_default_is_job_review_detail(self):
+        c = infer_launch_contract(skill=self._skill(), version=self._version())
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
+    def test_chat_runtime_mode(self):
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(runtime_mode="chat"),
+        )
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
+
+    def test_deep_agent_workspace_runtime_mode(self):
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(runtime_mode="deep_agent_workspace"),
+        )
+        self.assertEqual(c["mode"], "workspace")
+
+    def test_reasoning_schema_with_summary_unit(self):
+        schema = {
+            "reasoning_units": [
+                {"unit_type": "summary", "unit_name": "用药概况"},
+                {"unit_type": "review", "unit_name": "检查"},
+            ]
+        }
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(),
+            reasoning_schema=schema,
+        )
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_reasoning_schema_review_only(self):
+        schema = {
+            "reasoning_units": [
+                {"unit_type": "review", "unit_name": "检查"},
+            ]
+        }
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(),
+            reasoning_schema=schema,
+        )
+        self.assertEqual(c["result_surface"], "review_detail")
+
+    def test_explicit_contract_on_version(self):
+        """Explicit contract stored as JSON on version takes priority."""
+        import json
+        explicit = json.dumps({
+            "mode": "workspace",
+            "result_surface": "workspace_editor",
+            "entry_label": "工作台",
+        })
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(launch_contract_json=explicit),
+        )
+        self.assertEqual(c["mode"], "workspace")
+        self.assertEqual(c["entry_label"], "工作台")
+
+    def test_invalid_explicit_contract_falls_back(self):
+        """Invalid explicit contract falls back to inference."""
+        import json
+        bad = json.dumps({"mode": "job", "result_surface": "chat_session"})
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(launch_contract_json=bad, runtime_mode="chat"),
+        )
+        # Should fall back to chat inference
+        self.assertEqual(c["mode"], "chat")
+
+    def test_no_version(self):
+        c = infer_launch_contract(skill=self._skill(), version=None)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
+    def test_general_flexible_without_reasoning_schema_is_chat(self):
+        """general_flexible skill without reasoning_schema → chat mode."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(),
+        )
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
+
+    def test_general_flexible_with_reasoning_schema_is_job(self):
+        """general_flexible skill WITH reasoning_schema stays job."""
+        schema = {"reasoning_units": [{"unit_type": "review", "unit_name": "检查"}]}
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(),
+            reasoning_schema=schema,
+        )
+        self.assertEqual(c["mode"], "job")
+
+    def test_medical_strict_without_reasoning_schema_is_job(self):
+        """medical_strict skill without reasoning_schema → still job."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(),
+        )
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
+    def test_education_unit_triggers_artifact_preview(self):
+        schema = {
+            "reasoning_units": [
+                {"unit_type": "education", "unit_name": "患教"},
+            ]
+        }
+        c = infer_launch_contract(
+            skill=self._skill(),
+            version=self._version(),
+            reasoning_schema=schema,
+        )
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
+
+class TestLaunchContractInListContext(unittest.TestCase):
+    """Verifies contract inference works with version row dicts from batch queries."""
+
+    def test_version_row_with_reasoning_schema_json(self):
+        """Simulates the dict shape from list_skills batch query."""
+        import json
+        skill = {"skill_id": "s1", "skill_name": "test"}
+        version_row = {
+            "skill_version_id": "v1",
+            "runtime_mode": "default",
+            "reasoning_schema_json": json.dumps({
+                "reasoning_units": [
+                    {"unit_type": "summary", "unit_name": "overview"},
+                ]
+            }),
+        }
+        c = infer_launch_contract(skill=skill, version=version_row)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_chat_runtime_mode_from_row(self):
+        skill = {"skill_id": "s2"}
+        version_row = {
+            "skill_version_id": "v2",
+            "runtime_mode": "chat",
+            "reasoning_schema_json": None,
+        }
+        c = infer_launch_contract(skill=skill, version=version_row)
+        self.assertEqual(c["mode"], "chat")
+
+    def test_no_version_row(self):
+        skill = {"skill_id": "s3"}
+        c = infer_launch_contract(skill=skill, version=None)
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
+
+if __name__ == "__main__":
+    unittest.main()

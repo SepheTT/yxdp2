@@ -614,6 +614,11 @@ function StructuredFindingCard({
                   {riskLevelLabel(finding.risk_level)}
                 </Badge>
                 <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
+                {finding.source === "imported" && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    <Sparkles className="mr-0.5 size-2.5" />LLM 辅助判定
+                  </Badge>
+                )}
                 {finding.blocked ? <Badge variant="warning">blocked</Badge> : null}
                 {finding.insufficient_cause && ["insufficient", "insufficient_info"].includes(finding.finding_type) ? (
                   <Badge variant="outline" className="text-[10px]" title={`原因：${INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}`}>
@@ -995,6 +1000,88 @@ export default function ReviewDetailPage(): JSX.Element {
 
                   {detail.platform_context && (
                     <PlatformContextSection context={detail.platform_context} />
+                  )}
+
+                  {/* v7: Platform document outputs (summary/education) */}
+                  {detail.platform_document_outputs && detail.platform_document_outputs.length > 0 && (
+                    <Card className="gap-0">
+                      <CardHeader className="border-b border-border/80">
+                        <CardTitle className="text-base">文档输出</CardTitle>
+                        <CardDescription>
+                          审查过程中生成的总结和宣教文档
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="space-y-4 px-6 py-5">
+                        {detail.platform_document_outputs.map((doc, idx) => (
+                          <div key={idx} className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <Badge variant={doc.error ? "destructive" : "default"}>
+                                {doc.unit_type === "education" ? "患者教育" : "专业总结"}
+                              </Badge>
+                              <span className="text-sm font-medium">{doc.unit_name}</span>
+                              {doc.error && (
+                                <Badge variant="outline" className="text-destructive">
+                                  <AlertTriangle className="mr-1 size-3" />
+                                  校验未通过
+                                </Badge>
+                              )}
+                            </div>
+                            {doc.error ? (
+                              <Alert variant="destructive">
+                                <AlertCircle className="size-4" />
+                                <AlertDescription>{doc.error}</AlertDescription>
+                              </Alert>
+                            ) : doc.output ? (
+                              <div className="rounded-md border p-4 space-y-3">
+                                {doc.output.title && (
+                                  <h4 className="text-sm font-semibold">{doc.output.title}</h4>
+                                )}
+                                {doc.output.summary && (
+                                  <p className="text-sm text-muted-foreground">{doc.output.summary}</p>
+                                )}
+                                {doc.output.body && (
+                                  <p className="text-sm">{doc.output.body}</p>
+                                )}
+                                {doc.output.sections?.map((sec, si) => (
+                                  <div key={si} className="space-y-1">
+                                    {sec.heading && <h5 className="text-sm font-medium">{sec.heading}</h5>}
+                                    {sec.content && <p className="text-sm text-muted-foreground">{sec.content}</p>}
+                                    {sec.evidence_quote && (
+                                      <blockquote className="border-l-2 border-muted pl-3 text-xs text-muted-foreground italic">
+                                        {sec.evidence_quote}
+                                      </blockquote>
+                                    )}
+                                  </div>
+                                ))}
+                                {doc.output.key_points && doc.output.key_points.length > 0 && (
+                                  <div>
+                                    <h5 className="text-sm font-medium mb-1">要点</h5>
+                                    <ul className="list-disc list-inside text-sm space-y-0.5">
+                                      {doc.output.key_points.map((kp, ki) => (
+                                        <li key={ki}>{kp}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {doc.output.safety_warnings && doc.output.safety_warnings.length > 0 && (
+                                  <Alert>
+                                    <AlertTriangle className="size-4" />
+                                    <AlertTitle>安全提示</AlertTitle>
+                                    <AlertDescription>
+                                      <ul className="list-disc list-inside text-sm">
+                                        {doc.output.safety_warnings.map((w, wi) => (
+                                          <li key={wi}>{w}</li>
+                                        ))}
+                                      </ul>
+                                    </AlertDescription>
+                                  </Alert>
+                                )}
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
                   )}
 
                   {detail.doctor_report ? (

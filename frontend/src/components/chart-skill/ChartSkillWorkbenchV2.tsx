@@ -1,21 +1,27 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Upload, AlertTriangle } from "lucide-react";
 import {
   chartStudioGetAuthoring,
   chartStudioUpdateAuthoring,
   chartStudioValidate,
+  chartStudioImportPreview,
+  chartStudioImportConfirm,
   type ChartAuthoringResponse,
   type ChartValidationResult,
+  type ImportPreviewResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 // Unit-first components
 import { ReasoningUnitList, UnitNavigator, createEmptySchema } from "@/components/reasoning-unit";
@@ -240,6 +246,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           </p>
         </div>
         {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">● 未保存</span>}
+        <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saving} onClick={handleSave}>
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
         </Button>
@@ -407,5 +414,188 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         />
       </div>
     </div>
+  );
+}
+
+
+// ── Import Checkpoints Dialog ──
+
+function ImportCheckpointsButton({ skillId, dirty, onImported }: { skillId: string; dirty?: boolean; onImported: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<"pick" | "preview" | "confirming">("pick");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [fileContent, setFileContent] = useState("");
+  const [sourceFormat, setSourceFormat] = useState<"markdown" | "json">("markdown");
+  const [preview, setPreview] = useState<ImportPreviewResult | null>(null);
+  const [strategy, setStrategy] = useState<"append" | "replace_standard">("append");
+
+  const reset = () => {
+    setStep("pick");
+    setLoading(false);
+    setError("");
+    setFileName("");
+    setFileContent("");
+    setPreview(null);
+    setStrategy("append");
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    const fmt = file.name.endsWith(".json") ? "json" : "markdown";
+    setSourceFormat(fmt as "markdown" | "json");
+    const text = await file.text();
+    setFileContent(text);
+    setError("");
+    setLoading(true);
+    try {
+      const res = await chartStudioImportPreview(skillId, {
+        source_format: fmt,
+        file_name: file.name,
+        content: text,
+      });
+      setPreview(res.preview);
+      // Default to replace if same standard already exists
+      if (res.preview.existing_standard) {
+        setStrategy("replace_standard");
+      }
+      setStep("preview");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+    // Reset file input
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const handleConfirm = async () => {
+    if (!preview) return;
+    setStep("confirming");
+    setLoading(true);
+    try {
+      const res = await chartStudioImportConfirm(skillId, {
+        source_format: sourceFormat,
+        file_name: fileName,
+        content: fileContent,
+        conflict_strategy: strategy,
+        base_version_id: preview.base_version_id,
+      });
+      toast.success(
+        `已导入 ${res.imported.checkpoints_created} 个检查点到 ${res.imported.units_created} 个单元` +
+        `（新版本：${res.imported.version_id.slice(0, 8)}…）`
+      );
+      setOpen(false);
+      reset();
+      onImported();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+      setStep("preview");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => {
+      if (v && dirty) {
+        if (!window.confirm("当前有未保存的修改，导入将基于已保存版本创建。确定继续？")) return;
+      }
+      setOpen(v);
+      if (!v) reset();
+    }}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline">
+          <Upload className="mr-1 h-3.5 w-3.5" />导入标准
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>导入质控标准</DialogTitle>
+          <DialogDescription>上传 Markdown 或 JSON 格式的质控标准文件</DialogDescription>
+        </DialogHeader>
+
+        {error && (
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription className="text-xs">{error}</AlertDescription>
+          </Alert>
+        )}
+
+        {step === "pick" && (
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-muted-foreground">
+              支持 <code>.md</code>（Markdown DSL）和 <code>.json</code> 两种格式
+            </p>
+            <input ref={fileRef} type="file" accept=".md,.json,.txt" className="text-sm" onChange={handleFileSelect} />
+            {loading && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />解析中...</div>}
+          </div>
+        )}
+
+        {step === "preview" && preview && (
+          <div className="space-y-3 py-2 text-sm">
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>标准名称：<strong>{preview.standard_name}</strong></div>
+              <div>格式：{preview.source_format}</div>
+              <div>新增单元：{preview.units_to_create}</div>
+              <div>新增检查点：{preview.checkpoints_to_create}</div>
+            </div>
+
+            {preview.existing_standard && (
+              <Alert>
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription className="text-xs">已存在相同标准的导入记录（{preview.affected_unit_ids.length} 个单元）</AlertDescription>
+              </Alert>
+            )}
+
+            {preview.id_conflicts.length > 0 && (
+              <div className="text-xs">
+                <span className="font-medium">ID 冲突（已自动重命名）：</span>
+                {preview.id_conflicts.map((id) => (
+                  <Badge key={id} variant="outline" className="ml-1 text-[10px]">
+                    {id} → {preview.id_renamed[id]}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {preview.warnings.length > 0 && (
+              <div className="space-y-1">
+                {preview.warnings.map((w, i) => (
+                  <p key={i} className="text-xs text-amber-600 dark:text-amber-400">⚠ {w}</p>
+                ))}
+              </div>
+            )}
+
+            {preview.existing_standard && (
+              <div className="flex gap-3 text-xs">
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" name="strategy" value="append" checked={strategy === "append"} onChange={() => setStrategy("append")} />
+                  追加
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" name="strategy" value="replace_standard" checked={strategy === "replace_standard"} onChange={() => setStrategy("replace_standard")} />
+                  替换该标准
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {(step === "preview" || step === "confirming") && (
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => { reset(); }}>取消</Button>
+            <Button size="sm" disabled={loading || step === "confirming"} onClick={handleConfirm}>
+              {loading && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              确认导入
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

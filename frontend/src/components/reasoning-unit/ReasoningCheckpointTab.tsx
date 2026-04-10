@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useState } from "react";
-import { Plus, Trash2, Pencil, Save, AlertTriangle } from "lucide-react";
+import { Plus, Trash2, Pencil, Save, AlertTriangle, FileInput } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -116,7 +116,17 @@ export function ReasoningCheckpointTab({ unit, severityOptions, onChange }: Prop
                   <div className="flex items-start gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-muted/30 group"
                     onClick={() => setEditingIdx(idx)}>
                     <span className="text-muted-foreground font-mono shrink-0 w-12">{cp.id}</span>
-                    <span className="flex-1">{cp.check || "—"}</span>
+                    <div className="flex-1 space-y-0.5">
+                      <span>{cp.check || "—"}</span>
+                      {cp.reference && (
+                        <span className="block text-[10px] text-muted-foreground">引用：{cp.reference}</span>
+                      )}
+                    </div>
+                    {cp.source === "imported" && (
+                      <Badge variant="secondary" className="text-[10px] h-4 shrink-0 gap-0.5">
+                        <FileInput className="h-2.5 w-2.5" />导入
+                      </Badge>
+                    )}
                     {cp.severity && (
                       <Badge variant="outline" className="text-[10px] h-4 shrink-0">{cp.severity}</Badge>
                     )}

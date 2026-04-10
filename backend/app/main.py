@@ -200,6 +200,10 @@ app.include_router(features_router, prefix=settings.api_prefix)
 if settings.feature_chat:
     from app.api.v1.chat import router as chat_router
     app.include_router(chat_router, prefix=settings.api_prefix)
+    # Unified chat artifacts v1 — JOB-path indexing常开; UI consumption may still be
+    # gated by settings.feature_chat_artifacts at the view layer.
+    from app.api.v1.artifacts import router as artifacts_router
+    app.include_router(artifacts_router, prefix=settings.api_prefix)
 
 if settings.feature_skill_studio:
     if not settings.studio_token_secret:

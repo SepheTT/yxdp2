@@ -1912,6 +1912,94 @@ def init_pg_tables() -> None:
               AND u.department IS NOT NULL AND u.department != ''
         """))
 
+        # ── Unified Chat Artifacts v1: session_artifacts + artifact_versions ──
+        # (see tasks/unified-chat-artifacts-plan-v5.md)
+        conn.execute(text(
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS default_skill_id VARCHAR"
+        ))
+        conn.execute(text(
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_ids_json TEXT"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS session_artifacts (
+                artifact_id         VARCHAR PRIMARY KEY,
+                session_id          VARCHAR NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+                user_id             VARCHAR NOT NULL,
+                source_type         VARCHAR NOT NULL,
+                source_message_id   VARCHAR,
+                source_run_id       VARCHAR,
+                source_artifact_path VARCHAR,
+                title               VARCHAR NOT NULL,
+                content_type        VARCHAR NOT NULL,
+                language            VARCHAR,
+                file_extension      VARCHAR,
+                size_bytes          INTEGER,
+                current_version     INTEGER NOT NULL DEFAULT 1,
+                has_user_edits      BOOLEAN NOT NULL DEFAULT FALSE,
+                previewable         BOOLEAN NOT NULL DEFAULT TRUE,
+                editable            BOOLEAN NOT NULL DEFAULT FALSE,
+                backfill_batch_id   VARCHAR,
+                created_at          VARCHAR NOT NULL,
+                updated_at          VARCHAR NOT NULL
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_session ON session_artifacts(session_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_source_msg ON session_artifacts(source_message_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_source_run ON session_artifacts(source_run_id)"
+        ))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_session_artifacts_ai
+            ON session_artifacts(session_id, source_message_id)
+            WHERE source_type = 'ai_generated'
+        """))
+        job_artifact_idx_row = conn.execute(text("""
+            SELECT indexdef
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND indexname = 'uq_session_artifacts_job'
+        """)).fetchone()
+        job_artifact_idx_def = None
+        if job_artifact_idx_row is not None:
+            if hasattr(job_artifact_idx_row, "_mapping"):
+                job_artifact_idx_def = job_artifact_idx_row._mapping.get("indexdef")
+            elif isinstance(job_artifact_idx_row, dict):
+                job_artifact_idx_def = job_artifact_idx_row.get("indexdef")
+            else:
+                job_artifact_idx_def = job_artifact_idx_row[0]
+        if not job_artifact_idx_def or "COALESCE(source_artifact_path" not in str(job_artifact_idx_def):
+            conn.execute(text("DROP INDEX IF EXISTS uq_session_artifacts_job"))
+            conn.execute(text("""
+                CREATE UNIQUE INDEX uq_session_artifacts_job
+                ON session_artifacts(
+                    session_id,
+                    source_run_id,
+                    COALESCE(source_artifact_path, '__output__')
+                )
+                WHERE source_type = 'job_run'
+            """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS artifact_versions (
+                version_id          VARCHAR PRIMARY KEY,
+                artifact_id         VARCHAR NOT NULL REFERENCES session_artifacts(artifact_id) ON DELETE CASCADE,
+                version_number      INTEGER NOT NULL,
+                content_text        TEXT,
+                content_ref         VARCHAR,
+                edit_source         VARCHAR NOT NULL,
+                edited_by_user_id   VARCHAR,
+                base_version_number INTEGER,
+                created_at          VARCHAR NOT NULL,
+                UNIQUE(artifact_id, version_number)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions(artifact_id)"
+        ))
+
         conn.commit()
 
 

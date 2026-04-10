@@ -9,6 +9,8 @@ import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { hasExternalResources } from "./detectExternalResources";
 import { useArtifactMessaging } from "./useArtifactMessaging";
 import type { ArtifactPanelData } from "./ArtifactPanel";
+import type { ArtifactMeta } from "@/lib/api";
+import { emitChatArtifactMetric } from "@/lib/chat-artifact-metrics";
 
 type ArtifactCardProps = {
   segment: Extract<MessageSegment, { type: "artifact" }>;
@@ -17,6 +19,9 @@ type ArtifactCardProps = {
   onOpenPanel?: (data: ArtifactPanelData) => void;
   /** When false (kill switch), render as static code block instead of iframe */
   interactiveEnabled?: boolean;
+  /** v5: persisted artifact meta — when present, overrides the temporary artifactId and
+   *  enables versioned editing in ArtifactPanel. */
+  meta?: ArtifactMeta | null;
 };
 
 const IFRAME_LOAD_TIMEOUT_MS = 10_000;
@@ -27,10 +32,12 @@ export default function ArtifactCard({
   isLatestAssistantMessage,
   onOpenPanel,
   interactiveEnabled = true,
+  meta = null,
 }: ArtifactCardProps) {
   const [isExpanded, setIsExpanded] = useState(isLatestAssistantMessage);
   const [renderError, setRenderError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const metricSentRef = useRef(false);
 
   // External resource detection — block interactive rendering if non-inline deps found
   const hasExternal = segment.artifactType === "html" && hasExternalResources(segment.content);
@@ -45,6 +52,18 @@ export default function ArtifactCard({
       setIsExpanded(false);
     }
   }, [isLatestAssistantMessage]);
+
+  useEffect(() => {
+    if (metricSentRef.current) return;
+    metricSentRef.current = true;
+    emitChatArtifactMetric({
+      name: "ai_artifact_ui_rendered_total",
+      tags: {
+        source: meta?.source_type ?? (artifactId.startsWith("live-") ? "live" : "unknown"),
+        content_type: segment.artifactType,
+      },
+    });
+  }, [artifactId, meta?.source_type, segment.artifactType]);
 
   // iframe load timeout — use callback ref pattern to avoid race with sandbox iframes
   // (contentDocument is inaccessible with sandbox="allow-scripts" without allow-same-origin)
@@ -75,12 +94,19 @@ export default function ArtifactCard({
 
   function handleOpenPanel() {
     const isHtml = segment.artifactType === "html";
+    const isMarkdown = segment.artifactType === "markdown";
+    const isText = segment.artifactType === "text";
+    const panelType: "html" | "markdown" | "text" | "code" =
+      isHtml ? "html" : isMarkdown ? "markdown" : isText ? "text" : "code";
     onOpenPanel?.({
-      id: artifactId,
-      type: isHtml ? "html" : "code",
+      id: meta?.artifact_id || artifactId,
+      artifactId: meta?.artifact_id || artifactId,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable ?? false,
+      type: panelType,
       code: segment.content,
       language: segment.artifactType,
-      title: segment.title || "Artifact",
+      title: segment.title || meta?.title || "Artifact",
       interactive: isHtml && interactiveEnabled && !hasExternal,
     });
   }

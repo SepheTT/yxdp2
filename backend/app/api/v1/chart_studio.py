@@ -20,6 +20,7 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_j
 from app.schemas.chart_studio import (
     CreateChartSkillRequest,
     GenerateDraftRequest,
+    ImportCheckpointsRequest,
     UpdateAuthoringRequest,
     ValidateAuthoringRequest,
 )
@@ -799,4 +800,146 @@ def generate_draft(
         "draft_source": llm_draft.get("source", "unknown"),
         "draft_total_items": llm_draft.get("total_items", 0),
         "draft_total_units": llm_draft.get("total_units", 0),
+    })
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Import checkpoints — preview + confirm
+# ──────────────────────────────────────────────────────────────────────────
+
+@router.post("/{skill_id}/import-checkpoints")
+def import_checkpoints(
+    skill_id: str,
+    payload: ImportCheckpointsRequest,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    """Import external quality standard checkpoints (preview or confirm).
+
+    D3-D6 from tasks/skill-types-implementation-plan.md (v7).
+    """
+    from app.services.checkpoint_import_service import (
+        ImportError as CIError,
+        MAX_FILE_BYTES,
+        build_preview,
+        merge_imported_units,
+        parse_json_import,
+        parse_markdown_dsl,
+    )
+
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_write_access(skill, current_user)
+
+    # Validate content size
+    content_bytes = len(payload.content.encode("utf-8"))
+    if content_bytes > MAX_FILE_BYTES:
+        raise HTTPException(422, f"文件大小 {content_bytes} 字节超过上限 {MAX_FILE_BYTES}")
+
+    # Parse
+    try:
+        if payload.source_format == "json":
+            normalised = parse_json_import(payload.content)
+        else:
+            normalised = parse_markdown_dsl(payload.content)
+    except CIError as exc:
+        raise HTTPException(422, str(exc))
+
+    if not normalised.get("standard_name") and payload.file_name:
+        # Try to derive from filename
+        name = payload.file_name.rsplit(".", 1)[0].replace("-", " ").replace("_", " ")
+        normalised["standard_name"] = name
+
+    if not normalised.get("standard_name"):
+        raise HTTPException(422, "standard_name 缺失且无法从文件中推断")
+
+    # Resolve base version
+    version = fetch_one(
+        conn,
+        """SELECT skill_version_id, reasoning_schema_json, section_schema_json
+           FROM skill_versions
+           WHERE skill_id = %s
+           ORDER BY created_at DESC, skill_version_id DESC
+           LIMIT 1""",
+        (skill_id,),
+    )
+    base_version_id = version["skill_version_id"] if version else ""
+    existing_schema = loads_json(version.get("reasoning_schema_json"), None) if version else None
+    section_schema = loads_json(version.get("section_schema_json"), None) if version else None
+
+    if payload.mode == "preview":
+        try:
+            preview = build_preview(
+                normalised,
+                existing_schema=existing_schema,
+                section_schema=section_schema,
+                base_version_id=base_version_id,
+                conflict_strategy=payload.conflict_strategy,
+            )
+        except CIError as exc:
+            raise HTTPException(422, str(exc))
+        return ok({"preview": preview})
+
+    # ── confirm ──
+    if payload.mode != "confirm":
+        raise HTTPException(422, f"mode 必须是 preview 或 confirm，收到: {payload.mode}")
+
+    if not payload.base_version_id:
+        raise HTTPException(422, "confirm 必须携带 base_version_id")
+
+    # Verify base_version_id exists AND belongs to this skill
+    base_ver = fetch_one(
+        conn,
+        "SELECT skill_version_id, reasoning_schema_json, section_schema_json FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s",
+        (payload.base_version_id, skill_id),
+    )
+    if not base_ver:
+        raise HTTPException(
+            404,
+            f"base_version_id '{payload.base_version_id}' 不存在或不属于当前技能，请重新 preview",
+        )
+
+    base_schema = loads_json(base_ver.get("reasoning_schema_json"), None)
+    base_section_schema = loads_json(base_ver.get("section_schema_json"), None)
+
+    # Re-run preview to apply id renames to normalised payload
+    try:
+        confirm_preview = build_preview(
+            normalised,
+            existing_schema=base_schema,
+            section_schema=base_section_schema,
+            base_version_id=payload.base_version_id,
+            conflict_strategy=payload.conflict_strategy,
+        )
+    except CIError as exc:
+        raise HTTPException(422, str(exc))
+
+    # Merge
+    new_schema = merge_imported_units(
+        normalised,
+        existing_schema=base_schema,
+        section_schema=base_section_schema,
+        conflict_strategy=payload.conflict_strategy,
+    )
+
+    # Create new draft version
+    new_version_id = create_skill_version(conn, skill_id, {
+        "reasoning_schema": new_schema,
+        "version_label": f"import-{utc_now_iso()[:10]}",
+    })
+
+    total_units = len(normalised.get("categories") or [])
+    total_cps = sum(len(c.get("checkpoints", [])) for c in normalised.get("categories") or [])
+
+    return ok({
+        "imported": {
+            "base_version_id": payload.base_version_id,
+            "version_id": new_version_id,
+            "units_created": total_units,
+            "checkpoints_created": total_cps,
+            "units_replaced": 0 if payload.conflict_strategy == "append" else total_units,
+            "id_renamed": confirm_preview.get("id_renamed", {}),
+            "standard_name": normalised.get("standard_name", ""),
+        },
     })
