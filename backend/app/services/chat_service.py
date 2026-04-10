@@ -9,6 +9,36 @@ from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_i
 logger = logging.getLogger(__name__)
 
 
+def _default_skill_status_sql(session_alias: str = "cs") -> str:
+    """Shared CASE expression for default_skill_status.
+
+    A default skill is only "active" when the session owner can still resolve it
+    through the same access rules used by execute_run_skill():
+    - published general_flexible skill
+    - visible via owner/system/install predicates
+    """
+    return f"""
+        CASE
+            WHEN {session_alias}.default_skill_id IS NULL THEN NULL
+            WHEN s.skill_id IS NULL
+                 OR s.status != 'published'
+                 OR s.execution_profile != 'general_flexible' THEN 'unavailable'
+            WHEN (
+                COALESCE(s.owner_user_id, s.updated_by, '') = {session_alias}.user_id
+                OR s.visibility_scope = 'system'
+                OR EXISTS (
+                    SELECT 1
+                    FROM skill_installs si
+                    WHERE si.installed_skill_id = {session_alias}.default_skill_id
+                      AND si.user_id IN ('system', 'default', {session_alias}.user_id)
+                      AND si.status = 'active'
+                )
+            ) THEN 'active'
+            ELSE 'unavailable'
+        END
+    """
+
+
 def auto_generate_title(session_id: str, first_message: str) -> None:
     """Fire-and-forget: generate a short title from the first user message via LLM.
 
@@ -65,6 +95,7 @@ def create_session(
     user_id: str = "default",
     title: str = "",
     model_name: Optional[str] = None,
+    default_skill_id: Optional[str] = None,
 ) -> dict[str, Any]:
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -72,10 +103,13 @@ def create_session(
     execute(
         conn,
         """
-        INSERT INTO chat_sessions(session_id, title, user_id, model_name, status, message_count, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s)
+        INSERT INTO chat_sessions(
+            session_id, title, user_id, model_name, status,
+            message_count, default_skill_id, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s)
         """,
-        (session_id, display_title, user_id, model_name, now, now),
+        (session_id, display_title, user_id, model_name, default_skill_id, now, now),
     )
     conn.commit()
     return {
@@ -86,6 +120,9 @@ def create_session(
         "status": "active",
         "message_count": 0,
         "last_message_at": None,
+        "default_skill_id": default_skill_id,
+        "default_skill_name": None,
+        "default_skill_status": "active" if default_skill_id else None,
         "created_at": now,
         "updated_at": now,
     }
@@ -98,21 +135,28 @@ def list_sessions(
     offset: int = 0,
 ) -> dict[str, Any]:
     # Exclude pinned_skill sessions from normal chat list
-    type_filter = "AND (session_type IS NULL OR session_type IN ('chat', 'scheduled_notify'))"
+    type_filter = "AND (cs.session_type IS NULL OR cs.session_type IN ('chat', 'scheduled_notify'))"
     total_row = fetch_one(
         conn,
-        f"SELECT COUNT(*) AS cnt FROM chat_sessions WHERE user_id = %s AND status IN ('active', 'idle') {type_filter}",
+        f"""
+        SELECT COUNT(*) AS cnt FROM chat_sessions cs
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {type_filter}
+        """,
         (user_id,),
     )
     total = (total_row or {}).get("cnt", 0)
     items = fetch_all(
         conn,
         f"""
-        SELECT session_id, title, user_id, model_name, session_type, status,
-               message_count, last_message_at, created_at, updated_at
-        FROM chat_sessions
-        WHERE user_id = %s AND status IN ('active', 'idle') {type_filter}
-        ORDER BY updated_at DESC
+        SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.session_type, cs.status,
+               cs.message_count, cs.last_message_at, cs.created_at, cs.updated_at,
+               cs.default_skill_id,
+               s.skill_name AS default_skill_name,
+               {_default_skill_status_sql("cs")} AS default_skill_status
+        FROM chat_sessions cs
+        LEFT JOIN skills s ON s.skill_id = cs.default_skill_id
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {type_filter}
+        ORDER BY cs.updated_at DESC
         LIMIT %s OFFSET %s
         """,
         (user_id, limit, offset),
@@ -123,16 +167,40 @@ def list_sessions(
 def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
     return fetch_one(
         conn,
-        """
-        SELECT session_id, title, user_id, model_name, status,
-               message_count, last_message_at, metrics_json,
-               session_type, pinned_skill_id, pinned_inputs_json,
-               created_at, updated_at
-        FROM chat_sessions
-        WHERE session_id = %s
+        f"""
+        SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.status,
+               cs.message_count, cs.last_message_at, cs.metrics_json,
+               cs.session_type, cs.pinned_skill_id, cs.pinned_inputs_json,
+               cs.default_skill_id,
+               s.skill_name AS default_skill_name,
+               {_default_skill_status_sql("cs")} AS default_skill_status,
+               cs.created_at, cs.updated_at
+        FROM chat_sessions cs
+        LEFT JOIN skills s ON s.skill_id = cs.default_skill_id
+        WHERE cs.session_id = %s
         """,
         (session_id,),
     )
+
+
+def set_session_default_skill(
+    conn,
+    session_id: str,
+    skill_id: Optional[str],
+) -> Optional[dict[str, Any]]:
+    """Update chat_sessions.default_skill_id. Use None to clear."""
+    execute(
+        conn,
+        """
+        UPDATE chat_sessions
+        SET default_skill_id = %s,
+            updated_at = %s
+        WHERE session_id = %s
+        """,
+        (skill_id, utc_now_iso(), session_id),
+    )
+    conn.commit()
+    return get_session(conn, session_id)
 
 
 def get_session_messages_core(
@@ -140,6 +208,16 @@ def get_session_messages_core(
     session_id: str,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
+    """Return CoreMessage rows (chat_messages raw rows). Behavior contract unchanged.
+
+    Used by both:
+    - LLM main loop (POST /chat), via build_core_messages_for_llm()
+    - GET /sessions/{id}, via build_session_ui_messages()
+
+    The SELECT list may be extended with non-breaking columns (e.g. artifact_ids_json)
+    so long as the LLM path doesn't consume those columns. LLM path must remain
+    untouched in its semantics.
+    """
     # Subquery: fetch the most recent N messages (DESC), then re-sort ASC
     # so the caller always gets chronological order with the newest context.
     return fetch_all(
@@ -150,7 +228,7 @@ def get_session_messages_core(
                    tool_call_id, tool_name, tool_args_json, tool_result_json,
                    attachment_ids_json, attachment_snapshot_json, referenced_ids_json,
                    token_count, duration_ms, model_name, created_at,
-                   artifact_json
+                   artifact_json, artifact_ids_json
             FROM chat_messages
             WHERE session_id = %s
             ORDER BY seq DESC
@@ -160,6 +238,92 @@ def get_session_messages_core(
         """,
         (session_id, limit),
     )
+
+
+def build_session_ui_messages(
+    conn,
+    session_id: str,
+    *,
+    limit: int = 200,
+    artifacts_enabled: bool = False,
+) -> list[dict[str, Any]]:
+    """Unified entry point for GET /sessions/{id} messages.
+
+    1. Fetch CoreMessage rows via get_session_messages_core() (contract unchanged).
+    2. When artifacts_enabled, batch-lookup session_artifacts for both message-based
+       (AI-generated, by source_message_id) and run-based (run_skill, by source_run_id) sources.
+    3. Delegate conversion + row-level injection to the (pure) adapter.
+
+    The LLM main loop does NOT call this function — it continues to call
+    get_session_messages_core() directly and feed CoreMessage rows into
+    build_core_messages_for_llm().
+    """
+    from app.services.chat_message_adapter import core_to_ui_messages
+
+    core_msgs = get_session_messages_core(conn, session_id, limit=limit)
+
+    artifact_lookup: dict[str, dict[str, list[dict]]] = {"by_msg": {}, "by_run": {}}
+    if artifacts_enabled and core_msgs:
+        from app.services import session_artifact_service as sas
+        from app.services.chat_artifact_metrics import emit_artifact_metric
+
+        msg_ids = [r["message_id"] for r in core_msgs if r.get("message_id")]
+        run_ids = _extract_run_ids_from_tool_results(core_msgs)
+
+        if msg_ids:
+            artifact_lookup["by_msg"] = sas.batch_lookup_metas_by_message_ids(
+                conn, msg_ids
+            )
+        if run_ids:
+            artifact_lookup["by_run"] = sas.batch_lookup_metas_by_run_ids(
+                conn, run_ids
+            )
+        synthesized_total = sum(len(v) for v in artifact_lookup["by_msg"].values()) + sum(
+            len(v) for v in artifact_lookup["by_run"].values()
+        )
+        if synthesized_total:
+            emit_artifact_metric(
+                "artifact_adapter_synthesis_total",
+                value=synthesized_total,
+                tags={
+                    "message_sources": len(artifact_lookup["by_msg"]),
+                    "run_sources": len(artifact_lookup["by_run"]),
+                },
+                session_id=session_id,
+            )
+
+    return core_to_ui_messages(
+        core_msgs,
+        artifacts_enabled=artifacts_enabled,
+        artifact_lookup=artifact_lookup,
+    )
+
+
+def _extract_run_ids_from_tool_results(
+    core_messages: list[dict[str, Any]],
+) -> list[str]:
+    """Pull run_id values out of stored run_skill tool_result_json payloads."""
+    import json as _json
+
+    run_ids: list[str] = []
+    seen: set[str] = set()
+    for row in core_messages:
+        if row.get("message_type") != "tool_result":
+            continue
+        raw = row.get("tool_result_json") or row.get("content")
+        if not raw:
+            continue
+        try:
+            payload = _json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        rid = payload.get("run_id")
+        if rid and isinstance(rid, str) and rid not in seen:
+            seen.add(rid)
+            run_ids.append(rid)
+    return run_ids
 
 
 def update_session(conn, session_id: str, **fields: Any) -> Optional[dict[str, Any]]:

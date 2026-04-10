@@ -468,6 +468,7 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
     query = """
         SELECT i.*, l.display_name, l.display_description, l.trust_level, l.tags,
                s.skill_name, s.skill_code, s.skill_category, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.source_ref AS version_source_ref,
                sv.runtime_mode AS version_runtime_mode,
                sv.runtime_status AS version_runtime_status,
@@ -491,6 +492,37 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
     query += " ORDER BY i.installed_at DESC"
     rows = fetch_all(conn, query, tuple(params))
 
+    skill_ids = [row["installed_skill_id"] for row in rows if row.get("installed_skill_id")]
+    version_map: dict[str, dict] = {}
+    if skill_ids:
+        version_rows = fetch_all(
+            conn,
+            """
+            WITH ranked AS (
+                SELECT skill_id, runtime_mode, reasoning_schema_json, is_published,
+                       ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
+                       ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
+                FROM skill_versions
+                WHERE skill_id = ANY(%s)
+            )
+            SELECT skill_id, runtime_mode, reasoning_schema_json, is_published, rn_latest, rn_pub
+            FROM ranked
+            WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
+            """,
+            (skill_ids,),
+        )
+        for version_row in version_rows:
+            sid = version_row["skill_id"]
+            if sid not in version_map or (version_row["is_published"] and version_row["rn_pub"] == 1):
+                version_map[sid] = version_row
+
+    from app.services.launch_contract_service import infer_launch_contract
+
     for row in rows:
         row["tags"] = loads_json(row.get("tags"), [])
+        sid = row.get("installed_skill_id")
+        row["launch_contract"] = infer_launch_contract(
+            skill=row,
+            version=version_map.get(sid) if sid else None,
+        )
     return rows

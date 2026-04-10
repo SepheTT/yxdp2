@@ -200,6 +200,109 @@ class TestRunSkillTool(unittest.TestCase):
             self.assertEqual(result["skill_name"], "自动匹配技能")
             mock_resolve.assert_called_once()
 
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
+    @patch(f"{_DB}.fetch_one")
+    @patch(f"{_DB}.execute")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_default_skill_id_is_used_deterministically(
+        self,
+        mock_run_skill_sync,
+        mock_execute,
+        mock_fetch_one,
+        mock_fetch_all,
+        mock_get_conn,
+    ):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"installed_version_id": None, "pin_version": False},
+            {
+                "skill_version_id": "sv-default",
+                "skill_id": "sk-default",
+                "logic_notes": "Default prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+            None,
+            None,
+            None,
+        ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] default skill response",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-default",
+        }
+
+        with patch("app.llm.chat_tools._resolve_skill_by_id", return_value={"skill_id": "sk-default", "skill_name": "默认技能"}) as mock_resolve_by_id, \
+             patch("app.services.general_task_service.resolve_general_skill") as mock_auto_match:
+            result = json.loads(execute_run_skill(
+                {"input_text": "帮我处理这个请求"},
+                context={"user_id": "u3", "default_skill_id": "sk-default"},
+            ))
+
+        self.assertEqual(result["skill_name"], "默认技能")
+        mock_resolve_by_id.assert_called_once()
+        mock_auto_match.assert_not_called()
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
+    @patch(f"{_DB}.fetch_one")
+    @patch(f"{_DB}.execute")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_default_skill_falls_back_to_auto_match_when_unavailable(
+        self,
+        mock_run_skill_sync,
+        mock_execute,
+        mock_fetch_one,
+        mock_fetch_all,
+        mock_get_conn,
+    ):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-auto", "skill_name": "自动匹配技能"},
+            {"installed_version_id": None, "pin_version": False},
+            {
+                "skill_version_id": "sv-auto",
+                "skill_id": "sk-auto",
+                "logic_notes": "Auto prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+            None,
+            None,
+            None,
+        ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] auto skill response",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-auto-fallback",
+        }
+
+        with patch("app.llm.chat_tools._resolve_skill_by_id", return_value=None) as mock_resolve_by_id, \
+             patch("app.services.general_task_service.resolve_general_skill", return_value=("sk-auto", "auto_keyword")) as mock_auto_match:
+            result = json.loads(execute_run_skill(
+                {"input_text": "帮我自动匹配"},
+                context={"user_id": "u4", "default_skill_id": "sk-missing"},
+            ))
+
+        self.assertEqual(result["skill_name"], "自动匹配技能")
+        mock_resolve_by_id.assert_called_once()
+        mock_auto_match.assert_called_once()
+
     # T5: output truncation
     @patch(f"{_DB}.get_conn")
     @patch(f"{_DB}.fetch_all", return_value=[])

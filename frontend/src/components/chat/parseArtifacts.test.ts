@@ -134,5 +134,32 @@ test("reversed attribute order → text", () => {
   assert(r[0].type === "text");
 });
 
+// v5: KNOWN_TYPES expanded to {markdown, html, code, text}
+test("markdown type preserved (v5)", () => {
+  const r = parseMessageSegments('<artifact type="markdown" title="Report"># hi</artifact>');
+  assert(r.length === 1);
+  assert(r[0].type === "artifact");
+  if (r[0].type === "artifact") {
+    assert(r[0].artifactType === "markdown", `expected markdown, got ${r[0].artifactType}`);
+  }
+});
+
+test("text type preserved (v5)", () => {
+  const r = parseMessageSegments('<artifact type="text" title="Note">plain body</artifact>');
+  assert(r.length === 1);
+  assert(r[0].type === "artifact");
+  if (r[0].type === "artifact") {
+    assert(r[0].artifactType === "text", `expected text, got ${r[0].artifactType}`);
+  }
+});
+
+test("code type preserved (v5)", () => {
+  const r = parseMessageSegments('<artifact type="code" title="Snippet">print(1)</artifact>');
+  assert(r[0].type === "artifact");
+  if (r[0].type === "artifact") {
+    assert(r[0].artifactType === "code");
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -45,6 +45,7 @@ from app.schemas.chat import (
     CreateSessionRequest,
     ResolvePinnedSessionRequest,
     SendMessageRequest,
+    UpdateDefaultSkillRequest,
     UpdateSessionRequest,
 )
 from app.services.chat_message_adapter import (
@@ -54,6 +55,7 @@ from app.services.chat_message_adapter import (
 from app.services.chat_service import (
     append_message,
     append_tool_result_if_absent,
+    build_session_ui_messages,
     create_session,
     delete_session,
     get_session,
@@ -129,8 +131,18 @@ def _compute_run_idle_seconds(conn, run_row: dict, *, now: Optional[datetime] = 
     return max(0, int((current_time - last_activity_at).total_seconds()))
 
 
-def _build_recovered_pinned_skill_tool_result(skill_name: str, run_row: dict) -> str:
-    from app.services.chat_inline_artifact_service import build_skill_tool_result
+def _build_recovered_pinned_skill_tool_result(
+    skill_name: str,
+    run_row: dict,
+    *,
+    bridge_conn=None,
+    session_id: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> str:
+    from app.services.chat_inline_artifact_service import (
+        build_skill_tool_result,
+        bridge_run_artifacts_to_session,
+    )
 
     warnings: list[str] = []
     artifacts: list[dict] = []
@@ -166,6 +178,23 @@ def _build_recovered_pinned_skill_tool_result(skill_name: str, run_row: dict) ->
             "warnings": warnings,
         },
     )
+    if bridge_conn is not None and session_id and user_id and run_row.get("run_id"):
+        try:
+            metas = bridge_run_artifacts_to_session(
+                bridge_conn,
+                session_id=session_id,
+                user_id=user_id,
+                run_id=str(run_row["run_id"]),
+                skill_name=skill_name,
+                tool_result_payload=payload,
+            )
+            if metas:
+                payload["artifact_metas"] = metas
+        except Exception:
+            logger.exception(
+                "recovery path: bridge_run_artifacts_to_session failed (session=%s run=%s)",
+                session_id, run_row.get("run_id"),
+            )
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -462,7 +491,13 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         if run_match.get("status") not in {"success", "failed"}:
             continue
 
-        tool_result_json = _build_recovered_pinned_skill_tool_result(skill_name, run_match)
+        tool_result_json = _build_recovered_pinned_skill_tool_result(
+            skill_name,
+            run_match,
+            bridge_conn=conn,
+            session_id=session_id,
+            user_id=user_id,
+        )
         inserted = append_tool_result_if_absent(
             conn,
             session_id,
@@ -998,14 +1033,222 @@ def _require_session_owner(conn, session_id: str, user_id: str) -> dict:
     return session
 
 
+def _require_session_access(
+    conn,
+    session_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict:
+    """Get session and verify access. Admins may read cross-user session artifacts."""
+    session = get_session(conn, session_id)
+    if not session:
+        raise HTTPException(404, "Session not found")
+    if not is_admin and session.get("user_id", "default") != user_id:
+        raise HTTPException(403, "无权访问此会话")
+    return session
+
+
 # ─── Session CRUD ──────────────────────────────────────────────────
+
+def _validate_default_skill(conn, skill_id: str, user_id: str) -> None:
+    """Validate default_skill_id is resolvable + accessible. Raises 422 otherwise."""
+    from app.llm.chat_tools import _resolve_skill_by_id
+
+    # Resolve permissions using the same predicate as execute_run_skill().
+    # Admin role not enforced here — viewer/member both allowed to set defaults,
+    # but the underlying skill must be visible to them.
+    row = _resolve_skill_by_id(conn, skill_id, user_id=user_id, is_admin=False)
+    if not row:
+        raise HTTPException(
+            status_code=422,
+            detail="指定的技能不存在或无权使用",
+        )
+
 
 @router.post("/sessions", response_model=ChatSessionResponse)
 def api_create_session(req: CreateSessionRequest, user_id: str = Depends(get_user_id)):
     _validate_model_name(req.model_name)
     with get_conn() as conn:
-        session = create_session(conn, user_id=user_id, title=req.title, model_name=req.model_name)
+        if req.default_skill_id:
+            _validate_default_skill(conn, req.default_skill_id, user_id)
+        session = create_session(
+            conn,
+            user_id=user_id,
+            title=req.title,
+            model_name=req.model_name,
+            default_skill_id=req.default_skill_id,
+        )
+        # Refetch so default_skill_name comes from the JOIN in get_session()
+        if req.default_skill_id:
+            session = get_session(conn, session["session_id"])
     return session
+
+
+@router.patch("/sessions/{session_id}/default-skill")
+def api_update_session_default_skill(
+    session_id: str,
+    req: UpdateDefaultSkillRequest,
+    user_id: str = Depends(get_user_id),
+):
+    """Update or clear a session's default_skill_id. Returns the default_skill_* subset."""
+    from app.services.chat_service import set_session_default_skill
+
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, user_id)
+        if req.skill_id:
+            _validate_default_skill(conn, req.skill_id, user_id)
+        updated = set_session_default_skill(conn, session_id, req.skill_id)
+    if not updated:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {
+        "session_id": updated.get("session_id"),
+        "default_skill_id": updated.get("default_skill_id"),
+        "default_skill_name": updated.get("default_skill_name"),
+        "default_skill_status": updated.get("default_skill_status"),
+    }
+
+
+@router.get("/sessions/{session_id}/artifacts")
+def api_list_session_artifacts(
+    session_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from app.services import session_artifact_service as sas
+
+    with get_conn() as conn:
+        _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        return sas.list_session_artifacts_payload(conn, session_id)
+
+
+def _session_has_attachment_file(conn, session_id: str, file_id: str) -> bool:
+    """Return True if file_id appears in any chat_messages.attachment_ids_json of this session.
+
+    The column is TEXT holding a JSON array of file_ids; we scan candidate rows and parse
+    JSON in Python rather than using DB-specific JSON operators.
+    """
+    rows = fetch_all(
+        conn,
+        """
+        SELECT attachment_ids_json
+        FROM chat_messages
+        WHERE session_id = %s
+          AND attachment_ids_json IS NOT NULL
+          AND attachment_ids_json != ''
+        """,
+        (session_id,),
+    )
+    for row in rows:
+        raw = row.get("attachment_ids_json")
+        if not raw:
+            continue
+        try:
+            ids = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(ids, list) and file_id in (str(x) for x in ids):
+            return True
+    return False
+
+
+def _raise_session_upload_not_found() -> None:
+    """Opaque 404 for session-scoped upload downloads.
+
+    Intentionally hides whether the miss came from:
+    - file_id not attached to this session
+    - file row deleted
+    - backing file missing on disk
+    """
+    raise HTTPException(status_code=404, detail="file not found")
+
+
+@router.get("/sessions/{session_id}/uploads/{file_id}/download")
+def api_download_session_upload(
+    session_id: str,
+    file_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Download a user-uploaded file scoped to a chat session.
+
+    v1 uploads are listed via GET /sessions/{id}/artifacts with upload_action='download';
+    this endpoint is the concrete download entry-point for those listings.
+    """
+    import mimetypes as _mimetypes
+    import urllib.parse as _urlparse
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    from app.core.config import normalize_stored_path
+
+    with get_conn() as conn:
+        _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        if not _session_has_attachment_file(conn, session_id, file_id):
+            _raise_session_upload_not_found()
+        file_row = fetch_one(
+            conn,
+            "SELECT original_name, stored_path FROM files WHERE file_id = %s",
+            (file_id,),
+        )
+    if not file_row:
+        _raise_session_upload_not_found()
+
+    stored_path = normalize_stored_path(file_row.get("stored_path") or "")
+    file_path = Path(stored_path)
+    if not file_path.is_file():
+        _raise_session_upload_not_found()
+
+    original_name = file_row.get("original_name") or "file"
+    content_type = _mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+
+    # RFC 5987 Content-Disposition
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        suffix = Path(original_name).suffix or ""
+        ascii_fallback = f"file{suffix}"
+    encoded_name = _urlparse.quote(original_name)
+
+    return FileResponse(
+        path=str(file_path),
+        media_type=content_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{ascii_fallback}"; '
+                f"filename*=UTF-8''{encoded_name}"
+            ),
+        },
+    )
+
+
+@router.post("/artifact-metrics", status_code=204)
+def api_emit_artifact_metric(
+    payload: dict,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from app.services.chat_artifact_metrics import emit_artifact_metric
+
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="metric name is required")
+    emit_artifact_metric(
+        name,
+        value=float(payload.get("value") or 1),
+        metric_type=str(payload.get("metric_type") or "counter"),
+        tags=payload.get("tags") if isinstance(payload.get("tags"), dict) else {},
+        user_id=current_user.user_id,
+        session_id=str(payload.get("session_id") or "").strip() or None,
+    )
+    return None
 
 
 @router.get("/sessions")
@@ -1016,14 +1259,19 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 @router.get("/sessions/{session_id}")
 def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
+    s = get_settings()
+    artifacts_on = s.feature_chat_artifacts
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
         _recover_pinned_skill_pending_tool_results(conn, session)
-        core_msgs = get_session_messages_core(conn, session_id, limit=200)
+        # v5: unified GET entry point — core rows + artifact lookup + adapter injection.
+        ui_msgs = build_session_ui_messages(
+            conn,
+            session_id,
+            limit=200,
+            artifacts_enabled=artifacts_on,
+        )
         run_progress = _build_session_run_progress_by_tool_call(conn, session)
-    s = get_settings()
-    artifacts_on = s.feature_chat_artifacts
-    ui_msgs = core_to_ui_messages(core_msgs, artifacts_enabled=artifacts_on)
     session_payload = dict(session)
     metrics_raw = session_payload.pop("metrics_json", None)
     result = {
@@ -1371,6 +1619,29 @@ async def _handle_pinned_skill_turn(
         result = _skill_result_holder["result"]
 
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
+
+        # Phase 1: JOB path session_artifacts bridge — always on (no feature flag).
+        try:
+            from app.services.chat_inline_artifact_service import (
+                bridge_run_artifacts_to_session,
+            )
+            with get_conn() as _bridge_conn:
+                _metas = bridge_run_artifacts_to_session(
+                    _bridge_conn,
+                    session_id=session_id,
+                    user_id=user_id,
+                    run_id=str(result.get("run_id") or run_id_override or ""),
+                    skill_name=skill["skill_name"],
+                    tool_result_payload=tool_result_data,
+                )
+                _bridge_conn.commit()
+            if _metas:
+                tool_result_data["artifact_metas"] = _metas
+        except Exception:
+            logger.exception(
+                "pinned-skill: bridge_run_artifacts_to_session failed (session=%s)", session_id
+            )
+
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
         # 7. Write tool_result message (idempotent — recovery may have already written it)
@@ -1526,6 +1797,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
         system_prompt += _ORCHESTRATION_PROMPT
     if settings.feature_chat_artifacts:
         system_prompt += _ARTIFACT_INSTRUCTION
+    # v5: default skill hint (non-deterministic — LLM may still decide to answer directly).
+    _default_skill_name_hint = session.get("default_skill_name") if session else None
+    if session.get("default_skill_id") and _default_skill_name_hint:
+        system_prompt += (
+            f"\n当前会话默认技能：{_default_skill_name_hint}。"
+            "用户请求如果适合该技能处理，直接调用 run_skill 即可，无需传 skill_name 参数。"
+        )
     llm_messages = build_core_messages_for_llm(system_prompt, core_history, "")
 
     # Phase 2 disconnect recovery: if history ends with a tool_result that was
@@ -1607,6 +1885,10 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     all_file_ids = [s["file_id"] for s in all_snapshots] if all_snapshots else []
     if all_file_ids:
         tool_context["attachment_file_ids"] = all_file_ids
+    # v5: pass session default_skill_id to run_skill resolution chain
+    default_skill_id_for_tools = session.get("default_skill_id") if session else None
+    if default_skill_id_for_tools:
+        tool_context["default_skill_id"] = default_skill_id_for_tools
 
     # Filter tools based on feature flags
     _active_chat_tools = [
@@ -1685,20 +1967,43 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                 if assistant_content:
                     # Extract artifact only on true final round (not grace)
                     artifact_json_str = None
+                    artifact_dict_for_bridge = None
                     if is_final_round and not grace_eligible and settings.feature_chat_artifacts:
                         from app.services.chat_artifact_service import extract_artifact
+                        from app.services.chat_artifact_metrics import emit_artifact_metric
                         assistant_content, artifact_dict = extract_artifact(assistant_content)
                         if artifact_dict:
                             import json as _json
                             artifact_json_str = _json.dumps(artifact_dict, ensure_ascii=False)
+                            artifact_dict_for_bridge = artifact_dict
+                            emit_artifact_metric(
+                                "ai_artifact_extraction_total",
+                                tags={"content_type": str(artifact_dict.get("type") or "code")},
+                                user_id=user_id,
+                                session_id=session_id,
+                            )
 
                     with get_conn() as conn:
-                        append_message(
+                        persisted_msg = append_message(
                             conn, session_id, "assistant", assistant_content,
                             duration_ms=duration_ms,
                             model_name=_effective_model,
                             artifact_json=artifact_json_str,
                         )
+                        # Bridge AI artifact → session_artifacts (flag-gated upstream:
+                        # we only reach here when feature_chat_artifacts is True).
+                        if artifact_dict_for_bridge and persisted_msg.get("message_id"):
+                            from app.services.chat_artifact_service import (
+                                bridge_ai_artifact_to_session,
+                            )
+                            bridge_ai_artifact_to_session(
+                                conn,
+                                session_id=session_id,
+                                user_id=user_id,
+                                message_id=persisted_msg["message_id"],
+                                artifact_dict=artifact_dict_for_bridge,
+                            )
+                            conn.commit()
 
                 if grace_eligible:
                     llm_messages.append({"role": "assistant", "content": assistant_content})

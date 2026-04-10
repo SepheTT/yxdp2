@@ -1655,6 +1655,7 @@ export type SkillInstall = {
   skill_status?: string;
   skill_category?: string;
   execution_profile?: string;
+  launch_contract?: LaunchContract | null;
 };
 
 export type CreateListingPayload = {
@@ -2195,6 +2196,20 @@ export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
 
 // ─── Chat ────────────────────────────────────────────────────────────
 
+export type ArtifactContentType = "markdown" | "html" | "code" | "text";
+
+export type ArtifactSourceType = "ai_generated" | "job_run";
+
+/** Minimal artifact meta embedded in chat responses / tool_result JSON. */
+export type ArtifactMeta = {
+  artifact_id: string;
+  title: string;
+  content_type: ArtifactContentType;
+  current_version: number;
+  editable: boolean;
+  source_type: ArtifactSourceType;
+};
+
 export type ChatSession = {
   session_id: string;
   title: string;
@@ -2209,6 +2224,9 @@ export type ChatSession = {
   last_message_at?: string | null;
   created_at: string;
   updated_at: string;
+  default_skill_id?: string | null;
+  default_skill_name?: string | null;
+  default_skill_status?: "active" | "unavailable" | null;
 };
 
 export type ApiChatMessage = {
@@ -2216,6 +2234,7 @@ export type ApiChatMessage = {
   role: "user" | "assistant";
   content: string;
   hasArtifact?: boolean;
+  artifact_metas?: ArtifactMeta[];
   parts: Array<
     | { type: "text"; text: string }
     | {
@@ -2278,15 +2297,202 @@ export async function newPinnedSession(
 }
 
 export async function createChatSession(
-  title?: string,
-  modelName?: string
+  titleOrOpts?: string | {
+    title?: string;
+    model_name?: string;
+    default_skill_id?: string;
+  },
+  modelName?: string,
 ): Promise<ChatSession> {
+  const body: Record<string, unknown> = {};
+  if (typeof titleOrOpts === "string" || titleOrOpts === undefined) {
+    body.title = titleOrOpts || "";
+    if (modelName) body.model_name = modelName;
+  } else {
+    if (titleOrOpts.title !== undefined) body.title = titleOrOpts.title;
+    if (titleOrOpts.model_name !== undefined) body.model_name = titleOrOpts.model_name;
+    if (titleOrOpts.default_skill_id !== undefined) {
+      body.default_skill_id = titleOrOpts.default_skill_id;
+    }
+  }
   const resp = await fetch(`${API_BASE}/chat/sessions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify({ title: title || "", model_name: modelName }),
+    body: JSON.stringify(body),
   });
-  if (!resp.ok) throw new Error("Failed to create session");
+  if (!resp.ok) throw await buildApiError(resp);
+  return resp.json();
+}
+
+// ─── Unified chat artifacts v1 ──────────────────────────────────────
+
+export type SessionArtifactSummary = {
+  artifact_id: string;
+  title: string;
+  content_type: ArtifactContentType;
+  source_type: ArtifactSourceType;
+  current_version: number;
+  has_user_edits: boolean;
+  editable: boolean;
+  previewable: boolean;
+  size_bytes: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SessionUploadSummary = {
+  file_id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number | null;
+  upload_action: "download" | "preview";
+  created_at: string;
+};
+
+export type SessionArtifactsResponse = {
+  artifacts: SessionArtifactSummary[];
+  uploads: SessionUploadSummary[];
+};
+
+export type ArtifactContentResponse = {
+  artifact_id: string;
+  version_number: number;
+  content_text: string;
+  edit_source: "system" | "user_edit";
+  edited_by_user_id: string | null;
+  is_latest: boolean;
+  created_at: string;
+};
+
+export type ArtifactVersionEntry = {
+  version_number: number;
+  edit_source: "system" | "user_edit";
+  edited_by_user_id: string | null;
+  base_version_number: number | null;
+  created_at: string;
+};
+
+export type ArtifactVersionsResponse = {
+  versions: ArtifactVersionEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export async function fetchSessionArtifacts(
+  sessionId: string,
+): Promise<SessionArtifactsResponse> {
+  const resp = await fetch(
+    `${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/artifacts`,
+    { headers: userHeaders() },
+  );
+  if (!resp.ok) throw await buildApiError(resp);
+  return resp.json();
+}
+
+export async function fetchArtifactContent(
+  artifactId: string,
+  versionNumber?: number,
+): Promise<ArtifactContentResponse> {
+  const path = versionNumber !== undefined
+    ? `/artifacts/${encodeURIComponent(artifactId)}/versions/${versionNumber}`
+    : `/artifacts/${encodeURIComponent(artifactId)}/content`;
+  const resp = await fetch(`${API_BASE}${path}`, { headers: userHeaders() });
+  if (!resp.ok) throw await buildApiError(resp);
+  return resp.json();
+}
+
+export async function fetchArtifactVersions(
+  artifactId: string,
+  page = 1,
+  pageSize = 20,
+): Promise<ArtifactVersionsResponse> {
+  const resp = await fetch(
+    `${API_BASE}/artifacts/${encodeURIComponent(artifactId)}/versions?page=${page}&page_size=${pageSize}`,
+    { headers: userHeaders() },
+  );
+  if (!resp.ok) throw await buildApiError(resp);
+  return resp.json();
+}
+
+export async function saveArtifactEdit(
+  artifactId: string,
+  contentText: string,
+  baseVersionNumber: number,
+): Promise<{
+  version_id: string;
+  version_number: number;
+  edit_source: "user_edit";
+  edited_by_user_id: string;
+  base_version_number: number;
+  created_at: string;
+}> {
+  const resp = await fetch(
+    `${API_BASE}/artifacts/${encodeURIComponent(artifactId)}/versions`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...userHeaders() },
+      body: JSON.stringify({
+        content_text: contentText,
+        base_version_number: baseVersionNumber,
+      }),
+    },
+  );
+  if (!resp.ok) throw await buildApiError(resp);
+  return resp.json();
+}
+
+export async function downloadSessionUpload(
+  sessionId: string,
+  fileId: string,
+  suggestedName?: string,
+): Promise<void> {
+  const resp = await fetch(
+    `${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/uploads/${encodeURIComponent(fileId)}/download`,
+    { headers: userHeaders() },
+  );
+  if (!resp.ok) throw await buildApiError(resp);
+  const blob = await resp.blob();
+  // Parse Content-Disposition for the real filename (RFC 5987 → filename=)
+  let filename = suggestedName || "file";
+  const disposition = resp.headers.get("Content-Disposition") || "";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    try {
+      filename = decodeURIComponent(starMatch[1]);
+    } catch {
+      /* keep fallback */
+    }
+  } else {
+    const basicMatch = disposition.match(/filename="?([^";]+)"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function updateSessionDefaultSkill(
+  sessionId: string,
+  skillId: string | null,
+): Promise<{
+  session_id: string;
+  default_skill_id: string | null;
+  default_skill_name: string | null;
+  default_skill_status: "active" | "unavailable" | null;
+}> {
+  const resp = await fetch(
+    `${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/default-skill`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...userHeaders() },
+      body: JSON.stringify({ skill_id: skillId }),
+    },
+  );
+  if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
 }
 

@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Pencil, Play, Sparkles, Clock3, Tag } from "lucide-react";
+import { Share2, Pencil, Play, Sparkles, Clock3, Tag, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
@@ -119,7 +119,12 @@ function SkillCard({
         {(showActions || (allowRun && skill.can_run)) && (
           <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
             {allowRun && skill.can_run && (
-              <SkillRunButton skill={skill} />
+              <SkillLaunchActions
+                skillId={skill.skill_id}
+                skillName={skill.skill_name}
+                launchContract={skill.launch_contract}
+                executionProfile={skill.execution_profile}
+              />
             )}
             {showActions && (
               <>
@@ -222,12 +227,12 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
                 已下线
               </Button>
             ) : (
-              <Link href={`/skills/${install.installed_skill_id}/run`}>
-                <Button size="sm">
-                  <Play className="mr-1 h-3.5 w-3.5" />
-                  运行
-                </Button>
-              </Link>
+              <SkillLaunchActions
+                skillId={install.installed_skill_id}
+                skillName={install.display_name || install.skill_name || "技能"}
+                launchContract={install.launch_contract}
+                executionProfile={install.execution_profile}
+              />
             )}
           </div>
         )}
@@ -456,12 +461,22 @@ export default function MySkillsPage(): JSX.Element {
   );
 }
 
-
-function SkillRunButton({ skill }: { skill: SkillItem }) {
+function SkillLaunchActions({
+  skillId,
+  skillName,
+  launchContract,
+  executionProfile,
+}: {
+  skillId: string;
+  skillName: string;
+  launchContract?: SkillItem["launch_contract"] | SkillInstall["launch_contract"];
+  executionProfile?: string | null;
+}) {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const lc = skill.launch_contract;
+  const [loadingMode, setLoadingMode] = useState<"chat" | null>(null);
+  const lc = launchContract;
   const mode = lc?.mode ?? "job";
+  const supportsChatSession = mode === "chat" || executionProfile === "general_flexible";
 
   if (mode === "workspace") {
     return (
@@ -472,33 +487,41 @@ function SkillRunButton({ skill }: { skill: SkillItem }) {
     );
   }
 
-  if (mode === "chat") {
-    const handleChat = async () => {
-      setLoading(true);
-      try {
-        const session = await createChatSession(skill.skill_name);
-        router.push(`/chat/${session.session_id}`);
-      } catch {
-        toast.error("创建对话失败");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const handleDirectRun = () => {
+    router.push(`/skills/${skillId}/run`);
+  };
+
+  const handleChat = async () => {
+    setLoadingMode("chat");
+    try {
+      const session = await createChatSession({ default_skill_id: skillId });
+      router.push(`/chat/${session.session_id}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `为 ${skillName} 创建对话失败`);
+    } finally {
+      setLoadingMode(null);
+    }
+  };
+
+  if (!supportsChatSession) {
     return (
-      <Button size="sm" disabled={loading} onClick={handleChat}>
+      <Button size="sm" disabled={loadingMode !== null} onClick={handleDirectRun}>
         <Play className="mr-1 h-3.5 w-3.5" />
-        {loading ? "创建中…" : (lc?.entry_label ?? "开始对话")}
+        {lc?.entry_label ?? "直接执行"}
       </Button>
     );
   }
 
-  // Default: job mode
   return (
-    <Link href={`/skills/${skill.skill_id}/run`}>
-      <Button size="sm">
-        <Play className="mr-1 h-3.5 w-3.5" />
-        {lc?.entry_label ?? "运行"}
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" disabled={loadingMode !== null} onClick={() => void handleChat()}>
+        <MessageSquare className="mr-1 h-3.5 w-3.5" />
+        {loadingMode === "chat" ? "创建中…" : "开始对话"}
       </Button>
-    </Link>
+      <Button size="sm" variant="outline" disabled={loadingMode !== null} onClick={handleDirectRun}>
+        <Play className="mr-1 h-3.5 w-3.5" />
+        直接执行
+      </Button>
+    </div>
   );
 }
