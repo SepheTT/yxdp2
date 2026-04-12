@@ -25,6 +25,7 @@ import httpx
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -379,7 +380,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     Validation chain (5 gates + runtime checks):
     1. skill exists
-    2. execution_profile == "general_flexible" or runtime_adapter == "clinical_event"
+    2. execution_profile == "general_flexible" or runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER
     3. skill is published
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
@@ -444,7 +445,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     # Gate 2: execution_profile / adapter compatibility
     runtime_adapter = str(version.get("runtime_adapter") or "").strip()
-    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != "clinical_event":
+    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
         raise ValueError("skill is not a general_flexible skill")
 
     runtime_mode = version.get("runtime_mode") or "default"

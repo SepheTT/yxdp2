@@ -5,6 +5,12 @@ from typing import Any
 
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
+# Phase 5/6 runtime truth for clinical authoring.
+# Current supported scopes:
+# - clinical_case
+# - clinical_event
+# Other event-native expansions should build on this service instead of
+# reintroducing direct legacy-field reads.
 
 CLINICAL_METHOD_BUNDLE_TYPE = "clinical_method_bundle"
 CLINICAL_METHOD_BUNDLE_VERSION = "clinical_case_v1"

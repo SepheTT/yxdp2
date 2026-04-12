@@ -20,6 +20,10 @@ from app.services.general_task_service import create_general_task, get_general_t
 from app.services.object_access_policy import check_object_read_access
 from app.services.review_access_policy import check_review_read_access
 from app.services.review_service import create_review_with_progress
+from app.services.clinical_method_bundle_service import (
+    CLINICAL_CASE_RUNTIME_ADAPTER,
+    CLINICAL_EVENT_RUNTIME_ADAPTER,
+)
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
 
@@ -49,9 +53,9 @@ def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
     domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
     execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
 
-    if runtime_adapter == "clinical_event":
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
-    if runtime_adapter == "clinical_case" or domain_engine == "clinical":
+    if runtime_adapter == CLINICAL_CASE_RUNTIME_ADAPTER or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
         return "general"

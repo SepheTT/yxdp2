@@ -17,6 +17,7 @@ from typing import Any, AsyncGenerator, Optional
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
 from app.services.skill_service import _apply_skill_canonical_fields
 
@@ -31,7 +32,7 @@ def _resolve_skill_owner_id(skill: dict) -> str:
 
 
 def _is_clinical_event_version(version: dict | None) -> bool:
-    return str((version or {}).get("runtime_adapter") or "").strip() == "clinical_event"
+    return str((version or {}).get("runtime_adapter") or "").strip() == CLINICAL_EVENT_RUNTIME_ADAPTER
 
 
 def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> bool:

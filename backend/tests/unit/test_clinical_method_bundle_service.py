@@ -159,6 +159,69 @@ class ClinicalMethodBundleServiceTests(unittest.TestCase):
         self.assertEqual(resolved["input_schema"]["fields"][0]["key"], "event_summary")
         self.assertEqual(resolved["event_trigger"]["trigger_type"], "manual_event")
 
+    def test_extract_components_supports_flat_runtime_bundle_structure(self) -> None:
+        from app.services.clinical_method_bundle_service import extract_clinical_method_components
+
+        extracted = extract_clinical_method_components(
+            {
+                "bundle_type": "clinical_method_bundle",
+                "bundle_version": "clinical_case_v1",
+                "runtime_adapter": "clinical_case",
+                "review_type": "chart_qc_case_review",
+                "capability_type": "chart_qc",
+                "clinical_intent": "flat intent",
+                "logic_notes": "flat notes",
+                "section_schema": {"schema_id": "flat-schema", "sections": [{"section_type": "入院记录"}]},
+                "facts_contract": {"contract_id": "flat-contract"},
+                "report_template": {"template_id": "flat-template"},
+                "authoring_meta": {"compat_mode": "legacy_chart_qc_adapter"},
+            },
+            review_type="chart_qc_case_review",
+            capability_type="chart_qc",
+        )
+
+        assert extracted is not None
+        self.assertEqual(extracted["clinical_intent"], "flat intent")
+        self.assertEqual(extracted["authoring_bundle"]["section_schema"]["schema_id"], "flat-schema")
+        self.assertEqual(extracted["authoring_bundle"]["facts_contract"]["contract_id"], "flat-contract")
+
+    def test_build_event_bundle_marks_legacy_adapter_for_legacy_source(self) -> None:
+        from app.services.clinical_method_bundle_service import (
+            CLINICAL_EVENT_RUNTIME_ADAPTER,
+            build_clinical_method_bundle,
+        )
+
+        bundle = build_clinical_method_bundle(
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+            clinical_intent="legacy event",
+            logic_notes="legacy event notes",
+            authoring_meta={},
+            explicit_fields={"authoring_meta"},
+            source="legacy_event_import",
+            runtime_adapter=CLINICAL_EVENT_RUNTIME_ADAPTER,
+        )
+
+        self.assertEqual(bundle["compatibility"]["adapter"], "legacy_clinical_event_adapter")
+
+    def test_resolve_runtime_context_handles_null_authoring_bundle(self) -> None:
+        from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
+
+        resolved = resolve_clinical_runtime_context(
+            review_type="chart_qc_case_review",
+            capability_type="chart_qc",
+            authoring_bundle=None,
+            section_schema={"schema_id": "legacy-schema", "sections": [{"section_type": "病程记录"}]},
+            facts_contract={"contract_id": "legacy-contract"},
+            report_template={"template_id": "legacy-template"},
+            clinical_intent="legacy only",
+            logic_notes="legacy notes",
+        )
+
+        self.assertEqual(resolved["source"], "legacy_fields")
+        self.assertEqual(resolved["authoring_bundle"]["section_schema"]["schema_id"], "legacy-schema")
+        self.assertEqual(resolved["authoring_bundle"]["facts_contract"]["contract_id"], "legacy-contract")
+
 
 if __name__ == "__main__":
     unittest.main()

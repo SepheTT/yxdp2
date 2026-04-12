@@ -33,6 +33,7 @@ import { FactBuildingPanel } from "./FactBuildingPanel";
 import { InputAssetsPanel } from "./InputAssetsPanel";
 import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
+import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 
 type Props = {
   skillId: string;
@@ -53,8 +54,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [logicNotes, setLogicNotes] = useState("");
   const [enabledExtensions, setEnabledExtensions] = useState<string[]>([]);
   const [requiredCaseViews, setRequiredCaseViews] = useState<string[]>([]);
-  const [eventTriggerText, setEventTriggerText] = useState("{}");
-  const [inputSchemaText, setInputSchemaText] = useState("{}");
+  const [eventTrigger, setEventTrigger] = useState<Record<string, unknown>>({});
+  const [inputSchema, setInputSchema] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
 
   // Reasoning schema state
@@ -66,21 +67,42 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
   const isClinicalEvent = authoring?.clinical_mode === "clinical_event";
 
-  const parseEventJson = useCallback((label: string, raw: string) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return {};
-    }
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("必须是 JSON 对象");
-      }
-      return parsed as Record<string, unknown>;
-    } catch (err) {
-      throw new Error(`${label} JSON 解析失败：${err instanceof Error ? err.message : "格式错误"}`);
-    }
-  }, []);
+  const buildInputSchemaPayload = useCallback(() => {
+    const fields = Array.isArray(inputSchema.fields)
+      ? inputSchema.fields.filter((item) => item && typeof item === "object")
+      : [];
+    return {
+      ...inputSchema,
+      schema_id: typeof inputSchema.schema_id === "string" && inputSchema.schema_id.trim()
+        ? inputSchema.schema_id
+        : "clinical_event_input_v1",
+      source: typeof inputSchema.source === "string" && inputSchema.source.trim()
+        ? inputSchema.source
+        : "general",
+      fields,
+    } as Record<string, unknown>;
+  }, [inputSchema]);
+
+  const buildEventTriggerPayload = useCallback(() => {
+    const supportedEventTypes = Array.isArray(eventTrigger.supported_event_types)
+      ? eventTrigger.supported_event_types
+          .map((item) => String(item || "").trim())
+          .filter(Boolean)
+      : [];
+    return {
+      ...eventTrigger,
+      trigger_type: typeof eventTrigger.trigger_type === "string" && eventTrigger.trigger_type.trim()
+        ? eventTrigger.trigger_type
+        : "manual_event",
+      dispatch_mode: typeof eventTrigger.dispatch_mode === "string" && eventTrigger.dispatch_mode.trim()
+        ? eventTrigger.dispatch_mode
+        : "manual",
+      summary_field: typeof eventTrigger.summary_field === "string" && eventTrigger.summary_field.trim()
+        ? eventTrigger.summary_field
+        : "event_summary",
+      supported_event_types: supportedEventTypes,
+    } as Record<string, unknown>;
+  }, [eventTrigger]);
 
   // ── Load ──
   const loadAuthoring = useCallback(async () => {
@@ -93,8 +115,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       setLogicNotes(data.version.logic_notes || "");
       setEnabledExtensions(data.enabled_extensions || []);
       setRequiredCaseViews(data.required_case_views || []);
-      setEventTriggerText(JSON.stringify(data.event_trigger ?? {}, null, 2));
-      setInputSchemaText(JSON.stringify(data.input_schema ?? {}, null, 2));
+      setEventTrigger(data.event_trigger && typeof data.event_trigger === "object" ? data.event_trigger : {});
+      setInputSchema(data.input_schema && typeof data.input_schema === "object" ? data.input_schema : {});
 
       // Load reasoning_schema if exists, otherwise init empty
       // For now, reasoning_schema is stored inline or mock
@@ -135,8 +157,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const currentReportTemplate = (authoring?.authoring.report_template ?? undefined) as Record<string, unknown> | undefined;
       const eventPayload = isClinicalEvent
         ? {
-            input_schema: parseEventJson("事件输入 schema", inputSchemaText),
-            event_trigger: parseEventJson("事件触发配置", eventTriggerText),
+            input_schema: buildInputSchemaPayload(),
+            event_trigger: buildEventTriggerPayload(),
           }
         : {};
 
@@ -159,15 +181,15 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring, isClinicalEvent, inputSchemaText, eventTriggerText, parseEventJson]);
+  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring, isClinicalEvent, buildInputSchemaPayload, buildEventTriggerPayload]);
 
   // ── Validate ──
   const handleValidate = useCallback(async () => {
     try {
       const eventPayload = isClinicalEvent
         ? {
-            input_schema: parseEventJson("事件输入 schema", inputSchemaText),
-            event_trigger: parseEventJson("事件触发配置", eventTriggerText),
+            input_schema: buildInputSchemaPayload(),
+            event_trigger: buildEventTriggerPayload(),
           }
         : {};
       const result = await chartStudioValidate(skillId, {
@@ -180,7 +202,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "校验失败");
     }
-  }, [skillId, reasoningSchema, isClinicalEvent, inputSchemaText, eventTriggerText, parseEventJson]);
+  }, [skillId, reasoningSchema, isClinicalEvent, buildInputSchemaPayload, buildEventTriggerPayload]);
 
   useEffect(() => { if (authoring) handleValidate(); }, [authoring, handleValidate]);
 
@@ -343,37 +365,18 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                   />
                 </div>
                 {isClinicalEvent && (
-                  <Card className="border-dashed">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">事件触发配置</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">event_trigger (JSON)</Label>
-                        <Textarea
-                          rows={8}
-                          className="font-mono text-xs"
-                          value={eventTriggerText}
-                          onChange={(e) => {
-                            setEventTriggerText(e.target.value);
-                            setDirty(true);
-                          }}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">input_schema (JSON)</Label>
-                        <Textarea
-                          rows={10}
-                          className="font-mono text-xs"
-                          value={inputSchemaText}
-                          onChange={(e) => {
-                            setInputSchemaText(e.target.value);
-                            setDirty(true);
-                          }}
-                        />
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <ClinicalEventConfigPanel
+                    eventTrigger={eventTrigger}
+                    inputSchema={inputSchema}
+                    onEventTriggerChange={(next) => {
+                      setEventTrigger(next);
+                      setDirty(true);
+                    }}
+                    onInputSchemaChange={(next) => {
+                      setInputSchema(next);
+                      setDirty(true);
+                    }}
+                  />
                 )}
                 <InputAssetsPanel
                   skillId={skillId}

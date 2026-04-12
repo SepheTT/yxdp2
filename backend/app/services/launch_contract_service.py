@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -96,7 +98,7 @@ def infer_launch_contract(
     if runtime_mode in ("artifact_editor", "deep_agent_workspace"):
         return _workspace_contract()
 
-    if runtime_adapter == "clinical_event":
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return _job_contract(result_surface="artifact_preview")
 
     if not runtime_mode:
