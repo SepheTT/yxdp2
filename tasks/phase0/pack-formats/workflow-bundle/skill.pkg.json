@@ -1,0 +1,17 @@
+{
+  "pack_format": "workflow_bundle",
+  "skill_name": "Case Intake Workflow",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "job"
+  },
+  "canonical_metadata": {
+    "skill_kind": "workflow",
+    "domain_engine": "general",
+    "capability_family": "automate"
+  },
+  "workflow_definition_ref": "workflow/workflow-definition.json",
+  "input_contract": {
+    "requires_case_file": true
+  }
+}

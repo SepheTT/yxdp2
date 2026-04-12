@@ -1,0 +1,25 @@
+{
+  "output_object_type": "finding",
+  "sections": [
+    {
+      "section_id": "overall_summary",
+      "title": "总体结论",
+      "source": "report_summary"
+    },
+    {
+      "section_id": "findings",
+      "title": "问题清单",
+      "source": "verified_outputs.findings",
+      "item_template": {
+        "fields": [
+          "title",
+          "trigger",
+          "reasoning_path",
+          "case_evidence",
+          "kb_evidence",
+          "recommended_action"
+        ]
+      }
+    }
+  ]
+}

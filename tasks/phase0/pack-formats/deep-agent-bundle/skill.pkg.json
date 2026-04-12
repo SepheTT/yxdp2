@@ -1,0 +1,21 @@
+{
+  "pack_format": "deep_agent_bundle",
+  "skill_name": "Research Workspace Agent",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "workspace"
+  },
+  "canonical_metadata": {
+    "skill_kind": "package",
+    "domain_engine": "general",
+    "capability_family": "research"
+  },
+  "entry": "agent/entry.py",
+  "agent_policy": {
+    "conversation_mode": "iterative_artifact",
+    "artifact_first": true
+  },
+  "sandbox_requirements": {
+    "filesystem": "workspace_rw"
+  }
+}

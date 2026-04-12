@@ -1,0 +1,8 @@
+{
+  "tools": [
+    {
+      "name": "inspect_file_tree",
+      "description": "List files and basic metadata from a workspace path."
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "workflow_id": "sample_case_intake",
+  "steps": [
+    {
+      "step_id": "summarize_case",
+      "skill_ref": "general/case-summary"
+    },
+    {
+      "step_id": "render_brief",
+      "skill_ref": "general/brief-render"
+    }
+  ]
+}

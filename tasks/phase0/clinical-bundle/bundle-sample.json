@@ -1,0 +1,840 @@
+{
+  "bundle_version": "clinical_method_v2.0.0",
+  "runtime_min_version": "1.0.0",
+  "facts_contract_gating_spec_ref": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/phase0-facts-contract-gating-spec.md",
+  "facts_contract": {
+    "required_fields": [
+      {
+        "path": "clinical_typing.stroke_type",
+        "coverage": "100%",
+        "on_missing": "block_skill"
+      },
+      {
+        "path": "diagnoses[]",
+        "min_entries": 1,
+        "on_missing": "block_skill"
+      },
+      {
+        "path": "medications[].name",
+        "coverage": "100%",
+        "on_missing": "block_skill"
+      },
+      {
+        "path": "medications[].dose",
+        "coverage": "80%",
+        "on_missing": "mark_affected_checks_insufficient"
+      },
+      {
+        "path": "medication_timeline[]",
+        "min_entries": 3,
+        "on_missing": "mark_affected_checks_insufficient"
+      },
+      {
+        "path": "document_profile.course_events[]",
+        "min_entries": 1,
+        "on_missing": "degrade_to_manual_review"
+      }
+    ],
+    "conditional_requirements": [
+      {
+        "when": "has_any_medication(['替罗非班','依替巴肽'])",
+        "require_all": [
+          {
+            "path": "medication_timeline[]",
+            "granularity": "day"
+          }
+        ],
+        "require_any": [
+          {
+            "path": "document_profile.course_events[]",
+            "match_terms": [
+              "桥接",
+              "加强抗血小板",
+              "急性血栓",
+              "脑血供差",
+              "脑血供较差"
+            ],
+            "min_entries": 1
+          },
+          {
+            "path": "document_profile.procedure_lines[]",
+            "match_terms": [
+              "取栓",
+              "支架",
+              "球扩",
+              "造影"
+            ],
+            "min_entries": 1
+          }
+        ],
+        "on_missing": "mark_affected_checks_insufficient"
+      },
+      {
+        "when": "clinical_flags.has_gi_bleed_signal == true",
+        "require_all": [
+          {
+            "path": "adverse_events[]",
+            "min_entries": 1
+          },
+          {
+            "path": "medication_timeline[]",
+            "granularity": "day"
+          }
+        ],
+        "require_any": [
+          {
+            "path": "medications[]",
+            "filter": {
+              "medication_class": "PPI"
+            },
+            "min_entries": 1
+          },
+          {
+            "path": "document_profile.course_events[]",
+            "match_terms": [
+              "艾司奥美拉唑",
+              "泵入",
+              "拒绝"
+            ],
+            "min_entries": 1
+          },
+          {
+            "path": "followup_plan",
+            "non_empty": true
+          }
+        ],
+        "on_missing": "degrade_to_manual_review"
+      }
+    ],
+    "on_validation_fail": "report_then_skip_affected_checks"
+  },
+  "section_contract": {
+    "required_sections": [
+      {
+        "role": "admission_record",
+        "alias": [
+          "入院记录"
+        ]
+      },
+      {
+        "role": "first_course_note",
+        "alias": [
+          "首次病程",
+          "首次病程记录"
+        ]
+      },
+      {
+        "role": "progress_note",
+        "alias": [
+          "病程记录",
+          "日常病程记录",
+          "查房记录"
+        ]
+      },
+      {
+        "role": "discharge_summary",
+        "alias": [
+          "出院记录",
+          "出院小结"
+        ]
+      }
+    ],
+    "optional_sections": [
+      {
+        "role": "procedure_note",
+        "alias": [
+          "手术记录",
+          "术后首次病程记录",
+          "脑血管造影"
+        ]
+      },
+      {
+        "role": "consultation_note",
+        "alias": [
+          "会诊记录"
+        ]
+      }
+    ],
+    "on_missing_required": "mark_affected_checks_insufficient"
+  },
+  "required_episodes": [
+    {
+      "episode_id": "dual_antiplatelet_regimen",
+      "episode_type": "medication_regimen",
+      "start_condition": "首个同时存在阿司匹林与 P2Y12 抑制剂（氯吡格雷/替格瑞洛）的 medication_start 或 medication_change 事件",
+      "end_condition": "任一药物停用、降阶为单抗、出院、或中断超过 24h",
+      "member_sources": [
+        "medication_start",
+        "medication_stop",
+        "medication_change",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "gp2b3a_exposure_regimen",
+      "episode_type": "medication_regimen",
+      "start_condition": "首个 GPIIb/IIIa 药物（替罗非班/依替巴肽）暴露事件",
+      "end_condition": "该药物停用、出院、或暴露中断超过 24h",
+      "member_sources": [
+        "medication_start",
+        "medication_stop",
+        "medication_change",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "intensive_antithrombotic_window",
+      "episode_type": "risk_window",
+      "start_condition": "首个满足以下任一条件的时间点：1) GPIIb/IIIa 暴露开始；2) DAPT 与 GPIIb/IIIa 时间重叠；3) GPIIb/IIIa 停用后 48h 内开始 DAPT，且同一时间窗内存在 course_event 命中“加强抗血小板”“脑血供差/脑血供较差”“急性血栓”或“注意出血风险”任一术语",
+      "end_condition": "最后一个高风险抗栓药物停用后 48h、整体降阶为单药方案、或因出血事件进入 post_gi_bleed_management_window",
+      "member_sources": [
+        "medication_start",
+        "medication_stop",
+        "medication_change",
+        "adverse_event",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "post_gi_bleed_management_window",
+      "episode_type": "management_window",
+      "start_condition": "首个 possible_gi_bleeding 事件；若后续 gi_bleed_confirmed 成立，仅升级该窗口标签与置信度，不重置起点",
+      "end_condition": "抗栓再启动策略记录完成、患者出院、或管理路径中断超过 48h",
+      "member_sources": [
+        "adverse_event",
+        "medication_stop",
+        "medication_change",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "high_intensity_statin_regimen",
+      "episode_type": "medication_regimen",
+      "start_condition": "阿托伐他汀剂量 >= 40mg/日，或瑞舒伐他汀剂量 >= 10mg/日",
+      "end_condition": "高强度他汀停用、降到阈值以下、或出院",
+      "member_sources": [
+        "medication_start",
+        "medication_change",
+        "medication_stop",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "statin_plus_ezetimibe_regimen",
+      "episode_type": "medication_regimen",
+      "start_condition": "同一治疗窗口内同时存在任一他汀 + 依折麦布",
+      "end_condition": "任一成分停用或出院",
+      "member_sources": [
+        "medication_start",
+        "medication_change",
+        "medication_stop",
+        "discharge"
+      ]
+    },
+    {
+      "episode_id": "statin_plus_pcsk9_regimen",
+      "episode_type": "medication_regimen",
+      "start_condition": "同一治疗窗口内同时存在任一他汀 + PCSK9 抑制剂",
+      "end_condition": "任一成分停用或出院",
+      "member_sources": [
+        "medication_start",
+        "medication_change",
+        "medication_stop",
+        "discharge"
+      ]
+    }
+  ],
+  "required_event_types": [
+    {
+      "event_type": "possible_gi_bleeding",
+      "source_from": [
+        "document_profile.course_events[]",
+        "adverse_events[]",
+        "labs[]"
+      ],
+      "synthesis_rule": "当病程记录命中“咖啡渣样”“消化道出血”“胃液潜血阳性”“黑便”“呕血”任一术语，或 adverse_events 中存在 GI bleed suspicion，或 labs 中出现胃液/大便潜血阳性时生成。",
+      "required_by_signals": [
+        "possible_gi_bleed_signal_present",
+        "gi_bleed_confirmed",
+        "antithrombotic_deescalated_after_bleed",
+        "ppi_escalated_after_bleed"
+      ]
+    },
+    {
+      "event_type": "antithrombotic_stop_after_bleed",
+      "source_from": [
+        "medication_timeline[]",
+        "document_profile.course_events[]"
+      ],
+      "synthesis_rule": "在 possible_gi_bleeding 之后，若阿司匹林、氯吡格雷、替格瑞洛、替罗非班、肝素、华法林或 DOAC 出现明确停用事件，或病程写明“停用抗栓/停用抗血小板/停用抗凝”等语义，则生成。",
+      "required_by_signals": [
+        "antithrombotic_deescalated_after_bleed"
+      ]
+    },
+    {
+      "event_type": "antithrombotic_deescalation_after_bleed",
+      "source_from": [
+        "medication_timeline[]",
+        "document_profile.course_events[]"
+      ],
+      "synthesis_rule": "在 possible_gi_bleeding 之后，若抗栓方案从 DAPT、GPIIb/IIIa 或更强化方案降为单抗，或至少移除一个高出血风险成分，则生成。",
+      "required_by_signals": [
+        "antithrombotic_deescalated_after_bleed"
+      ]
+    },
+    {
+      "event_type": "ppi_iv_after_bleed",
+      "source_from": [
+        "medication_timeline[]",
+        "document_profile.course_events[]"
+      ],
+      "synthesis_rule": "在 possible_gi_bleeding 之后，若 PPI 由无到有或由口服升级为静脉给药，则生成。",
+      "required_by_signals": [
+        "ppi_escalated_after_bleed"
+      ]
+    },
+    {
+      "event_type": "ppi_infusion_after_bleed",
+      "source_from": [
+        "medication_timeline[]",
+        "document_profile.course_events[]"
+      ],
+      "synthesis_rule": "在 possible_gi_bleeding 之后，若病程或医嘱明确出现“泵入”或持续输注型 PPI，则生成。",
+      "required_by_signals": [
+        "ppi_escalated_after_bleed"
+      ]
+    },
+    {
+      "event_type": "ppi_started_after_bleed",
+      "source_from": [
+        "medication_timeline[]",
+        "document_profile.course_events[]"
+      ],
+      "synthesis_rule": "在 possible_gi_bleeding 之后，若首次出现任一 PPI 暴露而此前窗口内无 PPI，则生成。",
+      "required_by_signals": [
+        "ppi_escalated_after_bleed",
+        "ppi_cover_present_during_intensive_antithrombotic_window"
+      ]
+    },
+    {
+      "event_type": "severe_large_vessel_stenosis",
+      "source_from": [
+        "document_profile.imaging_lines[]",
+        "document_profile.procedure_lines[]",
+        "diagnoses[]"
+      ],
+      "synthesis_rule": "当 CTA/MRA/DSA 或病程记录提示颈内动脉、椎动脉、基底动脉等大血管存在 >=70% 狭窄时生成。",
+      "required_by_signals": [
+        "severe_large_vessel_stenosis_present"
+      ]
+    },
+    {
+      "event_type": "large_vessel_occlusion",
+      "source_from": [
+        "document_profile.imaging_lines[]",
+        "document_profile.procedure_lines[]",
+        "diagnoses[]"
+      ],
+      "synthesis_rule": "当 CTA/MRA/DSA 或病程记录提示颈内动脉、椎动脉、基底动脉等大血管闭塞时生成。",
+      "required_by_signals": [
+        "severe_large_vessel_stenosis_present"
+      ]
+    }
+  ],
+  "signal_defs": {
+    "deterministic": [
+      {
+        "signal_id": "dual_antiplatelet_exposed",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "episode_ref": "dual_antiplatelet_regimen",
+        "definition": "若 event_graph 中存在 dual_antiplatelet_regimen episode，则为 true。",
+        "computation": "exists_episode('dual_antiplatelet_regimen')"
+      },
+    {
+      "signal_id": "dual_antiplatelet_duration_days",
+      "type": "integer",
+      "inputs": [
+        "event_graph"
+      ],
+      "episode_ref": "dual_antiplatelet_regimen",
+      "definition": "取 dual_antiplatelet_regimen 的连续暴露天数；若 episode 时间粒度不足以算天数，则该 signal 不得强行推断，需让依赖 check 走 insufficient。",
+      "day_count_convention": "按自然日计数；start_event 所在日期记为第 1 天。若 end_event 是 medication_stop / planned_stop，则该日期视为首个不再暴露日，不再计入持续天数。",
+      "computation": "duration_days_of_episode('dual_antiplatelet_regimen')"
+      },
+      {
+        "signal_id": "gp2b3a_exposed",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "episode_ref": "gp2b3a_exposure_regimen",
+        "definition": "若 event_graph 中存在替罗非班或依替巴肽暴露 episode，则为 true。",
+        "computation": "exists_episode('gp2b3a_exposure_regimen')"
+      },
+      {
+        "signal_id": "intensive_antithrombotic_window_present",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "episode_ref": "intensive_antithrombotic_window",
+        "definition": "若存在 intensive_antithrombotic_window，则说明病例进入过需要重点监测出血风险的强化抗栓窗口。",
+        "computation": "exists_episode('intensive_antithrombotic_window')"
+      },
+      {
+        "signal_id": "possible_gi_bleed_signal_present",
+        "type": "boolean",
+        "inputs": [
+          "event_graph",
+          "patient_facts.clinical_flags"
+        ],
+        "computation": "event_graph.has_event('possible_gi_bleeding') OR fact('clinical_flags.has_gi_bleed_signal') == true"
+      },
+      {
+        "signal_id": "antithrombotic_deescalated_after_bleed",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "definition": "抗栓药范围限定为阿司匹林、氯吡格雷、替格瑞洛、替罗非班、肝素、华法林、DOAC。deescalated 的最小定义为：从 DAPT/GP2b3a/三联方案降到单抗或完全停用，或至少停掉一个高出血风险强化成分。",
+        "event_predicates": [
+          "antithrombotic_stop_after_bleed",
+          "antithrombotic_deescalation_after_bleed"
+        ],
+        "computation": "event_graph.has_event('antithrombotic_stop_after_bleed') OR event_graph.has_event('antithrombotic_deescalation_after_bleed')"
+      },
+      {
+        "signal_id": "ppi_escalated_after_bleed",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "definition": "升级的最小定义为：无 PPI -> 有 PPI，或口服 PPI -> 静脉 / 泵入 PPI，或明确病程写明'泵入'。",
+        "event_predicates": [
+          "ppi_iv_after_bleed",
+          "ppi_infusion_after_bleed",
+          "ppi_started_after_bleed"
+        ],
+        "computation": "event_graph.has_event('ppi_iv_after_bleed') OR event_graph.has_event('ppi_infusion_after_bleed') OR event_graph.has_event('ppi_started_after_bleed')"
+      },
+    {
+      "signal_id": "ppi_cover_present_during_intensive_antithrombotic_window",
+        "type": "boolean",
+        "inputs": [
+          "event_graph",
+          "patient_facts.clinical_flags"
+      ],
+      "episode_ref": "intensive_antithrombotic_window",
+      "definition": "若在 intensive_antithrombotic_window 与任一 PPI 活跃暴露时间窗发生时间重叠，则视为 true；仅 episode members 中出现 PPI 名称但不构成时间重叠时，不得直接记为 true。病例整体明确存在 PPI 治疗可作为辅助兜底。",
+      "computation": "episode_has_medication_class('intensive_antithrombotic_window', 'PPI') OR fact('clinical_flags.has_ppi_therapy') == true"
+      },
+      {
+        "signal_id": "high_intensity_lipid_lowering_present",
+        "type": "boolean",
+        "inputs": [
+          "event_graph"
+        ],
+        "value_table": {
+          "high_intensity_statin_thresholds": [
+            "阿托伐他汀 >= 40mg/日",
+            "瑞舒伐他汀 >= 10mg/日"
+          ],
+          "combination_regimens": [
+            "他汀 + 依折麦布",
+            "他汀 + PCSK9"
+          ]
+        },
+        "computation": "exists_episode('high_intensity_statin_regimen') OR exists_episode('statin_plus_ezetimibe_regimen') OR exists_episode('statin_plus_pcsk9_regimen')"
+      },
+      {
+        "signal_id": "severe_large_vessel_stenosis_present",
+        "type": "boolean",
+        "inputs": [
+          "event_graph",
+          "document_profile"
+        ],
+        "definition": "当 CTA/MRA/DSA 或病程记录提示颈内动脉、椎动脉、基底动脉等大血管存在 >=70% 狭窄或闭塞时，为 true。",
+        "event_predicates": [
+          "severe_large_vessel_stenosis",
+          "large_vessel_occlusion"
+        ],
+        "computation": "event_graph.has_event('severe_large_vessel_stenosis') OR event_graph.has_event('large_vessel_occlusion')"
+      }
+    ],
+    "hybrid": [
+    {
+      "signal_id": "gp2b3a_indication_supported",
+        "type": "boolean",
+        "prerequisites": [
+          "gp2b3a_exposed"
+      ],
+      "llm_judge_config": {
+        "n_samples": 3,
+        "prompt_template": "判断病历是否明确记录了替罗非班等 GPIIb/IIIa 的介入、桥接或急性高缺血风险指征。只有在以下任一条件成立时返回 true：1) 明确介入操作后的桥接；2) 明确写到急性血栓、高缺血风险、脑血供差/脑血供较差等并直接把该理由连接到替罗非班；3) 明确记录替罗非班用于术后/围手术期强化抗栓。示例：若病程出现“同时给予替罗非班加强抗血小板聚集治疗”“予替罗非班加强抗血小板”等把“加强抗血小板”与“替罗非班”直接放在同一句或同一条医嘱理由下的表达，可视为 condition (2) 成立。仅出现笼统的“加强抗血小板”而没有和替罗非班或高缺血背景直接关联时，不足以返回 true。"
+      },
+        "confidence_bucket": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      {
+        "signal_id": "gi_bleed_confirmed",
+        "type": "boolean",
+        "prerequisites": [
+          "possible_gi_bleed_signal_present"
+        ],
+        "llm_judge_config": {
+          "n_samples": 3,
+          "prompt_template": "判断病例中是否可以确认存在消化道出血事件。咖啡渣样胃液、胃液潜血阳性、黑便、呕血、Hb 下降并结合停抗栓及 PPI 泵入等处理，支持 true。仅一般胃部不适或单一弱线索时返回 false。"
+        },
+        "confidence_bucket": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      {
+        "signal_id": "restart_plan_documented",
+        "type": "boolean",
+        "prerequisites": [
+          "gi_bleed_confirmed"
+        ],
+        "llm_judge_config": {
+          "n_samples": 3,
+          "prompt_template": "判断病历是否在出血后明确记录了抗栓再启动门槛、预计时间窗或先单抗后双抗的具体策略。仅写到停药和 PPI 处理，但没有后续恢复条件或计划时，返回 false。"
+        },
+        "confidence_bucket": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      {
+        "signal_id": "dapt_duration_plan_documented",
+        "type": "boolean",
+        "prerequisites": [
+          "dual_antiplatelet_exposed"
+        ],
+        "llm_judge_config": {
+          "n_samples": 3,
+          "prompt_template": "判断病历是否明确记录双联抗血小板的疗程、停用节点或转单抗计划。仅写了开始双抗但没有疗程与转换计划时，返回 false。"
+        },
+        "confidence_bucket": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+    {
+      "signal_id": "hemodynamic_or_revascularization_plan_documented",
+        "type": "boolean",
+        "prerequisites": [
+          "severe_large_vessel_stenosis_present"
+      ],
+      "llm_judge_config": {
+        "n_samples": 3,
+        "prompt_template": "判断病历是否对大血管重度狭窄/闭塞给出了明确的血运管理或再血管化计划。满足以下任一即可返回 true：1) 明确建议 DSA/支架/搭桥/进一步手术；2) 明确记录补液扩容、避免低灌注、保持血容量等血流动力学管理策略；3) 已完成 DSA/造影评估，且术后病程或出院记录明确写有继续药物治疗、动态随访、多饮水、保持血容量充足、避免低血压/低灌注等管理要求。若仅提到狭窄存在但没有后续管理计划，返回 false。"
+      },
+        "confidence_bucket": [
+          "high",
+          "medium",
+          "low"
+        ]
+      }
+    ]
+  },
+  "atomic_checks": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "check_type": "hard",
+      "preconditions": [],
+      "required_facts": [
+        "clinical_typing",
+        "diagnoses"
+      ],
+      "required_signals": [],
+      "decision_rule": {
+        "if": {
+          "expr": "fact('clinical_typing.stroke_type') == 'unclear'"
+        },
+        "then": "issue",
+        "else": "pass"
+      },
+      "verification_rule_ref": "chart_qc",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "check_type": "hybrid",
+      "preconditions": [
+        "fact('clinical_typing.stroke_type') == 'ischemic' OR fact('clinical_typing.stroke_type') == 'tia'",
+        "signal('dual_antiplatelet_exposed') == true"
+      ],
+      "required_facts": [
+        "medication_timeline",
+        "diagnoses"
+      ],
+      "required_signals": [
+        "dual_antiplatelet_exposed",
+        "dual_antiplatelet_duration_days",
+        "gi_bleed_confirmed",
+        "dapt_duration_plan_documented"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('dual_antiplatelet_duration_days') >= 21"
+        },
+        "then": "pass",
+        "elif": [
+          {
+            "expr": "signal('dual_antiplatelet_duration_days') < 14 AND signal('gi_bleed_confirmed') == true",
+            "then": "needs_review"
+          },
+          {
+            "expr": "signal('dual_antiplatelet_duration_days') >= 14 AND signal('gi_bleed_confirmed') == true",
+            "then": "needs_review"
+          },
+          {
+            "expr": "signal('dual_antiplatelet_duration_days') >= 14 AND signal('dapt_duration_plan_documented') == true",
+            "then": "needs_review"
+          }
+        ],
+        "else": "issue"
+      },
+      "verification_rule_ref": "timing_compliance",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "check_type": "hybrid",
+      "preconditions": [
+        "signal('severe_large_vessel_stenosis_present') == true"
+      ],
+      "required_facts": [
+        "document_profile.imaging_lines",
+        "document_profile.procedure_lines"
+      ],
+      "required_signals": [
+        "severe_large_vessel_stenosis_present",
+        "hemodynamic_or_revascularization_plan_documented"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('hemodynamic_or_revascularization_plan_documented') == true"
+        },
+        "then": "pass",
+        "else": "needs_review"
+      },
+      "verification_rule_ref": "clinical_decision",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "check_type": "hybrid",
+      "preconditions": [
+        "signal('gp2b3a_exposed') == true"
+      ],
+      "required_facts": [
+        "medication_timeline"
+      ],
+      "required_signals": [
+        "gp2b3a_exposed",
+        "gp2b3a_indication_supported"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('gp2b3a_indication_supported') == true"
+        },
+        "then": "pass",
+        "else": "issue"
+      },
+      "verification_rule_ref": "clinical_decision",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "check_type": "hard",
+      "preconditions": [
+        "signal('intensive_antithrombotic_window_present') == true"
+      ],
+      "required_facts": [
+        "medication_timeline",
+        "clinical_flags"
+      ],
+      "required_signals": [
+        "ppi_cover_present_during_intensive_antithrombotic_window"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('ppi_cover_present_during_intensive_antithrombotic_window') == true"
+        },
+        "then": "pass",
+        "else": "issue"
+      },
+      "verification_rule_ref": "chart_qc",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "check_type": "hard",
+      "preconditions": [
+        "signal('gi_bleed_confirmed') == true"
+      ],
+      "required_facts": [
+        "medication_timeline",
+        "adverse_events"
+      ],
+      "required_signals": [
+        "gi_bleed_confirmed",
+        "antithrombotic_deescalated_after_bleed",
+        "ppi_escalated_after_bleed"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('antithrombotic_deescalated_after_bleed') == true AND signal('ppi_escalated_after_bleed') == true"
+        },
+        "then": "pass",
+        "elif": [
+          {
+            "expr": "signal('antithrombotic_deescalated_after_bleed') == true OR signal('ppi_escalated_after_bleed') == true",
+            "then": "needs_review"
+          }
+        ],
+        "else": "issue"
+      },
+      "verification_rule_ref": "chart_qc",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "check_type": "hybrid",
+      "preconditions": [
+        "signal('gi_bleed_confirmed') == true"
+      ],
+      "required_facts": [
+        "followup_plan",
+        "medication_timeline",
+        "adverse_events"
+      ],
+      "required_signals": [
+        "gi_bleed_confirmed",
+        "restart_plan_documented"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('restart_plan_documented') == true"
+        },
+        "then": "pass",
+        "else": "issue"
+      },
+      "verification_rule_ref": "clinical_decision",
+      "fallback_if_missing": "insufficient"
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "check_type": "hard",
+      "preconditions": [
+        "fact('clinical_typing.stroke_type') == 'ischemic' OR fact('clinical_typing.stroke_type') == 'tia'"
+      ],
+      "required_facts": [
+        "medications",
+        "labs"
+      ],
+      "required_signals": [
+        "high_intensity_lipid_lowering_present"
+      ],
+      "decision_rule": {
+        "if": {
+          "expr": "signal('high_intensity_lipid_lowering_present') == true"
+        },
+        "then": "pass",
+        "else": "needs_review"
+      },
+      "verification_rule_ref": "clinical_decision",
+      "fallback_if_missing": "insufficient"
+    }
+  ],
+  "analysis_frames": [],
+  "plan_generators": [],
+  "education_templates": [],
+  "cross_check_rules": [
+    {
+      "rule_id": "BLEED-RESTART-CONSISTENCY",
+      "applies_to_checks": [
+        "STROKE-BLEED-01",
+        "STROKE-BLEED-02"
+      ],
+      "strategy": "raise_manual_review_if_conflict",
+      "description": "当出血后停治处理基本到位，但再启动计划结论与病程记录存在冲突时，转人工复核。"
+    }
+  ],
+  "evidence_policy": {
+    "verification_rules": {
+      "clinical_decision": {
+        "required": [
+          "kb_evidence",
+          "case_evidence"
+        ],
+        "min_kb_score": 0.7,
+        "min_case_citations": 1
+      },
+      "chart_qc": {
+        "required": [
+          "case_evidence"
+        ],
+        "kb_optional": true
+      },
+      "timing_compliance": {
+      "required": [
+        "kb_evidence",
+        "case_evidence"
+      ],
+      "kb_must_specify_time_window": true,
+      "min_case_citations": 1
+      }
+    },
+    "conflict_resolution": {
+      "strategy": "highest_severity_wins"
+    },
+    "fallback_when_insufficient": "insufficient"
+  },
+  "sampling_config": {
+    "hybrid_check_n_samples": 3,
+    "agreement_policy": "majority",
+    "confidence_bucket_thresholds": {
+      "high": 1.0,
+      "medium": 0.66,
+      "low": 0.34
+    },
+    "on_disagreement": "escalate_to_insufficient"
+  },
+  "report_template": {
+    "output_object_type": "finding",
+    "sections": [
+      {
+        "section_id": "overall_summary",
+        "title": "总体结论",
+        "source": "report_summary"
+      },
+      {
+        "section_id": "findings",
+        "title": "问题清单",
+        "source": "verified_outputs.findings",
+        "item_template": {
+          "fields": [
+            "title",
+            "trigger",
+            "reasoning_path",
+            "case_evidence",
+            "kb_evidence",
+            "recommended_action"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "pack_format": "clinical_method_bundle",
+  "skill_name": "Stroke Medication Review",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "job"
+  },
+  "canonical_metadata": {
+    "skill_kind": "package",
+    "domain_engine": "clinical",
+    "capability_family": "evaluate"
+  },
+  "entry": "bundle.json",
+  "bundle_version": "clinical_method_v2.0.0",
+  "runtime_min_version": "1.0.0"
+}

@@ -1,0 +1,18 @@
+{
+  "pack_format": "tool_runtime_bundle",
+  "skill_name": "File Inspector",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "job"
+  },
+  "canonical_metadata": {
+    "skill_kind": "package",
+    "domain_engine": "general",
+    "capability_family": "utility"
+  },
+  "entry": "scripts/run.py",
+  "tool_specs": "tools/tool-specs.json",
+  "runtime_requirements": {
+    "python": ">=3.10"
+  }
+}

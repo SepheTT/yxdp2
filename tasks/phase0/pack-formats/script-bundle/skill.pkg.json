@@ -1,0 +1,17 @@
+{
+  "pack_format": "script_bundle",
+  "skill_name": "CSV Cleaner",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "workspace"
+  },
+  "canonical_metadata": {
+    "skill_kind": "package",
+    "domain_engine": "general",
+    "capability_family": "automate"
+  },
+  "entry_script": "scripts/entry.py",
+  "runtime_requirements": {
+    "python": ">=3.10"
+  }
+}
