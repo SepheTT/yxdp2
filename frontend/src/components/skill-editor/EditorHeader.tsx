@@ -42,6 +42,32 @@ type EditorHeaderProps = {
   isMedicalStrict?: boolean;
 };
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) return null;
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
+}
+
+function shortSourceRef(sourceRef?: string | null): string | null {
+  const value = String(sourceRef ?? "").trim();
+  if (!value) return null;
+  if (value.startsWith("http://") || value.startsWith("https://")) {
+    return "ref:link";
+  }
+  return value.length > 12 ? `ref:${value.slice(0, 12)}…` : `ref:${value}`;
+}
+
 // ─── Component ───────────────────────────────────────────────────────
 
 export default function EditorHeader({
@@ -65,6 +91,8 @@ export default function EditorHeader({
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
   const publishedVersion = versions.find((v) => v.is_published);
+  const selectedPackageSource = packageSourceLabel(selectedVersion?.package_source_type);
+  const selectedPackageRef = shortSourceRef(selectedVersion?.package_source_ref);
   // Show rollback only when a non-published version is selected and there is a published version to rollback to
   const canRollback =
     selectedVersion &&
@@ -143,28 +171,57 @@ export default function EditorHeader({
 
       {/* Version selector */}
       <div className="ml-auto flex items-center gap-2">
-        <Select value={selectedVersionId} onValueChange={onVersionChange}>
-          <SelectTrigger className="h-8 w-56 text-xs">
-            <SelectValue placeholder="选择版本" />
-          </SelectTrigger>
-          <SelectContent>
-            {versions.map((v) => (
-              <SelectItem
-                key={v.skill_version_id}
-                value={v.skill_version_id}
-              >
-                <span className="font-mono text-xs">
-                  {v.version_label}
-                </span>
-                {v.is_published && (
-                  <span className="ml-1.5 text-success-fg text-[10px]">
-                    published
+        <div className="flex flex-col items-end gap-1">
+          <Select value={selectedVersionId} onValueChange={onVersionChange}>
+            <SelectTrigger className="h-8 w-56 text-xs">
+              <SelectValue placeholder="选择版本" />
+            </SelectTrigger>
+            <SelectContent>
+              {versions.map((v) => (
+                <SelectItem
+                  key={v.skill_version_id}
+                  value={v.skill_version_id}
+                >
+                  <span className="font-mono text-xs">
+                    {v.version_label}
                   </span>
-                )}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+                  {v.is_published && (
+                    <span className="ml-1.5 text-success-fg text-[10px]">
+                      published
+                    </span>
+                  )}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedVersion ? (
+            <div className="flex max-w-[340px] flex-wrap justify-end gap-1">
+              {selectedVersion.package_pack_format ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedVersion.package_pack_format}
+                </Badge>
+              ) : null}
+              {selectedPackageSource ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedPackageSource}
+                </Badge>
+              ) : null}
+              {selectedPackageRef ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedPackageRef}
+                </Badge>
+              ) : null}
+              {selectedVersion.package_id ? (
+                <Link
+                  href={`/skill-packages/${selectedVersion.package_id}`}
+                  className="text-[10px] text-info-fg hover:underline"
+                >
+                  Package {selectedVersion.package_id.slice(0, 8)}…
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {/* Rollback button (visible when selecting a non-published version) */}
         {canRollback && (

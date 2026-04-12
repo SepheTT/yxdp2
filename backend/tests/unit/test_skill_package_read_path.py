@@ -121,6 +121,79 @@ class TestSkillPackageReadPath(unittest.TestCase):
         self.assertEqual(item["package_import_status"], "materialized")
         self.assertEqual(item["package_pack_format"], "prompt_md")
 
+    @patch("app.services.launch_contract_service.infer_launch_contract", return_value=None)
+    @patch("app.services.skill_service.fetch_all")
+    @patch("app.services.skill_service.fetch_one")
+    def test_list_skill_versions_includes_package_summary(
+        self,
+        mock_fetch_one,
+        mock_fetch_all,
+        _mock_launch_contract,
+    ) -> None:
+        from app.services.skill_service import list_skill_versions
+
+        mock_fetch_one.return_value = {"skill_id": "skill-1"}
+        mock_fetch_all.return_value = [
+            {
+                "skill_version_id": "ver-1",
+                "skill_id": "skill-1",
+                "package_id": "pkg-1",
+                "package_source_type": "github",
+                "package_source_ref": "sha-123",
+                "package_source_repo": "acme/repo",
+                "package_source_path": "skills/stroke",
+                "package_source_branch": "main",
+                "package_import_status": "materialized",
+                "package_pack_format": "skill_md",
+                "version_label": "v1",
+                "clinical_intent": "intent",
+                "logic_notes": "body",
+                "contraindication_notes": None,
+                "input_schema_json": "{}",
+                "output_schema_json": "{}",
+                "skill_config_json": "{}",
+                "section_schema_json": None,
+                "facts_contract_json": None,
+                "report_template_json": None,
+                "authoring_meta_json": None,
+                "reasoning_schema_json": None,
+                "rule_templates_json": "[]",
+                "risk_mapping_rules_json": "[]",
+                "compiled_dsl_json": "{}",
+                "validation_result": "pass",
+                "validation_messages_json": "[]",
+                "runtime_bundle_json": None,
+                "authoring_bundle_json": None,
+                "output_object_types_json": '["consult_answer"]',
+                "runtime_mode": "default",
+                "runtime_adapter": "prompt",
+                "bundle_root_path": None,
+                "is_published": 1,
+                "launch_contract_json": None,
+                "created_at": "2026-04-12T10:00:00+00:00",
+                "skill_scope": "general",
+                "capability_type": "consult",
+                "execution_profile": "general_flexible",
+                "skill_kind": "prompt",
+                "domain_engine": "general",
+                "capability_family": "consult_answer",
+                "domain_profile_json": None,
+                "default_launch_contract_json": None,
+            }
+        ]
+
+        versions = list_skill_versions(MagicMock(), "skill-1")
+
+        self.assertEqual(len(versions), 1)
+        version = versions[0]
+        self.assertEqual(version["package_id"], "pkg-1")
+        self.assertEqual(version["package_source_type"], "github")
+        self.assertEqual(version["package_source_ref"], "sha-123")
+        self.assertEqual(version["package_source_repo"], "acme/repo")
+        self.assertEqual(version["package_source_path"], "skills/stroke")
+        self.assertEqual(version["package_import_status"], "materialized")
+        self.assertEqual(version["package_pack_format"], "skill_md")
+
 
 if __name__ == "__main__":
     unittest.main()

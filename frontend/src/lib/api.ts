@@ -515,6 +515,13 @@ export type SkillVersion = {
   skill_version_id: string;
   skill_id: string;
   package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   version_label: string;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;

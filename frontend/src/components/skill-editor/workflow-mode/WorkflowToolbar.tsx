@@ -18,6 +18,32 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { SkillVersion } from "@/lib/api";
 import type { WorkflowCatalogScope } from "./workflow-definition";
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) return null;
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
+}
+
+function shortSourceRef(sourceRef?: string | null): string | null {
+  const value = String(sourceRef ?? "").trim();
+  if (!value) return null;
+  if (value.startsWith("http://") || value.startsWith("https://")) {
+    return "ref:link";
+  }
+  return value.length > 12 ? `ref:${value.slice(0, 12)}…` : `ref:${value}`;
+}
+
 type WorkflowToolbarProps = {
   studioReturnHref: string;
   isEditMode: boolean;
@@ -123,6 +149,9 @@ export function WorkflowToolbar({
   onBackClick,
 }: WorkflowToolbarProps) {
   const [metaOpen, setMetaOpen] = useState(() => !isEditMode || Boolean(workflowIntent.trim()));
+  const selectedVersion = versions.find((item) => item.skill_version_id === selectedVersionId) ?? null;
+  const selectedPackageSource = packageSourceLabel(selectedVersion?.package_source_type);
+  const selectedPackageRef = shortSourceRef(selectedVersion?.package_source_ref);
 
   return (
     <div className="shrink-0 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
@@ -182,6 +211,19 @@ export function WorkflowToolbar({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Badge variant="outline">Flow Beta</Badge>
           {selectedRuntimeMode ? <Badge variant="secondary">{selectedRuntimeMode}</Badge> : null}
+          {selectedVersion?.package_pack_format ? (
+            <Badge variant="outline">{selectedVersion.package_pack_format}</Badge>
+          ) : null}
+          {selectedPackageSource ? <Badge variant="outline">{selectedPackageSource}</Badge> : null}
+          {selectedPackageRef ? <Badge variant="outline">{selectedPackageRef}</Badge> : null}
+          {selectedVersion?.package_id ? (
+            <Link
+              href={`/skill-packages/${selectedVersion.package_id}`}
+              className="text-xs text-info-fg hover:underline"
+            >
+              Package {selectedVersion.package_id.slice(0, 8)}…
+            </Link>
+          ) : null}
           <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"}>
             {hasUnsavedDraftChanges ? "有未保存修改" : "已同步"}
           </Badge>

@@ -689,6 +689,7 @@ def _hydrate_version(row: dict) -> dict:
         runtime_mode=str(item.get("runtime_mode") or "default"),
     )
     item = _apply_skill_canonical_fields(item, version=item)
+    item = _apply_skill_package_summary(item, version=item)
     item["is_published"] = bool(item.get("is_published"))
     item["has_bundle"] = bool(item.get("bundle_root_path"))
     from app.services.launch_contract_service import infer_launch_contract
@@ -931,9 +932,17 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
         """
         SELECT sv.*, s.skill_scope, s.capability_type, s.execution_profile,
                s.skill_kind, s.domain_engine, s.capability_family,
-               s.domain_profile_json, s.default_launch_contract_json
+               s.domain_profile_json, s.default_launch_contract_json,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
         WHERE sv.skill_id = %s
         ORDER BY sv.created_at DESC
         """,
