@@ -9,6 +9,7 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_j
 def create_skill_package(
     conn: Any,
     *,
+    package_id: str | None = None,
     owner_user_id: str,
     source_type: str,
     source_ref: str | None = None,
@@ -26,7 +27,7 @@ def create_skill_package(
     materialized_skill_id: str | None = None,
     materialized_version_id: str | None = None,
 ) -> str:
-    package_id = str(uuid.uuid4())
+    package_id = str(package_id or uuid.uuid4())
     now = utc_now_iso()
     execute(
         conn,

@@ -42,6 +42,11 @@ from app.services.skill_service import (
     validate_version,
 )
 from app.services.skill_package_service import get_skill_package, list_skill_packages
+from app.services.local_skill_package_service import (
+    LocalPackageUpload,
+    import_local_skill_package,
+    materialize_local_skill_package,
+)
 from app.services.workflow_service import list_available_skills_for_workflow
 
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -115,6 +120,56 @@ def get_skill_package_item(
     if not item:
         raise HTTPException(status_code=404, detail="skill package not found")
     return ok(item)
+
+
+@router.post("/packages/import-local")
+async def import_local_package(
+    files: list[UploadFile] = File(...),
+    relative_paths: Optional[list[str]] = Form(default=None, alias="relative_paths[]"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="files is required")
+    if relative_paths is not None and len(relative_paths) != len(files):
+        raise HTTPException(status_code=400, detail="relative_paths[] length must match files[] length")
+
+    uploads: list[LocalPackageUpload] = []
+    for index, item in enumerate(files):
+        uploads.append(
+            LocalPackageUpload(
+                filename=str(item.filename or "").strip() or f"upload-{index}",
+                content=await item.read(),
+                relative_path=relative_paths[index] if relative_paths is not None else None,
+            )
+        )
+    try:
+        result = import_local_skill_package(
+            conn,
+            owner_user_id=current_user.user_id,
+            files=uploads,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/packages/{package_id}/materialize")
+def materialize_skill_package_item(
+    package_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = materialize_local_skill_package(
+            conn,
+            package_id=package_id,
+            owner_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
 
 
 @router.post("")

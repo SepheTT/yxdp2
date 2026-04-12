@@ -57,7 +57,8 @@ def run_backfill(*, dry_run: bool, overwrite: bool, skill_id: str | None = None)
                     SELECT skill_version_id, runtime_mode, created_at
                     FROM skill_versions
                     WHERE skill_id = :skill_id
-                    ORDER BY created_at DESC
+                    ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC,
+                             created_at DESC
                     LIMIT 1
                     """
                 ),

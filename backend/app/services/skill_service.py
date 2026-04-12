@@ -1378,6 +1378,8 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         or overrides.get("updated_by")
         or "system"
     ).strip() or "system"
+    existing_package_id = str(overrides.get("package_id") or "").strip() or None
+    materialize_package = bool(overrides.get("materialize_package"))
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
     create_payload = {
@@ -1393,8 +1395,9 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
             create_payload[_pass_key] = overrides[_pass_key]
     skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
 
-    # Auto-publish: general skills need no compilation/sandbox, mark both skill and version as published
-    execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
+    # Standard markdown import auto-publishes; Package Studio materialize keeps draft.
+    if not materialize_package:
+        execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
 
     # Store full SKILL.md (with frontmatter, no truncation) — use raw_text for bit-for-bit round-trip
     full_content = raw_text or (parse_result.full_content if parse_result else content)
@@ -1413,25 +1416,28 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         source_type="frontmatter",
     )
 
-    package_id = create_skill_package(
-        conn,
-        owner_user_id=package_owner_user_id,
-        source_type="upload_file",
-        source_ref=stored_path,
-        pack_format="skill_md",
-        manifest={
-            "entry": "SKILL.md",
-            "source": "import_markdown",
-            "skill_name": skill_name,
-        },
-        file_manifest=[
-            {"path": file_name, "role": "entrypoint", "media_type": "text/markdown"},
-        ],
-        compatibility_status="compatible",
-        compatibility_report={"status": "compatible", "source": "markdown_import"},
-        import_status="materialized",
-        materialized_skill_id=skill_id,
-    )
+    if existing_package_id:
+        package_id = existing_package_id
+    else:
+        package_id = create_skill_package(
+            conn,
+            owner_user_id=package_owner_user_id,
+            source_type="upload_file",
+            source_ref=stored_path,
+            pack_format="skill_md",
+            manifest={
+                "entry": "SKILL.md",
+                "source": "import_markdown",
+                "skill_name": skill_name,
+            },
+            file_manifest=[
+                {"path": file_name, "role": "entrypoint", "media_type": "text/markdown"},
+            ],
+            compatibility_status="compatible",
+            compatibility_report={"status": "compatible", "source": "markdown_import"},
+            import_status="materialized",
+            materialized_skill_id=skill_id,
+        )
 
     # Create version with pack_format + skill_md_path (is_published=1)
     version_id = _create_general_version(
@@ -1442,27 +1448,32 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         full_content,
         skill_meta=_skill_meta,
         package_id=package_id,
+        is_published=not materialize_package,
     )
     update_skill_package_materialization(
         conn,
         package_id,
+        materialized_skill_id=skill_id,
         materialized_version_id=version_id,
+        import_status="materialized",
     )
 
-    # Auto-list in market + auto-install for system user
-    now = utc_now_iso()
-    listing_id = str(uuid.uuid4())
-    execute(conn, """INSERT INTO skill_market_listings
-               (listing_id, skill_id, version_id, source_type, status, display_name,
-                created_at, updated_at)
-               VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
-            (listing_id, skill_id, version_id, skill_name, now, now))
-    install_id = str(uuid.uuid4())
-    execute(conn, """INSERT INTO skill_installs
-               (install_id, user_id, listing_id, installed_skill_id,
-                installed_version_id, pin_version, status, installed_at, updated_at)
-               VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
-            (install_id, listing_id, skill_id, version_id, False, now, now))
+    listing_id = None
+    if not materialize_package:
+        # Auto-list in market + auto-install for system user
+        now = utc_now_iso()
+        listing_id = str(uuid.uuid4())
+        execute(conn, """INSERT INTO skill_market_listings
+                   (listing_id, skill_id, version_id, source_type, status, display_name,
+                    created_at, updated_at)
+                   VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
+                (listing_id, skill_id, version_id, skill_name, now, now))
+        install_id = str(uuid.uuid4())
+        execute(conn, """INSERT INTO skill_installs
+                   (install_id, user_id, listing_id, installed_skill_id,
+                    installed_version_id, pin_version, status, installed_at, updated_at)
+                   VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
+                (install_id, listing_id, skill_id, version_id, False, now, now))
 
     return {
         "skill_id": skill_id,
@@ -1507,6 +1518,7 @@ def _create_general_version(
     *,
     skill_meta: dict | None = None,
     package_id: str | None = None,
+    is_published: bool = True,
 ) -> str:
     """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
     version_id = str(uuid.uuid4())
@@ -1550,7 +1562,7 @@ def _create_general_version(
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
             "pass",
             dumps_json([]),
-            1,
+            1 if is_published else 0,
             None,
             "skill_md",
             stored_path,
@@ -1611,6 +1623,7 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
     risk_mapping_rules = _default_risk_mapping_rules()
 
     execution_profile = "medical_strict"
+    existing_package_id = str(overrides.get("package_id") or "").strip() or None
 
     skill_name = str(overrides.get("skill_name") or title).strip()[:120]
     applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
@@ -1683,7 +1696,21 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         rule_templates=rule_templates,
     )
 
-    return {
+    if existing_package_id:
+        execute(
+            conn,
+            "UPDATE skill_versions SET package_id = %s WHERE skill_version_id = %s",
+            (existing_package_id, version_id),
+        )
+        update_skill_package_materialization(
+            conn,
+            existing_package_id,
+            materialized_skill_id=skill_id,
+            materialized_version_id=version_id,
+            import_status="materialized",
+        )
+
+    result = {
         "skill_id": skill_id,
         "version_id": version_id,
         "skill_name": skill_name,
@@ -1716,6 +1743,9 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         "validation_messages": compile_result.get("validation_messages", []),
         "auto_sandbox_passed": auto_sandbox_passed,
     }
+    if existing_package_id:
+        result["package_id"] = existing_package_id
+    return result
 
 
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
@@ -1996,6 +2026,8 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
 
 
 def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> list[str]:
+    from app.services.launch_contract_service import infer_launch_contract
+
     version = fetch_one(
         conn,
         """
@@ -2118,14 +2150,20 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
             raise ValueError("latest sandbox run must pass before publish")
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
+    refreshed_launch_contract = infer_launch_contract(skill=skill_row or {}, version=version)
     execute(
         conn,
         """
         UPDATE skill_versions
-        SET is_published = 1, release_note = %s
+        SET is_published = 1, release_note = %s, launch_contract_json = %s
         WHERE skill_id = %s AND skill_version_id = %s
         """,
-        (release_note, skill_id, version_id),
+        (
+            release_note,
+            dumps_json(refreshed_launch_contract) if refreshed_launch_contract is not None else None,
+            skill_id,
+            version_id,
+        ),
     )
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 

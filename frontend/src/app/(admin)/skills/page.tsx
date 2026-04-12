@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Search, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  type LocalSkillPackageImportResult,
   type SkillItem,
   importRepoShortcutFromUrl,
+  importLocalSkillPackage,
   importSkillFromUrl,
   listGitHubSources,
   listSkills,
@@ -86,8 +88,12 @@ function ToolbarField({
 }
 
 export default function SkillsPage(): JSX.Element {
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const localDirectoryInputRef = useRef<HTMLInputElement | null>(null);
   const [importUrlValue, setImportUrlValue] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
+  const [importingLocal, setImportingLocal] = useState(false);
+  const [lastLocalImportResult, setLastLocalImportResult] = useState<LocalSkillPackageImportResult | null>(null);
   const [lastUrlImportResult, setLastUrlImportResult] = useState<
     | {
         mode: "repo";
@@ -217,6 +223,32 @@ export default function SkillsPage(): JSX.Element {
     }
   }
 
+  async function onImportLocalFiles(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    if (!files.length) {
+      return;
+    }
+    const relativePaths = files.map((file) => {
+      const candidate = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+      return candidate && candidate.trim() ? candidate : file.name;
+    });
+
+    setImportingLocal(true);
+    try {
+      const result = await importLocalSkillPackage(files, { relative_paths: relativePaths });
+      setLastLocalImportResult(result);
+      toast.success(
+        `已注册本地 Package：${result.package_id}（${result.pack_format} / ${result.compatibility_status}）`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "本地导入失败");
+    } finally {
+      setImportingLocal(false);
+      input.value = "";
+    }
+  }
+
   const paginatedSkills = skills.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
@@ -235,9 +267,9 @@ export default function SkillsPage(): JSX.Element {
         <div className="flex flex-col gap-6">
           <PageSectionCard
             title="导入技能"
-            description="支持从公开 URL 导入单个 Skill，或从已配置仓库批量浏览导入。"
+            description="支持 URL、仓库和本地 Package 三种导入路径，统一进入 Package substrate。"
           >
-            <div className="grid grid-cols-1 gap-0 px-6 py-6 md:grid-cols-[1fr_auto_1fr]">
+            <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
               <div className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">从 URL 导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
@@ -330,6 +362,83 @@ export default function SkillsPage(): JSX.Element {
                     <Link href="/skill-packages">查看 Packages</Link>
                   </Button>
                 </div>
+              </div>
+
+              <div className="hidden px-4 md:flex items-stretch">
+                <div className="w-px bg-border" />
+              </div>
+              <div className="my-4 border-t border-border md:hidden" />
+
+              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+                <h4 className="mb-2 text-sm font-medium text-foreground">本地 Package 导入</h4>
+                <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+                  支持单文件、ZIP 包和浏览器目录上传。导入后进入 Package Studio，再决定是否 materialize 成 Skill。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={localFileInputRef}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    accept=".md,.zip"
+                    onChange={onImportLocalFiles}
+                  />
+                  <input
+                    ref={(node) => {
+                      localDirectoryInputRef.current = node;
+                      if (node) {
+                        node.setAttribute("webkitdirectory", "");
+                        node.setAttribute("directory", "");
+                      }
+                    }}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    onChange={onImportLocalFiles}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localFileInputRef.current?.click()}
+                  >
+                    {importingLocal ? <Loader2 className="size-4 animate-spin" /> : null}
+                    选择文件 / ZIP
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localDirectoryInputRef.current?.click()}
+                  >
+                    选择目录
+                  </Button>
+                </div>
+                {lastLocalImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        最近一次本地导入：{lastLocalImportResult.package.package_id}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs">
+                        <Link
+                          href={`/skill-packages/${lastLocalImportResult.package_id}`}
+                          className="text-info-fg hover:underline"
+                        >
+                          打开 Package Studio
+                        </Link>
+                        <Link href="/skill-packages" className="text-info-fg hover:underline">
+                          查看 Package 列表
+                        </Link>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
               </div>
             </div>
           </PageSectionCard>

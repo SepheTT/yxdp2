@@ -507,6 +507,7 @@ export type RuleCollectionOption = {
   collection_id: string;
   collection_name: string;
   capability_type?: string | null;
+  capability_family?: string | null;
   scope?: string | null;
   description?: string | null;
   status?: string | null;
@@ -583,6 +584,29 @@ export type SkillPackage = {
   materialized_version_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type LocalSkillPackageImportResult = {
+  package_id: string;
+  pack_format: string;
+  compatibility_status: string;
+  suggested_runtime_mode?: string | null;
+  suggested_execution_protocol?: string | null;
+  is_bundle: boolean;
+  ingest_mode: "file" | "directory" | "zip" | string;
+  package: SkillPackage;
+};
+
+export type PackageMaterializeResult = {
+  package_id: string;
+  skill_id: string;
+  version_id: string;
+  skill_name?: string | null;
+  runtime_mode?: string | null;
+  execution_protocol?: string | null;
+  pack_format?: string | null;
+  already_materialized?: boolean;
+  package?: SkillPackage | null;
 };
 
 export type CreateSkillPayload = {
@@ -1271,6 +1295,35 @@ export async function getSkillPackage(
       include_system:
         typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
     }),
+  );
+}
+
+export async function importLocalSkillPackage(
+  files: File[],
+  options?: { relative_paths?: string[] },
+): Promise<LocalSkillPackageImportResult> {
+  const formData = new FormData();
+  files.forEach((file) => {
+    formData.append("files", file);
+  });
+  (options?.relative_paths ?? []).forEach((path) => {
+    formData.append("relative_paths[]", path);
+  });
+  return requestFormData<LocalSkillPackageImportResult>(
+    "/skills/packages/import-local",
+    formData,
+  );
+}
+
+export async function materializeSkillPackage(
+  packageId: string,
+): Promise<PackageMaterializeResult> {
+  return requestJson<PackageMaterializeResult>(
+    `/skills/packages/${packageId}/materialize`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
   );
 }
 

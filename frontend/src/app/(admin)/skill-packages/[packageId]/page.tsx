@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -11,7 +12,12 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getSkillPackage, type SkillPackage } from "@/lib/api";
+import {
+  getSkillPackage,
+  materializeSkillPackage,
+  type PackageMaterializeResult,
+  type SkillPackage,
+} from "@/lib/api";
 
 function formatDateTime(value?: string | null): string {
   if (!value) return "-";
@@ -42,8 +48,10 @@ export default function SkillPackageDetailPage(): JSX.Element {
   const params = useParams<{ packageId: string }>();
   const packageId = String(params?.packageId ?? "");
   const [item, setItem] = useState<SkillPackage | null>(null);
+  const [lastMaterializeResult, setLastMaterializeResult] = useState<PackageMaterializeResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [materializing, setMaterializing] = useState(false);
 
   useEffect(() => {
     if (!packageId) return;
@@ -65,6 +73,32 @@ export default function SkillPackageDetailPage(): JSX.Element {
     () => formatJson(item?.compatibility_report),
     [item?.compatibility_report],
   );
+  const materializeBlocked =
+    item?.compatibility_status === "incompatible" && item?.pack_format !== "clinical_method_bundle";
+  const canMaterialize = Boolean(
+    item && (!item.materialized_skill_id || !item.materialized_version_id) && !materializeBlocked,
+  );
+
+  async function handleMaterialize(): Promise<void> {
+    if (!packageId) return;
+    setMaterializing(true);
+    try {
+      const result = await materializeSkillPackage(packageId);
+      setLastMaterializeResult(result);
+      const refreshed = await getSkillPackage(packageId);
+      setItem(refreshed);
+      toast.success(
+        result.already_materialized
+          ? `Package 已关联到 Skill ${result.skill_id}`
+          : `已 materialize 为 Skill ${result.skill_name || result.skill_id}`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Materialize 失败";
+      toast.error(message);
+    } finally {
+      setMaterializing(false);
+    }
+  }
 
   return (
     <>
@@ -134,6 +168,45 @@ export default function SkillPackageDetailPage(): JSX.Element {
                       <Link href="/skills">返回 Skill 列表</Link>
                     </Button>
                   </div>
+                ) : (
+                  <div className="flex flex-wrap gap-3">
+                    <Button
+                      size="sm"
+                      disabled={materializing || !canMaterialize}
+                      onClick={() => void handleMaterialize()}
+                    >
+                      {materializing ? <Loader2 className="size-4 animate-spin" /> : null}
+                      Materialize 成 Skill
+                    </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href="/skills">去 Skill 列表</Link>
+                    </Button>
+                    {materializeBlocked ? (
+                      <div className="text-xs text-muted-foreground">
+                        当前 package 的兼容性扫描结果为 incompatible，需先修正后再 materialize。
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                {lastMaterializeResult ? (
+                  <PageSectionCard
+                    title="Materialize 结果"
+                    description="Package Studio 的最近一次生成结果。"
+                    className="border-border/60"
+                  >
+                    <div className="grid gap-4 px-6 py-6 md:grid-cols-2 xl:grid-cols-4">
+                      {kv("Skill", lastMaterializeResult.skill_name || lastMaterializeResult.skill_id)}
+                      {kv("Version", lastMaterializeResult.version_id)}
+                      {kv("Runtime Mode", lastMaterializeResult.runtime_mode)}
+                      {kv("Execution Protocol", lastMaterializeResult.execution_protocol)}
+                    </div>
+                    <div className="px-6 pb-6">
+                      <Button variant="outline" size="sm" asChild>
+                        <Link href={`/skills/${lastMaterializeResult.skill_id}/edit`}>打开生成后的 Skill</Link>
+                      </Button>
+                    </div>
+                  </PageSectionCard>
                 ) : null}
 
                 <PageSectionCard

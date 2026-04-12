@@ -359,7 +359,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const needsRuleSelector = config?.skill_scope === "case" && Boolean(runContract.needs_rule_selector);
   const needsKbSelector = config?.skill_scope === "case" && Boolean(runContract.needs_kb_selector);
   const needsDataSource = config?.skill_scope === "case" && Boolean(runContract.needs_data_source);
-  const supportsRuleScope = Boolean(config?.capability_type) && (
+  const ruleScopeKey = config?.capability_family || config?.capability_type || null;
+  const supportsRuleScope = Boolean(ruleScopeKey) && (
     config?.skill_scope === "general"
       ? true
       : (needsRuleSelector || requiredAssets.includes("rule_assets"))
@@ -381,8 +382,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     [generalFields, generalInputs],
   );
   const matchingRuleCollections = useMemo(
-    () => filterRuleCollectionsForSkill(ruleCollections, config?.capability_type),
-    [config?.capability_type, ruleCollections],
+    () => filterRuleCollectionsForSkill(ruleCollections, {
+      capabilityFamily: config?.capability_family,
+      capabilityType: config?.capability_type,
+    }),
+    [config?.capability_family, config?.capability_type, ruleCollections],
   );
   const selectableKbBindings = useMemo(
     () => kbBindings.filter((item) => item.enabled !== false),
@@ -1124,7 +1128,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   >
                     {config.skill_scope === "case" ? "Case Runner" : "General Runner"}
                   </Badge>
-                  {config.capability_type ? (
+                  {config.capability_family ? (
+                    <Badge variant="outline">{config.capability_family}</Badge>
+                  ) : config.capability_type ? (
                     <Badge variant="outline">{config.capability_type}</Badge>
                   ) : null}
                   {config.selected_version_label ? (
