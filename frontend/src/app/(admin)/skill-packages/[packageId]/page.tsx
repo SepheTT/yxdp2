@@ -125,6 +125,17 @@ export default function SkillPackageDetailPage(): JSX.Element {
                   {kv("Updated At", formatDateTime(item.updated_at))}
                 </div>
 
+                {item.materialized_skill_id ? (
+                  <div className="flex flex-wrap gap-3">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href={`/skills/${item.materialized_skill_id}/edit`}>打开 Materialized Skill</Link>
+                    </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href="/skills">返回 Skill 列表</Link>
+                    </Button>
+                  </div>
+                ) : null}
+
                 <PageSectionCard
                   title="Manifest"
                   description="当前 package 的标准化 manifest。"
