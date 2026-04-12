@@ -1979,6 +1979,7 @@ export type RefreshResult = {
   pack_format: string;
   is_bundle: boolean;
   post_commit_error?: string;
+  missing_dependencies?: string[];
 };
 
 // Source management

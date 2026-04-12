@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -120,6 +121,17 @@ export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [lastRefreshResult, setLastRefreshResult] = useState<{
+    listingId: string;
+    listingName: string;
+    skillId: string;
+    sourceRef?: string;
+    packageId?: string | null;
+    runtimeMode?: string;
+    executionProtocol?: string;
+    postCommitError?: string;
+    missingDependencies?: string[];
+  } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -229,6 +241,9 @@ export default function AdminMarketPage(): JSX.Element {
 
   function showRefreshMessage(result: {
     source_ref?: string;
+    package_id?: string | null;
+    runtime_mode?: string;
+    execution_protocol?: string;
     post_commit_error?: string;
     missing_dependencies?: string[];
   }): void {
@@ -245,9 +260,20 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  async function handleRefresh(listingId: string): Promise<void> {
+  async function handleRefresh(record: MarketListing): Promise<void> {
     try {
-      const result = await refreshListing(listingId);
+      const result = await refreshListing(record.listing_id);
+      setLastRefreshResult({
+        listingId: record.listing_id,
+        listingName: record.display_name || record.skill_name || record.skill_id,
+        skillId: record.skill_id,
+        sourceRef: result.source_ref,
+        packageId: result.package_id,
+        runtimeMode: result.runtime_mode,
+        executionProtocol: result.execution_protocol,
+        postCommitError: result.post_commit_error,
+        missingDependencies: result.missing_dependencies,
+      });
       showRefreshMessage(result);
       await loadListings();
     } catch (error) {
@@ -257,7 +283,18 @@ export default function AdminMarketPage(): JSX.Element {
         );
         if (confirmed) {
           try {
-            const result = await refreshListing(listingId, { runtime_mode: "deep_agent" });
+            const result = await refreshListing(record.listing_id, { runtime_mode: "deep_agent" });
+            setLastRefreshResult({
+              listingId: record.listing_id,
+              listingName: record.display_name || record.skill_name || record.skill_id,
+              skillId: record.skill_id,
+              sourceRef: result.source_ref,
+              packageId: result.package_id,
+              runtimeMode: result.runtime_mode,
+              executionProtocol: result.execution_protocol,
+              postCommitError: result.post_commit_error,
+              missingDependencies: result.missing_dependencies,
+            });
             showRefreshMessage(result);
             await loadListings();
           } catch (innerError) {
@@ -354,6 +391,62 @@ export default function AdminMarketPage(): JSX.Element {
             </div>
           ) : (
             <div className="overflow-x-auto px-6 py-5">
+              {lastRefreshResult ? (
+                <Alert className="mb-4 border-success-border bg-success-bg/60 text-foreground">
+                  <AlertDescription className="space-y-2">
+                    <div className="font-medium">
+                      最近一次刷新：{lastRefreshResult.listingName}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {lastRefreshResult.runtimeMode ? (
+                        <Badge variant="secondary">{lastRefreshResult.runtimeMode}</Badge>
+                      ) : null}
+                      {lastRefreshResult.executionProtocol ? (
+                        <Badge variant="outline">{lastRefreshResult.executionProtocol}</Badge>
+                      ) : null}
+                      {lastRefreshResult.packageId ? (
+                        <Badge variant="outline" className="font-mono">
+                          {lastRefreshResult.packageId}
+                        </Badge>
+                      ) : null}
+                      {lastRefreshResult.sourceRef ? (
+                        <Badge variant="outline">
+                          ref:{lastRefreshResult.sourceRef.slice(0, 7)}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {lastRefreshResult.postCommitError
+                        ? `候选版本已落库，但 bundle/runtime 尚未就绪：${lastRefreshResult.postCommitError}`
+                        : "候选版本已写入 latest_imported_version_id，发布候选后才会正式生效。"}
+                    </div>
+                    {lastRefreshResult.missingDependencies?.length ? (
+                      <div className="text-xs text-warning-fg">
+                        沙箱缺失依赖：{lastRefreshResult.missingDependencies.join(", ")}
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap gap-3 text-xs">
+                      {lastRefreshResult.packageId ? (
+                        <Link
+                          href={`/skill-packages/${lastRefreshResult.packageId}`}
+                          className="text-info-fg hover:underline"
+                        >
+                          查看 Package
+                        </Link>
+                      ) : null}
+                      <Link href="/admin-market" className="text-info-fg hover:underline">
+                        查看 Listing
+                      </Link>
+                      <Link
+                        href={`/skills/${lastRefreshResult.skillId}/edit`}
+                        className="text-info-fg hover:underline"
+                      >
+                        打开 Skill
+                      </Link>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -487,7 +580,7 @@ export default function AdminMarketPage(): JSX.Element {
                             ) : null}
                             {isGitHub ? (
                               <>
-                                <Button size="sm" variant="outline" onClick={() => void handleRefresh(record.listing_id)}>
+                                <Button size="sm" variant="outline" onClick={() => void handleRefresh(record)}>
                                   刷新
                                 </Button>
                                 <Button size="sm" variant="outline" onClick={() => void handleRevalidate(record.listing_id)}>
