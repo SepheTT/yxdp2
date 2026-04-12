@@ -238,6 +238,32 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
           </div>
         )}
 
+        <div className="flex flex-wrap gap-1.5">
+          {install.skill_kind && <Badge variant="secondary">{install.skill_kind}</Badge>}
+          {install.domain_engine && <Badge variant="outline">{install.domain_engine}</Badge>}
+          {install.runtime_adapter && <Badge variant="outline">{install.runtime_adapter}</Badge>}
+          {install.capability_family && <Badge variant="outline">{install.capability_family}</Badge>}
+          {packageSourceLabel(install.package_source_type) && (
+            <Badge variant="outline">{packageSourceLabel(install.package_source_type)}</Badge>
+          )}
+          {install.package_pack_format && (
+            <Badge variant="outline">{install.package_pack_format}</Badge>
+          )}
+          {install.launch_contract && (
+            <Badge variant="outline" className="text-[10px]">
+              {install.launch_contract.mode === "chat" ? "对话" : install.launch_contract.mode === "workspace" ? "文件工作台" : "分析生成"}
+            </Badge>
+          )}
+        </div>
+
+        {(install.package_source_repo || install.package_source_path) ? (
+          <div className="text-xs text-muted-foreground">
+            {[install.package_source_repo, install.package_source_path]
+              .filter((value): value is string => Boolean(String(value ?? "").trim()))
+              .join(" / ")}
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock3 className="size-3 shrink-0" />
           <span>安装于 {formatTime(install.installed_at)}</span>

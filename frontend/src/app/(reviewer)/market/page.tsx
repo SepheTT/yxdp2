@@ -81,6 +81,25 @@ function canonicalBadges(item: {
   ].filter((value): value is string => Boolean(value));
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  switch (value) {
+    case "github":
+      return "pkg:GitHub";
+    case "upload_file":
+      return "pkg:上传文件";
+    case "studio":
+      return "pkg:Studio";
+    case "api":
+      return "pkg:API";
+    default:
+      return `pkg:${sourceType}`;
+  }
+}
+
 export default function MarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -178,6 +197,20 @@ export default function MarketPage(): JSX.Element {
               {item.launch_contract?.mode ? (
                 <Badge variant="outline">launch:{item.launch_contract.mode}</Badge>
               ) : null}
+              {packageSourceLabel(item.package_source_type) ? (
+                <Badge variant="outline">{packageSourceLabel(item.package_source_type)}</Badge>
+              ) : null}
+              {item.package_pack_format ? (
+                <Badge variant="outline">{item.package_pack_format}</Badge>
+              ) : null}
+            </div>
+          ) : null}
+
+          {(item.package_source_repo || item.package_source_path) ? (
+            <div className="text-xs text-muted-foreground">
+              {[item.package_source_repo, item.package_source_path]
+                .filter((value): value is string => Boolean(String(value ?? "").trim()))
+                .join(" / ")}
             </div>
           ) : null}
 

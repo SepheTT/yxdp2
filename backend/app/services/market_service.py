@@ -110,6 +110,14 @@ def _build_installed_version(row: dict) -> dict | None:
         "output_object_types_json": row.get("version_output_object_types_json"),
         "launch_contract_json": row.get("version_launch_contract_json"),
         "reasoning_schema_json": row.get("version_reasoning_schema_json"),
+        "package_id": row.get("version_package_id"),
+        "package_source_type": row.get("package_source_type"),
+        "package_source_ref": row.get("package_source_ref"),
+        "package_source_repo": row.get("package_source_repo"),
+        "package_source_path": row.get("package_source_path"),
+        "package_source_branch": row.get("package_source_branch"),
+        "package_import_status": row.get("package_import_status"),
+        "package_pack_format": row.get("package_pack_format"),
     }
 
 
@@ -606,6 +614,7 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
                s.skill_kind, s.domain_engine, s.capability_family,
                s.domain_profile_json, s.default_launch_contract_json,
                sv.source_ref AS version_source_ref,
+               sv.package_id AS version_package_id,
                sv.runtime_mode AS version_runtime_mode,
                sv.runtime_adapter AS version_runtime_adapter,
                sv.runtime_status AS version_runtime_status,
@@ -613,12 +622,20 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
                sv.pack_format AS version_pack_format,
                sv.output_object_types_json AS version_output_object_types_json,
                sv.launch_contract_json AS version_launch_contract_json,
-               sv.reasoning_schema_json AS version_reasoning_schema_json
+               sv.reasoning_schema_json AS version_reasoning_schema_json,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
         , s.status AS skill_status
         FROM skill_installs i
         JOIN skill_market_listings l ON l.listing_id = i.listing_id
         JOIN skills s ON s.skill_id = i.installed_skill_id
         LEFT JOIN skill_versions sv ON sv.skill_version_id = i.installed_version_id
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
         WHERE i.user_id = %s
     """
     params: list = [user_id]
@@ -639,6 +656,7 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
         installed_version = _build_installed_version(row)
         enriched = _apply_skill_canonical_fields(row, version=installed_version)
         row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=installed_version))
         row["launch_contract"] = infer_launch_contract(
             skill=row,
             version=installed_version,
