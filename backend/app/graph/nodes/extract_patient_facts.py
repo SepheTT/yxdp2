@@ -7,6 +7,7 @@ from typing import Optional
 
 from app.graph.state import GraphState
 from app.llm.integration import llm_extract_patient_facts, llm_extract_segment_facts
+from app.llm.model_router import resolve_task_model
 from app.tools.get_chunk import get_chunk
 from app.tools.search_chunks import search_chunks
 
@@ -694,6 +695,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             import httpx
 
             settings = get_settings()
+            segment_model = resolve_task_model("extract_segment_facts", settings=settings)
             if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
                 seg_context = {
                     "segment_index": i + 1,
@@ -721,7 +723,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                     f"{settings.llm_api_base}/chat/completions",
                     headers={"Authorization": f"Bearer {settings.llm_api_key}"},
                     json={
-                        "model": "MiniMax-M2.5",
+                        "model": segment_model,
                         "messages": [{"role": "user", "content": user_message}],
                         "temperature": 0.0,
                         "max_tokens": 4000,
@@ -738,7 +740,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                 if first_brace > 0:
                     content = content[first_brace:]
                 seg_facts = json.loads(content)
-                seg_meta = {"task": "extract_segment_facts", "model_name": "MiniMax-M2.5", "segment_index": i}
+                seg_meta = {"task": "extract_segment_facts", "model_name": segment_model, "segment_index": i}
                 return i, seg_facts, seg_meta
             except Exception as exc:
                 import logging

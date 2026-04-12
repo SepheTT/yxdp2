@@ -38,6 +38,7 @@ export default function ChartSkillListPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newCode, setNewCode] = useState("");
+  const [clinicalMode, setClinicalMode] = useState<"clinical_case" | "clinical_event">("clinical_case");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -50,7 +51,13 @@ export default function ChartSkillListPage() {
         (skillData || []).filter(
           (s: SkillItem) =>
             s.skill_scope === "case" ||
+            (s.execution_profile === "medical_strict" &&
+              (s.runtime_adapter === "clinical_case" ||
+                s.runtime_adapter === "clinical_event" ||
+                s.capability_type === "chart_qc" ||
+                s.capability_type === "clinical_event")) ||
             s.capability_type === "chart_qc" ||
+            s.capability_type === "clinical_event" ||
             s.skill_category === "record" ||
             s.skill_category === "药学点评" ||
             s.skill_category === "医疗质控",
@@ -78,12 +85,14 @@ export default function ChartSkillListPage() {
       const result = await chartStudioCreateSkill({
         skill_name: newName.trim(),
         skill_code: newCode.trim(),
-        preset_bundle_id: "chart_qc_inpatient_v1",
+        preset_bundle_id: clinicalMode === "clinical_case" ? "chart_qc_inpatient_v1" : undefined,
+        clinical_mode: clinicalMode,
       });
       toast.success("技能已创建");
       setDialogOpen(false);
       setNewName("");
       setNewCode("");
+      setClinicalMode("clinical_case");
       router.push(`/skill-studio/chart/${result.skill_id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "创建失败");
@@ -103,9 +112,9 @@ export default function ChartSkillListPage() {
       <Main>
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold">病历类技能工作台</h2>
+            <h2 className="text-xl font-bold">临床技能工作台</h2>
             <p className="text-sm text-muted-foreground mt-0.5">
-              创建和管理病历质控、用药点评等病历类技能
+              创建和管理病例型与事件触发型临床技能
             </p>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -119,10 +128,34 @@ export default function ChartSkillListPage() {
               <DialogHeader>
                 <DialogTitle>新建病历类技能</DialogTitle>
                 <DialogDescription>
-                  将基于住院病历标准预设创建技能，后续可在工作台中自定义配置。
+                  选择病例型或事件触发型临床技能，后续可在工作台中继续配置。
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3 py-2">
+                <div className="space-y-1.5">
+                  <Label>技能模式</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={clinicalMode === "clinical_case" ? "default" : "outline"}
+                      onClick={() => setClinicalMode("clinical_case")}
+                    >
+                      病例型
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={clinicalMode === "clinical_event" ? "default" : "outline"}
+                      onClick={() => setClinicalMode("clinical_event")}
+                    >
+                      事件触发型
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {clinicalMode === "clinical_event"
+                      ? "用于实验室结果、医嘱、出院等事件触发的临床技能。"
+                      : "用于住院病历质控、病例点评等病例型临床技能。"}
+                  </p>
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="new-name">技能名称</Label>
                   <Input
@@ -136,7 +169,7 @@ export default function ChartSkillListPage() {
                   <Label htmlFor="new-code">技能编码</Label>
                   <Input
                     id="new-code"
-                    placeholder="例：gastro-chart-qc"
+                    placeholder={clinicalMode === "clinical_event" ? "例：lab-alert-review" : "例：gastro-chart-qc"}
                     value={newCode}
                     onChange={(e) => setNewCode(e.target.value)}
                   />
@@ -183,21 +216,26 @@ export default function ChartSkillListPage() {
                       <CardTitle className="text-sm truncate">
                         {skill.skill_name}
                       </CardTitle>
-                      <Badge
-                        variant={
-                          skill.status === "published"
-                            ? "default"
+                      <div className="flex items-center gap-1">
+                        <Badge variant={skill.runtime_adapter === "clinical_event" ? "secondary" : "outline"}>
+                          {skill.runtime_adapter === "clinical_event" ? "事件" : "病例"}
+                        </Badge>
+                        <Badge
+                          variant={
+                            skill.status === "published"
+                              ? "default"
+                              : skill.status === "draft"
+                                ? "secondary"
+                                : "outline"
+                          }
+                        >
+                          {skill.status === "published"
+                            ? "已发布"
                             : skill.status === "draft"
-                              ? "secondary"
-                              : "outline"
-                        }
-                      >
-                        {skill.status === "published"
-                          ? "已发布"
-                          : skill.status === "draft"
-                            ? "草稿"
-                            : skill.status}
-                      </Badge>
+                              ? "草稿"
+                              : skill.status}
+                        </Badge>
+                      </div>
                     </div>
                   </CardHeader>
                   <CardContent className="text-xs text-muted-foreground space-y-1">

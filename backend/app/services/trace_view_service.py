@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.database import loads_json
+
+
+PHASE1_TRACE_VERSION = "phase1_v1"
+
+
+def build_general_run_trace_payload(
+    *,
+    runtime_mode: str,
+    agent_trace: Any = None,
+    workflow_trace: Any = None,
+    warnings: list[Any] | None = None,
+    error_stage: str | None = None,
+) -> dict[str, Any] | None:
+    payload: dict[str, Any] = {
+        "trace_version": PHASE1_TRACE_VERSION,
+        "run_type": "general",
+        "runtime_mode": runtime_mode,
+    }
+    if agent_trace is not None:
+        payload["agent_trace"] = agent_trace
+    if workflow_trace is not None:
+        payload["workflow_trace"] = workflow_trace
+    if warnings:
+        payload["warnings"] = warnings
+    if error_stage:
+        payload["error_stage"] = error_stage
+    if len(payload) <= 3:
+        return None
+    return payload
+
+
+def parse_general_run_trace_view(row: dict[str, Any]) -> tuple[Any, Any, str | None]:
+    payload = loads_json(row.get("trace_json"), None)
+    if isinstance(payload, dict):
+        return (
+            payload.get("agent_trace"),
+            payload.get("workflow_trace"),
+            str(payload.get("trace_version") or row.get("trace_version") or PHASE1_TRACE_VERSION),
+        )
+
+    agent_trace = loads_json(row.get("agent_trace_json"), None)
+    workflow_trace = loads_json(row.get("workflow_trace_json"), None)
+    if agent_trace is None and workflow_trace is None:
+        return None, None, row.get("trace_version")
+    return agent_trace, workflow_trace, str(row.get("trace_version") or PHASE1_TRACE_VERSION)
+
+
+def build_review_run_trace_payload(
+    *,
+    retrieval_trace: Any = None,
+    llm_events: Any = None,
+    warnings: list[Any] | None = None,
+    errors: list[Any] | None = None,
+    flags: dict[str, Any] | None = None,
+    skill_versions_used: list[Any] | None = None,
+    error_stage: str | None = None,
+) -> dict[str, Any] | None:
+    payload: dict[str, Any] = {
+        "trace_version": PHASE1_TRACE_VERSION,
+        "run_type": "review",
+    }
+    if retrieval_trace is not None:
+        payload["retrieval_trace"] = retrieval_trace
+    if llm_events:
+        payload["llm_events"] = llm_events
+    if warnings:
+        payload["warnings"] = warnings
+    if errors:
+        payload["errors"] = errors
+    if flags:
+        payload["flags"] = flags
+    if skill_versions_used:
+        payload["skill_versions_used"] = skill_versions_used
+    if error_stage:
+        payload["error_stage"] = error_stage
+    if len(payload) <= 2:
+        return None
+    return payload
+
+
+def parse_review_run_trace_view(
+    run_row: dict[str, Any],
+    *,
+    audit_row: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    payload = loads_json(run_row.get("trace_json"), None)
+    if isinstance(payload, dict):
+        return payload, str(payload.get("trace_version") or run_row.get("trace_version") or PHASE1_TRACE_VERSION)
+
+    retrieval_trace = None
+    if audit_row:
+        retrieval_trace = loads_json(audit_row.get("retrieval_trace_json"), None)
+    if retrieval_trace is None:
+        return None, run_row.get("trace_version")
+
+    fallback_payload = build_review_run_trace_payload(retrieval_trace=retrieval_trace)
+    if fallback_payload is None:
+        return None, run_row.get("trace_version")
+    return fallback_payload, PHASE1_TRACE_VERSION

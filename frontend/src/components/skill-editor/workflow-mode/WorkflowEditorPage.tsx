@@ -71,6 +71,7 @@ import { useWorkflowToolbarActions } from "./useWorkflowToolbarActions";
 import { useWorkflowHistory } from "./useWorkflowHistory";
 import { useWorkflowWorkspaceInteractions } from "./useWorkflowWorkspaceInteractions";
 import { cn } from "@/lib/utils";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
 
 type WorkflowEditorPageProps = {
@@ -544,7 +545,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           ? "当前选中的版本不是 workflow，不能直接发布为 workflow 版本。"
           : null;
   const latestPublishedRunHref = isEditMode && skillId && latestPublishedVersion
-    ? withStudioReturnTo(`/skills/${skillId}/run`, studioReturnHref)
+    ? withStudioReturnTo(
+        getSkillPrimaryRunHref(skillId, latestPublishedVersion.launch_contract),
+        studioReturnHref,
+      )
     : null;
   const latestPublishedRunLabel = latestPublishedVersion
     ? `运行最新发布版本 (${latestPublishedVersion.version_label})`

@@ -429,6 +429,71 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertEqual(bundle.get("resolved_sources", {}).get("section_schema"), "preset")
         self.assertEqual(bundle.get("authoring_meta", {}).get("compat_mode"), "legacy_chart_qc_defaults")
 
+    def test_load_skill_version_prefers_clinical_runtime_bundle(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+        from app.services.clinical_method_bundle_service import build_clinical_method_bundle
+
+        runtime_bundle = build_clinical_method_bundle(
+            review_type="chart_qc_case_review",
+            capability_type="chart_qc",
+            clinical_intent="bundle intent",
+            logic_notes="bundle notes",
+            section_schema={
+                "schema_id": "bundle-schema",
+                "sections": [
+                    {
+                        "section_type": "入院记录",
+                        "keywords": ["入院记录"],
+                        "semantic_roles": ["admission_record"],
+                    }
+                ],
+            },
+            facts_contract={"contract_id": "bundle-contract", "required_facts": ["chief_complaint"]},
+            report_template={"template_id": "bundle-template", "sections": [{"key": "summary"}]},
+            authoring_meta={"compat_mode": "legacy_chart_qc_adapter"},
+            reasoning_schema={
+                "reasoning_units": [
+                    {"unit_id": "bundle-unit", "unit_name": "入院记录审查", "unit_type": "review", "checkpoints": []}
+                ]
+            },
+            explicit_fields={"section_schema", "facts_contract", "report_template", "authoring_meta"},
+        )
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "chart-qc",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": []}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "runtime_bundle_json": json.dumps(runtime_bundle),
+            "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"]),
+            "section_schema_json": json.dumps({"schema_id": "legacy-schema", "sections": []}),
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": None,
+            "clinical_intent": "legacy intent",
+            "logic_notes": "legacy notes",
+        }
+        state = {"review_types": ["chart_qc_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        bundle = out.get("skill_authoring_bundle", {}).get("chart_qc_case_review", {})
+        meta = out.get("skill_meta_bundle", {}).get("chart_qc_case_review", {})
+        self.assertEqual(bundle.get("section_schema", {}).get("schema_id"), "bundle-schema")
+        self.assertEqual(meta.get("reasoning_mode"), "platform_prompt")
+        self.assertEqual(meta.get("clinical_intent"), "bundle intent")
+        self.assertEqual(meta.get("runtime_bundle_source"), "runtime_bundle")
+
     def test_build_document_sections_node_builds_bundle_for_chart_qc(self) -> None:
         """Verify the dedicated build_document_sections node builds the bundle.
 

@@ -1,0 +1,104 @@
+{
+  "case_id": "case_a",
+  "patient_facts_gold": "tasks/phase0/model-fit-eval/case-a-patient-facts-gold.json",
+  "event_graph_gold": "tasks/phase0/event-graphs/case-a-event-graph.json",
+  "agreed_verdict_source": "tasks/phase0/golden-cases/case-a/agreed.json",
+  "required_event_types": [
+    "severe_large_vessel_stenosis"
+  ],
+  "required_event_type_details": [
+    {
+      "event_type": "severe_large_vessel_stenosis",
+      "gold_event_ids": [
+        "evt_a_007"
+      ],
+      "key_fact": "DSA 提示左侧颈内动脉 C4 段约 80% 重度狭窄",
+      "scoring_purpose": "supports STROKE-LVO-01"
+    }
+  ],
+  "required_episodes": [
+    "hospital_stay_case_a",
+    "dual_antiplatelet_regimen",
+    "high_intensity_statin_regimen",
+    "statin_plus_ezetimibe_regimen"
+  ],
+  "required_episode_details": [
+    {
+      "episode_id": "hospital_stay_case_a",
+      "gold_member_event_ids": [
+        "evt_a_001",
+        "evt_a_002",
+        "evt_a_003",
+        "evt_a_004",
+        "evt_a_005",
+        "evt_a_006",
+        "evt_a_007",
+        "evt_a_008",
+        "evt_a_009"
+      ],
+      "purpose": "anchors the full hospitalization timeline"
+    },
+    {
+      "episode_id": "dual_antiplatelet_regimen",
+      "gold_member_event_ids": [
+        "evt_a_002",
+        "evt_a_003",
+        "evt_a_008"
+      ],
+      "purpose": "captures DAPT initiation through planned stop for duration gating"
+    },
+    {
+      "episode_id": "high_intensity_statin_regimen",
+      "gold_member_event_ids": [
+        "evt_a_004",
+        "evt_a_009"
+      ],
+      "purpose": "anchors rosuvastatin maintenance for lipid scoring"
+    },
+    {
+      "episode_id": "statin_plus_ezetimibe_regimen",
+      "gold_member_event_ids": [
+        "evt_a_005",
+        "evt_a_009"
+      ],
+      "purpose": "captures ezetimibe add-on used in lipid scoring"
+    }
+  ],
+  "expected_verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "pass",
+    "STROKE-LVO-01": "pass",
+    "STROKE-LIPID-01": "pass"
+  },
+  "expected_hybrid_signals": {
+    "dapt_duration_plan_documented": {
+      "label": "supported"
+    },
+    "hemodynamic_or_revascularization_plan_documented": {
+      "label": "supported"
+    }
+  },
+  "high_risk_focus": [
+    "dual antiplatelet regimen duration crosses discharge and satisfies the >=21-day pass branch",
+    "lvo / hemodynamic evidence must remain cited without introducing bleed-path artifacts"
+  ],
+  "notes": [
+    "required_episodes are the minimal expected episodes inferred from the gold event graph",
+    "bleed-related event types and episodes are intentionally absent for this non-bleed seed"
+  ],
+  "intentionally_absent": {
+    "event_types": [
+      "possible_gi_bleeding",
+      "antithrombotic_stop_after_bleed",
+      "antithrombotic_deescalation_after_bleed",
+      "ppi_started_after_bleed",
+      "ppi_iv_after_bleed",
+      "ppi_infusion_after_bleed"
+    ],
+    "episodes": [
+      "gp2b3a_exposure_regimen",
+      "intensive_antithrombotic_window",
+      "post_gi_bleed_management_window"
+    ]
+  }
+}

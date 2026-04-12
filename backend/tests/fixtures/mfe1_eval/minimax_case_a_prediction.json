@@ -1,0 +1,88 @@
+{
+  "patient_facts": {
+    "patient_id": "case_a",
+    "clinical_typing": {
+      "stroke_type": "tia"
+    },
+    "medications": [
+      {
+        "name": "阿司匹林"
+      },
+      {
+        "name": "氯吡格雷"
+      },
+      {
+        "name": "瑞舒伐他汀"
+      }
+    ],
+    "clinical_flags": {
+      "has_gi_bleed_signal": false,
+      "has_ppi_therapy": false
+    },
+    "followup_plan": {
+      "restart_strategy": null,
+      "trigger_or_timing": "出院后 21 天停氯吡格雷"
+    }
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "pred_a_01",
+        "event_type": "severe_large_vessel_stenosis"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "high_intensity_statin_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-DAPT-01": "pass",
+    "STROKE-LVO-01": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "dapt_duration_ok": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        },
+        "bleed_path_absent": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "dapt_duration_ok": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        },
+        "bleed_path_absent": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "dapt_duration_ok": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        },
+        "bleed_path_absent": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        }
+      }
+    }
+  ]
+}

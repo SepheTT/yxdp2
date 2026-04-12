@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Search, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  type LocalSkillPackageImportResult,
   type SkillItem,
   importRepoShortcutFromUrl,
+  importLocalSkillPackage,
   importSkillFromUrl,
   listGitHubSources,
   listSkills,
@@ -25,6 +27,7 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -61,6 +64,12 @@ function formatDateTime(raw: string | null | undefined): string {
   }
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim();
+  if (!value) return null;
+  return `pkg:${value}`;
+}
+
 function ToolbarField({
   label,
   className,
@@ -79,8 +88,33 @@ function ToolbarField({
 }
 
 export default function SkillsPage(): JSX.Element {
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const localDirectoryInputRef = useRef<HTMLInputElement | null>(null);
   const [importUrlValue, setImportUrlValue] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
+  const [importingLocal, setImportingLocal] = useState(false);
+  const [lastLocalImportResult, setLastLocalImportResult] = useState<LocalSkillPackageImportResult | null>(null);
+  const [lastUrlImportResult, setLastUrlImportResult] = useState<
+    | {
+        mode: "repo";
+        skill_id: string;
+        listing_id: string;
+        package_id?: string | null;
+        source_path: string;
+        runtime_mode: string;
+        execution_protocol?: string;
+      }
+    | {
+        mode: "url";
+        skill_id: string;
+        listing_id?: string | null;
+        package_id?: string | null;
+        skill_name: string;
+        skill_category: string;
+        validation_result: string;
+      }
+    | null
+  >(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
@@ -145,8 +179,17 @@ export default function SkillsPage(): JSX.Element {
       const parsed = parseImportUrl(url, sources);
       if (parsed) {
         const result = await importRepoShortcutFromUrl(url, sources);
+        setLastUrlImportResult({
+          mode: "repo",
+          skill_id: result.skill_id,
+          listing_id: result.listing_id,
+          package_id: result.package_id,
+          source_path: result.source_path,
+          runtime_mode: result.runtime_mode,
+          execution_protocol: result.execution_protocol,
+        });
         const message = result.post_commit_error
-          ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
+          ? `已导入 ${result.source_path}，但 bundle/runtime 尚未就绪：${result.post_commit_error}`
           : `已导入技能 ${result.source_path}（${result.runtime_mode} / ${result.execution_protocol ?? "code_block_v1"}）`;
         toast.success(message);
         if (result.missing_dependencies?.length) {
@@ -160,6 +203,15 @@ export default function SkillsPage(): JSX.Element {
       }
 
       const result = await importSkillFromUrl(url);
+      setLastUrlImportResult({
+        mode: "url",
+        skill_id: result.skill_id,
+        listing_id: result.listing_id,
+        package_id: result.package_id,
+        skill_name: result.skill_name,
+        skill_category: result.skill_category,
+        validation_result: result.validation_result,
+      });
       toast.success(
         `已导入 Skill：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`,
       );
@@ -168,6 +220,32 @@ export default function SkillsPage(): JSX.Element {
       toast.error(error instanceof Error ? error.message : "从 URL 导入失败");
     } finally {
       setImportingUrl(false);
+    }
+  }
+
+  async function onImportLocalFiles(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    if (!files.length) {
+      return;
+    }
+    const relativePaths = files.map((file) => {
+      const candidate = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+      return candidate && candidate.trim() ? candidate : file.name;
+    });
+
+    setImportingLocal(true);
+    try {
+      const result = await importLocalSkillPackage(files, { relative_paths: relativePaths });
+      setLastLocalImportResult(result);
+      toast.success(
+        `已注册本地 Package：${result.package_id}（${result.pack_format} / ${result.compatibility_status}）`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "本地导入失败");
+    } finally {
+      setImportingLocal(false);
+      input.value = "";
     }
   }
 
@@ -189,10 +267,10 @@ export default function SkillsPage(): JSX.Element {
         <div className="flex flex-col gap-6">
           <PageSectionCard
             title="导入技能"
-            description="支持从公开 URL 导入单个 Skill，或从已配置仓库批量浏览导入。"
+            description="支持 URL、仓库和本地 Package 三种导入路径，统一进入 Package substrate。"
           >
-            <div className="grid grid-cols-1 gap-0 px-6 py-6 md:grid-cols-[1fr_auto_1fr]">
-              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+            <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
+              <div id="import-url" className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">从 URL 导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
                   <Input
@@ -210,6 +288,60 @@ export default function SkillsPage(): JSX.Element {
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
                 </p>
+                {lastUrlImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        {lastUrlImportResult.mode === "repo"
+                          ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
+                          : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {lastUrlImportResult.mode === "repo" ? (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
+                            <Badge variant="outline">
+                              {lastUrlImportResult.execution_protocol ?? "code_block_v1"}
+                            </Badge>
+                          </>
+                        ) : (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.skill_category}</Badge>
+                            <Badge variant="outline">
+                              校验：{lastUrlImportResult.validation_result}
+                            </Badge>
+                          </>
+                        )}
+                        {lastUrlImportResult.package_id ? (
+                          <Badge variant="outline" className="font-mono">
+                            {lastUrlImportResult.package_id}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs">
+                        {lastUrlImportResult.package_id ? (
+                          <Link
+                            href={`/skill-packages/${lastUrlImportResult.package_id}`}
+                            className="text-info-fg hover:underline"
+                          >
+                            查看 Package
+                          </Link>
+                        ) : null}
+                        {lastUrlImportResult.listing_id ? (
+                          <Link href="/admin-market" className="text-info-fg hover:underline">
+                            查看 Listing 管理
+                          </Link>
+                        ) : null}
+                        <Link
+                          href={`/skills/${lastUrlImportResult.skill_id}/edit`}
+                          className="text-info-fg hover:underline"
+                        >
+                          打开 Skill
+                        </Link>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
               </div>
 
               <div className="hidden px-4 md:flex items-stretch">
@@ -217,14 +349,96 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+              <div id="import-repo" className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">从仓库导入</h4>
                 <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
                   浏览已配置的 GitHub 仓库，选择技能并按 bundle/runtime 兼容性导入。
                 </p>
-                <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
-                  浏览仓库
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
+                    浏览仓库
+                  </Button>
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link href="/skill-packages">查看 Packages</Link>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="hidden px-4 md:flex items-stretch">
+                <div className="w-px bg-border" />
+              </div>
+              <div className="my-4 border-t border-border md:hidden" />
+
+              <div id="import-local" className="rounded-[6px] border border-border bg-muted/20 p-4">
+                <h4 className="mb-2 text-sm font-medium text-foreground">本地 Package 导入</h4>
+                <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+                  支持单文件、ZIP 包和浏览器目录上传。导入后进入 Package Studio，再决定是否 materialize 成 Skill。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={localFileInputRef}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    accept=".md,.zip"
+                    onChange={onImportLocalFiles}
+                  />
+                  <input
+                    ref={(node) => {
+                      localDirectoryInputRef.current = node;
+                      if (node) {
+                        node.setAttribute("webkitdirectory", "");
+                        node.setAttribute("directory", "");
+                      }
+                    }}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    onChange={onImportLocalFiles}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localFileInputRef.current?.click()}
+                  >
+                    {importingLocal ? <Loader2 className="size-4 animate-spin" /> : null}
+                    选择文件 / ZIP
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localDirectoryInputRef.current?.click()}
+                  >
+                    选择目录
+                  </Button>
+                </div>
+                {lastLocalImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        最近一次本地导入：{lastLocalImportResult.package.package_id}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs">
+                        <Link
+                          href={`/skill-packages/${lastLocalImportResult.package_id}`}
+                          className="text-info-fg hover:underline"
+                        >
+                          打开 Package Studio
+                        </Link>
+                        <Link href="/skill-packages" className="text-info-fg hover:underline">
+                          查看 Package 列表
+                        </Link>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
               </div>
             </div>
           </PageSectionCard>
@@ -340,9 +554,48 @@ export default function SkillsPage(): JSX.Element {
                         <TableCell className="align-top">
                           <div className="space-y-1">
                             <div className="font-medium text-foreground">{record.skill_name}</div>
+                            <div className="flex flex-wrap gap-1">
+                              {record.skill_kind ? (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  {record.skill_kind}
+                                </Badge>
+                              ) : null}
+                              {record.domain_engine ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.domain_engine}
+                                </Badge>
+                              ) : null}
+                              {record.runtime_adapter ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.runtime_adapter}
+                                </Badge>
+                              ) : null}
+                              {record.capability_family ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.capability_family}
+                                </Badge>
+                              ) : null}
+                              {packageSourceLabel(record.package_source_type) ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {packageSourceLabel(record.package_source_type)}
+                                </Badge>
+                              ) : null}
+                              {record.package_pack_format ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.package_pack_format}
+                                </Badge>
+                              ) : null}
+                            </div>
                             <div className="text-xs text-muted-foreground">
                               {record.execution_profile || "未设置执行配置"}
                             </div>
+                            {(record.package_source_repo || record.package_source_path) ? (
+                              <div className="text-xs text-muted-foreground">
+                                {[record.package_source_repo, record.package_source_path]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="align-top font-mono text-xs text-muted-foreground">

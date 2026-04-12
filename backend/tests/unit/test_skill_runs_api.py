@@ -81,6 +81,82 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(payload["options"]["_source"], "skill_runs")
         self.assertEqual(payload["options"]["skill_run_context"]["kb_scope"]["doc_ids"], [])
 
+    @patch("app.services.skill_run_router_service.create_general_task")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_prefers_canonical_runtime_adapter_for_general_routing(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_create_general_task,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-general-runtime",
+            "skill_scope": "case",
+            "capability_type": "directory_query",
+            "execution_profile": "medical_strict",
+            "domain_engine": "general",
+            "runtime_adapter": "workflow",
+        }
+        mock_create_general_task.return_value = {
+            "run_id": "run-general-runtime-1",
+            "status": "queued",
+            "engine_profile": "general_flexible",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-general-runtime",
+                "general_input": {"query": "帮我查询床位管理电话"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["runner_scope"], "general")
+        self.assertEqual(body["run_id"], "run-general-runtime-1")
+        mock_create_general_task.assert_called_once()
+
+    @patch("app.services.skill_run_router_service.create_general_task")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_routes_clinical_event_to_general_task(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_create_general_task,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-clinical-event",
+            "skill_scope": "case",
+            "capability_type": "clinical_event",
+            "execution_profile": "medical_strict",
+            "domain_engine": "clinical",
+            "runtime_adapter": "clinical_event",
+        }
+        mock_create_general_task.return_value = {
+            "run_id": "run-event-1",
+            "status": "queued",
+            "engine_profile": "general_flexible",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-clinical-event",
+                "general_input": {"event_summary": "INR 升高，触发点评"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["runner_scope"], "general")
+        self.assertEqual(body["run_id"], "run-event-1")
+        mock_create_general_task.assert_called_once()
+
     @patch("app.services.skill_run_router_service.create_review_with_progress")
     @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_case_scope_routes_to_review_workflow(
@@ -394,6 +470,8 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["analysis_result"]["output"], "护士站电话：12345")
         self.assertEqual(data["derived_views_status"], "skipped")
         self.assertEqual(data["warnings"], [])
+        self.assertIsNone(data["trace"])
+        self.assertIsNone(data["workflow_trace"])
 
     @patch("app.services.skill_run_router_service.get_progress", return_value=None)
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
@@ -424,6 +502,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "capability_type": "chart_qc",
                 "execution_profile": "medical_strict",
             },
+            {
+                "run_id": "run-case-1",
+                "retrieval_trace_json": '[{"query":"脑卒中 双抗","doc_ids":["doc-1"]}]',
+            },
         ]
 
         resp = self.client.get("/api/v1/skill-runs/run-case-1")
@@ -435,6 +517,9 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["analysis_result"]["summary"], "ok")
         self.assertEqual(data["derived_views_status"], "ready")
         self.assertEqual(data["warnings"][0]["type"], "required_local_views_unavailable")
+        self.assertEqual(data["trace_version"], "phase1_v1")
+        self.assertEqual(data["trace"]["run_type"], "review")
+        self.assertEqual(len(data["trace"]["retrieval_trace"]), 1)
 
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
@@ -470,6 +555,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "capability_type": "chart_qc",
                 "execution_profile": "medical_strict",
             },
+            None,
         ]
         mock_get_progress.return_value = {
             "events": [
@@ -485,6 +571,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["status"], "running")
         self.assertEqual(len(data["events"]), 2)
         self.assertEqual(data["events"][1]["event_type"], "done")
+        self.assertIsNone(data["trace"])
 
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
@@ -520,6 +607,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "capability_type": "chart_qc",
                 "execution_profile": "medical_strict",
             },
+            None,
         ]
         mock_get_progress.return_value = {
             "events": [
@@ -534,6 +622,58 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         data = resp.json()["data"]
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["analysis_result"]["summary"], "done")
+
+    @patch("app.services.skill_run_router_service.get_progress", return_value=None)
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_get_skill_runs_case_detail_prefers_review_trace_json(
+        self,
+        mock_fetch_one,
+        mock_acl,
+        mock_get_progress,
+    ):
+        mock_fetch_one.side_effect = [
+            None,
+            {
+                "run_id": "run-case-trace",
+                "runner_scope": "case",
+                "status": "success",
+                "primary_skill_id": "sk-case",
+                "result_schema_version": "case_platform_v1",
+                "case_snapshot_version": 4,
+                "analysis_result_json": '{"summary":"ok"}',
+                "derived_views_json": None,
+                "derived_views_status": "skipped",
+                "platform_context_json": None,
+                "trace_json": '{"trace_version":"phase1_v1","run_type":"review","llm_events":[{"task":"judge"}],"warnings":[]}',
+                "trace_version": "phase1_v1",
+                "error_text": None,
+                "warning_text": None,
+                "created_at": "2026-04-01T00:00:00Z",
+                "started_at": None,
+                "ended_at": None,
+                "duration_ms": None,
+                "skill_ids_json": '["sk-case"]',
+            },
+            {
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "execution_profile": "medical_strict",
+            },
+            {
+                "run_id": "run-case-trace",
+                "retrieval_trace_json": '[{"query":"should-not-be-used"}]',
+            },
+        ]
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-trace")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["trace_version"], "phase1_v1")
+        self.assertEqual(data["trace"]["run_type"], "review")
+        self.assertEqual(len(data["trace"]["llm_events"]), 1)
+        self.assertNotIn("retrieval_trace", data["trace"])
 
     @patch("app.services.skill_run_router_service.list_general_run_events")
     @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)

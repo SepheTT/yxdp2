@@ -18,6 +18,7 @@ from app.services.skill_config_service import (
     normalize_skill_config,
 )
 from app.services.data_table_service import delete_skill_data_tables
+from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -30,6 +31,19 @@ REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
 ]
 
 ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
+ALLOWED_SKILL_KINDS = {"prompt", "package", "workflow"}
+ALLOWED_DOMAIN_ENGINES = {"general", "clinical"}
+ALLOWED_RUNTIME_ADAPTERS = {
+    "prompt",
+    "tool_runtime",
+    "deep_agent",
+    "workflow",
+    "clinical_case",
+    "clinical_event",
+    "consult",
+    "research",
+    "compliance",
+}
 
 
 def _normalize_text(value: str) -> str:
@@ -45,6 +59,178 @@ def _slug_text(value: str) -> str:
 
 def _json_like_equal(left: Any, right: Any) -> bool:
     return dumps_json(left) == dumps_json(right)
+
+
+def _normalize_optional_short_text(raw: Any, *, field_name: str, max_len: int = 120) -> str | None:
+    value = str(raw or "").strip()
+    if not value:
+        return None
+    if len(value) > max_len:
+        raise ValueError(f"{field_name} must be <= {max_len} chars")
+    return value
+
+
+def _normalize_skill_kind(raw: Any, *, runtime_mode: str = "default") -> str:
+    value = str(raw or "").strip().lower()
+    if value:
+        if value not in ALLOWED_SKILL_KINDS:
+            raise ValueError("skill_kind must be prompt, package, or workflow")
+        return value
+    return "workflow" if runtime_mode == "workflow" else "package"
+
+
+def _normalize_domain_engine(raw: Any, *, execution_profile: str = "") -> str:
+    value = str(raw or "").strip().lower()
+    if value:
+        if value not in ALLOWED_DOMAIN_ENGINES:
+            raise ValueError("domain_engine must be general or clinical")
+        return value
+    return "general" if str(execution_profile or "").strip() == "general_flexible" else "clinical"
+
+
+def _normalize_capability_family(
+    raw: Any,
+    *,
+    capability_type: Any = None,
+    execution_profile: str = "",
+    runtime_mode: str = "default",
+) -> str:
+    explicit = _normalize_optional_short_text(raw, field_name="capability_family")
+    if explicit:
+        return explicit
+    legacy = normalize_capability_type(capability_type)
+    if legacy:
+        return legacy
+    if str(execution_profile or "").strip() == "medical_strict":
+        return "evaluate"
+    if runtime_mode == "workflow":
+        return "automate"
+    return "utility"
+
+
+def _normalize_domain_profile(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("domain_profile must be an object")
+    return raw
+
+
+def _normalize_runtime_adapter(raw: Any, *, execution_profile: str = "", runtime_mode: str = "default") -> str:
+    value = str(raw or "").strip()
+    if value:
+        if value not in ALLOWED_RUNTIME_ADAPTERS:
+            raise ValueError(
+                "runtime_adapter must be one of: "
+                + ", ".join(sorted(ALLOWED_RUNTIME_ADAPTERS))
+            )
+        return value
+    if runtime_mode == "workflow":
+        return "workflow"
+    if runtime_mode == "deep_agent":
+        return "deep_agent"
+    if str(execution_profile or "").strip() == "medical_strict":
+        return "clinical_case"
+    return "prompt"
+
+
+def _normalize_output_object_types(
+    raw: Any,
+    *,
+    execution_profile: str = "",
+    runtime_mode: str = "default",
+) -> list[str]:
+    if isinstance(raw, list):
+        values: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            value = str(item or "").strip()
+            if not value or value in seen:
+                continue
+            seen.add(value)
+            values.append(value)
+        if values:
+            return values
+    if str(execution_profile or "").strip() == "medical_strict":
+        return ["finding"]
+    if runtime_mode in {"deep_agent", "workflow"}:
+        return ["artifact"]
+    return ["consult_answer"]
+
+
+def _normalize_launch_contract_payload(raw: Any, *, field_name: str) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"{field_name} must be an object")
+    from app.services.launch_contract_service import validate_launch_contract
+
+    validated = validate_launch_contract(raw)
+    if not validated:
+        raise ValueError(f"{field_name} is invalid")
+    return validated
+
+
+def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
+    item = dict(skill)
+    runtime_mode = str((version or {}).get("runtime_mode") or "").strip() or "default"
+    item["skill_scope"] = infer_skill_scope(
+        item.get("skill_scope"),
+        execution_profile=str(item.get("execution_profile") or ""),
+    )
+    item["capability_type"] = normalize_capability_type(item.get("capability_type"))
+    item["skill_kind"] = _normalize_skill_kind(item.get("skill_kind"), runtime_mode=runtime_mode)
+    item["domain_engine"] = _normalize_domain_engine(
+        item.get("domain_engine"),
+        execution_profile=str(item.get("execution_profile") or ""),
+    )
+    item["capability_family"] = _normalize_capability_family(
+        item.get("capability_family"),
+        capability_type=item.get("capability_type"),
+        execution_profile=str(item.get("execution_profile") or ""),
+        runtime_mode=runtime_mode,
+    )
+    item["domain_profile"] = loads_json(item.get("domain_profile_json"), None)
+    item["default_launch_contract"] = loads_json(item.get("default_launch_contract_json"), None)
+    if version:
+        item["runtime_adapter"] = _normalize_runtime_adapter(
+            version.get("runtime_adapter"),
+            execution_profile=str(item.get("execution_profile") or ""),
+            runtime_mode=runtime_mode,
+        )
+        item["output_object_types"] = _normalize_output_object_types(
+            loads_json(version.get("output_object_types_json"), None),
+            execution_profile=str(item.get("execution_profile") or ""),
+            runtime_mode=runtime_mode,
+        )
+    return item
+
+
+def _apply_skill_package_summary(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
+    item = dict(skill)
+    package_fields = {
+        "package_id": None,
+        "package_source_type": None,
+        "package_source_ref": None,
+        "package_source_repo": None,
+        "package_source_path": None,
+        "package_source_branch": None,
+        "package_import_status": None,
+        "package_pack_format": None,
+    }
+    if version:
+        package_fields = {
+            "package_id": version.get("package_id"),
+            "package_source_type": version.get("package_source_type"),
+            "package_source_ref": version.get("package_source_ref"),
+            "package_source_repo": version.get("package_source_repo"),
+            "package_source_path": version.get("package_source_path"),
+            "package_source_branch": version.get("package_source_branch"),
+            "package_import_status": version.get("package_import_status"),
+            "package_pack_format": version.get("package_pack_format"),
+        }
+    item.update(package_fields)
+    return item
 
 
 def _safe_skill_code(review_type: str, file_name: str) -> str:
@@ -495,8 +681,24 @@ def _hydrate_version(row: dict) -> dict:
     item["risk_mapping_rules"] = loads_json(item.pop("risk_mapping_rules_json"), [])
     item["compiled_dsl"] = loads_json(item.pop("compiled_dsl_json"), {})
     item["validation_messages"] = loads_json(item.pop("validation_messages_json"), [])
+    item["runtime_bundle"] = loads_json(item.get("runtime_bundle_json"), None)
+    item["authoring_bundle"] = loads_json(item.get("authoring_bundle_json"), None)
+    item["output_object_types"] = _normalize_output_object_types(
+        loads_json(item.get("output_object_types_json"), None),
+        execution_profile=str(item.get("execution_profile") or ""),
+        runtime_mode=str(item.get("runtime_mode") or "default"),
+    )
+    item = _apply_skill_canonical_fields(item, version=item)
+    item = _apply_skill_package_summary(item, version=item)
     item["is_published"] = bool(item.get("is_published"))
     item["has_bundle"] = bool(item.get("bundle_root_path"))
+    from app.services.launch_contract_service import infer_launch_contract
+
+    item["launch_contract"] = infer_launch_contract(
+        skill=item,
+        version=item,
+        reasoning_schema=item.get("reasoning_schema"),
+    )
     return item
 
 
@@ -563,14 +765,36 @@ def list_skills(
             """
             WITH ranked AS (
                 SELECT skill_id, version_label, is_published, clinical_intent,
-                       runtime_mode, reasoning_schema_json,
+                       runtime_mode, runtime_adapter, output_object_types_json,
+                       launch_contract_json, reasoning_schema_json,
+                       package_id, package_source_type, package_source_ref,
+                       package_source_repo, package_source_path, package_source_branch,
+                       package_import_status, package_pack_format,
                        ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                        ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
-                FROM skill_versions
-                WHERE skill_id = ANY(%s)
+                FROM (
+                    SELECT sv.skill_id, sv.version_label, sv.is_published, sv.clinical_intent,
+                           sv.runtime_mode, sv.runtime_adapter, sv.output_object_types_json,
+                           sv.launch_contract_json, sv.reasoning_schema_json, sv.package_id,
+                           p.source_type AS package_source_type,
+                           p.source_ref AS package_source_ref,
+                           p.source_repo AS package_source_repo,
+                           p.source_path AS package_source_path,
+                           p.source_branch AS package_source_branch,
+                           p.import_status AS package_import_status,
+                           p.pack_format AS package_pack_format,
+                           sv.created_at
+                    FROM skill_versions sv
+                    LEFT JOIN skill_packages p ON p.package_id = sv.package_id
+                    WHERE sv.skill_id = ANY(%s)
+                ) ranked_source
             )
             SELECT skill_id, version_label, is_published, clinical_intent,
-                   runtime_mode, reasoning_schema_json,
+                   runtime_mode, runtime_adapter, output_object_types_json,
+                   launch_contract_json, reasoning_schema_json,
+                   package_id, package_source_type, package_source_ref,
+                   package_source_repo, package_source_path, package_source_branch,
+                   package_import_status, package_pack_format,
                    rn_latest, rn_pub
             FROM ranked
             WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
@@ -593,21 +817,19 @@ def list_skills(
 
     from app.services.launch_contract_service import infer_launch_contract
 
-    for row in rows:
+    for idx, row in enumerate(rows):
         sid = row["skill_id"]
+        row = _apply_skill_canonical_fields(row, version=_lc_version_map.get(sid))
+        row = _apply_skill_package_summary(row, version=_lc_version_map.get(sid))
         pub_ver = published_map.get(sid)
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
         row["clinical_intent"] = intent_map.get(sid)
-        row["skill_scope"] = infer_skill_scope(
-            row.get("skill_scope"),
-            execution_profile=str(row.get("execution_profile") or ""),
-        )
-        row["capability_type"] = normalize_capability_type(row.get("capability_type"))
         row["launch_contract"] = infer_launch_contract(
             skill=row,
             version=_lc_version_map.get(sid),
         )
+        rows[idx] = row
 
     # Optionally append run summary (can_run / block_reason / install_source)
     if include_run_summary and rows:
@@ -631,11 +853,30 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         return None
-    skill["skill_scope"] = infer_skill_scope(
-        skill.get("skill_scope"),
-        execution_profile=str(skill.get("execution_profile") or ""),
+    best_version = fetch_one(
+        conn,
+        """
+        SELECT skill_id, version_label, is_published, clinical_intent,
+               runtime_mode, runtime_adapter, output_object_types_json,
+               launch_contract_json, reasoning_schema_json,
+               sv.package_id,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
+        FROM skill_versions sv
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
+        WHERE sv.skill_id = %s
+        ORDER BY sv.is_published DESC, sv.created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
     )
-    skill["capability_type"] = normalize_capability_type(skill.get("capability_type"))
+    skill = _apply_skill_canonical_fields(skill, version=best_version)
+    skill = _apply_skill_package_summary(skill, version=best_version)
 
     published = fetch_one(
         conn,
@@ -662,6 +903,23 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
 
     skill["current_version"] = published["version_label"] if published else (latest["version_label"] if latest else None)
     skill["published_version"] = published["version_label"] if published else None
+    from app.services.launch_contract_service import infer_launch_contract
+
+    skill["launch_contract"] = infer_launch_contract(
+        skill=skill,
+        version=best_version,
+    )
+    if best_version:
+        skill["runtime_adapter"] = _normalize_runtime_adapter(
+            best_version.get("runtime_adapter"),
+            execution_profile=str(skill.get("execution_profile") or ""),
+            runtime_mode=str(best_version.get("runtime_mode") or "default"),
+        )
+        skill["output_object_types"] = _normalize_output_object_types(
+            loads_json(best_version.get("output_object_types_json"), None),
+            execution_profile=str(skill.get("execution_profile") or ""),
+            runtime_mode=str(best_version.get("runtime_mode") or "default"),
+        )
     return skill
 
 
@@ -672,9 +930,19 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
     rows = fetch_all(
         conn,
         """
-        SELECT sv.*, s.skill_scope, s.capability_type, s.execution_profile
+        SELECT sv.*, s.skill_scope, s.capability_type, s.execution_profile,
+               s.skill_kind, s.domain_engine, s.capability_family,
+               s.domain_profile_json, s.default_launch_contract_json,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
         WHERE sv.skill_id = %s
         ORDER BY sv.created_at DESC
         """,
@@ -698,12 +966,32 @@ def create_skill(conn, payload: dict) -> str:
         strict=payload.get("skill_scope") is not None,
     )
     capability_type = normalize_capability_type(payload.get("capability_type"))
+    skill_kind = _normalize_skill_kind(payload.get("skill_kind"))
+    domain_engine = _normalize_domain_engine(
+        payload.get("domain_engine"),
+        execution_profile=execution_profile,
+    )
+    capability_family = _normalize_capability_family(
+        payload.get("capability_family"),
+        capability_type=capability_type,
+        execution_profile=execution_profile,
+    )
+    domain_profile = _normalize_domain_profile(payload.get("domain_profile"))
+    default_launch_contract = _normalize_launch_contract_payload(
+        payload.get("default_launch_contract"),
+        field_name="default_launch_contract",
+    )
 
     execute(
         conn,
         """
-        INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, skill_scope, capability_type, status, execution_profile, updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO skills(
+          skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+          skill_scope, capability_type, status, execution_profile,
+          skill_kind, domain_engine, capability_family, domain_profile_json, default_launch_contract_json,
+          updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -715,6 +1003,11 @@ def create_skill(conn, payload: dict) -> str:
             capability_type,
             "draft",
             execution_profile,
+            skill_kind,
+            domain_engine,
+            capability_family,
+            dumps_json(domain_profile) if domain_profile is not None else None,
+            dumps_json(default_launch_contract) if default_launch_contract is not None else None,
             payload.get("updated_by", "system"),
             payload.get("owner_user_id") or payload.get("updated_by", "system"),
             payload.get("visibility_scope", "user"),
@@ -776,6 +1069,26 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
 
     agent_policy = None if runtime_mode == "workflow" else payload.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+    runtime_adapter = _normalize_runtime_adapter(
+        payload.get("runtime_adapter"),
+        execution_profile=str(skill_row.get("execution_profile") or ""),
+        runtime_mode=runtime_mode,
+    )
+    raw_launch_contract = payload.get("launch_contract")
+    try:
+        launch_contract = _normalize_launch_contract_payload(
+            raw_launch_contract,
+            field_name="launch_contract",
+        )
+    except ValueError:
+        # Frontend may send an outdated or partially-invalid contract during phased rollout.
+        # In that case we fall back to canonical inference instead of persisting bad state.
+        launch_contract = None
+    output_object_types = _normalize_output_object_types(
+        payload.get("output_object_types"),
+        execution_profile=str(skill_row.get("execution_profile") or ""),
+        runtime_mode=runtime_mode,
+    )
     skill_scope = infer_skill_scope(
         skill_row.get("skill_scope"),
         execution_profile=str(skill_row.get("execution_profile") or ""),
@@ -798,6 +1111,17 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     report_template = _resolve_structured_object("report_template", "report_template_json")
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
     reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
+    if launch_contract is None:
+        from app.services.launch_contract_service import infer_launch_contract
+
+        launch_contract = infer_launch_contract(
+            skill=skill_row,
+            version={
+                "runtime_mode": runtime_mode,
+                "runtime_adapter": runtime_adapter,
+            },
+            reasoning_schema=reasoning_schema,
+        )
     resolved_authoring_bundle = resolve_skill_authoring_bundle(
         review_type=str(skill_row.get("applicable_review_type") or ""),
         capability_type=normalize_capability_type(skill_row.get("capability_type")),
@@ -816,6 +1140,15 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     facts_contract = resolved_authoring_bundle.get("facts_contract")
     report_template = resolved_authoring_bundle.get("report_template")
     authoring_meta = resolved_authoring_bundle.get("authoring_meta")
+    authoring_bundle = payload.get("authoring_bundle")
+    if authoring_bundle is None:
+        authoring_bundle = {
+            "section_schema": section_schema,
+            "facts_contract": facts_contract,
+            "report_template": report_template,
+            "authoring_meta": authoring_meta,
+            "reasoning_schema": reasoning_schema,
+        }
     compiled_dsl = {}
     if runtime_mode == "workflow":
         from app.services.workflow_service import normalize_workflow_definition
@@ -942,8 +1275,10 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           reasoning_schema_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          runtime_mode, execution_protocol, agent_policy_json, bundle_root_path, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
+          package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
+          launch_contract_json, output_object_types_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -971,6 +1306,12 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             execution_protocol,
             agent_policy_json,
             prev_bundle,  # inherit bundle_root_path from previous version
+            payload.get("package_id"),
+            runtime_adapter,
+            dumps_json(payload.get("runtime_bundle")) if isinstance(payload.get("runtime_bundle"), dict) else None,
+            dumps_json(authoring_bundle) if isinstance(authoring_bundle, dict) else None,
+            dumps_json(launch_contract) if launch_contract is not None else None,
+            dumps_json(output_object_types),
             utc_now_iso(),
         ),
     )
@@ -1049,6 +1390,13 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
     skill_code = requested_code or _safe_skill_code("general_task", file_name)
+    package_owner_user_id = str(
+        overrides.get("owner_user_id")
+        or overrides.get("updated_by")
+        or "system"
+    ).strip() or "system"
+    existing_package_id = str(overrides.get("package_id") or "").strip() or None
+    materialize_package = bool(overrides.get("materialize_package"))
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
     create_payload = {
@@ -1064,8 +1412,9 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
             create_payload[_pass_key] = overrides[_pass_key]
     skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
 
-    # Auto-publish: general skills need no compilation/sandbox, mark both skill and version as published
-    execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
+    # Standard markdown import auto-publishes; Package Studio materialize keeps draft.
+    if not materialize_package:
+        execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
 
     # Store full SKILL.md (with frontmatter, no truncation) — use raw_text for bit-for-bit round-trip
     full_content = raw_text or (parse_result.full_content if parse_result else content)
@@ -1084,27 +1433,70 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         source_type="frontmatter",
     )
 
-    # Create version with pack_format + skill_md_path (is_published=1)
-    version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content, skill_meta=_skill_meta)
+    if existing_package_id:
+        package_id = existing_package_id
+    else:
+        package_id = create_skill_package(
+            conn,
+            owner_user_id=package_owner_user_id,
+            source_type="upload_file",
+            source_ref=stored_path,
+            pack_format="skill_md",
+            manifest={
+                "entry": "SKILL.md",
+                "source": "import_markdown",
+                "skill_name": skill_name,
+            },
+            file_manifest=[
+                {"path": file_name, "role": "entrypoint", "media_type": "text/markdown"},
+            ],
+            compatibility_status="compatible",
+            compatibility_report={"status": "compatible", "source": "markdown_import"},
+            import_status="materialized",
+            materialized_skill_id=skill_id,
+        )
 
-    # Auto-list in market + auto-install for system user
-    now = utc_now_iso()
-    listing_id = str(uuid.uuid4())
-    execute(conn, """INSERT INTO skill_market_listings
-               (listing_id, skill_id, version_id, source_type, status, display_name,
-                created_at, updated_at)
-               VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
-            (listing_id, skill_id, version_id, skill_name, now, now))
-    install_id = str(uuid.uuid4())
-    execute(conn, """INSERT INTO skill_installs
-               (install_id, user_id, listing_id, installed_skill_id,
-                installed_version_id, pin_version, status, installed_at, updated_at)
-               VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
-            (install_id, listing_id, skill_id, version_id, False, now, now))
+    # Create version with pack_format + skill_md_path (is_published=1)
+    version_id = _create_general_version(
+        conn,
+        skill_id,
+        overrides,
+        stored_path,
+        full_content,
+        skill_meta=_skill_meta,
+        package_id=package_id,
+        is_published=not materialize_package,
+    )
+    update_skill_package_materialization(
+        conn,
+        package_id,
+        materialized_skill_id=skill_id,
+        materialized_version_id=version_id,
+        import_status="materialized",
+    )
+
+    listing_id = None
+    if not materialize_package:
+        # Auto-list in market + auto-install for system user
+        now = utc_now_iso()
+        listing_id = str(uuid.uuid4())
+        execute(conn, """INSERT INTO skill_market_listings
+                   (listing_id, skill_id, version_id, source_type, status, display_name,
+                    created_at, updated_at)
+                   VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
+                (listing_id, skill_id, version_id, skill_name, now, now))
+        install_id = str(uuid.uuid4())
+        execute(conn, """INSERT INTO skill_installs
+                   (install_id, user_id, listing_id, installed_skill_id,
+                    installed_version_id, pin_version, status, installed_at, updated_at)
+                   VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
+                (install_id, listing_id, skill_id, version_id, False, now, now))
 
     return {
         "skill_id": skill_id,
         "version_id": version_id,
+        "package_id": package_id,
+        "listing_id": listing_id,
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,
@@ -1134,7 +1526,17 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     }
 
 
-def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: str, full_content: str, *, skill_meta: dict | None = None) -> str:
+def _create_general_version(
+    conn,
+    skill_id: str,
+    overrides: dict,
+    stored_path: str,
+    full_content: str,
+    *,
+    skill_meta: dict | None = None,
+    package_id: str | None = None,
+    is_published: bool = True,
+) -> str:
     """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
     version_id = str(uuid.uuid4())
     version_label = str(
@@ -1159,8 +1561,8 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
           contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, package_id, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1177,13 +1579,14 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
             "pass",
             dumps_json([]),
-            1,
+            1 if is_published else 0,
             None,
             "skill_md",
             stored_path,
             runtime_mode,
             execution_protocol,
             agent_policy_json,
+            package_id,
             utc_now_iso(),
         ),
     )
@@ -1237,6 +1640,7 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
     risk_mapping_rules = _default_risk_mapping_rules()
 
     execution_profile = "medical_strict"
+    existing_package_id = str(overrides.get("package_id") or "").strip() or None
 
     skill_name = str(overrides.get("skill_name") or title).strip()[:120]
     applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
@@ -1309,7 +1713,21 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         rule_templates=rule_templates,
     )
 
-    return {
+    if existing_package_id:
+        execute(
+            conn,
+            "UPDATE skill_versions SET package_id = %s WHERE skill_version_id = %s",
+            (existing_package_id, version_id),
+        )
+        update_skill_package_materialization(
+            conn,
+            existing_package_id,
+            materialized_skill_id=skill_id,
+            materialized_version_id=version_id,
+            import_status="materialized",
+        )
+
+    result = {
         "skill_id": skill_id,
         "version_id": version_id,
         "skill_name": skill_name,
@@ -1342,6 +1760,9 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         "validation_messages": compile_result.get("validation_messages", []),
         "auto_sandbox_passed": auto_sandbox_passed,
     }
+    if existing_package_id:
+        result["package_id"] = existing_package_id
+    return result
 
 
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
@@ -1622,6 +2043,8 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
 
 
 def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> list[str]:
+    from app.services.launch_contract_service import infer_launch_contract
+
     version = fetch_one(
         conn,
         """
@@ -1744,14 +2167,20 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
             raise ValueError("latest sandbox run must pass before publish")
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
+    refreshed_launch_contract = infer_launch_contract(skill=skill_row or {}, version=version)
     execute(
         conn,
         """
         UPDATE skill_versions
-        SET is_published = 1, release_note = %s
+        SET is_published = 1, release_note = %s, launch_contract_json = %s
         WHERE skill_id = %s AND skill_version_id = %s
         """,
-        (release_note, skill_id, version_id),
+        (
+            release_note,
+            dumps_json(refreshed_launch_contract) if refreshed_launch_contract is not None else None,
+            skill_id,
+            version_id,
+        ),
     )
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 

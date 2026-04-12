@@ -32,13 +32,14 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   updateSkillMeta,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   applySkillScopeToDraft,
@@ -46,6 +47,10 @@ import {
   editorDraftToPayload,
   createEmptyEditorDraft,
 } from "./useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "./canonicalFields";
 import type { StructuredDraftObject } from "./types";
 import {
   CAPABILITY_TYPE_SUGGESTIONS,
@@ -59,7 +64,9 @@ import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
 import { SkillConfigPanel } from "./SkillConfigPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
@@ -117,6 +124,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     {}
   );
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -183,6 +193,37 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+
+  useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPackageLoading(true);
+    setPackageError(null);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
   const baselineDraft = useMemo(() => {
     if (selectedVersion) return versionToEditorDraft(selectedVersion);
     // Zero-version skill: compare against scope-aware empty draft
@@ -242,6 +283,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           skill_name?: string;
           skill_scope?: "case" | "general";
           capability_type?: string | null;
+          skill_kind?: "prompt" | "package" | "workflow";
+          domain_engine?: "general" | "clinical";
+          capability_family?: string | null;
         } = {};
         if (skillName.trim() && skillName.trim() !== skill.skill_name) {
           metaPayload.skill_name = skillName.trim();
@@ -252,13 +296,35 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         if (capabilityType.trim() !== String(skill.capability_type ?? "").trim()) {
           metaPayload.capability_type = capabilityType.trim() || null;
         }
+        Object.assign(
+          metaPayload,
+          buildCanonicalSkillFields({
+            executionProfile:
+              skill.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            skillKind: skill.skill_kind === "workflow" ? "workflow" : "prompt",
+            capabilityType,
+          }),
+        );
         if (Object.keys(metaPayload).length > 0) {
           await updateSkillMeta(skillId, metaPayload);
           updatedMeta = true;
         }
       }
       if (hasDraftChanges) {
-        const payload = editorDraftToPayload(draftForPersistence);
+        const payload = {
+          ...editorDraftToPayload(draftForPersistence),
+          ...buildCanonicalVersionFields({
+            executionProfile:
+              skill?.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            runtimeMode: draftForPersistence.runtime_mode,
+            runContract: draftForPersistence.run_contract,
+            launchContract: draftForPersistence.launch_contract,
+          }),
+        };
         const result = await createSkillVersion(skillId, payload);
         // Optimistically pin the freshly created version so follow-up actions
         // like publish won't race with the async reload and send an empty body.
@@ -1053,6 +1119,23 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
+                    <CardTitle className="text-sm">Launch Contract</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skillScope}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
                     <CardTitle className="text-sm">Skill Config</CardTitle>
                   </CardHeader>
                   <CardContent>
@@ -1074,6 +1157,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     />
                   </CardContent>
                 </Card>
+
+                <SkillPackageInfoCard
+                  packageId={selectedVersion?.package_id}
+                  packageData={selectedPackage}
+                  loading={packageLoading}
+                  error={packageError}
+                />
 
                 <Card>
                   <CardHeader className="py-3">

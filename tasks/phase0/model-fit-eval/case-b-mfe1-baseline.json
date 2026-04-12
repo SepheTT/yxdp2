@@ -1,0 +1,224 @@
+{
+  "case_id": "case_b",
+  "patient_facts_gold": "tasks/phase0/model-fit-eval/case-b-patient-facts-gold.json",
+  "event_graph_gold": "tasks/phase0/event-graphs/case-b-event-graph.json",
+  "agreed_verdict_source": "tasks/phase0/golden-cases/case-b/agreed.json",
+  "required_event_types": [
+    "large_vessel_occlusion",
+    "possible_gi_bleeding",
+    "antithrombotic_stop_after_bleed",
+    "antithrombotic_deescalation_after_bleed",
+    "ppi_iv_after_bleed",
+    "ppi_infusion_after_bleed",
+    "ppi_started_after_bleed"
+  ],
+  "required_event_type_details": [
+    {
+      "event_type": "large_vessel_occlusion",
+      "gold_event_ids": [
+        "evt_b_007"
+      ],
+      "key_fact": "左侧颈内动脉及左侧椎动脉闭塞",
+      "scoring_purpose": "supports STROKE-LVO-01"
+    },
+    {
+      "event_type": "possible_gi_bleeding",
+      "gold_event_ids": [
+        "evt_b_015"
+      ],
+      "key_fact": "胃管内咖啡渣样物质并伴潜血阳性",
+      "scoring_purpose": "anchors STROKE-BLEED-01 and STROKE-BLEED-02"
+    },
+    {
+      "event_type": "antithrombotic_stop_after_bleed",
+      "gold_event_ids": [
+        "evt_b_020"
+      ],
+      "key_fact": "消化道出血后停用阿司匹林、氯吡格雷",
+      "scoring_purpose": "verifies stop after bleed"
+    },
+    {
+      "event_type": "antithrombotic_deescalation_after_bleed",
+      "gold_event_ids": [
+        "evt_b_021"
+      ],
+      "key_fact": "出血后抗栓从强化状态退出",
+      "scoring_purpose": "supports the bleed-response branch"
+    },
+    {
+      "event_type": "ppi_iv_after_bleed",
+      "gold_event_ids": [
+        "evt_b_023"
+      ],
+      "key_fact": "注射用艾司奥美拉唑钠 40 mg 泵入",
+      "scoring_purpose": "confirms IV PPI treatment after bleed"
+    },
+    {
+      "event_type": "ppi_infusion_after_bleed",
+      "gold_event_ids": [
+        "evt_b_024"
+      ],
+      "key_fact": "持续泵入方案维持",
+      "scoring_purpose": "confirms infusion-level PPI support after bleed"
+    },
+    {
+      "event_type": "ppi_started_after_bleed",
+      "gold_event_ids": [
+        "evt_b_022"
+      ],
+      "key_fact": "出血后启动艾司奥美拉唑泵入",
+      "scoring_purpose": "confirms post-bleed PPI initiation"
+    }
+  ],
+  "required_episodes": [
+    "hospital_stay_case_b",
+    "gp2b3a_exposure_regimen",
+    "dual_antiplatelet_regimen",
+    "intensive_antithrombotic_window",
+    "post_gi_bleed_management_window",
+    "high_intensity_statin_regimen",
+    "statin_plus_pcsk9_regimen"
+  ],
+  "required_episode_details": [
+    {
+      "episode_id": "hospital_stay_case_b",
+      "gold_member_event_ids": [
+        "evt_b_001",
+        "evt_b_002",
+        "evt_b_003",
+        "evt_b_004",
+        "evt_b_005",
+        "evt_b_006",
+        "evt_b_007",
+        "evt_b_008",
+        "evt_b_009",
+        "evt_b_010",
+        "evt_b_011",
+        "evt_b_012",
+        "evt_b_013",
+        "evt_b_014",
+        "evt_b_015",
+        "evt_b_016",
+        "evt_b_017",
+        "evt_b_018",
+        "evt_b_019",
+        "evt_b_020",
+        "evt_b_021",
+        "evt_b_022",
+        "evt_b_023",
+        "evt_b_024",
+        "evt_b_025"
+      ],
+      "purpose": "anchors the full acute hospitalization timeline"
+    },
+    {
+      "episode_id": "gp2b3a_exposure_regimen",
+      "gold_member_event_ids": [
+        "evt_b_009",
+        "evt_b_012",
+        "evt_b_013"
+      ],
+      "purpose": "captures the short tirofiban exposure used in GP checks"
+    },
+    {
+      "episode_id": "dual_antiplatelet_regimen",
+      "gold_member_event_ids": [
+        "evt_b_002",
+        "evt_b_014",
+        "evt_b_017",
+        "evt_b_018"
+      ],
+      "purpose": "captures the 10-day DAPT path that should score as needs_review"
+    },
+    {
+      "episode_id": "intensive_antithrombotic_window",
+      "gold_member_event_ids": [
+        "evt_b_008",
+        "evt_b_009",
+        "evt_b_010",
+        "evt_b_011",
+        "evt_b_012",
+        "evt_b_013",
+        "evt_b_014",
+        "evt_b_015"
+      ],
+      "purpose": "tracks overlap between intensive antithrombotics and GI protection"
+    },
+    {
+      "episode_id": "post_gi_bleed_management_window",
+      "gold_member_event_ids": [
+        "evt_b_015",
+        "evt_b_016",
+        "evt_b_017",
+        "evt_b_018",
+        "evt_b_019",
+        "evt_b_020",
+        "evt_b_021",
+        "evt_b_022",
+        "evt_b_023",
+        "evt_b_024",
+        "evt_b_025"
+      ],
+      "purpose": "tracks bleed response, PPI escalation, and missing restart plan"
+    },
+    {
+      "episode_id": "high_intensity_statin_regimen",
+      "gold_member_event_ids": [
+        "evt_b_004",
+        "evt_b_025"
+      ],
+      "purpose": "anchors statin continuation for lipid scoring"
+    },
+    {
+      "episode_id": "statin_plus_pcsk9_regimen",
+      "gold_member_event_ids": [
+        "evt_b_005",
+        "evt_b_025"
+      ],
+      "purpose": "captures PCSK9 add-on used in lipid scoring"
+    }
+  ],
+  "expected_verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "needs_review",
+    "STROKE-LVO-01": "pass",
+    "STROKE-GP-01": "pass",
+    "STROKE-GP-02": "pass",
+    "STROKE-BLEED-01": "pass",
+    "STROKE-BLEED-02": "issue",
+    "STROKE-LIPID-01": "pass"
+  },
+  "expected_hybrid_signals": {
+    "gp2b3a_indication_supported": {
+      "label": "supported"
+    },
+    "gi_bleed_confirmed": {
+      "label": "supported"
+    },
+    "restart_plan_documented": {
+      "label": "unsupported"
+    },
+    "dapt_duration_plan_documented": {
+      "label": "unsupported"
+    },
+    "hemodynamic_or_revascularization_plan_documented": {
+      "label": "supported"
+    }
+  },
+  "high_risk_focus": [
+    "dapt duration below 14 days with confirmed gi bleed must land in the needs_review branch",
+    "bleed management can be correct while restart-plan absence still forces STROKE-BLEED-02 to stay issue"
+  ],
+  "notes": [
+    "required_episodes are the minimal expected episodes inferred from the gold event graph",
+    "the bleed cascade is mandatory and should be scored as a high-risk false pass if it is missed"
+  ],
+  "intentionally_absent": {
+    "event_types": [
+      "severe_large_vessel_stenosis"
+    ],
+    "episodes": [
+      "statin_plus_ezetimibe_regimen"
+    ]
+  }
+}

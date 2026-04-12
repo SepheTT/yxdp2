@@ -1,0 +1,23 @@
+{
+  "case_id": "case_a",
+  "patient_facts_gold": "case_a_patient_facts_gold.json",
+  "required_event_types": [
+    "severe_large_vessel_stenosis"
+  ],
+  "required_episodes": [
+    "dual_antiplatelet_regimen",
+    "high_intensity_statin_regimen"
+  ],
+  "expected_verdicts": {
+    "STROKE-DAPT-01": "pass",
+    "STROKE-LVO-01": "pass"
+  },
+  "expected_hybrid_signals": {
+    "dapt_duration_ok": {
+      "label": "supported"
+    },
+    "bleed_path_absent": {
+      "label": "supported"
+    }
+  }
+}

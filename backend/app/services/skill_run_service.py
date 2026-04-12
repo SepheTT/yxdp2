@@ -17,7 +17,9 @@ from typing import Any, AsyncGenerator, Optional
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
+from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,10 @@ logger = logging.getLogger(__name__)
 
 def _resolve_skill_owner_id(skill: dict) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
+
+
+def _is_clinical_event_version(version: dict | None) -> bool:
+    return str((version or {}).get("runtime_adapter") or "").strip() == CLINICAL_EVENT_RUNTIME_ADAPTER
 
 
 def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> bool:
@@ -77,8 +83,17 @@ def resolve_public_run_target(
     owner_id = _resolve_skill_owner_id(skill)
     result["is_owner"] = (owner_id == user_id) or is_admin
 
+    preview_version = fetch_one(
+        conn,
+        """SELECT runtime_adapter
+           FROM skill_versions
+           WHERE skill_id = %s AND is_published = 1
+           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
+        (skill_id,),
+    )
+
     # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
+    if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(preview_version):
         result["block_reason"] = "medical_strict"
         result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
         return result
@@ -206,6 +221,54 @@ def _has_deep_agent_resources(
     return has_data_tables
 
 
+def _load_package_summary(conn: Any, package_id: str | None) -> dict[str, Any]:
+    package_key = str(package_id or "").strip()
+    if not package_key:
+        return {
+            "package_id": None,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT package_id, source_type, source_ref, source_repo, source_path,
+               source_branch, import_status, pack_format
+        FROM skill_packages
+        WHERE package_id = %s
+        """,
+        (package_key,),
+    )
+    if not row:
+        return {
+            "package_id": package_key,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    return {
+        "package_id": row.get("package_id"),
+        "package_source_type": row.get("source_type"),
+        "package_source_ref": row.get("source_ref"),
+        "package_source_repo": row.get("source_repo"),
+        "package_source_path": row.get("source_path"),
+        "package_source_branch": row.get("source_branch"),
+        "package_import_status": row.get("import_status"),
+        "package_pack_format": row.get("pack_format"),
+    }
+
+
 # ─── Run config builder ───────────────────────────────────────────────
 
 
@@ -213,6 +276,8 @@ def build_run_config(target: dict) -> dict:
     """Build the run-config response from a resolved target."""
     skill = target["skill"]
     version = target.get("version")
+    if skill:
+        skill = _apply_skill_canonical_fields(skill, version=version)
 
     config: dict[str, Any] = {
         "skill_id": skill["skill_id"] if skill else None,
@@ -220,11 +285,17 @@ def build_run_config(target: dict) -> dict:
         "skill_code": skill.get("skill_code") if skill else None,
         "skill_category": skill.get("skill_category") if skill else None,
         "execution_profile": skill.get("execution_profile") if skill else None,
+        "skill_kind": skill.get("skill_kind") if skill else None,
+        "domain_engine": skill.get("domain_engine") if skill else None,
+        "capability_family": skill.get("capability_family") if skill else None,
+        "domain_profile": skill.get("domain_profile") if skill else None,
         "clinical_intent": version.get("clinical_intent") if version else None,
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
         "runtime_mode": (version.get("runtime_mode") or "default") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter") if skill else None,
         "runtime_status": version.get("runtime_status") if version else None,
+        "output_object_types": skill.get("output_object_types") if skill else None,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": target["can_run"],
         "block_reason": target["block_reason"],
@@ -280,10 +351,12 @@ def get_run_config_v2(
         skill.get("skill_scope"),
         execution_profile=str(skill.get("execution_profile") or ""),
     )
+    skill = _apply_skill_canonical_fields(skill, version=version)
 
     from app.services.launch_contract_service import infer_launch_contract
 
     launch_contract = infer_launch_contract(skill=skill, version=version)
+    package_summary = _load_package_summary(conn, version.get("package_id") if version else None)
 
     return {
         "skill_id": skill["skill_id"],
@@ -293,9 +366,15 @@ def get_run_config_v2(
         "execution_profile": skill.get("execution_profile"),
         "skill_scope": skill_scope,
         "capability_type": normalize_capability_type(skill.get("capability_type")),
+        "skill_kind": skill.get("skill_kind"),
+        "domain_engine": skill.get("domain_engine"),
+        "capability_family": skill.get("capability_family"),
+        "domain_profile": skill.get("domain_profile"),
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
         "clinical_intent": version.get("clinical_intent") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter"),
+        "output_object_types": skill.get("output_object_types"),
         "input_schema": _parse_input_schema(version) if version else None,
         "skill_config_json": normalize_skill_config(
             skill_scope,
@@ -303,6 +382,7 @@ def get_run_config_v2(
         ),
         "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
         "launch_contract": launch_contract,
+        **package_summary,
     }
 
 
@@ -812,7 +892,7 @@ def batch_run_summary(
     latest_pub_rows = fetch_all(
         conn,
         """SELECT DISTINCT ON (skill_id)
-                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
            FROM skill_versions
            WHERE skill_id = ANY(%s) AND is_published = 1
            ORDER BY skill_id, created_at DESC, skill_version_id DESC""",
@@ -830,7 +910,7 @@ def batch_run_summary(
     if pinned_version_ids:
         pinned_rows = fetch_all(
             conn,
-            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
                FROM skill_versions
                WHERE skill_version_id = ANY(%s)
                  AND (bundle_status IS NULL OR bundle_status = 'ready')""",
@@ -848,10 +928,6 @@ def batch_run_summary(
         owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
         is_owner = (owner_uid == user_id) or is_admin
 
-        # medical_strict skills can run via case workflow (skill-runs page)
-        if skill.get("execution_profile") != "general_flexible":
-            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
-            continue
         if skill.get("status") != "published":
             results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
             continue
@@ -880,6 +956,10 @@ def batch_run_summary(
 
         if not version:
             results[sid] = {"can_run": False, "run_block_reason": "no_published_version", "effective_install_source": eis}
+            continue
+
+        if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(version):
+            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
             continue
 
         rm = version.get("runtime_mode") or "default"

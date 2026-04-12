@@ -33,6 +33,7 @@ import { FactBuildingPanel } from "./FactBuildingPanel";
 import { InputAssetsPanel } from "./InputAssetsPanel";
 import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
+import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 
 type Props = {
   skillId: string;
@@ -53,6 +54,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [logicNotes, setLogicNotes] = useState("");
   const [enabledExtensions, setEnabledExtensions] = useState<string[]>([]);
   const [requiredCaseViews, setRequiredCaseViews] = useState<string[]>([]);
+  const [eventTrigger, setEventTrigger] = useState<Record<string, unknown>>({});
+  const [inputSchema, setInputSchema] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
 
   // Reasoning schema state
@@ -62,6 +65,44 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [overviewExpanded, setOverviewExpanded] = useState(true);
   const [globalExpanded, setGlobalExpanded] = useState(false);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
+  const isClinicalEvent = authoring?.clinical_mode === "clinical_event";
+
+  const buildInputSchemaPayload = useCallback(() => {
+    const fields = Array.isArray(inputSchema.fields)
+      ? inputSchema.fields.filter((item) => item && typeof item === "object")
+      : [];
+    return {
+      ...inputSchema,
+      schema_id: typeof inputSchema.schema_id === "string" && inputSchema.schema_id.trim()
+        ? inputSchema.schema_id
+        : "clinical_event_input_v1",
+      source: typeof inputSchema.source === "string" && inputSchema.source.trim()
+        ? inputSchema.source
+        : "general",
+      fields,
+    } as Record<string, unknown>;
+  }, [inputSchema]);
+
+  const buildEventTriggerPayload = useCallback(() => {
+    const supportedEventTypes = Array.isArray(eventTrigger.supported_event_types)
+      ? eventTrigger.supported_event_types
+          .map((item) => String(item || "").trim())
+          .filter(Boolean)
+      : [];
+    return {
+      ...eventTrigger,
+      trigger_type: typeof eventTrigger.trigger_type === "string" && eventTrigger.trigger_type.trim()
+        ? eventTrigger.trigger_type
+        : "manual_event",
+      dispatch_mode: typeof eventTrigger.dispatch_mode === "string" && eventTrigger.dispatch_mode.trim()
+        ? eventTrigger.dispatch_mode
+        : "manual",
+      summary_field: typeof eventTrigger.summary_field === "string" && eventTrigger.summary_field.trim()
+        ? eventTrigger.summary_field
+        : "event_summary",
+      supported_event_types: supportedEventTypes,
+    } as Record<string, unknown>;
+  }, [eventTrigger]);
 
   // ── Load ──
   const loadAuthoring = useCallback(async () => {
@@ -74,6 +115,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       setLogicNotes(data.version.logic_notes || "");
       setEnabledExtensions(data.enabled_extensions || []);
       setRequiredCaseViews(data.required_case_views || []);
+      setEventTrigger(data.event_trigger && typeof data.event_trigger === "object" ? data.event_trigger : {});
+      setInputSchema(data.input_schema && typeof data.input_schema === "object" ? data.input_schema : {});
 
       // Load reasoning_schema if exists, otherwise init empty
       // For now, reasoning_schema is stored inline or mock
@@ -112,6 +155,12 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const updatedMeta = { ...currentMeta };
       const currentSectionSchema = (authoring?.authoring.section_schema ?? undefined) as Record<string, unknown> | undefined;
       const currentReportTemplate = (authoring?.authoring.report_template ?? undefined) as Record<string, unknown> | undefined;
+      const eventPayload = isClinicalEvent
+        ? {
+            input_schema: buildInputSchemaPayload(),
+            event_trigger: buildEventTriggerPayload(),
+          }
+        : {};
 
       await chartStudioUpdateAuthoring(skillId, {
         clinical_intent: clinicalIntent,
@@ -122,6 +171,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         authoring_meta: updatedMeta,
         required_case_views: requiredCaseViews,
         reasoning_schema: reasoningSchema.reasoning_units.length > 0 ? (reasoningSchema as unknown as Record<string, unknown>) : null,
+        ...eventPayload,
       });
       toast.success("已保存");
       await loadAuthoring();
@@ -131,21 +181,28 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring]);
+  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring, isClinicalEvent, buildInputSchemaPayload, buildEventTriggerPayload]);
 
   // ── Validate ──
   const handleValidate = useCallback(async () => {
     try {
+      const eventPayload = isClinicalEvent
+        ? {
+            input_schema: buildInputSchemaPayload(),
+            event_trigger: buildEventTriggerPayload(),
+          }
+        : {};
       const result = await chartStudioValidate(skillId, {
         reasoning_schema: reasoningSchema.reasoning_units.length > 0
           ? (reasoningSchema as unknown as Record<string, unknown>)
           : null,
+        ...eventPayload,
       });
       setValidation(result);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "校验失败");
     }
-  }, [skillId, reasoningSchema]);
+  }, [skillId, reasoningSchema, isClinicalEvent, buildInputSchemaPayload, buildEventTriggerPayload]);
 
   useEffect(() => { if (authoring) handleValidate(); }, [authoring, handleValidate]);
 
@@ -307,6 +364,20 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
                   />
                 </div>
+                {isClinicalEvent && (
+                  <ClinicalEventConfigPanel
+                    eventTrigger={eventTrigger}
+                    inputSchema={inputSchema}
+                    onEventTriggerChange={(next) => {
+                      setEventTrigger(next);
+                      setDirty(true);
+                    }}
+                    onInputSchemaChange={(next) => {
+                      setInputSchema(next);
+                      setDirty(true);
+                    }}
+                  />
+                )}
                 <InputAssetsPanel
                   skillId={skillId}
                   kbBindings={authoring.kb_bindings}
@@ -382,20 +453,31 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             </CardHeader>
             {globalExpanded && (
               <CardContent className="space-y-4 pt-0">
-                <CaseReadingPanel
-                  authoring={authoring.authoring}
-                  resolvedSources={authoring.resolved_sources}
-                  onSectionSchemaChange={(schema) => {
-                    setAuthoring((prev) =>
-                      prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
-                    );
-                    setDirty(true);
-                  }}
-                />
-                <FactBuildingPanel
-                  enabledExtensions={enabledExtensions}
-                  onToggle={handleExtensionToggle}
-                />
+                {isClinicalEvent ? (
+                  <Alert>
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription className="text-xs">
+                      事件触发型技能不使用病例切分与事实扩展配置；请在上方维护事件 trigger 与输入 schema。
+                    </AlertDescription>
+                  </Alert>
+                ) : (
+                  <>
+                    <CaseReadingPanel
+                      authoring={authoring.authoring}
+                      resolvedSources={authoring.resolved_sources}
+                      onSectionSchemaChange={(schema) => {
+                        setAuthoring((prev) =>
+                          prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
+                        );
+                        setDirty(true);
+                      }}
+                    />
+                    <FactBuildingPanel
+                      enabledExtensions={enabledExtensions}
+                      onToggle={handleExtensionToggle}
+                    />
+                  </>
+                )}
               </CardContent>
             )}
           </Card>

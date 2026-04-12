@@ -1,0 +1,25 @@
+{
+  "patient_id": "case_b",
+  "clinical_typing": {
+    "stroke_type": "ischemic"
+  },
+  "medications": [
+    {
+      "name": "阿司匹林"
+    },
+    {
+      "name": "氯吡格雷"
+    },
+    {
+      "name": "艾司奥美拉唑"
+    }
+  ],
+  "clinical_flags": {
+    "has_gi_bleed_signal": true,
+    "has_ppi_therapy": true
+  },
+  "followup_plan": {
+    "restart_strategy": null,
+    "trigger_or_timing": null
+  }
+}

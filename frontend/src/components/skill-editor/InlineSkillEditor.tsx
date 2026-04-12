@@ -16,17 +16,19 @@ import {
 } from "@/components/ui/select";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   versionToEditorDraft,
   editorDraftToPayload,
 } from "./useSkillEditorState";
+import { buildCanonicalVersionFields } from "./canonicalFields";
 import type { EditorDraft } from "./types";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -34,9 +36,12 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
+import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -80,6 +85,9 @@ export default function InlineSkillEditor({
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
 
   const lastLoadedSnapshotRef = useRef<string>("");
   const [pendingRefresh, setPendingRefresh] = useState(false);
@@ -205,7 +213,18 @@ export default function InlineSkillEditor({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile:
+            skill?.execution_profile === "general_flexible"
+              ? "general_flexible"
+              : "medical_strict",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+          launchContract: draft.launch_contract,
+        }),
+      };
       const result = await createSkillVersion(skillId, payload);
       showToast("success", `已保存草稿: ${result.version_id.slice(0, 8)}`);
       await loadData({ nextVersionId: result.version_id });
@@ -214,7 +233,7 @@ export default function InlineSkillEditor({
     } finally {
       setSaving(false);
     }
-  }, [draft, skillId, showToast, loadData]);
+  }, [draft, loadData, showToast, skill, skillId]);
 
   // ─── Publish ──────────────────────────────────────────────────
 
@@ -267,6 +286,38 @@ export default function InlineSkillEditor({
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
+
+  useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSelectedPackage(null);
+    setPackageError(null);
+    setPackageLoading(true);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -405,6 +456,14 @@ export default function InlineSkillEditor({
       {/* Tabbed content */}
       <div className="flex-1 overflow-y-auto">
         <div className="p-3">
+          <div className="mb-3">
+            <SkillPackageInfoCard
+              packageId={selectedVersion?.package_id}
+              packageData={selectedPackage}
+              loading={packageLoading}
+              error={packageError}
+            />
+          </div>
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
@@ -572,6 +631,29 @@ export default function InlineSkillEditor({
                         </CardContent>
                       </Card>
                     )}
+
+                    <Separator />
+
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_RUN_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
+
+                    <Separator />
+
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
 
                     {/* Runtime status */}
                     {draft.runtime_mode === "deep_agent" && (

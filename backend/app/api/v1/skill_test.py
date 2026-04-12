@@ -32,6 +32,13 @@ from app.services.document_rule_citation_service import (
 )
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.skill_service import (
+    _normalize_capability_family,
+    _normalize_domain_engine,
+    _normalize_domain_profile,
+    _normalize_launch_contract_payload,
+    _normalize_skill_kind,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
@@ -83,6 +90,11 @@ class UpdateSkillRequest(BaseModel):
     skill_category: Optional[str] = None
     skill_scope: Optional[Literal["case", "general"]] = None
     capability_type: Optional[str] = None
+    skill_kind: Optional[Literal["prompt", "package", "workflow"]] = None
+    domain_engine: Optional[Literal["general", "clinical"]] = None
+    capability_family: Optional[str] = None
+    domain_profile: Optional[dict[str, object]] = None
+    default_launch_contract: Optional[dict[str, object]] = None
 
 
 def _resolve_prompt_template(
@@ -486,7 +498,15 @@ def api_update_skill(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     with get_conn() as conn:
-        existing = fetch_one(conn, "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
+        existing = fetch_one(
+            conn,
+            """
+            SELECT skill_id, owner_user_id, updated_by, execution_profile, capability_type
+            FROM skills
+            WHERE skill_id = %s
+            """,
+            (skill_id,),
+        )
         if not existing:
             raise HTTPException(404, "Skill not found")
         # Enforce ownership: only owner or admin can edit
@@ -508,6 +528,37 @@ def api_update_skill(
         if req.capability_type is not None:
             updates.append("capability_type = %s")
             params.append(normalize_capability_type(req.capability_type))
+        if req.skill_kind is not None:
+            updates.append("skill_kind = %s")
+            params.append(_normalize_skill_kind(req.skill_kind))
+        if req.domain_engine is not None:
+            updates.append("domain_engine = %s")
+            params.append(
+                _normalize_domain_engine(
+                    req.domain_engine,
+                    execution_profile=str(existing.get("execution_profile") or ""),
+                )
+            )
+        if req.capability_family is not None:
+            updates.append("capability_family = %s")
+            params.append(
+                _normalize_capability_family(
+                    req.capability_family,
+                    capability_type=req.capability_type if req.capability_type is not None else existing.get("capability_type"),
+                    execution_profile=str(existing.get("execution_profile") or ""),
+                )
+            )
+        if req.domain_profile is not None:
+            updates.append("domain_profile_json = %s")
+            normalized = _normalize_domain_profile(req.domain_profile)
+            params.append(json.dumps(normalized) if normalized is not None else None)
+        if req.default_launch_contract is not None:
+            updates.append("default_launch_contract_json = %s")
+            normalized = _normalize_launch_contract_payload(
+                req.default_launch_contract,
+                field_name="default_launch_contract",
+            )
+            params.append(json.dumps(normalized) if normalized is not None else None)
 
         if not updates:
             raise HTTPException(422, "没有可更新的字段")

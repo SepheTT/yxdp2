@@ -8,6 +8,7 @@ export type ReviewType =
   | "antibiotic_medication_review"
   | "medication_analysis_case_review"
   | "chart_qc_case_review"
+  | "clinical_event_review"
   | "general_task";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
@@ -194,6 +195,8 @@ export type ReviewDetail = {
   platform_context?: PlatformContext | null;
   // v7: platform document outputs (summary/education)
   platform_document_outputs?: PlatformDocumentOutput[] | null;
+  trace?: Record<string, unknown> | null;
+  trace_version?: string | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -345,6 +348,13 @@ export type SkillItem = {
   applicable_review_type: ReviewType;
   status: "draft" | "published" | "archived" | string;
   execution_profile?: string;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  default_launch_contract?: LaunchContract | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
   owner_user_id?: string | null;
   visibility_scope?: string | null;
   updated_by?: string | null;
@@ -353,6 +363,14 @@ export type SkillItem = {
   current_version?: string | null;
   published_version?: string | null;
   clinical_intent?: string | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   // Run summary fields (only present when include_run_summary=true)
   can_run?: boolean;
   run_block_reason?: string | null;
@@ -392,13 +410,35 @@ export type SkillRunConfigV2 = {
   execution_profile?: string | null;
   skill_scope: SkillScope;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
   selected_version_id?: string | null;
   selected_version_label?: string | null;
   clinical_intent?: string | null;
+  runtime_mode?: string | null;
+  runtime_adapter?: string | null;
+  runtime_status?: string | null;
+  output_object_types?: string[] | null;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
   launch_contract?: LaunchContract | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
+  can_run?: boolean;
+  block_reason?: string | null;
+  block_message?: string | null;
+  is_owner?: boolean;
+  is_installed?: boolean;
+  effective_install_source?: "owner" | "user" | "system" | "default" | null;
 };
 
 export type SkillRunCreatePayload = {
@@ -460,6 +500,9 @@ export type SkillRunDetail = {
   ended_at?: string | null;
   duration_ms?: number | null;
   warnings?: Array<unknown>;
+  trace?: GeneralTaskTrace | Record<string, unknown> | null;
+  workflow_trace?: WorkflowTraceStep[] | null;
+  trace_version?: string | null;
   events: SkillRunEvent[];
   platform_context?: PlatformContext | null;
 };
@@ -468,6 +511,7 @@ export type RuleCollectionOption = {
   collection_id: string;
   collection_name: string;
   capability_type?: string | null;
+  capability_family?: string | null;
   scope?: string | null;
   description?: string | null;
   status?: string | null;
@@ -477,9 +521,21 @@ export type RuleCollectionOption = {
 export type SkillVersion = {
   skill_version_id: string;
   skill_id: string;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   version_label: string;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
   clinical_intent?: string | null;
   logic_notes?: string | null;
   contraindication_notes?: string | null;
@@ -498,12 +554,63 @@ export type SkillVersion = {
   release_note?: string | null;
   created_at: string;
   runtime_mode?: string | null;
+  runtime_adapter?: string | null;
   execution_protocol?: string | null;
   has_bundle?: boolean;
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
   skill_config?: Record<string, unknown> | null;
+  runtime_bundle?: Record<string, unknown> | null;
+  authoring_bundle?: Record<string, unknown> | null;
+  launch_contract?: LaunchContract | null;
+  output_object_types?: string[] | null;
+};
+
+export type SkillPackage = {
+  package_id: string;
+  owner_user_id: string;
+  source_type: string;
+  source_ref?: string | null;
+  source_repo?: string | null;
+  source_path?: string | null;
+  source_branch?: string | null;
+  source_commit_sha?: string | null;
+  pack_format?: string | null;
+  bundle_root_path?: string | null;
+  manifest?: Record<string, unknown>;
+  file_manifest?: Array<Record<string, unknown>>;
+  compatibility_status?: string | null;
+  compatibility_report?: Record<string, unknown> | null;
+  import_status?: string | null;
+  materialized_skill_id?: string | null;
+  materialized_skill_name?: string | null;
+  materialized_version_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type LocalSkillPackageImportResult = {
+  package_id: string;
+  pack_format: string;
+  compatibility_status: string;
+  suggested_runtime_mode?: string | null;
+  suggested_execution_protocol?: string | null;
+  is_bundle: boolean;
+  ingest_mode: "file" | "directory" | "zip" | string;
+  package: SkillPackage;
+};
+
+export type PackageMaterializeResult = {
+  package_id: string;
+  skill_id: string;
+  version_id: string;
+  skill_name?: string | null;
+  runtime_mode?: string | null;
+  execution_protocol?: string | null;
+  pack_format?: string | null;
+  already_materialized?: boolean;
+  package?: SkillPackage | null;
 };
 
 export type CreateSkillPayload = {
@@ -514,6 +621,11 @@ export type CreateSkillPayload = {
   execution_profile?: "medical_strict" | "general_flexible";
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow";
+  domain_engine?: "general" | "clinical";
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  default_launch_contract?: LaunchContract | null;
 };
 
 export type CreateSkillVersionPayload = {
@@ -530,10 +642,16 @@ export type CreateSkillVersionPayload = {
   rule_templates?: Record<string, unknown>[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: string;
+  runtime_adapter?: string;
   execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
   workflow_definition?: Record<string, unknown> | null;
   skill_config?: Record<string, unknown>;
+  package_id?: string | null;
+  runtime_bundle?: Record<string, unknown> | null;
+  authoring_bundle?: Record<string, unknown> | null;
+  launch_contract?: LaunchContract | null;
+  output_object_types?: string[] | null;
 };
 
 export type WorkflowAvailableSkill = {
@@ -558,6 +676,8 @@ export type ImportMarkdownSkillOptions = {
 export type ImportMarkdownSkillResult = {
   skill_id: string;
   version_id: string;
+  package_id?: string | null;
+  listing_id?: string | null;
   skill_name: string;
   skill_code: string;
   skill_category: string;
@@ -669,6 +789,7 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   antibiotic_medication_review: "抗菌药",
   medication_analysis_case_review: "全量用药分析",
   chart_qc_case_review: "病历质控",
+  clinical_event_review: "临床事件触发",
   general_task: "通用任务",
 };
 
@@ -1153,6 +1274,64 @@ export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
 }
 
+export async function listSkillPackages(params?: {
+  source_type?: string;
+  import_status?: string;
+  materialized_skill_id?: string;
+  include_system?: boolean;
+}): Promise<SkillPackage[]> {
+  return requestJson<SkillPackage[]>(
+    withQuery("/skills/packages", {
+      source_type: params?.source_type,
+      import_status: params?.import_status,
+      materialized_skill_id: params?.materialized_skill_id,
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function getSkillPackage(
+  packageId: string,
+  params?: { include_system?: boolean },
+): Promise<SkillPackage> {
+  return requestJson<SkillPackage>(
+    withQuery(`/skills/packages/${packageId}`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function importLocalSkillPackage(
+  files: File[],
+  options?: { relative_paths?: string[] },
+): Promise<LocalSkillPackageImportResult> {
+  const formData = new FormData();
+  files.forEach((file) => {
+    formData.append("files", file);
+  });
+  (options?.relative_paths ?? []).forEach((path) => {
+    formData.append("relative_paths[]", path);
+  });
+  return requestFormData<LocalSkillPackageImportResult>(
+    "/skills/packages/import-local",
+    formData,
+  );
+}
+
+export async function materializeSkillPackage(
+  packageId: string,
+): Promise<PackageMaterializeResult> {
+  return requestJson<PackageMaterializeResult>(
+    `/skills/packages/${packageId}/materialize`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
+}
+
 export async function listSkillVersions(skillId: string): Promise<SkillVersion[]> {
   return requestJson<SkillVersion[]>(`/skills/${skillId}/versions`);
 }
@@ -1216,6 +1395,11 @@ export async function updateSkillMeta(
     skill_category?: string;
     skill_scope?: SkillScope | null;
     capability_type?: string | null;
+    skill_kind?: "prompt" | "package" | "workflow";
+    domain_engine?: "general" | "clinical";
+    capability_family?: string | null;
+    domain_profile?: Record<string, unknown> | null;
+    default_launch_contract?: LaunchContract | null;
   }
 ): Promise<{ skill_id: string; updated: boolean }> {
   return requestJson<{ skill_id: string; updated: boolean }>(`/skill-editor/${skillId}`, {
@@ -1622,6 +1806,14 @@ export type MarketListing = {
   source_type: string;
   source_repo?: string | null;
   source_path?: string | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   status: "draft" | "published" | "archived";
   trust_level: "untrusted" | "community" | "official";
   display_name: string;
@@ -1634,6 +1826,16 @@ export type MarketListing = {
   skill_name?: string;
   skill_code?: string;
   skill_category?: string;
+  execution_profile?: string | null;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
+  launch_contract?: LaunchContract | null;
 };
 
 export type SkillInstall = {
@@ -1642,6 +1844,14 @@ export type SkillInstall = {
   listing_id: string;
   installed_skill_id: string;
   installed_version_id?: string | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   pin_version: boolean;
   status: "active" | "archived";
   installed_at: string;
@@ -1654,7 +1864,15 @@ export type SkillInstall = {
   skill_code?: string;
   skill_status?: string;
   skill_category?: string;
-  execution_profile?: string;
+  execution_profile?: string | null;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
   launch_contract?: LaunchContract | null;
 };
 
@@ -1798,6 +2016,7 @@ export type ImportResult = {
   skill_id: string;
   version_id: string;
   listing_id: string;
+  package_id?: string | null;
   source_repo: string;
   source_path: string;
   source_ref: string;
@@ -1817,6 +2036,7 @@ export type ImportResult = {
 export type RefreshResult = {
   listing_id: string;
   version_id: string;
+  package_id?: string | null;
   source_ref: string;
   compatibility_status: string;
   suggested_runtime_mode: string;
@@ -1826,6 +2046,7 @@ export type RefreshResult = {
   pack_format: string;
   is_bundle: boolean;
   post_commit_error?: string;
+  missing_dependencies?: string[];
 };
 
 // Source management
@@ -2036,6 +2257,7 @@ export type GeneralTaskDetail = {
   warnings: string[];
   trace?: GeneralTaskTrace | null;
   workflow_trace?: WorkflowTraceStep[] | null;
+  trace_version?: string | null;
   events?: Array<Record<string, unknown>>;
   started_at?: string | null;
   ended_at?: string | null;
@@ -3946,6 +4168,7 @@ export type ChartAuthoringVersion = {
   validation_result: string;
   validation_messages: Array<Record<string, unknown>>;
   rule_count: number;
+  runtime_adapter?: string | null;
 };
 
 export type ChartAuthoringBundle = {
@@ -3971,6 +4194,8 @@ export type ChartAuthoringResponse = {
   skill_code: string;
   review_type: string;
   capability_type: string | null;
+  clinical_mode: string;
+  runtime_adapter: string | null;
   version: ChartAuthoringVersion;
   authoring: ChartAuthoringBundle;
   section_summary: ChartAuthoringSectionSummary;
@@ -3980,6 +4205,8 @@ export type ChartAuthoringResponse = {
   local_policy_notes: string;
   required_case_views: string[];
   reasoning_schema: Record<string, unknown> | null;
+  input_schema: Record<string, unknown> | null;
+  event_trigger: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -3996,6 +4223,7 @@ export async function chartStudioCreateSkill(data: {
   skill_name: string;
   skill_code: string;
   applicable_review_type?: string;
+  clinical_mode?: string;
   preset_bundle_id?: string;
   clinical_intent?: string;
 }): Promise<{ skill_id: string; version_id: string }> {
@@ -4018,6 +4246,8 @@ export async function chartStudioUpdateAuthoring(
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
     authoring_meta?: Record<string, unknown>;
+    input_schema?: Record<string, unknown>;
+    event_trigger?: Record<string, unknown>;
     clinical_intent?: string;
     logic_notes?: string;
     required_case_views?: string[];
@@ -4074,6 +4304,8 @@ export async function chartStudioValidate(
     section_schema?: Record<string, unknown>;
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
+    input_schema?: Record<string, unknown>;
+    event_trigger?: Record<string, unknown>;
     reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<ChartValidationResult> {

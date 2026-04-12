@@ -7,8 +7,8 @@ from typing import Any
 from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
 from app.services.case_runner_resource_service import resolve_case_skill_resources
+from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
-from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +321,8 @@ def _find_selected_published_skill(
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
-               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -350,7 +351,8 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
-               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -378,7 +380,8 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
                sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
-               sv.reasoning_schema_json, sv.clinical_intent, sv.logic_notes,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -444,14 +447,18 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         if isinstance(dsl.get("rules"), list):
             dsl["rules"] = normalize_rules(dsl["rules"])
         actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
-        skill_authoring_bundle[review_type] = resolve_skill_authoring_bundle(
+        runtime_context = resolve_clinical_runtime_context(
             review_type=review_type,
             capability_type=str(row.get("capability_type") or ""),
+            runtime_bundle=loads_json(row.get("runtime_bundle_json"), None),
+            authoring_bundle=loads_json(row.get("authoring_bundle_json"), None),
             section_schema=loads_json(row.get("section_schema_json"), None),
             facts_contract=loads_json(row.get("facts_contract_json"), None),
             report_template=loads_json(row.get("report_template_json"), None),
             authoring_meta=loads_json(row.get("authoring_meta_json"), None),
-            fill_missing=True,
+            reasoning_schema=loads_json(row.get("reasoning_schema_json"), None),
+            clinical_intent=str(row.get("clinical_intent") or ""),
+            logic_notes=str(row.get("logic_notes") or ""),
             explicit_fields={
                 field_name
                 for field_name, column_name in (
@@ -463,6 +470,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 if row.get(column_name) is not None
             },
         )
+        skill_authoring_bundle[review_type] = runtime_context.get("authoring_bundle") or {}
         # document_sections_bundle is now built by the dedicated
         # build_document_sections node (PR-A2b), not inline here.
         skill_dsl_bundle[review_type] = dsl
@@ -524,7 +532,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             rule_citation_registry_bundle[review_type] = citation_registry
             skill_meta_bundle[review_type]["rule_citation_count"] = len(citation_registry)
         # Check if skill has reasoning_schema (platform workbench path)
-        reasoning_schema = loads_json(row.get("reasoning_schema_json"), None)
+        reasoning_schema = runtime_context.get("reasoning_schema")
         has_reasoning_schema = (
             isinstance(reasoning_schema, dict)
             and len(reasoning_schema.get("reasoning_units") or []) > 0
@@ -533,8 +541,9 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
             skill_meta_bundle[review_type]["reasoning_schema"] = reasoning_schema
             # Store clinical_intent and logic_notes for platform reasoning
-            skill_meta_bundle[review_type]["clinical_intent"] = str(row.get("clinical_intent") or "")
-            skill_meta_bundle[review_type]["logic_notes"] = str(row.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = str(runtime_context.get("source") or "")
         elif actionable_rule_count > 0:
             skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
         else:

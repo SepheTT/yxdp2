@@ -1,0 +1,134 @@
+{
+  "case_id": "case_b_0447210",
+  "expert_id": "pending_expert_b",
+  "annotation_status": "draft_seed_pending_clinician_confirmation",
+  "prepared_by": "codex",
+  "annotation_date": "2026-04-12",
+  "annotations": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "病例始终围绕急性缺血性脑梗死和大血管闭塞路径展开，分型明确。",
+      "key_evidence": [
+        {
+          "section": "出院诊断",
+          "date": "2024-12-02",
+          "quote": "1.颈内动脉狭窄脑梗死（急性期）2.颈内动脉闭塞(左)。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "expected_result": "needs_review",
+      "confidence": "medium",
+      "rationale": "如果严格采用当前 event graph 的 longest continuous post-bridge DAPT 窗口，则疗程不足；但该短疗程与后续出血事件直接相连，更适合归入 needs_review。",
+      "key_evidence": [
+        {
+          "section": "日常病程记录",
+          "date": "2024-11-21",
+          "quote": "患者今日停用替罗非班，嘱加用波立维抗血小板聚集治疗。"
+        },
+        {
+          "section": "病程记录",
+          "date": "2024-12-01",
+          "quote": "停用阿司匹林、氯吡格雷等。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "给出了择期搭桥建议与低灌注管理措施。",
+      "key_evidence": [
+        {
+          "section": "郝茂林主任医师查房记录",
+          "date": "2024-11-19",
+          "quote": "建议患者择期行脑血管搭桥手术……注意补液、扩容，避免血压过低。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "当前病程记录对替罗非班强化抗血小板的理由表达已足够具体。",
+      "key_evidence": [
+        {
+          "section": "查房记录",
+          "date": "2024-11-19",
+          "quote": "患者脑血管血供较差……同时给予替罗非班加强抗血小板聚集治疗。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "强化抗栓窗口内存在兰索拉唑静滴覆盖，按当前 bundle 应视为 pass。",
+      "key_evidence": [
+        {
+          "section": "长期医嘱",
+          "date": "2024-11-18",
+          "quote": "注射用兰索拉唑 30 mg 静脉滴注 qd。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "GI bleed 后停抗栓与 PPI 泵入都成立。",
+      "key_evidence": [
+        {
+          "section": "病程记录",
+          "date": "2024-12-01",
+          "quote": "停用阿司匹林、氯吡格雷等，给予艾司奥美拉唑泵入。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "expected_result": "issue",
+      "confidence": "medium",
+      "rationale": "再启动策略只给出了笼统方向，没有门槛与时间窗。",
+      "key_evidence": [
+        {
+          "section": "出院医嘱",
+          "date": "2024-12-02",
+          "quote": "待消化道出血稳定后，择期加用抗血小板药物、降脂及降压等药物。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "瑞舒伐他汀 10 mg + 依洛尤单抗符合联合强化降脂。",
+      "key_evidence": [
+        {
+          "section": "临时医嘱",
+          "date": "2024-11-18",
+          "quote": "依洛尤单抗注射液 140 mg 皮下注射。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    }
+  ]
+}

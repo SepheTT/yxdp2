@@ -390,7 +390,64 @@ class TestImportService(unittest.TestCase):
         self.assertEqual(result["source_repo"], "test-org/skills-repo")
         self.assertEqual(result["source_path"], "skills/stroke")
         self.assertEqual(result["runtime_mode"], "default")
+        self.assertTrue(result["package_id"])
         self.assertFalse(result["auto_publish_failed"])
+
+    @patch("app.services.github_import_service.update_skill_package_materialization")
+    @patch("app.services.github_import_service.create_skill_package", return_value="pkg-1")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service._get_skill_dir_tree")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.core.storage.get_storage")
+    @patch("app.services.github_import_service.get_settings")
+    def test_imp1_links_package_to_imported_version(
+        self,
+        mock_settings,
+        mock_get_storage,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_execute,
+        mock_create_package,
+        mock_update_package,
+    ):
+        """Imported GitHub skills should create a package row and link package_id on skill_versions."""
+        settings = MagicMock()
+        settings.skill_market_github_sources = _SOURCES_JSON
+        settings.github_token = ""
+        mock_resolve.return_value = "sha_abc123"
+        mock_download.return_value = _GENERAL_SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_fetch.return_value = None
+        mock_get_storage.return_value = MagicMock()
+
+        from app.services.github_import_service import import_skill_from_github
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            settings.uploads_dir = Path(tmpdir)
+            settings.storage_root = Path(tmpdir)
+            mock_settings.return_value = settings
+            conn = MagicMock()
+            import_skill_from_github(
+                conn,
+                source_id="official",
+                skill_path="stroke",
+                auto_publish=False,
+            )
+
+        mock_create_package.assert_called_once()
+        self.assertIsNotNone(mock_create_package.call_args.kwargs["materialized_version_id"])
+        version_insert = next(
+            call
+            for call in mock_execute.call_args_list
+            if "INSERT INTO skill_versions" in call.args[1]
+        )
+        self.assertIn("package_id", version_insert.args[1])
+        self.assertIn("pkg-1", version_insert.args[2])
+        mock_update_package.assert_not_called()
 
     @patch("app.services.github_import_service._get_skill_dir_tree")
     @patch("app.services.github_import_service._download_skill_md")
@@ -507,6 +564,7 @@ class TestImportService(unittest.TestCase):
             )
 
         self.assertEqual(result["source_ref"], "commit_sha_xyz")
+        self.assertTrue(result["package_id"])
         listing_sql = mock_execute.call_args_list[2][0][1]
         listing_args = mock_execute.call_args_list[2][0][2]
         self.assertIn("source_ref", listing_sql)

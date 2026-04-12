@@ -20,7 +20,12 @@ from app.services.general_task_service import create_general_task, get_general_t
 from app.services.object_access_policy import check_object_read_access
 from app.services.review_access_policy import check_review_read_access
 from app.services.review_service import create_review_with_progress
+from app.services.clinical_method_bundle_service import (
+    CLINICAL_CASE_RUNTIME_ADAPTER,
+    CLINICAL_EVENT_RUNTIME_ADAPTER,
+)
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
+from app.services.trace_view_service import parse_review_run_trace_view
 
 
 class SkillRunRouteError(Exception):
@@ -41,6 +46,24 @@ def _normalize_skill_scope(skill: dict[str, Any] | None) -> str:
     if str((skill or {}).get("execution_profile") or "").strip() == "general_flexible":
         return "general"
     return "case"
+
+
+def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
+    runtime_adapter = str((skill or {}).get("runtime_adapter") or "").strip().lower()
+    domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
+    execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
+
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return "general"
+    if runtime_adapter == CLINICAL_CASE_RUNTIME_ADAPTER or domain_engine == "clinical":
+        return "case"
+    if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
+        return "general"
+    if execution_profile == "general_flexible":
+        return "general"
+    if execution_profile == "medical_strict":
+        return "case"
+    return _normalize_skill_scope(skill)
 
 
 def _ensure_general_engine_enabled() -> None:
@@ -463,14 +486,19 @@ async def create_skill_run_stream(
 ):
     skill = fetch_one(
         conn,
-        "SELECT skill_id, skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
+        """
+        SELECT skill_id, skill_scope, capability_type, execution_profile,
+               domain_engine, runtime_adapter
+        FROM skills
+        WHERE skill_id = %s
+        """,
         (payload.skill_id,),
     )
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
-    skill_scope = _normalize_skill_scope(skill)
-    if skill_scope != "general":
+    runner_scope = _resolve_runner_scope(skill)
+    if runner_scope != "general":
         _validate_case_request(payload)
         review_payload, case_id_override = _build_case_review_request(
             conn,
@@ -565,14 +593,19 @@ def create_skill_run(
 ) -> dict[str, Any]:
     skill = fetch_one(
         conn,
-        "SELECT skill_id, skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
+        """
+        SELECT skill_id, skill_scope, capability_type, execution_profile,
+               domain_engine, runtime_adapter
+        FROM skills
+        WHERE skill_id = %s
+        """,
         (payload.skill_id,),
     )
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
-    skill_scope = _normalize_skill_scope(skill)
-    if skill_scope == "general":
+    runner_scope = _resolve_runner_scope(skill)
+    if runner_scope == "general":
         return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin)
 
     _validate_case_request(payload)
@@ -641,8 +674,6 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
             "output": detail.get("output"),
             "artifacts": detail.get("artifacts", []),
             "warnings": detail.get("warnings", []),
-            "trace": detail.get("trace"),
-            "workflow_trace": detail.get("workflow_trace"),
         },
         "derived_views": None,
         "derived_views_status": "skipped",
@@ -653,6 +684,9 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         "ended_at": detail.get("ended_at"),
         "duration_ms": detail.get("duration_ms"),
         "warnings": detail.get("warnings", []),
+        "trace": detail.get("trace"),
+        "workflow_trace": detail.get("workflow_trace"),
+        "trace_version": detail.get("trace_version"),
         "events": detail.get("events", []),
     }
 
@@ -696,6 +730,7 @@ def _normalize_case_run_detail(
     skill_meta: dict[str, Any] | None,
     *,
     progress: dict[str, Any] | None = None,
+    audit_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     case_snapshot_version = review_row.get("case_snapshot_version")
     if case_snapshot_version is not None:
@@ -704,6 +739,8 @@ def _normalize_case_run_detail(
         except (TypeError, ValueError):
             case_snapshot_version = None
     normalized_events = _normalize_case_progress_events(str(review_row.get("run_id") or ""), after_seq=0)
+
+    trace, trace_version = parse_review_run_trace_view(review_row, audit_row=audit_row)
 
     return {
         "run_id": review_row["run_id"],
@@ -725,6 +762,9 @@ def _normalize_case_run_detail(
         "ended_at": review_row.get("ended_at"),
         "duration_ms": review_row.get("duration_ms"),
         "warnings": loads_json(review_row.get("warning_text"), []) if review_row.get("warning_text") else [],
+        "trace": trace,
+        "workflow_trace": None,
+        "trace_version": trace_version,
         "events": normalized_events,
     }
 
@@ -760,7 +800,12 @@ def get_skill_run_detail(
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = fetch_one(
             conn,
-            "SELECT skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
+            """
+            SELECT skill_scope, capability_type, execution_profile,
+                   domain_engine, runtime_adapter
+            FROM skills
+            WHERE skill_id = %s
+            """,
             (detail.get("skill_id"),),
         )
         return _normalize_general_run_detail(detail, skill_meta)
@@ -787,11 +832,21 @@ def get_skill_run_detail(
     if primary_skill_id:
         skill_meta = fetch_one(
             conn,
-            "SELECT skill_scope, capability_type, execution_profile FROM skills WHERE skill_id = %s",
+            """
+            SELECT skill_scope, capability_type, execution_profile,
+                   domain_engine, runtime_adapter
+            FROM skills
+            WHERE skill_id = %s
+            """,
             (primary_skill_id,),
         )
     progress = get_progress(run_id)
-    return _normalize_case_run_detail(review_row, skill_meta, progress=progress)
+    audit_row = fetch_one(
+        conn,
+        "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
+        (run_id,),
+    )
+    return _normalize_case_run_detail(review_row, skill_meta, progress=progress, audit_row=audit_row)
 
 
 def get_skill_run_events(

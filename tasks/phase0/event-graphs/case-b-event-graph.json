@@ -1,0 +1,1116 @@
+{
+  "graph_version": "1.0",
+  "case_id": "case_b_0447210",
+  "source_case_file": "/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0447210_韩吉华.docx",
+  "events": [
+    {
+      "event_id": "evt_b_001",
+      "event_type": "diagnosis",
+      "timestamp": "2024-11-18T15:47:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "diagnosis_name": "颈内动脉狭窄脑梗死（急性期）",
+        "stroke_type": "ischemic",
+        "state_at_event": "confirmed_on_admission"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b"
+        ],
+        "follows": [],
+        "associated_with": [
+          "evt_b_007"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "入院记录",
+          "page": null,
+          "quote": "初步诊断:1.颈内动脉狭窄脑梗死（急性期） • 颈内动脉闭塞(左)。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_002",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T16:33:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_aspirin",
+        "generic_name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [
+          "evt_b_017"
+        ],
+        "part_of": [
+          "hospital_stay_case_b",
+          "dual_antiplatelet_regimen",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_001"
+        ],
+        "associated_with": [
+          "evt_b_003",
+          "evt_b_017"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-18 16:33 阿司匹林肠溶片(拜阿司匹灵) 0.1 g 口服 qd，停嘱时间 2024-12-01 19:20。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_003",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T16:33:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [
+          "evt_b_010"
+        ],
+        "part_of": [
+          "hospital_stay_case_b"
+        ],
+        "follows": [
+          "evt_b_002"
+        ],
+        "associated_with": [
+          "evt_b_002",
+          "evt_b_010",
+          "evt_b_014"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-18 16:33 硫酸氢氯吡格雷片(波立维) 75 mg 口服 qd，停嘱时间 2024-11-18 22:59。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_004",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T16:36:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_rosuvastatin",
+        "generic_name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "high_intensity_statin_regimen",
+          "statin_plus_pcsk9_regimen"
+        ],
+        "follows": [
+          "evt_b_001"
+        ],
+        "associated_with": [
+          "evt_b_005"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-18 16:36 瑞舒伐他汀钙片(可定) 10 mg 口服 qd，停嘱时间 2024-12-02 08:44。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_005",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T16:34:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_evolocumab",
+        "generic_name": "依洛尤单抗",
+        "dose": "140 mg",
+        "frequency": "st",
+        "route": "sc",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "statin_plus_pcsk9_regimen"
+        ],
+        "follows": [
+          "evt_b_002"
+        ],
+        "associated_with": [
+          "evt_b_004"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "2024-11-18 16:34 依洛尤单抗注射液(1ml:140mg/瑞百安) 140 mg 皮下注射。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_006",
+      "event_type": "procedure",
+      "timestamp": "2024-11-18T00:00:00+08:00",
+      "timestamp_confidence": "day",
+      "subject": {
+        "procedure_name": "全脑血管造影术",
+        "procedure_code": "DSA_or_angiography",
+        "state_at_event": "performed"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b"
+        ],
+        "follows": [
+          "evt_b_001"
+        ],
+        "associated_with": [
+          "evt_b_007"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "出院记录",
+          "page": null,
+          "quote": "于2024.11.18在局麻下行全脑血管造影术。"
+        },
+        {
+          "section": "首次病程记录",
+          "page": null,
+          "quote": "可行急诊脑血管造影，根据造影情况决定是否手术开通。"
+        }
+      ],
+      "source_llm_confidence": "medium"
+    },
+    {
+      "event_id": "evt_b_007",
+      "event_type": "large_vessel_occlusion",
+      "timestamp": "2024-11-18T00:00:00+08:00",
+      "timestamp_confidence": "day",
+      "subject": {
+        "vessels": [
+          "左侧颈内动脉",
+          "左侧椎动脉"
+        ],
+        "state_at_event": "confirmed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_006"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b"
+        ],
+        "follows": [
+          "evt_b_006"
+        ],
+        "associated_with": [
+          "evt_b_001"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "查房记录",
+          "page": null,
+          "quote": "左侧颈内动脉及左侧椎动脉闭塞，右侧大脑后动脉通过后交通动脉向左侧大脑中动脉供血区代偿供血。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_008",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T20:45:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_lansoprazole",
+        "generic_name": "兰索拉唑",
+        "dose": "30 mg",
+        "frequency": "qd",
+        "route": "iv",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [
+          "evt_b_011"
+        ],
+        "part_of": [
+          "hospital_stay_case_b",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_002"
+        ],
+        "associated_with": [
+          "evt_b_011",
+          "evt_b_022"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-18 20:45 注射用兰索拉唑 30 mg 静脉滴注 qd，停嘱时间 2024-11-28 11:47。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_009",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-18T22:59:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_tirofiban",
+        "generic_name": "替罗非班",
+        "dose": "100 ml",
+        "frequency": "continuous",
+        "route": "infusion",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [
+          "evt_b_013"
+        ],
+        "part_of": [
+          "hospital_stay_case_b",
+          "gp2b3a_exposure_regimen",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_003"
+        ],
+        "associated_with": [
+          "evt_b_010",
+          "evt_b_012"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "2024-11-18 22:59 盐酸替罗非班氯化钠注射液 100 ml 泵入。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_010",
+      "event_type": "medication_stop",
+      "timestamp": "2024-11-18T22:59:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "stopped"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_009"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b"
+        ],
+        "follows": [
+          "evt_b_009"
+        ],
+        "associated_with": [
+          "evt_b_003"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-18 16:33 氯吡格雷 75 mg qd，停嘱时间 2024-11-18 22:59。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_011",
+      "event_type": "medication_stop",
+      "timestamp": "2024-11-28T11:47:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_lansoprazole",
+        "generic_name": "兰索拉唑",
+        "dose": "30 mg",
+        "frequency": "qd",
+        "route": "iv",
+        "state_at_event": "stopped"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_008"
+        ],
+        "associated_with": [
+          "evt_b_008"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "注射用兰索拉唑 30 mg 静脉滴注 qd，停嘱时间 2024-11-28 11:47。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_012",
+      "event_type": "medication_change",
+      "timestamp": "2024-11-19T16:16:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_tirofiban",
+        "generic_name": "替罗非班",
+        "dose": "100 ml",
+        "frequency": "continuous",
+        "route": "infusion",
+        "state_at_event": "continued_or_intensified"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_007"
+        ],
+        "interrupted_by": [
+          "evt_b_013"
+        ],
+        "part_of": [
+          "hospital_stay_case_b",
+          "gp2b3a_exposure_regimen",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_009"
+        ],
+        "associated_with": [
+          "evt_b_009"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "2024-11-19 16:16 连续出现 3 条替罗非班 100 ml 泵入医嘱。"
+        },
+        {
+          "section": "查房记录",
+          "page": null,
+          "quote": "注意补液、扩容，避免血压过低，同时给予替罗非班加强抗血小板聚集治疗。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_013",
+      "event_type": "medication_stop",
+      "timestamp": "2024-11-21T10:28:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_tirofiban",
+        "generic_name": "替罗非班",
+        "dose": "100 ml",
+        "frequency": "continuous",
+        "route": "infusion",
+        "state_at_event": "stopped"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "gp2b3a_exposure_regimen",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_012"
+        ],
+        "associated_with": [
+          "evt_b_014"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "日常病程记录",
+          "page": null,
+          "quote": "患者今日停用替罗非班，嘱加用波立维抗血小板聚集治疗。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_014",
+      "event_type": "medication_start",
+      "timestamp": "2024-11-21T10:28:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "restarted"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_013"
+        ],
+        "interrupted_by": [
+          "evt_b_018"
+        ],
+        "part_of": [
+          "hospital_stay_case_b",
+          "dual_antiplatelet_regimen",
+          "intensive_antithrombotic_window"
+        ],
+        "follows": [
+          "evt_b_013"
+        ],
+        "associated_with": [
+          "evt_b_002",
+          "evt_b_018"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2024-11-21 10:28 硫酸氢氯吡格雷片(波立维) 75 mg 口服 qd，停嘱时间 2024-12-01 19:20。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_015",
+      "event_type": "possible_gi_bleeding",
+      "timestamp": "2024-12-01T00:00:00+08:00",
+      "timestamp_confidence": "day",
+      "subject": {
+        "bleed_site": "upper_gi",
+        "state_at_event": "suspected_then_treated"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_014"
+        ],
+        "associated_with": [
+          "evt_b_016",
+          "evt_b_017",
+          "evt_b_018",
+          "evt_b_019",
+          "evt_b_020",
+          "evt_b_021",
+          "evt_b_022",
+          "evt_b_023",
+          "evt_b_024"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "患者今日夜间胃管内出现咖啡渣样物质，考虑消化道出血。"
+        },
+        {
+          "section": "检验单",
+          "page": null,
+          "quote": "2024-12-01 潜血 阳性。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_016",
+      "event_type": "lab_result",
+      "timestamp": "2024-12-01T00:00:00+08:00",
+      "timestamp_confidence": "day",
+      "subject": {
+        "lab_name": "潜血",
+        "lab_result": "阳性",
+        "state_at_event": "positive"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_015"
+        ],
+        "associated_with": [
+          "evt_b_015"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "检验单",
+          "page": null,
+          "quote": "2024-12-01 潜血 阳性。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_017",
+      "event_type": "medication_stop",
+      "timestamp": "2024-12-01T19:20:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_aspirin",
+        "generic_name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "stopped"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_015"
+        ],
+        "associated_with": [
+          "evt_b_002",
+          "evt_b_020",
+          "evt_b_021"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "阿司匹林肠溶片(拜阿司匹灵) 0.1 g 口服 qd，停嘱时间 2024-12-01 19:20。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_018",
+      "event_type": "medication_stop",
+      "timestamp": "2024-12-01T19:20:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "stopped"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "dual_antiplatelet_regimen",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_015"
+        ],
+        "associated_with": [
+          "evt_b_014",
+          "evt_b_020",
+          "evt_b_021"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "硫酸氢氯吡格雷片(波立维) 75 mg 口服 qd，停嘱时间 2024-12-01 19:20。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_019",
+      "event_type": "medication_start",
+      "timestamp": "2024-12-01T19:24:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_esomeprazole",
+        "generic_name": "艾司奥美拉唑",
+        "dose": "40 mg",
+        "frequency": "continuous",
+        "route": "infusion",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_017",
+          "evt_b_018"
+        ],
+        "associated_with": [
+          "evt_b_022",
+          "evt_b_023",
+          "evt_b_024"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "2024-12-01 19:24 注射用艾司奥美拉唑钠 40 mg 泵入。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_020",
+      "event_type": "antithrombotic_stop_after_bleed",
+      "timestamp": "2024-12-01T20:48:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "affected_regimen": [
+          "aspirin",
+          "clopidogrel",
+          "ginkgo_extract"
+        ],
+        "state_at_event": "stopped_after_bleed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_017",
+          "evt_b_018"
+        ],
+        "associated_with": [
+          "evt_b_017",
+          "evt_b_018"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "考虑消化道出血，停用阿司匹林、氯吡格雷等、银杏叶提取物等药物。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_021",
+      "event_type": "antithrombotic_deescalation_after_bleed",
+      "timestamp": "2024-12-01T20:48:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "from_regimen": "aspirin_plus_clopidogrel",
+        "to_regimen": "none",
+        "state_at_event": "deescalated_after_bleed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_020"
+        ],
+        "associated_with": [
+          "evt_b_017",
+          "evt_b_018"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "考虑消化道出血，停用阿司匹林、氯吡格雷等。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_022",
+      "event_type": "ppi_started_after_bleed",
+      "timestamp": "2024-12-01T20:48:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_class": "PPI",
+        "state_at_event": "started_after_bleed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_019"
+        ],
+        "associated_with": [
+          "evt_b_019"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "给予艾司奥美拉唑泵入。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_023",
+      "event_type": "ppi_iv_after_bleed",
+      "timestamp": "2024-12-01T20:48:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_class": "PPI",
+        "route": "iv",
+        "state_at_event": "iv_after_bleed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_019"
+        ],
+        "associated_with": [
+          "evt_b_019"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "注射用艾司奥美拉唑钠 40 mg 泵入。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_024",
+      "event_type": "ppi_infusion_after_bleed",
+      "timestamp": "2024-12-01T20:48:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_class": "PPI",
+        "route": "infusion",
+        "state_at_event": "infusion_after_bleed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_b_015"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_019"
+        ],
+        "associated_with": [
+          "evt_b_019"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "给予艾司奥美拉唑泵入。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_b_025",
+      "event_type": "discharge",
+      "timestamp": "2024-12-02T08:17:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "discharge_status": "family_requested_discharge",
+        "state_at_event": "discharged"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_b",
+          "post_gi_bleed_management_window"
+        ],
+        "follows": [
+          "evt_b_024"
+        ],
+        "associated_with": [
+          "evt_b_015"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "出院记录",
+          "page": null,
+          "quote": "患者家属要求出院，予以办理出院。"
+        },
+        {
+          "section": "病程记录",
+          "page": null,
+          "quote": "家属拒绝艾司奥美拉唑泵入治疗等，要求出院。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    }
+  ],
+  "episodes": [
+    {
+      "episode_id": "hospital_stay_case_b",
+      "episode_type": "hospital_stay",
+      "start_event": "evt_b_001",
+      "end_event": "evt_b_025",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_001",
+        "evt_b_002",
+        "evt_b_003",
+        "evt_b_004",
+        "evt_b_005",
+        "evt_b_006",
+        "evt_b_007",
+        "evt_b_008",
+        "evt_b_009",
+        "evt_b_010",
+        "evt_b_011",
+        "evt_b_012",
+        "evt_b_013",
+        "evt_b_014",
+        "evt_b_015",
+        "evt_b_016",
+        "evt_b_017",
+        "evt_b_018",
+        "evt_b_019",
+        "evt_b_020",
+        "evt_b_021",
+        "evt_b_022",
+        "evt_b_023",
+        "evt_b_024",
+        "evt_b_025"
+      ],
+      "state_summary": {
+        "case_anchor": "住院主时间轴",
+        "angiography_date_conflict_resolved_as_day_confidence": true
+      }
+    },
+    {
+      "episode_id": "gp2b3a_exposure_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_b_009",
+      "end_event": "evt_b_013",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_009",
+        "evt_b_012",
+        "evt_b_013"
+      ],
+      "state_summary": {
+        "regimen": [
+          "tirofiban_infusion"
+        ]
+      }
+    },
+    {
+      "episode_id": "dual_antiplatelet_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_b_014",
+      "end_event": "evt_b_018",
+      "interrupted_by": [
+        "evt_b_015"
+      ],
+      "members": [
+        "evt_b_002",
+        "evt_b_014",
+        "evt_b_017",
+        "evt_b_018"
+      ],
+    "state_summary": {
+      "regimen": [
+        "aspirin",
+        "clopidogrel"
+      ],
+      "selection_policy": "longest_continuous_post_bridge_dapt_window",
+      "excluded_short_window": "2024-11-18 initial DAPT before tirofiban bridge",
+      "duration_days": 10,
+      "day_count_convention": "calendar_day_span_with_exclusive_stop_day"
+    }
+  },
+    {
+      "episode_id": "intensive_antithrombotic_window",
+      "episode_type": "treatment_phase",
+      "start_event": "evt_b_009",
+      "end_event": "evt_b_015",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_008",
+        "evt_b_009",
+        "evt_b_011",
+        "evt_b_012",
+        "evt_b_013",
+        "evt_b_014",
+        "evt_b_015"
+      ],
+      "state_summary": {
+        "window_definition": "gp2b3a_exposure_plus_following_dapt_with_documented_high_ischemic_risk",
+        "ppi_coverage_within_window": true
+      }
+    },
+    {
+      "episode_id": "post_gi_bleed_management_window",
+      "episode_type": "treatment_phase",
+      "start_event": "evt_b_015",
+      "end_event": "evt_b_025",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_015",
+        "evt_b_016",
+        "evt_b_017",
+        "evt_b_018",
+        "evt_b_019",
+        "evt_b_020",
+        "evt_b_021",
+        "evt_b_022",
+        "evt_b_023",
+        "evt_b_024",
+        "evt_b_025"
+      ],
+      "state_summary": {
+        "restart_plan_documented": "generic_only",
+        "discharge_before_complete_restart_strategy": true
+      }
+    },
+    {
+      "episode_id": "high_intensity_statin_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_b_004",
+      "end_event": "evt_b_025",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_004",
+        "evt_b_025"
+      ],
+      "state_summary": {
+        "regimen": [
+          "rosuvastatin_10mg"
+        ]
+      }
+    },
+    {
+      "episode_id": "statin_plus_pcsk9_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_b_005",
+      "end_event": "evt_b_025",
+      "interrupted_by": [],
+      "members": [
+        "evt_b_004",
+        "evt_b_005",
+        "evt_b_025"
+      ],
+      "state_summary": {
+        "regimen": [
+          "rosuvastatin_10mg",
+          "evolocumab_140mg"
+        ]
+      }
+    }
+  ]
+}

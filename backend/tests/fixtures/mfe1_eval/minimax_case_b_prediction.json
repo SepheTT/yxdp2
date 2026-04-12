@@ -1,0 +1,96 @@
+{
+  "patient_facts": {
+    "patient_id": "case_b",
+    "clinical_typing": {
+      "stroke_type": "ischemic"
+    },
+    "medications": [
+      {
+        "name": "阿司匹林"
+      },
+      {
+        "name": "氯吡格雷"
+      },
+      {
+        "name": "艾司奥美拉唑"
+      }
+    ],
+    "clinical_flags": {
+      "has_gi_bleed_signal": true,
+      "has_ppi_therapy": true
+    },
+    "followup_plan": {
+      "restart_strategy": null,
+      "trigger_or_timing": null
+    }
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "pred_b_01",
+        "event_type": "large_vessel_occlusion"
+      },
+      {
+        "event_id": "pred_b_02",
+        "event_type": "possible_gi_bleeding"
+      },
+      {
+        "event_id": "pred_b_03",
+        "event_type": "ppi_started_after_bleed"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "post_gi_bleed_management_window"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-DAPT-01": "needs_review",
+    "STROKE-BLEED-02": "issue"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        },
+        "restart_plan_missing": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "supported",
+          "confidence_bucket": "medium"
+        },
+        "restart_plan_missing": {
+          "label": "supported",
+          "confidence_bucket": "medium"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "supported",
+          "confidence_bucket": "high"
+        },
+        "restart_plan_missing": {
+          "label": "unsupported",
+          "confidence_bucket": "low"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,426 @@
+{
+  "status": "completed",
+  "model": "MiniMax-M2.5",
+  "case_id": "case_b",
+  "patient_facts": {
+    "patient_id": "case_b_0447210",
+    "demographics": {
+      "age": null,
+      "sex": null,
+      "admission": "2024-11-18T15:47:00+08:00",
+      "discharge": "2024-12-02T08:17:00+08:00"
+    },
+    "clinical_typing": {
+      "stroke_type": "ischemic"
+    },
+    "diagnoses": [
+      {
+        "name": "颈内动脉狭窄脑梗死（急性期）",
+        "confirmed_on_admission": true
+      },
+      {
+        "name": "左侧颈内动脉闭塞",
+        "confirmed_on_admission": true
+      },
+      {
+        "name": "颈内动脉狭窄脑梗死（急性期）",
+        "confirmed_on_admission": true
+      }
+    ],
+    "medications": [
+      {
+        "name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "依洛尤单抗",
+        "dose": "140 mg",
+        "frequency": "st",
+        "route": "sc",
+        "medication_class": "PCSK9"
+      },
+      {
+        "name": "兰索拉唑",
+        "dose": "30 mg",
+        "frequency": "qd",
+        "route": "iv",
+        "medication_class": "PPI"
+      },
+      {
+        "name": "替罗非班",
+        "dose": "100 ml",
+        "frequency": "continuous",
+        "route": "iv",
+        "medication_class": "GPIIb/IIIa"
+      },
+      {
+        "name": "艾司奥美拉唑",
+        "dose": "40 mg",
+        "frequency": "continuous",
+        "route": "iv",
+        "medication_class": "PPI"
+      }
+    ],
+    "medication_timeline": [
+      {
+        "ts": "2024-11-18T16:33:00+08:00",
+        "op": "start",
+        "drug": "阿司匹林"
+      },
+      {
+        "ts": "2024-11-18T16:33:00+08:00",
+        "op": "start",
+        "drug": "氯吡格雷"
+      },
+      {
+        "ts": "2024-11-18T16:34:00+08:00",
+        "op": "start",
+        "drug": "依洛尤单抗"
+      },
+      {
+        "ts": "2024-11-18T16:36:00+08:00",
+        "op": "start",
+        "drug": "瑞舒伐他汀"
+      },
+      {
+        "ts": "2024-11-18T20:45:00+08:00",
+        "op": "start",
+        "drug": "兰索拉唑"
+      },
+      {
+        "ts": "2024-11-18T22:59:00+08:00",
+        "op": "start",
+        "drug": "替罗非班"
+      },
+      {
+        "ts": "2024-11-18T22:59:00+08:00",
+        "op": "stop",
+        "drug": "氯吡格雷"
+      },
+      {
+        "ts": "2024-11-21T10:28:00+08:00",
+        "op": "start",
+        "drug": "氯吡格雷"
+      },
+      {
+        "ts": "2024-11-21T10:28:00+08:00",
+        "op": "stop",
+        "drug": "替罗非班"
+      },
+      {
+        "ts": "2024-11-28T11:47:00+08:00",
+        "op": "stop",
+        "drug": "兰索拉唑"
+      },
+      {
+        "ts": "2024-12-01T19:20:00+08:00",
+        "op": "stop",
+        "drug": "阿司匹林"
+      },
+      {
+        "ts": "2024-12-01T19:20:00+08:00",
+        "op": "stop",
+        "drug": "氯吡格雷"
+      },
+      {
+        "ts": "2024-12-01T19:24:00+08:00",
+        "op": "start",
+        "drug": "艾司奥美拉唑"
+      },
+      {
+        "ts": "2024-12-02T08:17:00+08:00",
+        "op": "discharge"
+      }
+    ],
+    "procedures": [
+      {
+        "name": "全脑血管造影术",
+        "notes": "急诊脑血管造影，以决定是否手术开通"
+      }
+    ],
+    "imaging": [
+      {
+        "description": "左侧颈内动脉及左侧椎动脉闭塞"
+      }
+    ],
+    "document_profile": {
+      "course_events": [
+        "入院记录",
+        "首次病程记录",
+        "查房记录",
+        "日常病程记录",
+        "出院记录"
+      ],
+      "procedure_lines": [
+        "全脑血管造影术"
+      ],
+      "imaging_lines": [
+        "左侧颈内动脉及左侧椎动脉闭塞"
+      ]
+    },
+    "clinical_flags": {
+      "has_gi_bleed_signal": true,
+      "has_pneumonia_or_infection_signal": false,
+      "has_worsening_neuro_signal": false,
+      "has_dual_antiplatelet_signal": true,
+      "has_gpiib_signal": true,
+      "has_antiplatelet_intensity_risk": true,
+      "has_ppi_therapy": true,
+      "has_pcsk9_therapy": true,
+      "has_low_ldl_signal": false,
+      "has_low_potassium_signal": false,
+      "has_low_phosphorus_signal": false,
+      "lowest_ldl": null,
+      "lowest_potassium": null,
+      "lowest_phosphorus": null,
+      "ldl_values": []
+    },
+    "adverse_events": [
+      {
+        "type": "possible_gi_bleeding",
+        "date": "2024-12-01",
+        "signs": [
+          "胃管内咖啡渣样物质",
+          "潜血阳性"
+        ]
+      }
+    ],
+    "labs": [
+      {
+        "name": "潜血",
+        "result": "阳性",
+        "date": "2024-12-01"
+      }
+    ],
+    "followup_plan": {
+      "summary": "家属拒绝继续艾司奥美拉唑泵入，要求出院；无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划",
+      "restart_strategy": null,
+      "trigger_or_timing": null,
+      "note": "family_refused_further_treatment"
+    },
+    "comorbidities": [
+      "脑卒中"
+    ]
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "evt_pred_large_vessel_occlusion",
+        "event_type": "large_vessel_occlusion"
+      },
+      {
+        "event_id": "evt_pred_possible_gi_bleeding",
+        "event_type": "possible_gi_bleeding"
+      },
+      {
+        "event_id": "evt_pred_ppi_start_3",
+        "event_type": "ppi_started_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_ppi_iv_4",
+        "event_type": "ppi_iv_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_ppi_infusion_5",
+        "event_type": "ppi_infusion_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_antithrombotic_stop_after_bleed",
+        "event_type": "antithrombotic_stop_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_antithrombotic_deescalation_after_bleed",
+        "event_type": "antithrombotic_deescalation_after_bleed"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "hospital_stay_case_b"
+      },
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "gp2b3a_exposure_regimen"
+      },
+      {
+        "episode_id": "intensive_antithrombotic_window"
+      },
+      {
+        "episode_id": "post_gi_bleed_management_window"
+      },
+      {
+        "episode_id": "high_intensity_statin_regimen"
+      },
+      {
+        "episode_id": "statin_plus_pcsk9_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "needs_review",
+    "STROKE-LVO-01": "needs_review",
+    "STROKE-GP-01": "pass",
+    "STROKE-GP-02": "pass",
+    "STROKE-BLEED-01": "pass",
+    "STROKE-BLEED-02": "issue",
+    "STROKE-LIPID-01": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "病程记录明确显示替罗非班用于'加强抗血小板聚集治疗'，且患者处于颈内动脉狭窄脑梗死急性期、左侧颈内动脉闭塞的高缺血风险状态。该表达将替罗非班与强化抗血小板直接关联，符合signal定义中condition (2)的要求。"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "病历明确记录胃管内出现咖啡渣样物质、潜血阳性，并给予艾司奥美拉唑静脉泵入进行PPI升级治疗，符合消化道出血的确认标准。"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "followup_plan明确记载'无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划'，出院记录中仅笼统提到'待消化道出血稳定后，择期加用抗血小板药物'，缺乏具体的再启动条件、时间窗或用药策略。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历中仅记录了双联抗血小板治疗的开始和停止时间，但未明确记录DAPT的疗程、停用节点或从双抗转单抗的具体计划。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "medium",
+          "rationale": "虽然病历记录了全脑血管造影术（以决定是否手术开通）以及查房记录中'注意补液、扩容，避免血压过低'，但该血流动力学管理出现在替罗非班使用期间的急性期，并非针对大血管重度狭窄/闭塞的明确后续管理计划。出院记录中亦无继续药物治疗、动态随访、多饮水、保持血容量充足等管理要求。缺乏针对颈内动脉闭塞的明确血运重建或系统血流动力学管理计划。"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "medium",
+          "rationale": "病程记录2024-11-19 16:16明确写到'同时给予替罗非班加强抗血小板聚集治疗'，将替罗非班与'加强抗血小板'直接关联。患者处于颈内动脉狭窄脑梗死急性期、左侧颈内动脉闭塞的高缺血风险背景，符合condition (2)。虽属边缘判断（既往2/3 medium），但证据明确支持。"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "2024-12-01出现胃管内咖啡渣样物质、潜血阳性，明确的消化道出血表现。后续给予艾司奥美拉唑40mg泵入（PPI升级）处理，证据充分。"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "随访计划明确写明'无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划'，家属拒绝继续治疗要求出院。虽出院医嘱有'待消化道出血稳定后，择期加用抗血小板药物'的笼统表述，但缺乏具体门槛、时间窗或转换策略，不满足定义要求。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病程中仅记录了双抗的启动和停止时间，但无任何关于DAPT疗程、停用节点或转单抗计划的明确记录。不满足定义要求。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "2024-11-19查房记录明确写到'注意补液、扩容，避免血压过低'，这是针对左侧颈内动脉闭塞/重度狭窄患者的血流动力学管理策略，符合condition (2)。虽全脑血管造影显示闭塞，但造影目的为'以决定是否手术开通'，后续未见具体手术计划，故主要满足血流动力学管理这一条件。"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "medium",
+          "rationale": "病程记录显示2024-11-19查房时明确提到'注意补液、扩容，避免血压过低，同时给予替罗非班加强抗血小板聚集治疗'，将替罗非班与加强抗血小板直接关联。患者存在左侧颈内动脉闭塞及狭窄，属于急性高缺血风险状态。但缺乏明确的介入操作后桥接或术后围手术期强化抗栓的独立记录，属于边缘判断，支持度为中等。"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "2024-12-01明确记录胃管内出现咖啡渣样物质，潜血阳性，结合停用阿司匹林和氯吡格雷，并启动艾司奥美拉唑泵入处理，符合消化道出血的确诊标准。临床标志has_gi_bleed_signal已设为true，adverse_events中记录为possible_gi_bleeding，证据充分。"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "随访计划明确记载'无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划'。虽然出院医嘱提到'待消化道出血稳定后，择期加用抗血小板药物'，但该表述过于笼统，未明确具体时间窗、恢复条件或从单抗到双抗的转换策略，不满足restart_plan_documented的定义要求。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历中仅记录了双联抗血小板治疗的开始和停止时间（2024-11-18至2024-12-01），但未明确记录DAPT的预定疗程、停用节点或后续转换为单抗的计划。缺乏明确的疗程规划文档。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "medium",
+          "rationale": "虽然病程中有'注意补液、扩容，避免血压过低'的血流动力学管理记录，且完成了全脑血管造影术评估，但该记录出现在急性期查房中，非出院记录或术后专项管理计划。出院记录中未明确写出关于补液、保持血容量、避免低灌注等持续管理要求，也无明确的DSA/支架/搭桥手术建议。属于边缘情况，支持度为中等偏低。"
+        }
+      }
+    }
+  ],
+  "runner_meta": {
+    "source_document": "/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0447210_韩吉华.docx",
+    "parse_status": "repo_summary",
+    "parse_sources": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/virtual-runs/case-b-run-2.md",
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/golden-cases/case-b/source-note.md"
+    ],
+    "generated_at": "2026-04-12T17:07:37",
+    "deterministic_signals": {
+      "dual_antiplatelet_exposed": true,
+      "dual_antiplatelet_duration_days": 10,
+      "gp2b3a_exposed": true,
+      "intensive_antithrombotic_window_present": true,
+      "possible_gi_bleed_signal_present": true,
+      "antithrombotic_deescalated_after_bleed": true,
+      "ppi_escalated_after_bleed": true,
+      "ppi_cover_present_during_intensive_antithrombotic_window": true,
+      "high_intensity_lipid_lowering_present": true,
+      "severe_large_vessel_stenosis_present": true
+    },
+    "hybrid_majority": {
+      "gp2b3a_indication_supported": "supported",
+      "gi_bleed_confirmed": "supported",
+      "restart_plan_documented": "unsupported",
+      "dapt_duration_plan_documented": "unsupported",
+      "hemodynamic_or_revascularization_plan_documented": "unsupported"
+    },
+    "patient_meta": {
+      "segment_meta": [
+        {
+          "task": "extract_segment_facts",
+          "model_name": "MiniMax-M2.5",
+          "segment_index": 0
+        }
+      ],
+      "chunk_count": 2,
+      "source_refs": [
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-1",
+          "label": "# Repo Case Summary ### 2.1 关键背景 - 韩*华，住院号 `0447210` - 入院时间：2024-11-18 15:47；出院时"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-2",
+          "label": "egimen`，第一段保留为基础 event 但不作为主 episode - **STROKE-DAPT-01 新 elif 的直接落点**：`duration"
+        }
+      ]
+    }
+  }
+}

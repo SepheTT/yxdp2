@@ -1,0 +1,21 @@
+{
+  "pack_format": "prompt_bundle",
+  "skill_name": "Meeting Notes Formatter",
+  "skill_version": "0.1.0",
+  "launch_contract": {
+    "mode": "job"
+  },
+  "canonical_metadata": {
+    "skill_kind": "package",
+    "domain_engine": "general",
+    "capability_family": "render"
+  },
+  "entry": "SKILL.md",
+  "prompt_refs": [
+    "prompts/system.md"
+  ],
+  "variables": [
+    "tone",
+    "target_format"
+  ]
+}

@@ -45,6 +45,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 
 type GeneralInputValue = string | boolean;
 
@@ -238,6 +239,38 @@ function listLabel(items: string[], emptyLabel: string): JSX.Element {
   );
 }
 
+function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
+  if (!config) {
+    return [];
+  }
+  const values = [
+    config.skill_kind ? `kind:${config.skill_kind}` : null,
+    config.domain_engine ? `domain:${config.domain_engine}` : null,
+    config.runtime_adapter ? `runtime:${config.runtime_adapter}` : null,
+    config.capability_family ? `family:${config.capability_family}` : null,
+  ];
+  return values.filter((value): value is string => Boolean(value));
+}
+
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
+}
+
 type KbBindingCollection = {
   collectionId: string;
   label: string;
@@ -327,7 +360,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const needsRuleSelector = config?.skill_scope === "case" && Boolean(runContract.needs_rule_selector);
   const needsKbSelector = config?.skill_scope === "case" && Boolean(runContract.needs_kb_selector);
   const needsDataSource = config?.skill_scope === "case" && Boolean(runContract.needs_data_source);
-  const supportsRuleScope = Boolean(config?.capability_type) && (
+  const ruleScopeKey = config?.capability_family || config?.capability_type || null;
+  const supportsRuleScope = Boolean(ruleScopeKey) && (
     config?.skill_scope === "general"
       ? true
       : (needsRuleSelector || requiredAssets.includes("rule_assets"))
@@ -349,8 +383,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     [generalFields, generalInputs],
   );
   const matchingRuleCollections = useMemo(
-    () => filterRuleCollectionsForSkill(ruleCollections, config?.capability_type),
-    [config?.capability_type, ruleCollections],
+    () => filterRuleCollectionsForSkill(ruleCollections, {
+      capabilityFamily: config?.capability_family,
+      capabilityType: config?.capability_type,
+    }),
+    [config?.capability_family, config?.capability_type, ruleCollections],
   );
   const selectableKbBindings = useMemo(
     () => kbBindings.filter((item) => item.enabled !== false),
@@ -1071,6 +1108,29 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
   const needsCase = Boolean(runContract.needs_case);
   const supportsCaseUpload = Boolean(runContract.supports_case_upload);
+  const canonicalBadges = canonicalBadgeValues(config);
+  const packageSource = packageSourceLabel(config.package_source_type);
+  const packageLocation = [config.package_source_repo, config.package_source_path]
+    .filter((value): value is string => Boolean(String(value ?? "").trim()))
+    .join(" · ");
+  const workflowTrace = Array.isArray(runDetail?.workflow_trace)
+    ? runDetail.workflow_trace
+    : Array.isArray(analysisResult.workflow_trace)
+      ? (analysisResult.workflow_trace as Array<Record<string, unknown>>)
+      : [];
+  const runTrace = isObjectRecord(runDetail?.trace)
+    ? asRecord(runDetail.trace)
+    : isObjectRecord(analysisResult.trace)
+      ? asRecord(analysisResult.trace)
+      : null;
+  const traceVersion = runDetail?.trace_version ?? (runTrace && typeof runTrace.trace_version === "string" ? runTrace.trace_version : null);
+  const traceSteps = runTrace && Array.isArray(runTrace.steps) ? runTrace.steps : [];
+  const retrievalTrace = runTrace && Array.isArray(runTrace.retrieval_trace) ? runTrace.retrieval_trace : [];
+  const llmEvents = runTrace && Array.isArray(runTrace.llm_events) ? runTrace.llm_events : [];
+  const traceWarnings = runTrace && Array.isArray(runTrace.warnings) ? runTrace.warnings : [];
+  const traceErrors = runTrace && Array.isArray(runTrace.errors) ? runTrace.errors : [];
+  const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
+  const runPrefersWorkspace = config.launch_contract?.mode === "workspace";
 
   return (
     <>
@@ -1087,12 +1147,19 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   >
                     {config.skill_scope === "case" ? "Case Runner" : "General Runner"}
                   </Badge>
-                  {config.capability_type ? (
+                  {config.capability_family ? (
+                    <Badge variant="outline">{config.capability_family}</Badge>
+                  ) : config.capability_type ? (
                     <Badge variant="outline">{config.capability_type}</Badge>
                   ) : null}
                   {config.selected_version_label ? (
                     <Badge variant="outline">版本 {config.selected_version_label}</Badge>
                   ) : null}
+                  {canonicalBadges.map((badge) => (
+                    <Badge key={badge} variant="outline">
+                      {badge}
+                    </Badge>
+                  ))}
                 </div>
                 <div>
                   <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
@@ -1103,6 +1170,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
                   这页先做 `V1.5` 的最小前端闭环：按新真源读取运行配置，用统一入口创建 run，并在页内轮询状态与结果。
                 </p>
+                {runPrefersWorkspace ? (
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-300/50 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950">
+                    <span>当前 Skill 的正式入口是 Workspace，统一运行页保留为调试/兼容入口。</span>
+                    <Link href={`/skills/${skillId}/workspace`}>
+                      <Button size="sm" variant="outline" className="border-emerald-300/70 bg-white">
+                        打开 Workspace
+                      </Button>
+                    </Link>
+                  </div>
+                ) : null}
               </div>
               <div className="min-w-[240px] rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
                 <div className="text-sm font-medium">运行契约摘要</div>
@@ -1123,6 +1200,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     <span>需要数据表</span>
                     <Badge variant={needsDataSource ? "info" : "secondary"}>
                       {needsDataSource ? "是" : "否"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>启动模式</span>
+                    <Badge variant="outline">{config.launch_contract?.mode ?? "job"}</Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>输出对象</span>
+                    <Badge variant="outline">
+                      {(config.output_object_types ?? []).join(", ") || "-"}
                     </Badge>
                   </div>
                 </div>
@@ -1152,6 +1239,41 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 <div className="space-y-2">
                   <Label>可选草案视图</Label>
                   {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/15 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label className="m-0">来源 Package</Label>
+                    {config.package_id ? (
+                      <>
+                        <Badge variant="secondary" className="font-mono text-[10px]">
+                          {config.package_id}
+                        </Badge>
+                        {packageSource ? <Badge variant="outline">{packageSource}</Badge> : null}
+                        {config.package_pack_format ? (
+                          <Badge variant="outline">{config.package_pack_format}</Badge>
+                        ) : null}
+                        {config.package_import_status ? (
+                          <Badge variant="outline">{config.package_import_status}</Badge>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                  {config.package_id ? (
+                    <div className="space-y-1 text-sm text-muted-foreground">
+                      <div>{packageLocation || "当前版本已关联 package，但未记录 repo/path 摘要。"}</div>
+                      {config.package_source_branch ? (
+                        <div>分支：{config.package_source_branch}</div>
+                      ) : null}
+                      {config.package_source_ref ? (
+                        <div className="break-all">来源引用：{config.package_source_ref}</div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="text-sm text-muted-foreground">
+                      当前版本没有绑定 package，说明它不是通过 Track A package substrate materialize 的版本。
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -1550,6 +1672,54 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           <AlertDescription>{warning}</AlertDescription>
                         </Alert>
                       ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {workflowTrace.length > 0 ? (
+                  <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen />
+                ) : null}
+
+                {runTrace ? (
+                  <div className="space-y-3">
+                    <Label>统一 Trace / Observability</Label>
+                    <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{traceVersion || "trace"}</Badge>
+                        {typeof runTrace.run_type === "string" ? (
+                          <Badge variant="outline">{runTrace.run_type}</Badge>
+                        ) : null}
+                        {typeof runTrace.runtime_mode === "string" ? (
+                          <Badge variant="outline">{runTrace.runtime_mode}</Badge>
+                        ) : null}
+                        {traceSteps.length > 0 ? (
+                          <Badge variant="secondary">{traceSteps.length} steps</Badge>
+                        ) : null}
+                        {retrievalTrace.length > 0 ? (
+                          <Badge variant="secondary">{retrievalTrace.length} retrieval traces</Badge>
+                        ) : null}
+                        {llmEvents.length > 0 ? (
+                          <Badge variant="secondary">{llmEvents.length} llm events</Badge>
+                        ) : null}
+                        {traceWarnings.length > 0 ? (
+                          <Badge variant="warning">{traceWarnings.length} warnings</Badge>
+                        ) : null}
+                        {traceErrors.length > 0 ? (
+                          <Badge variant="danger">{traceErrors.length} errors</Badge>
+                        ) : null}
+                      </div>
+                      {traceFlags ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {Object.entries(traceFlags).map(([key, value]) => (
+                            <Badge key={key} variant="outline">
+                              {key}:{String(value)}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                      <pre className="mt-3 max-h-[320px] overflow-auto rounded-2xl border border-border/70 bg-background/80 p-4 text-xs leading-6 text-muted-foreground">
+                        {formatJson(runTrace)}
+                      </pre>
                     </div>
                   </div>
                 ) : null}

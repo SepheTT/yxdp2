@@ -38,6 +38,10 @@ import {
   useSkillEditorState,
   editorDraftToPayload,
 } from "@/components/skill-editor/useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "@/components/skill-editor/canonicalFields";
 import { CAPABILITY_TYPE_SUGGESTIONS } from "@/components/skill-editor/types";
 import PromptEditor from "@/components/skill-editor/PromptEditor";
 import SchemaEditor from "@/components/skill-editor/SchemaEditor";
@@ -45,6 +49,8 @@ import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
 import FormPreview from "@/components/skill-editor/FormPreview";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { PlatformAuthoringPanel } from "@/components/skill-editor/PlatformAuthoringPanel";
+import { RunContractPanel } from "@/components/skill-editor/RunContractPanel";
+import { LaunchContractPanel } from "@/components/skill-editor/LaunchContractPanel";
 import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function PromptNewPage() {
@@ -126,10 +132,23 @@ export default function PromptNewPage() {
         execution_profile: "general_flexible",
         skill_scope: skillScope,
         capability_type: capabilityType.trim() || null,
+        ...buildCanonicalSkillFields({
+          executionProfile: "general_flexible",
+          skillKind: "prompt",
+          capabilityType,
+        }),
       });
 
       // Create initial version
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile: "general_flexible",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+          launchContract: draft.launch_contract,
+        }),
+      };
       await createSkillVersion(skill_id, payload);
 
       // Navigate to edit page
@@ -443,62 +462,92 @@ export default function PromptNewPage() {
                   </TabsContent>
 
                   <TabsContent value="runtime" className="mt-4">
-                    <Card>
-                      <CardHeader className="py-3">
-                        <CardTitle className="text-sm">运行模式</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-medium text-muted-foreground">
-                            Runtime Mode
-                          </label>
-                          <Select
-                            value={draft.runtime_mode ?? "default"}
-                            onValueChange={(val) =>
-                              dispatch({
-                                type: "SET_RUNTIME_MODE",
-                                payload: val as "default" | "deep_agent" | "workflow",
-                              })
-                            }
-                          >
-                            <SelectTrigger className="text-sm">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="default">Default（纯 LLM）</SelectItem>
-                              <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        {draft.runtime_mode === "deep_agent" && (
+                    <div className="space-y-4">
+                      <Card>
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">运行模式</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
                           <div className="space-y-1.5">
                             <label className="text-xs font-medium text-muted-foreground">
-                              Agent Policy (JSON)
+                              Runtime Mode
                             </label>
-                            <Textarea
-                              className="resize-none font-mono text-sm"
-                              rows={6}
-                              placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
-                              value={draft.agent_policy_text ?? ""}
-                              onChange={(e) =>
+                            <Select
+                              value={draft.runtime_mode ?? "default"}
+                              onValueChange={(val) =>
                                 dispatch({
-                                  type: "SET_AGENT_POLICY_TEXT",
-                                  payload: e.target.value,
+                                  type: "SET_RUNTIME_MODE",
+                                  payload: val as "default" | "deep_agent" | "workflow",
                                 })
                               }
-                              onBlur={(e) => {
-                                try {
-                                  const parsed = JSON.parse(e.target.value);
-                                  dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
-                                } catch {
-                                  // invalid JSON — user can fix and re-blur
-                                }
-                              }}
-                            />
+                            >
+                              <SelectTrigger className="text-sm">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                                <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                              </SelectContent>
+                            </Select>
                           </div>
-                        )}
-                      </CardContent>
-                    </Card>
+                          {draft.runtime_mode === "deep_agent" && (
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-medium text-muted-foreground">
+                                Agent Policy (JSON)
+                              </label>
+                              <Textarea
+                                className="resize-none font-mono text-sm"
+                                rows={6}
+                                placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                                value={draft.agent_policy_text ?? ""}
+                                onChange={(e) =>
+                                  dispatch({
+                                    type: "SET_AGENT_POLICY_TEXT",
+                                    payload: e.target.value,
+                                  })
+                                }
+                                onBlur={(e) => {
+                                  try {
+                                    const parsed = JSON.parse(e.target.value);
+                                    dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                                  } catch {
+                                    // invalid JSON — user can fix and re-blur
+                                  }
+                                }}
+                              />
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+
+                      <Card>
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">运行入口</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          <RunContractPanel
+                            value={draft.run_contract}
+                            skillScope={skillScope}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_RUN_CONTRACT", payload: updated })
+                            }
+                            saving={saving}
+                          />
+
+                          <Separator />
+
+                          <LaunchContractPanel
+                            value={draft.launch_contract}
+                            skillScope={skillScope}
+                            runtimeMode={draft.runtime_mode}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                            }
+                            saving={saving}
+                          />
+                        </CardContent>
+                      </Card>
+                    </div>
                   </TabsContent>
                 </Tabs>
               </div>

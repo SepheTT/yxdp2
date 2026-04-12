@@ -11,6 +11,7 @@ import {
   setSkillVisibility,
   createChatSession,
 } from "@/lib/api";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -66,6 +67,12 @@ function formatTime(value?: string | null): string {
   });
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim();
+  if (!value) return null;
+  return `pkg:${value}`;
+}
+
 function SkillCard({
   skill,
   showActions,
@@ -96,6 +103,24 @@ function SkillCard({
           <Badge variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}>
             {skill.skill_category}
           </Badge>
+          {skill.skill_kind && (
+            <Badge variant="secondary">{skill.skill_kind}</Badge>
+          )}
+          {skill.domain_engine && (
+            <Badge variant="outline">{skill.domain_engine}</Badge>
+          )}
+          {skill.runtime_adapter && (
+            <Badge variant="outline">{skill.runtime_adapter}</Badge>
+          )}
+          {skill.capability_family && (
+            <Badge variant="outline">{skill.capability_family}</Badge>
+          )}
+          {packageSourceLabel(skill.package_source_type) && (
+            <Badge variant="outline">{packageSourceLabel(skill.package_source_type)}</Badge>
+          )}
+          {skill.package_pack_format && (
+            <Badge variant="outline">{skill.package_pack_format}</Badge>
+          )}
           {skill.execution_profile && (
             <Badge variant="outline">
               {skill.execution_profile === "medical_strict" ? "医学严格" : "通用灵活"}
@@ -213,6 +238,32 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
             ))}
           </div>
         )}
+
+        <div className="flex flex-wrap gap-1.5">
+          {install.skill_kind && <Badge variant="secondary">{install.skill_kind}</Badge>}
+          {install.domain_engine && <Badge variant="outline">{install.domain_engine}</Badge>}
+          {install.runtime_adapter && <Badge variant="outline">{install.runtime_adapter}</Badge>}
+          {install.capability_family && <Badge variant="outline">{install.capability_family}</Badge>}
+          {packageSourceLabel(install.package_source_type) && (
+            <Badge variant="outline">{packageSourceLabel(install.package_source_type)}</Badge>
+          )}
+          {install.package_pack_format && (
+            <Badge variant="outline">{install.package_pack_format}</Badge>
+          )}
+          {install.launch_contract && (
+            <Badge variant="outline" className="text-[10px]">
+              {install.launch_contract.mode === "chat" ? "对话" : install.launch_contract.mode === "workspace" ? "文件工作台" : "分析生成"}
+            </Badge>
+          )}
+        </div>
+
+        {(install.package_source_repo || install.package_source_path) ? (
+          <div className="text-xs text-muted-foreground">
+            {[install.package_source_repo, install.package_source_path]
+              .filter((value): value is string => Boolean(String(value ?? "").trim()))
+              .join(" / ")}
+          </div>
+        ) : null}
 
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock3 className="size-3 shrink-0" />
@@ -480,7 +531,7 @@ function SkillLaunchActions({
 
   if (mode === "workspace") {
     return (
-      <Button size="sm" disabled title="工作台模式即将支持">
+      <Button size="sm" onClick={() => router.push(getSkillPrimaryRunHref(skillId, lc))}>
         <Play className="mr-1 h-3.5 w-3.5" />
         {lc?.entry_label ?? "工作台"}
       </Button>
@@ -488,7 +539,7 @@ function SkillLaunchActions({
   }
 
   const handleDirectRun = () => {
-    router.push(`/skills/${skillId}/run`);
+    router.push(getSkillPrimaryRunHref(skillId, lc));
   };
 
   const handleChat = async () => {

@@ -25,7 +25,13 @@ import httpx
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.trace_view_service import (
+    PHASE1_TRACE_VERSION,
+    build_general_run_trace_payload,
+    parse_general_run_trace_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -374,7 +380,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     Validation chain (5 gates + runtime checks):
     1. skill exists
-    2. execution_profile == "general_flexible"
+    2. execution_profile == "general_flexible" or runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER
     3. skill is published
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
@@ -400,10 +406,6 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise ValueError(f"skill not found: {skill_id}")
-
-    # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
-        raise ValueError("skill is not a general_flexible skill")
 
     # Gate 3: published
     if skill.get("status") != "published":
@@ -440,6 +442,11 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         )
     if not version:
         raise ValueError("skill has no published version")
+
+    # Gate 2: execution_profile / adapter compatibility
+    runtime_adapter = str(version.get("runtime_adapter") or "").strip()
+    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
+        raise ValueError("skill is not a general_flexible skill")
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
@@ -774,6 +781,8 @@ def run_skill_sync(
                    output_artifacts_json = NULL,
                    warnings_json = NULL,
                    workflow_trace_json = NULL,
+                   trace_json = NULL,
+                   trace_version = NULL,
                    error_stage = NULL,
                    department_id = %s,
                    visibility_scope = 'user',
@@ -961,6 +970,13 @@ def run_skill_sync(
         workflow_trace_json = None
         if runtime_mode == "workflow":
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+        unified_trace = build_general_run_trace_payload(
+            runtime_mode=runtime_mode,
+            agent_trace=result.get("trace"),
+            workflow_trace=result.get("workflow_trace"),
+            warnings=warnings if warnings else None,
+            error_stage="execution" if runtime_mode == "workflow" and result.get("status") != "success" else None,
+        )
 
         if runtime_mode == "workflow" and result.get("status") != "success":
             error_text = str(result.get("error") or "workflow execution failed")[:500]
@@ -969,7 +985,8 @@ def run_skill_sync(
                 """UPDATE general_runs
                    SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
                        duration_ms = %s, output_artifacts_json = %s,
-                       warnings_json = %s, workflow_trace_json = %s, error_stage = %s
+                       warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
+                       trace_version = %s, error_stage = %s
                    WHERE run_id = %s""",
                 (
                     result.get("output", "")[:32000],
@@ -979,6 +996,8 @@ def run_skill_sync(
                     dumps_json(result.get("artifacts")),
                     dumps_json(warnings) if warnings else None,
                     workflow_trace_json,
+                    dumps_json(unified_trace) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
                     "execution",
                     run_id,
                 ),
@@ -1005,7 +1024,8 @@ def run_skill_sync(
             """UPDATE general_runs
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
-                   sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s
+                   sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
+                   trace_json = %s, trace_version = %s
                WHERE run_id = %s""",
             (
                 result.get("output", "")[:32000],
@@ -1016,6 +1036,8 @@ def run_skill_sync(
                 result.get("sandbox_session_id"),
                 dumps_json(warnings) if warnings else None,
                 workflow_trace_json,
+                dumps_json(unified_trace) if unified_trace is not None else None,
+                PHASE1_TRACE_VERSION if unified_trace is not None else None,
                 run_id,
             ),
         )
@@ -1047,14 +1069,23 @@ def run_skill_sync(
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
         try:
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=runtime_mode,
+                agent_trace=partial_trace,
+                workflow_trace=getattr(exc, "workflow_trace", None),
+                error_stage="execution",
+            )
             execute(
                 conn,
                 """UPDATE general_runs
                    SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
-                       error_stage = %s, agent_trace_json = %s
+                       error_stage = %s, agent_trace_json = %s,
+                       trace_json = %s, trace_version = %s
                    WHERE run_id = %s""",
                 (error_text, utc_now_iso(), duration_ms, "execution",
                  dumps_json(partial_trace) if partial_trace else None,
+                 dumps_json(unified_trace) if unified_trace is not None else None,
+                 PHASE1_TRACE_VERSION if unified_trace is not None else None,
                  run_id),
             )
             conn.commit()
@@ -1102,19 +1133,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         except (ValueError, TypeError):
             pass
 
-    trace = None
-    if row.get("agent_trace_json"):
-        try:
-            trace = _json.loads(row["agent_trace_json"])
-        except (ValueError, TypeError):
-            pass
-
-    workflow_trace = None
-    if row.get("workflow_trace_json"):
-        try:
-            workflow_trace = _json.loads(row["workflow_trace_json"])
-        except (ValueError, TypeError):
-            pass
+    trace, workflow_trace, trace_version = parse_general_run_trace_view(row)
 
     return {
         "run_id": row["run_id"],
@@ -1131,6 +1150,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "warnings": warnings,
         "trace": trace,
         "workflow_trace": workflow_trace,
+        "trace_version": trace_version,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
@@ -3083,6 +3103,13 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings = result.get("warnings", [])
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = "success" if result.get("status") != "failed" else "failed"
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=runtime_mode,
+                agent_trace=result.get("trace"),
+                workflow_trace=result.get("workflow_trace"),
+                warnings=warnings if warnings else None,
+                error_stage="execution" if final_status == "failed" else None,
+            )
 
             execute(
                 conn,
@@ -3091,7 +3118,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
-                       workflow_trace_json = %s
+                       workflow_trace_json = %s, trace_json = %s, trace_version = %s
                    WHERE run_id = %s""",
                 (
                     final_status,
@@ -3105,6 +3132,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     result.get("sandbox_session_id"),
                     dumps_json(warnings) if warnings else None,
                     workflow_trace_json,
+                    dumps_json(unified_trace) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
                     run_id,
                 ),
             )
@@ -3134,16 +3163,25 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
         try:
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=str((payload or {}).get("runtime_mode") or "default"),
+                agent_trace=partial_trace,
+                workflow_trace=getattr(exc, "workflow_trace", None),
+                error_stage="execution",
+            )
             with get_conn() as err_conn:
                 execute(
                     err_conn,
                     """UPDATE general_runs
                        SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
-                           agent_trace_json = %s, workflow_trace_json = %s
+                           agent_trace_json = %s, workflow_trace_json = %s,
+                           trace_json = %s, trace_version = %s
                        WHERE run_id = %s""",
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
                      dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
+                     dumps_json(unified_trace) if unified_trace is not None else None,
+                     PHASE1_TRACE_VERSION if unified_trace is not None else None,
                      run_id),
                 )
                 err_conn.commit()

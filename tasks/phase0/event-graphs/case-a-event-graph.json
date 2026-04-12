@@ -1,0 +1,403 @@
+{
+  "graph_version": "1.0",
+  "case_id": "case_a_0488476",
+  "source_case_file": "/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0488476_何金泉.docx",
+  "events": [
+    {
+      "event_id": "evt_a_001",
+      "event_type": "diagnosis",
+      "timestamp": "2026-01-25T21:00:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "diagnosis_name": "短暂性脑缺血发作",
+        "stroke_type": "tia",
+        "state_at_event": "confirmed_on_admission"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a"
+        ],
+        "follows": [],
+        "associated_with": []
+      },
+      "source_citations": [
+        {
+          "section": "首次病程记录",
+          "page": null,
+          "quote": "患者:何*泉，男，71岁，因“发作性视物模糊6小时余。”于2026-01-25 21:00入院。初步诊断：1.短暂性脑缺血发作。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_002",
+      "event_type": "medication_start",
+      "timestamp": "2026-01-25T21:19:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_aspirin",
+        "generic_name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a",
+          "dual_antiplatelet_regimen"
+        ],
+        "follows": [
+          "evt_a_001"
+        ],
+        "associated_with": [
+          "evt_a_003"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2026-01-25 21:19 阿司匹林肠溶片(拜阿司匹灵) 0.1 g 口服 qd。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_003",
+      "event_type": "medication_start",
+      "timestamp": "2026-01-25T21:19:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a",
+          "dual_antiplatelet_regimen"
+        ],
+        "follows": [
+          "evt_a_002"
+        ],
+        "associated_with": [
+          "evt_a_002"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2026-01-25 21:19 硫酸氢氯吡格雷片（波立维）75 mg 口服 qd。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_004",
+      "event_type": "medication_start",
+      "timestamp": "2026-01-25T21:19:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_rosuvastatin",
+        "generic_name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qn",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a",
+          "high_intensity_statin_regimen",
+          "statin_plus_ezetimibe_regimen"
+        ],
+        "follows": [
+          "evt_a_001"
+        ],
+        "associated_with": [
+          "evt_a_005"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "长期医嘱",
+          "page": null,
+          "quote": "2026-01-25 21:19 瑞舒伐他汀钙片(可定) 10 mg 口服 qn。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_005",
+      "event_type": "medication_start",
+      "timestamp": "2026-01-26T11:22:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "medication_id": "med_ezetimibe",
+        "generic_name": "依折麦布",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "started"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a",
+          "statin_plus_ezetimibe_regimen"
+        ],
+        "follows": [
+          "evt_a_004"
+        ],
+        "associated_with": [
+          "evt_a_004"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "临时医嘱",
+          "page": null,
+          "quote": "2026-01-26 11:22 依折麦布片(10mg*30片/欣络康) 10 mg 口服。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_006",
+      "event_type": "procedure",
+      "timestamp": "2026-01-28T16:40:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "procedure_name": "全脑血管造影术",
+        "procedure_code": "DSA",
+        "state_at_event": "performed"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a"
+        ],
+        "follows": [
+          "evt_a_005"
+        ],
+        "associated_with": [
+          "evt_a_007"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "术后首次病程记录",
+          "page": null,
+          "quote": "2026年01月28日 16时40分在局部浸润麻醉下行脑血管造影术。"
+        },
+        {
+          "section": "术后首次病程记录",
+          "page": null,
+          "quote": "患者为无症状性颅内大动脉性狭窄，程度较重，但无新发梗死，建议控制危险因素，继续药物治疗，动态随访。平时注意多饮水，保持血容量充足，避免大量出汗，避免血压过低。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_007",
+      "event_type": "severe_large_vessel_stenosis",
+      "timestamp": "2026-01-28T16:40:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "vessel": "左侧颈内动脉C4段",
+        "stenosis_percent": 80,
+        "state_at_event": "confirmed"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_a_006"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a"
+        ],
+        "follows": [
+          "evt_a_006"
+        ],
+        "associated_with": [
+          "evt_a_001"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "术后首次病程记录",
+          "page": null,
+          "quote": "颈内动脉C4段可见局限性重度狭窄，狭窄率约80%。"
+        },
+        {
+          "section": "首次病程记录",
+          "page": null,
+          "quote": "治疗上给予阿司匹林+波立维双重抗血小板聚集、他汀+依折麦布强化降脂，嘱其多饮水，避免低灌注，观察病情变化。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    },
+    {
+      "event_id": "evt_a_008",
+      "event_type": "medication_stop",
+      "timestamp": "2026-02-15T00:00:00+08:00",
+      "timestamp_confidence": "day",
+      "subject": {
+        "medication_id": "med_clopidogrel",
+        "generic_name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po",
+        "state_at_event": "planned_stop"
+      },
+      "relations": {
+        "caused_by": [
+          "evt_a_009"
+        ],
+        "interrupted_by": [],
+        "part_of": [
+          "dual_antiplatelet_regimen"
+        ],
+        "follows": [
+          "evt_a_009"
+        ],
+        "associated_with": [
+          "evt_a_003"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "出院医嘱",
+          "page": null,
+          "quote": "硫酸氢氯吡格雷片（波立维）75mg/片 每日晨口服1片；(出院后在服用16天，停用该药）。"
+        }
+      ],
+      "source_llm_confidence": "medium"
+    },
+    {
+      "event_id": "evt_a_009",
+      "event_type": "discharge",
+      "timestamp": "2026-01-30T08:44:00+08:00",
+      "timestamp_confidence": "exact",
+      "subject": {
+        "discharge_status": "routine",
+        "state_at_event": "discharged"
+      },
+      "relations": {
+        "caused_by": [],
+        "interrupted_by": [],
+        "part_of": [
+          "hospital_stay_case_a"
+        ],
+        "follows": [
+          "evt_a_006"
+        ],
+        "associated_with": [
+          "evt_a_008"
+        ]
+      },
+      "source_citations": [
+        {
+          "section": "出院记录",
+          "page": null,
+          "quote": "出院日期：2026-01-30 08:44。"
+        }
+      ],
+      "source_llm_confidence": "high"
+    }
+  ],
+  "episodes": [
+    {
+      "episode_id": "hospital_stay_case_a",
+      "episode_type": "hospital_stay",
+      "start_event": "evt_a_001",
+      "end_event": "evt_a_009",
+      "interrupted_by": [],
+      "members": [
+        "evt_a_001",
+        "evt_a_002",
+        "evt_a_003",
+        "evt_a_004",
+        "evt_a_005",
+        "evt_a_006",
+        "evt_a_007",
+        "evt_a_009"
+      ],
+      "state_summary": {
+        "case_anchor": "住院主时间轴",
+        "discharge_plans_extend_beyond_episode": true
+      }
+    },
+    {
+      "episode_id": "dual_antiplatelet_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_a_003",
+      "end_event": "evt_a_008",
+      "interrupted_by": [],
+      "members": [
+        "evt_a_002",
+        "evt_a_003",
+        "evt_a_008"
+      ],
+    "state_summary": {
+      "regimen": [
+        "aspirin",
+        "clopidogrel"
+      ],
+      "continuation_after_discharge_until": "2026-02-15",
+      "selection_policy": "single_continuous_regimen_with_explicit_discharge_stop_date",
+      "duration_days": 21,
+      "day_count_convention": "calendar_day_span_with_exclusive_stop_day"
+    }
+  },
+    {
+      "episode_id": "high_intensity_statin_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_a_004",
+      "end_event": "evt_a_009",
+      "interrupted_by": [],
+      "members": [
+        "evt_a_004",
+        "evt_a_009"
+      ],
+      "state_summary": {
+        "regimen": [
+          "rosuvastatin_10mg"
+        ]
+      }
+    },
+    {
+      "episode_id": "statin_plus_ezetimibe_regimen",
+      "episode_type": "medication_regimen",
+      "start_event": "evt_a_005",
+      "end_event": "evt_a_009",
+      "interrupted_by": [],
+      "members": [
+        "evt_a_004",
+        "evt_a_005",
+        "evt_a_009"
+      ],
+      "state_summary": {
+        "regimen": [
+          "rosuvastatin_10mg",
+          "ezetimibe_10mg"
+        ]
+      }
+    }
+  ]
+}

@@ -188,6 +188,14 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "job")
         self.assertEqual(c["result_surface"], "review_detail")
 
+    def test_clinical_event_runtime_adapter_is_job_artifact_preview(self):
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(runtime_adapter="clinical_event"),
+        )
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "artifact_preview")
+
     def test_education_unit_triggers_artifact_preview(self):
         schema = {
             "reasoning_units": [

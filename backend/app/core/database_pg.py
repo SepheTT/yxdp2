@@ -74,6 +74,38 @@ skills = Table(
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Column("execution_profile", String, server_default="medical_strict"),
+    Column("skill_kind", String),
+    Column("domain_engine", String),
+    Column("capability_family", String),
+    Column("domain_profile_json", Text),
+    Column("default_launch_contract_json", Text),
+)
+
+skill_packages = Table(
+    "skill_packages",
+    metadata,
+    Column("package_id", String, primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("source_type", String, nullable=False),
+    Column("source_ref", Text),
+    Column("source_repo", Text),
+    Column("source_path", Text),
+    Column("source_branch", Text),
+    Column("source_commit_sha", Text),
+    Column("pack_format", String),
+    Column("bundle_root_path", Text),
+    Column("manifest_json", Text),
+    Column("file_manifest_json", Text),
+    Column("compatibility_status", String),
+    Column("compatibility_report_json", Text),
+    Column("import_status", String, nullable=False, server_default="detected"),
+    Column("materialized_skill_id", String, ForeignKey("skills.skill_id")),
+    Column("materialized_version_id", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_packages_owner_status", "owner_user_id", "import_status", "updated_at"),
+    Index("idx_skill_packages_materialized_skill", "materialized_skill_id"),
+    Index("idx_skill_packages_source_type", "source_type", "updated_at"),
 )
 
 skill_versions = Table(
@@ -81,6 +113,7 @@ skill_versions = Table(
     metadata,
     Column("skill_version_id", String, primary_key=True),
     Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("package_id", String, ForeignKey("skill_packages.package_id")),
     Column("version_label", String, nullable=False),
     Column("clinical_intent", Text),
     Column("logic_notes", Text),
@@ -114,8 +147,15 @@ skill_versions = Table(
     Column("compatibility_report_json", Text),
     Column("origin_listing_id", String),
     Column("bundle_status", String),
+    Column("runtime_adapter", String),
+    Column("runtime_bundle_json", Text),
+    Column("authoring_bundle_json", Text),
+    Column("launch_contract_json", Text),
+    Column("output_object_types_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
+    Index("idx_skill_versions_package_id", "package_id"),
+    Index("idx_skill_versions_runtime_adapter", "runtime_adapter"),
 )
 
 kb_documents = Table(
@@ -292,6 +332,8 @@ review_runs = Table(
     Column("derived_views_status", String, server_default="skipped"),
     Column("engine_profile", String, server_default="medical_strict"),
     Column("skill_snapshot_json", Text),
+    Column("trace_json", Text),
+    Column("trace_version", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
 )
@@ -487,6 +529,8 @@ general_runs = Table(
     Column("warnings_json", Text),
     Column("workflow_trace_json", Text),
     Column("file_role_context_snapshot", Text),
+    Column("trace_json", Text),
+    Column("trace_version", String),
     Column("error_stage", String),
     Column("started_at", String),
     Column("ended_at", String),
@@ -947,6 +991,11 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_scope VARCHAR DEFAULT 'general'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_type TEXT",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_kind VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_engine VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_family VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_profile_json TEXT",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS default_launch_contract_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
@@ -955,6 +1004,38 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS report_template_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_meta_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
+        """CREATE TABLE IF NOT EXISTS skill_packages (
+           package_id VARCHAR PRIMARY KEY,
+           owner_user_id VARCHAR NOT NULL,
+           source_type VARCHAR NOT NULL,
+           source_ref TEXT,
+           source_repo TEXT,
+           source_path TEXT,
+           source_branch TEXT,
+           source_commit_sha TEXT,
+           pack_format VARCHAR,
+           bundle_root_path TEXT,
+           manifest_json TEXT,
+           file_manifest_json TEXT,
+           compatibility_status VARCHAR,
+           compatibility_report_json TEXT,
+           import_status VARCHAR NOT NULL DEFAULT 'detected',
+           materialized_skill_id VARCHAR REFERENCES skills(skill_id),
+           materialized_version_id VARCHAR,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_owner_status ON skill_packages (owner_user_id, import_status, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_materialized_skill ON skill_packages (materialized_skill_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_source_type ON skill_packages (source_type, updated_at)",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS package_id VARCHAR REFERENCES skill_packages(package_id)",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_adapter VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_bundle_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_bundle_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS launch_contract_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS output_object_types_json TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_skill_versions_package_id ON skill_versions (package_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_versions_runtime_adapter ON skill_versions (runtime_adapter)",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"
@@ -976,6 +1057,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS warnings_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS workflow_trace_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
@@ -1015,6 +1098,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS analysis_result_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_status VARCHAR DEFAULT 'skipped'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
@@ -1729,6 +1814,30 @@ def init_pg_tables() -> None:
             "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_desired)})
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
+            "VALUES ('capability_family_registry', :val, NOW()::text, 'system') "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps({
+            "version": "1.0",
+            "values": [
+                "utility",
+                "evaluate",
+                "analyze",
+                "plan",
+                "educate",
+                "render",
+                "consult",
+                "automate",
+                "research",
+                "compliance",
+            ],
+        })})
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
+            "VALUES ('launch_contract_schema_version', :val, NOW()::text, 'system') "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps({"version": "1.0"})})
 
         # ── Phase 1: Unified permission — departments + review approval ──
         # users: is_department_head

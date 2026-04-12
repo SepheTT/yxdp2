@@ -17,6 +17,11 @@ from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest
+from app.services.trace_view_service import (
+    PHASE1_TRACE_VERSION,
+    build_review_run_trace_payload,
+    parse_review_run_trace_view,
+)
 from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
@@ -1507,8 +1512,19 @@ def create_review_with_progress(
                 with get_conn() as err_conn:
                     execute(
                         err_conn,
-                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
-                        ("failed", str(exc)[:500], run_id),
+                        "UPDATE review_runs SET status = %s, error_text = %s, trace_json = %s, trace_version = %s WHERE run_id = %s",
+                        (
+                            "failed",
+                            str(exc)[:500],
+                            dumps_json(_trace_payload)
+                            if (_trace_payload := build_review_run_trace_payload(
+                                errors=[str(exc)[:500]],
+                                error_stage="execution",
+                            )) is not None
+                            else None,
+                            PHASE1_TRACE_VERSION if _trace_payload is not None else None,
+                            run_id,
+                        ),
                     )
                     err_conn.commit()
             except Exception:
@@ -2022,6 +2038,9 @@ def get_review_detail(
         # v7: platform document outputs (summary/education)
         "platform_document_outputs": _extract_platform_document_outputs(run),
     }
+    trace_view, trace_version = parse_review_run_trace_view(run, audit_row=audit)
+    detail["trace"] = trace_view
+    detail["trace_version"] = trace_version
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
 

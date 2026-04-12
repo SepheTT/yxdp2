@@ -1,0 +1,25 @@
+{
+  "case_id": "case_b",
+  "patient_facts_gold": "case_b_patient_facts_gold.json",
+  "required_event_types": [
+    "large_vessel_occlusion",
+    "possible_gi_bleeding",
+    "ppi_started_after_bleed"
+  ],
+  "required_episodes": [
+    "dual_antiplatelet_regimen",
+    "post_gi_bleed_management_window"
+  ],
+  "expected_verdicts": {
+    "STROKE-DAPT-01": "needs_review",
+    "STROKE-BLEED-02": "issue"
+  },
+  "expected_hybrid_signals": {
+    "dapt_bleed_review": {
+      "label": "supported"
+    },
+    "restart_plan_missing": {
+      "label": "supported"
+    }
+  }
+}

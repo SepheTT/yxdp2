@@ -10,6 +10,8 @@ class UpdateAuthoringRequest(BaseModel):
     facts_contract: Optional[dict[str, Any]] = None
     report_template: Optional[dict[str, Any]] = None
     authoring_meta: Optional[dict[str, Any]] = None
+    input_schema: Optional[dict[str, Any]] = None
+    event_trigger: Optional[dict[str, Any]] = None
     reasoning_schema: Optional[dict[str, Any]] = None
     clinical_intent: Optional[str] = None
     logic_notes: Optional[str] = None
@@ -20,6 +22,8 @@ class ValidateAuthoringRequest(BaseModel):
     section_schema: Optional[dict[str, Any]] = None
     facts_contract: Optional[dict[str, Any]] = None
     report_template: Optional[dict[str, Any]] = None
+    input_schema: Optional[dict[str, Any]] = None
+    event_trigger: Optional[dict[str, Any]] = None
     reasoning_schema: Optional[dict[str, Any]] = None
 
 
@@ -42,6 +46,7 @@ class ImportCheckpointsRequest(BaseModel):
 class CreateChartSkillRequest(BaseModel):
     skill_name: str
     skill_code: str
-    applicable_review_type: str = "chart_qc_case_review"
+    applicable_review_type: Optional[str] = None
+    clinical_mode: str = "clinical_case"
     preset_bundle_id: Optional[str] = None
     clinical_intent: Optional[str] = None

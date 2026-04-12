@@ -1,0 +1,23 @@
+{
+  "status": "pending",
+  "patient_facts": {},
+  "event_graph": {
+    "events": [],
+    "episodes": []
+  },
+  "verdicts": {},
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {}
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {}
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {}
+    }
+  ]
+}
