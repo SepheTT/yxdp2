@@ -12,11 +12,11 @@
 它的目标不是替代 Phase 1 的 canonical model / package substrate 改造，而是回答一个更现实的问题：
 
 > 当前 Phase 0 的好结果，究竟有多少来自 schema 设计本身，多少依赖于强模型或手工构造过程；  
-> 当生产环境候选模型切换为 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 时，Clinical Method Engine V2 的哪几层仍然成立，哪几层需要降级、改造或加兜底。
+> 当生产环境活动候选模型收敛为 `Qwen3.5 27B` 与 `MiniMax 2.5` 时，Clinical Method Engine V2 的哪几层仍然成立，哪几层需要降级、改造或加兜底。
 
 这份计划服务于两个决策：
 
-1. 这三个生产候选模型，谁能作为 Clinical 自动化链路的主模型
+1. 这两个活动生产候选模型，谁能作为 Clinical 自动化链路的主模型
 2. 哪些运行层可以直接自动化，哪些层必须改成规则化、升级到更强模型，或保留人工复核
 
 ---
@@ -82,28 +82,30 @@ Phase 0 **没有**证明以下事情已经能在生产环境自动成立：
 - 这轮评测不是从零开始比较三个完全陌生的候选，而是要回答：
   - `MiniMax-M2.5` 是否仍然是最优基线
   - `qwen3.5-27b` 是否可以替代或承接部分层
-  - `qwen3.5-35b-a3b` 是否值得作为更高成本候选接入
+  - 已完成过一次 `qwen3.5-35b-a3b` 的 exploratory raw-doc 对照，但该模型已退出活动评测范围，只保留历史结果
 
 ---
 
 ## 3. 评测对象
 
-本计划只评测以下三个生产候选模型：
+本计划当前只把以下两个模型视为**活动生产候选**：
 
 - `Qwen3.5 27B`
   - canonical model string 目标值：`qwen3.5-27b`
-- `Qwen3.5 35B A3B`
-  - canonical model string：`qwen3.5-35b-a3b`
-  - gateway 说明：已验证 `qwen3.5-35b-a3b` 可调通；`Qwen/Qwen3.5-35B-A3B` 不作为 canonical model string 使用
 - `MiniMax 2.5`
   - canonical model string 目标值：`MiniMax-M2.5`
 
-这三个模型在本文中的身份是：
+另外保留一条**历史归档对照**：
+
+- `qwen3.5-35b-a3b`
+  - 已完成 exploratory raw-doc 对照
+  - 结论：未稳定过线
+  - 状态：`archived historical comparison`
+
+活动候选在本文中的身份是：
 
 - **production candidate**
 - **待验证对象**
-
-而不是预设正确答案。
 
 我们不在这份文档里预先断言“谁一定更强”。  
 这份计划的职责是让 Phase 1 在进入 Clinical 自动化实现前，先把这个问题变成可量化结论。
@@ -643,7 +645,7 @@ Clinical runtime 的关键要求是：
 本计划的交付物至少包括：
 
 1. 一份 `model scorecard`
-   - 三个模型按 L1 / L2 / L3b / E2E 分层打分
+   - 活动候选模型按 L1 / L2 / L3b / E2E 分层打分
 2. 一份 `event_graph diff report`
    - 模型产出的事件图与手工 gold 的差异
 3. 一份 `hybrid signal stability report`
@@ -669,7 +671,7 @@ Clinical runtime 的关键要求是：
 - 冻结评测所使用的已解析文本输入版本
 - 冻结 gold artifacts
 - 冻结 metrics 与门槛
-- 确认 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 三者都可从当前 LLM gateway 访问，并记录：
+- 确认 `Qwen3.5 27B` 与 `MiniMax 2.5` 两者都可从当前 LLM gateway 访问，并记录：
   - endpoint
   - canonical model string
   - 最大 context window（若可得）
@@ -688,7 +690,7 @@ Clinical runtime 的关键要求是：
 - L1 / L2 的结构化输出模板
 - 评分脚本所需的对照格式
 
-## 12.3 MFE-3：三模型实际跑分
+## 12.3 MFE-3：活动候选实际跑分
 
 产物：
 
@@ -709,7 +711,7 @@ Clinical runtime 的关键要求是：
 
 这条模型适配评测轨在满足以下条件后视为完成：
 
-1. 三个模型都完成了 L1 / L2 / L3b / E2E 四层评分
+1. 所有活动候选模型都完成了 L1 / L2 / L3b / E2E 四层评分
 2. 至少有一份模型 scorecard 与一份 recommendation memo 完成评审
 3. 已明确：
    - 哪个模型可作为 primary candidate
@@ -731,10 +733,11 @@ Clinical runtime 的关键要求是：
 1. **继续 Phase 1 基建**
    - 不因模型不确定性而停掉 canonical model / package substrate
 2. **立刻启动 model-fit evaluation**
-   - 以 `Qwen3.5 27B / 35B / MiniMax 2.5` 为固定对象
+   - 以 `Qwen3.5 27B / MiniMax 2.5` 为活动对象
 3. **在 Clinical 自动化 runtime 开始前，先出 recommendation memo**
 
 一句话收口：
 
 > Phase 0 证明了“这套 schema 值得做”；  
-> 这份文档要证明的是“这三个生产候选模型，到底谁能把它跑起来，以及能跑到哪一层”。
+> 这份文档要证明的是“当前这两个生产候选模型，到底谁能把它跑起来，以及能跑到哪一层”；
+> `qwen3.5-35b-a3b` 的历史对照结果保留归档，但不再继续测试。

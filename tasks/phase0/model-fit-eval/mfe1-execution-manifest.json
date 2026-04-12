@@ -1,0 +1,68 @@
+{
+  "mfe_id": "MFE-1",
+  "scope": "Phase 1 model-fit evaluation for Case A / Case B seed set",
+  "candidate_models": [
+    "qwen3.5-27b",
+    "MiniMax-M2.5"
+  ],
+  "seed_cases": [
+    {
+      "case_id": "case_a",
+      "baseline": "tasks/phase0/model-fit-eval/case-a-mfe1-baseline.json",
+      "patient_facts_gold": "tasks/phase0/model-fit-eval/case-a-patient-facts-gold.json",
+      "event_graph_gold": "tasks/phase0/event-graphs/case-a-event-graph.json",
+      "agreed_verdict": "tasks/phase0/golden-cases/case-a/agreed.json"
+    },
+    {
+      "case_id": "case_b",
+      "baseline": "tasks/phase0/model-fit-eval/case-b-mfe1-baseline.json",
+      "patient_facts_gold": "tasks/phase0/model-fit-eval/case-b-patient-facts-gold.json",
+      "event_graph_gold": "tasks/phase0/event-graphs/case-b-event-graph.json",
+      "agreed_verdict": "tasks/phase0/golden-cases/case-b/agreed.json"
+    }
+  ],
+  "metrics": [
+    {
+      "metric_id": "l1_patient_facts_field_match",
+      "description": "field-by-field agreement against patient_facts gold"
+    },
+    {
+      "metric_id": "l2_required_event_recall",
+      "description": "required event types and event IDs recovered from gold graph"
+    },
+    {
+      "metric_id": "l2_required_episode_coverage",
+      "description": "required episodes present with correct member coverage"
+    },
+    {
+      "metric_id": "l3b_hybrid_agreement",
+      "description": "agreement and stability on hybrid signals across n=3 runs"
+    },
+    {
+      "metric_id": "e2e_verdict_match",
+      "description": "alignment with agreed verdict statuses"
+    },
+    {
+      "metric_id": "high_risk_false_pass",
+      "description": "count of unsafe pass / miss cases in critical branches"
+    }
+  ],
+  "artifacts_to_fill": [
+    "tasks/phase0/model-fit-eval/mfe1-model-scorecard.md",
+    "tasks/phase0/model-fit-eval/mfe1-event-graph-diff.md",
+    "tasks/phase0/model-fit-eval/mfe1-hybrid-signal-stability.md",
+    "tasks/phase0/model-fit-eval/mfe1-production-recommendation.md",
+    "tasks/phase0/model-fit-eval/mfe1-eval-manifest.template.json"
+  ],
+  "preflight": [
+    "verify baseline JSON files are unchanged",
+    "run gateway smoke check for candidate models if router or gateway changed",
+    "confirm agreed.json has not been updated by clinical review"
+  ],
+  "notes": [
+    "Case A is the clean non-bleed control seed",
+    "Case B is the bleed-sensitive seed with missing restart plan",
+    "Use mfe1-eval-manifest.template.json plus results/prediction-template.json to wire real model outputs into the evaluator",
+    "qwen3.5-35b-a3b remains archived as a historical comparison only and is no longer part of the active MFE-1 manifest"
+  ]
+}

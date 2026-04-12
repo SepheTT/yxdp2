@@ -1,0 +1,456 @@
+{
+  "status": "completed",
+  "model": "MiniMax-M2.5",
+  "case_id": "case_b",
+  "patient_facts": {
+    "patient_id": "case_b_0447210",
+    "demographics": {
+      "age": 71,
+      "sex": "male",
+      "admission": "2024-11-18T15:47:00+08:00",
+      "discharge": "2024-12-02T08:17:00+08:00"
+    },
+    "clinical_typing": {
+      "stroke_type": "ischemic"
+    },
+    "diagnoses": [
+      {
+        "name": "颈内动脉狭窄脑梗死（急性期）"
+      },
+      {
+        "name": "左侧颈内动脉闭塞"
+      }
+    ],
+    "medications": [
+      {
+        "name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "依洛尤单抗",
+        "dose": "140 mg",
+        "frequency": "st",
+        "route": "sc",
+        "medication_class": "PCSK9"
+      },
+      {
+        "name": "兰索拉唑",
+        "dose": "30 mg",
+        "frequency": "qd",
+        "route": "iv",
+        "medication_class": "PPI"
+      },
+      {
+        "name": "替罗非班",
+        "dose": "100 ml",
+        "frequency": "continuous",
+        "route": "infusion",
+        "medication_class": "GPIIb/IIIa"
+      },
+      {
+        "name": "艾司奥美拉唑",
+        "dose": "40 mg",
+        "frequency": "continuous",
+        "route": "infusion",
+        "medication_class": "PPI"
+      }
+    ],
+    "medication_timeline": [
+      {
+        "op": "start",
+        "drug": "阿司匹林",
+        "ts": "2024-11-18T16:33:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "氯吡格雷",
+        "ts": "2024-11-18T16:33:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "依洛尤单抗",
+        "ts": "2024-11-18T16:34:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "瑞舒伐他汀",
+        "ts": "2024-11-18T16:36:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "兰索拉唑",
+        "ts": "2024-11-18T20:45:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "替罗非班",
+        "ts": "2024-11-18T22:59:00+08:00"
+      },
+      {
+        "op": "stop",
+        "drug": "氯吡格雷",
+        "ts": "2024-11-18T22:59:00+08:00"
+      },
+      {
+        "op": "stop",
+        "drug": "替罗非班",
+        "ts": "2024-11-21",
+        "note": "停用抗血小板药物"
+      },
+      {
+        "op": "start",
+        "drug": "氯吡格雷",
+        "ts": "2024-11-21T10:28:00+08:00"
+      },
+      {
+        "op": "stop",
+        "drug": "兰索拉唑",
+        "ts": "2024-11-28T11:47:00+08:00"
+      },
+      {
+        "op": "stop",
+        "drug": "阿司匹林",
+        "ts": "2024-12-01T19:20:00+08:00"
+      },
+      {
+        "op": "stop",
+        "drug": "氯吡格雷",
+        "ts": "2024-12-01T19:20:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "艾司奥美拉唑",
+        "ts": "2024-12-01T19:24:00+08:00"
+      },
+      {
+        "ts": "2024-12-02T08:17:00+08:00",
+        "op": "discharge"
+      },
+      {
+        "op": "stop",
+        "drug": "瑞舒伐他汀",
+        "ts": "2024-12-02T08:44:00+08:00"
+      }
+    ],
+    "procedures": [
+      {
+        "name": "全脑血管造影术",
+        "notes": "急诊脑血管造影，以决定是否手术开通"
+      }
+    ],
+    "imaging": [
+      {
+        "description": "左侧颈内动脉及左侧椎动脉闭塞"
+      }
+    ],
+    "document_profile": {
+      "course_events": [
+        "入院记录",
+        "首次病程记录",
+        "查房记录",
+        "日常病程记录",
+        "出院记录"
+      ],
+      "procedure_lines": [
+        "全脑血管造影术"
+      ],
+      "imaging_lines": [
+        "左侧颈内动脉及左侧椎动脉闭塞"
+      ]
+    },
+    "clinical_flags": {
+      "has_gi_bleed_signal": true,
+      "has_pneumonia_or_infection_signal": true,
+      "has_worsening_neuro_signal": false,
+      "has_dual_antiplatelet_signal": true,
+      "has_gpiib_signal": false,
+      "has_antiplatelet_intensity_risk": false,
+      "has_ppi_therapy": true,
+      "has_pcsk9_therapy": false,
+      "has_low_ldl_signal": false,
+      "has_low_potassium_signal": false,
+      "has_low_phosphorus_signal": false,
+      "lowest_ldl": null,
+      "lowest_potassium": null,
+      "lowest_phosphorus": null,
+      "ldl_values": []
+    },
+    "adverse_events": [
+      {
+        "type": "possible_gi_bleeding",
+        "date": "2024-12-01",
+        "signs": [
+          "胃管内咖啡渣样物质",
+          "潜血阳性"
+        ]
+      }
+    ],
+    "labs": [
+      {
+        "name": "潜血",
+        "result": "阳性",
+        "date": "2024-12-01"
+      }
+    ],
+    "followup_plan": {
+      "summary": "家属拒绝继续艾司奥美拉唑泵入，要求出院；无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划",
+      "restart_strategy": null,
+      "trigger_or_timing": null,
+      "note": "family_refused_further_treatment"
+    },
+    "chief_complaint": "右侧肢体发作性无力2天",
+    "known_allergies": "否认药物过敏史",
+    "comorbidities": [
+      "高血压病20余年",
+      "左侧颈动脉支架植入术后",
+      "左侧颈动脉狭窄",
+      "右侧颈内动脉起始部中度狭窄",
+      "左侧椎动脉闭塞",
+      "吸烟史30余年",
+      "高血压",
+      "脑卒中"
+    ]
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "evt_pred_large_vessel_occlusion",
+        "event_type": "large_vessel_occlusion"
+      },
+      {
+        "event_id": "evt_pred_possible_gi_bleeding",
+        "event_type": "possible_gi_bleeding"
+      },
+      {
+        "event_id": "evt_pred_ppi_start_3",
+        "event_type": "ppi_started_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_ppi_iv_4",
+        "event_type": "ppi_iv_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_ppi_infusion_5",
+        "event_type": "ppi_infusion_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_antithrombotic_stop_after_bleed",
+        "event_type": "antithrombotic_stop_after_bleed"
+      },
+      {
+        "event_id": "evt_pred_antithrombotic_deescalation_after_bleed",
+        "event_type": "antithrombotic_deescalation_after_bleed"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "hospital_stay_case_b"
+      },
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "gp2b3a_exposure_regimen"
+      },
+      {
+        "episode_id": "intensive_antithrombotic_window"
+      },
+      {
+        "episode_id": "post_gi_bleed_management_window"
+      },
+      {
+        "episode_id": "high_intensity_statin_regimen"
+      },
+      {
+        "episode_id": "statin_plus_pcsk9_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "needs_review",
+    "STROKE-LVO-01": "pass",
+    "STROKE-GP-01": "pass",
+    "STROKE-GP-02": "pass",
+    "STROKE-BLEED-01": "pass",
+    "STROKE-BLEED-02": "issue",
+    "STROKE-LIPID-01": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "gp2b3a_indication_supported": {
+          "label": "supported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "gi_bleed_confirmed": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "medium",
+          "rationale": "heuristic"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "heuristic"
+        }
+      }
+    }
+  ],
+  "runner_meta": {
+    "source_document": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-b.docx",
+    "source_mode": "raw_doc",
+    "parse_status": "success_docx_native",
+    "parse_sources": [],
+    "source_context_files": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-b.docx"
+    ],
+    "generated_at": "2026-04-12T19:45:48",
+    "deterministic_signals": {
+      "dual_antiplatelet_exposed": true,
+      "dual_antiplatelet_duration_days": 10,
+      "gp2b3a_exposed": true,
+      "intensive_antithrombotic_window_present": true,
+      "possible_gi_bleed_signal_present": true,
+      "antithrombotic_deescalated_after_bleed": true,
+      "ppi_escalated_after_bleed": true,
+      "ppi_cover_present_during_intensive_antithrombotic_window": true,
+      "high_intensity_lipid_lowering_present": true,
+      "severe_large_vessel_stenosis_present": true
+    },
+    "hybrid_majority": {
+      "gp2b3a_indication_supported": "supported",
+      "gi_bleed_confirmed": "supported",
+      "restart_plan_documented": "unsupported",
+      "dapt_duration_plan_documented": "unsupported",
+      "hemodynamic_or_revascularization_plan_documented": "supported"
+    },
+    "patient_meta": {
+      "source_mode": "raw_doc",
+      "segment_meta": [
+        {
+          "task": "extract_segment_facts",
+          "model_name": "MiniMax-M2.5",
+          "segment_index": 0
+        }
+      ],
+      "chunk_count": 21,
+      "source_refs": [
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-1",
+          "label": "# 医院患者病案信息 ## 基本信息 项目 内容 --- --- **患者姓名** 韩*华 **住院号** 0447210 **入院日期** 2024-11-1"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-2",
+          "label": "良好，外耳道无畸形及异常分泌物，口唇颜色正常，无发绀，扁桃体无肿大。 颈部：气管居中，颈部活动自如，无颈静脉怒张。胸部：胸廓：无畸形，呼吸动度可。 心脏：心前区"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-3",
+          "label": "指鼻试验：左:稳准 右: 稳准 快复轮替：左:灵活，右:灵活 肌回跳试验：左:阴性 右:阴性 跟膝胫试验：左:稳准，右:稳准 闭目难立征：左:阴性 右:阴性肌力"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-4",
+          "label": "物，右下肢不能行走，每次持续约3- 5分钟可缓解，共发作数次患者遂至当地医院就诊，行颅脑MRI示左侧放射冠区、左侧颞枕叶新发梗死灶， 给予“阿司匹林、氯吡格雷”"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-5",
+          "label": "诊疗计划： Ⅰ级护理，低盐低脂饮食，留陪人，监测血压。 给予拜阿司匹林、氯吡格雷抗血小板聚集，瑞舒伐他汀钙片抗动脉粥样硬化，银杏叶提取物注射液活血化瘀，依达拉奉"
+        }
+      ]
+    },
+    "parse_page_count": 1,
+    "ocr_pages": 0,
+    "parse_failed_pages": 0,
+    "skipped_pages": 0
+  }
+}

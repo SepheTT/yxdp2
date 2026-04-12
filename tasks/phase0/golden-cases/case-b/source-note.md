@@ -2,7 +2,7 @@
 
 ## 病例
 
-- 文件：[/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0447210_韩吉华.docx](/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0447210_韩吉华.docx)
+- 文件：[/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-b.docx](/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-b.docx)
 - case_id：`case_b_0447210`
 
 ## 说明

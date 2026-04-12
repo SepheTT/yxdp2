@@ -41,7 +41,7 @@ Track A 只做以下三类结构工作：
 
 Track B 则负责：
 
-1. 用 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 跑模型适配评测
+1. 用 `Qwen3.5 27B`、`MiniMax 2.5` 跑活动模型适配评测
 2. 评估 `L1 patient_facts`、`L2 event_graph / episodes`、`L3b hybrid signals`
 3. 给出 Clinical 自动化 runtime 的上线边界与默认模型建议
 
@@ -550,6 +550,6 @@ Phase 1 的 Track A 正确姿势不是“重建 skill 表”，而是：
 
 与此同时，Phase 1 的 Track B 负责回答：
 
-**`Qwen3.5 27B / 35B / MiniMax 2.5` 到底能把 Clinical 自动化安全地跑到哪一层。**
+**`Qwen3.5 27B / MiniMax 2.5` 到底能把 Clinical 自动化安全地跑到哪一层。**
 
 两条轨道合在一起，才构成完整的 Phase 1 执行包。

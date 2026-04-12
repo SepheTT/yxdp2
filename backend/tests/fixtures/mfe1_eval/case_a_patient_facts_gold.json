@@ -1,0 +1,25 @@
+{
+  "patient_id": "case_a",
+  "clinical_typing": {
+    "stroke_type": "tia"
+  },
+  "medications": [
+    {
+      "name": "阿司匹林"
+    },
+    {
+      "name": "氯吡格雷"
+    },
+    {
+      "name": "瑞舒伐他汀"
+    }
+  ],
+  "clinical_flags": {
+    "has_gi_bleed_signal": false,
+    "has_ppi_therapy": false
+  },
+  "followup_plan": {
+    "restart_strategy": null,
+    "trigger_or_timing": "出院后 21 天停氯吡格雷"
+  }
+}

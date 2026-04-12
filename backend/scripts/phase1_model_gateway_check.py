@@ -17,7 +17,6 @@ from app.core.config import get_settings
 
 DEFAULT_MODELS = [
     "qwen3.5-27b",
-    "qwen3.5-35b-a3b",
     "MiniMax-M2.5",
 ]
 

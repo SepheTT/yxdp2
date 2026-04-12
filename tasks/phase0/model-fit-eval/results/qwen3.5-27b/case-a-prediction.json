@@ -1,0 +1,285 @@
+{
+  "status": "completed",
+  "model": "qwen3.5-27b",
+  "case_id": "case_a",
+  "patient_facts": {
+    "patient_id": "case_a_0488476",
+    "demographics": {
+      "age": 71,
+      "sex": "male",
+      "admission": "2026-01-25T21:00:00+08:00",
+      "discharge": "2026-01-30T08:44:00+08:00"
+    },
+    "clinical_typing": {
+      "stroke_type": "tia"
+    },
+    "diagnoses": [
+      {
+        "name": "短暂性脑缺血发作",
+        "confirmed_on_admission": true
+      },
+      {
+        "name": "左侧颈内动脉 C4 段约 80% 狭窄"
+      },
+      {
+        "name": "短暂性脑缺血发作",
+        "confirmed_on_admission": true
+      }
+    ],
+    "medications": [
+      {
+        "name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qn",
+        "route": "po"
+      },
+      {
+        "name": "依折麦布",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po"
+      }
+    ],
+    "medication_timeline": [
+      {
+        "ts": "2026-01-25T21:19:00+08:00",
+        "op": "start",
+        "drug": "阿司匹林"
+      },
+      {
+        "ts": "2026-01-25T21:19:00+08:00",
+        "op": "start",
+        "drug": "氯吡格雷"
+      },
+      {
+        "ts": "2026-01-25T21:19:00+08:00",
+        "op": "start",
+        "drug": "瑞舒伐他汀"
+      },
+      {
+        "ts": "2026-01-26T11:22:00+08:00",
+        "op": "start",
+        "drug": "依折麦布"
+      },
+      {
+        "ts": "2026-01-30T08:44:00+08:00",
+        "op": "discharge"
+      },
+      {
+        "ts": "2026-02-15",
+        "op": "planned_stop",
+        "drug": "氯吡格雷"
+      }
+    ],
+    "procedures": [
+      {
+        "name": "全脑血管造影术 (DSA)",
+        "timestamp": "2026-01-28T16:40:00+08:00",
+        "notes": "左侧颈内动脉 C4 段约 80% 狭窄"
+      }
+    ],
+    "imaging": [
+      {
+        "description": "MRA 左侧颈内动脉狭窄"
+      },
+      {
+        "description": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+      }
+    ],
+    "document_profile": {
+      "course_events": [
+        "入院记录",
+        "首次病程记录",
+        "术后首次病程记录",
+        "出院记录"
+      ],
+      "procedure_lines": [
+        "全脑血管造影术 (DSA)"
+      ],
+      "imaging_lines": [
+        "MRA 左侧颈内动脉狭窄",
+        "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+      ]
+    },
+    "clinical_flags": {
+      "has_gi_bleed_signal": false,
+      "has_pneumonia_or_infection_signal": false,
+      "has_worsening_neuro_signal": false,
+      "has_dual_antiplatelet_signal": true,
+      "has_gpiib_signal": true,
+      "has_antiplatelet_intensity_risk": true,
+      "has_ppi_therapy": false,
+      "has_pcsk9_therapy": false,
+      "has_low_ldl_signal": false,
+      "has_low_potassium_signal": false,
+      "has_low_phosphorus_signal": false,
+      "lowest_ldl": null,
+      "lowest_potassium": null,
+      "lowest_phosphorus": null,
+      "ldl_values": []
+    },
+    "adverse_events": [],
+    "labs": [],
+    "followup_plan": {
+      "summary": "非出血路径；出院后规范续药 16 天后停氯吡格雷，保留阿司匹林",
+      "restart_strategy": null,
+      "trigger_or_timing": "出院后 16 天停氯吡格雷",
+      "note": "术后嘱动态随访、多饮水、保持血容量、避免低灌注"
+    },
+    "chief_complaint": "发作性视物模糊 6 小时余"
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "evt_pred_severe_large_vessel_stenosis",
+        "event_type": "severe_large_vessel_stenosis"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "hospital_stay_case_a"
+      },
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "high_intensity_statin_regimen"
+      },
+      {
+        "episode_id": "statin_plus_ezetimibe_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "pass",
+    "STROKE-LVO-01": "pass",
+    "STROKE-GP-01": "na",
+    "STROKE-GP-02": "na",
+    "STROKE-BLEED-01": "na",
+    "STROKE-BLEED-02": "na",
+    "STROKE-LIPID-01": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历临床标志显示无消化道出血信号（has_gi_bleed_signal: false），全程无出血事件，不存在出血后抗栓再启动的临床场景，因此无法记录相关再启动门槛或策略。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "出院医嘱及 medication_timeline 明确记载氯吡格雷计划于 2026-02-15 停用（出院后 16 天），保留阿司匹林单药治疗，清晰记录了双抗疗程终点及转单抗计划。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "针对左侧颈内动脉 C4 段 80% 狭窄，DSA 术后首次病程记录明确写入血流动力学管理要求（多饮水、保持血容量充足、避免血压过低/低灌注）及动态随访计划，符合定义中第 3 条标准。"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "患者临床标志显示无消化道出血信号（has_gi_bleed_signal: false），病历明确记录全程无出血事件，因此不存在出血后的抗栓再启动计划记录。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "medication_timeline 及出院医嘱明确记录氯吡格雷于 2026-02-15（出院后 16 天）停用，保留阿司匹林单药治疗，符合双抗疗程与转单抗计划的文档化要求。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "针对左侧颈内动脉 C4 段 80% 狭窄，术后首次病程记录明确写入血流动力学管理策略：'多饮水，保持血容量充足，避免血压过低'，满足定义中关于血流动力学管理或再血管化后续计划的条件。"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历临床标志显示无出血信号（has_gi_bleed_signal: false），且全程无出血事件发生。由于未触发因出血停药的情境，病历中不存在针对‘出血后’的抗栓再启动门槛或策略记录。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "出院医嘱及随访计划中明确记载：氯吡格雷需“出院后在服用 16 天后停”，并保留阿司匹林。这清晰界定了双抗治疗的疗程长度及从双抗转单抗的具体时间节点。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "术后首次病程记录中明确写入了针对大血管狭窄的血流动力学管理计划，具体包括“多饮水、保持血容量充足、避免低灌注”等要求，符合定义中的第 3 条标准（完成 DSA 且术后记录有具体管理要求）。"
+        }
+      }
+    }
+  ],
+  "runner_meta": {
+    "source_document": "/Users/ryan/Documents/dev/medDocs/脑卒中药学点评skill/脑卒中0488476_何金泉.docx",
+    "parse_status": "repo_summary",
+    "parse_sources": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/virtual-runs/case-a-run-2.md",
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/golden-cases/case-a/source-note.md"
+    ],
+    "generated_at": "2026-04-12T16:48:18",
+    "deterministic_signals": {
+      "dual_antiplatelet_exposed": true,
+      "dual_antiplatelet_duration_days": 21,
+      "gp2b3a_exposed": false,
+      "intensive_antithrombotic_window_present": false,
+      "possible_gi_bleed_signal_present": false,
+      "antithrombotic_deescalated_after_bleed": false,
+      "ppi_escalated_after_bleed": false,
+      "ppi_cover_present_during_intensive_antithrombotic_window": false,
+      "high_intensity_lipid_lowering_present": true,
+      "severe_large_vessel_stenosis_present": true
+    },
+    "hybrid_majority": {
+      "restart_plan_documented": "unsupported",
+      "dapt_duration_plan_documented": "supported",
+      "hemodynamic_or_revascularization_plan_documented": "supported"
+    },
+    "patient_meta": {
+      "segment_meta": [
+        {
+          "task": "extract_segment_facts",
+          "model_name": "qwen3.5-27b",
+          "segment_index": 0
+        }
+      ],
+      "chunk_count": 2,
+      "source_refs": [
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-1",
+          "label": "# Repo Case Summary ### 2.1 关键背景 - 何*泉，男，71 岁，住院号 `0488476` - 入院时间：2026-01-25 21"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-2",
+          "label": "mg/日阈值**：高强度他汀判定按\"≥\"接受等于 # Source Note Evidence - `2026-01-25 21:19` 阿司匹林 + 氯吡格雷"
+        }
+      ]
+    }
+  }
+}

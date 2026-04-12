@@ -119,7 +119,7 @@ Gate 5 不是靠自然缺失触发，而是通过 Case B 的受控遮罩演练�
 - Track A：
   - canonical metadata / package substrate / run-level trace 的正式实现
 - Track B：
-  - `Qwen3.5 27B / 35B / MiniMax 2.5` 的 model-fit evaluation
+  - `Qwen3.5 27B / MiniMax 2.5` 的活动 model-fit evaluation
   - 在 Clinical 自动化 runtime 开工前产出 recommendation memo
 - 也就是说，Phase 1 不再只等 DDL / schema 评审，而是按双轨并行推进
 

@@ -1,0 +1,43 @@
+{
+  "evaluation_id": "MFE-1-raw-doc",
+  "thresholds": {
+    "l1_field_match": 0.95,
+    "l2_required_event_recall": 1.0,
+    "l2_required_episode_coverage": 1.0,
+    "l3b_hybrid_agreement": 0.8,
+    "e2e_verdict_accuracy": 1.0,
+    "high_risk_false_pass_count": 0
+  },
+  "models": [
+    {
+      "model": "qwen3.5-27b",
+      "cases": [
+        {
+          "case_id": "case_a",
+          "baseline": "case-a-mfe1-baseline.json",
+          "prediction": "results/raw-doc/qwen3.5-27b/case-a-prediction.json"
+        },
+        {
+          "case_id": "case_b",
+          "baseline": "case-b-mfe1-baseline.json",
+          "prediction": "results/raw-doc/qwen3.5-27b/case-b-prediction.json"
+        }
+      ]
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "cases": [
+        {
+          "case_id": "case_a",
+          "baseline": "case-a-mfe1-baseline.json",
+          "prediction": "results/raw-doc/MiniMax-M2.5/case-a-prediction.json"
+        },
+        {
+          "case_id": "case_b",
+          "baseline": "case-b-mfe1-baseline.json",
+          "prediction": "results/raw-doc/MiniMax-M2.5/case-b-prediction.json"
+        }
+      ]
+    }
+  ]
+}
