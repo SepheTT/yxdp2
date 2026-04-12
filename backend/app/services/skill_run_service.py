@@ -207,6 +207,54 @@ def _has_deep_agent_resources(
     return has_data_tables
 
 
+def _load_package_summary(conn: Any, package_id: str | None) -> dict[str, Any]:
+    package_key = str(package_id or "").strip()
+    if not package_key:
+        return {
+            "package_id": None,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT package_id, source_type, source_ref, source_repo, source_path,
+               source_branch, import_status, pack_format
+        FROM skill_packages
+        WHERE package_id = %s
+        """,
+        (package_key,),
+    )
+    if not row:
+        return {
+            "package_id": package_key,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    return {
+        "package_id": row.get("package_id"),
+        "package_source_type": row.get("source_type"),
+        "package_source_ref": row.get("source_ref"),
+        "package_source_repo": row.get("source_repo"),
+        "package_source_path": row.get("source_path"),
+        "package_source_branch": row.get("source_branch"),
+        "package_import_status": row.get("import_status"),
+        "package_pack_format": row.get("pack_format"),
+    }
+
+
 # ─── Run config builder ───────────────────────────────────────────────
 
 
@@ -294,6 +342,7 @@ def get_run_config_v2(
     from app.services.launch_contract_service import infer_launch_contract
 
     launch_contract = infer_launch_contract(skill=skill, version=version)
+    package_summary = _load_package_summary(conn, version.get("package_id") if version else None)
 
     return {
         "skill_id": skill["skill_id"],
@@ -319,6 +368,7 @@ def get_run_config_v2(
         ),
         "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
         "launch_contract": launch_contract,
+        **package_summary,
     }
 
 

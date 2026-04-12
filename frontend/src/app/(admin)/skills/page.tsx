@@ -228,9 +228,14 @@ export default function SkillsPage(): JSX.Element {
                 <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
                   浏览已配置的 GitHub 仓库，选择技能并按 bundle/runtime 兼容性导入。
                 </p>
-                <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
-                  浏览仓库
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
+                    浏览仓库
+                  </Button>
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link href="/skill-packages">查看 Packages</Link>
+                  </Button>
+                </div>
               </div>
             </div>
           </PageSectionCard>

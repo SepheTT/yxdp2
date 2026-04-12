@@ -251,6 +251,25 @@ function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
   return values.filter((value): value is string => Boolean(value));
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
+}
+
 type KbBindingCollection = {
   collectionId: string;
   label: string;
@@ -1085,6 +1104,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const needsCase = Boolean(runContract.needs_case);
   const supportsCaseUpload = Boolean(runContract.supports_case_upload);
   const canonicalBadges = canonicalBadgeValues(config);
+  const packageSource = packageSourceLabel(config.package_source_type);
+  const packageLocation = [config.package_source_repo, config.package_source_path]
+    .filter((value): value is string => Boolean(String(value ?? "").trim()))
+    .join(" · ");
 
   return (
     <>
@@ -1181,6 +1204,41 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 <div className="space-y-2">
                   <Label>可选草案视图</Label>
                   {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/15 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label className="m-0">来源 Package</Label>
+                    {config.package_id ? (
+                      <>
+                        <Badge variant="secondary" className="font-mono text-[10px]">
+                          {config.package_id}
+                        </Badge>
+                        {packageSource ? <Badge variant="outline">{packageSource}</Badge> : null}
+                        {config.package_pack_format ? (
+                          <Badge variant="outline">{config.package_pack_format}</Badge>
+                        ) : null}
+                        {config.package_import_status ? (
+                          <Badge variant="outline">{config.package_import_status}</Badge>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                  {config.package_id ? (
+                    <div className="space-y-1 text-sm text-muted-foreground">
+                      <div>{packageLocation || "当前版本已关联 package，但未记录 repo/path 摘要。"}</div>
+                      {config.package_source_branch ? (
+                        <div>分支：{config.package_source_branch}</div>
+                      ) : null}
+                      {config.package_source_ref ? (
+                        <div className="break-all">来源引用：{config.package_source_ref}</div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="text-sm text-muted-foreground">
+                      当前版本没有绑定 package，说明它不是通过 Track A package substrate materialize 的版本。
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2">

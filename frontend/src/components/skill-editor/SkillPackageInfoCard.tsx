@@ -111,6 +111,15 @@ export function SkillPackageInfoCard({
             当前版本已关联 package，但详情暂不可用。
           </div>
         )}
+
+        <div className="pt-1">
+          <Link
+            href={`/skill-packages/${packageId}`}
+            className="text-sm text-info-fg hover:underline"
+          >
+            查看 package 详情
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );

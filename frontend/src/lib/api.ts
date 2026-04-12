@@ -422,6 +422,14 @@ export type SkillRunConfigV2 = {
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
   launch_contract?: LaunchContract | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   can_run?: boolean;
   block_reason?: string | null;
   block_message?: string | null;

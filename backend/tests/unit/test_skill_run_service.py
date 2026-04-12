@@ -123,6 +123,52 @@ class TestRunConfigV2(unittest.TestCase):
         self.assertTrue(result["skill_config_json"]["derived_views"]["enabled"])
         self.assertEqual(result["output_schema_json"]["type"], "object")
 
+    def test_run_config_v2_includes_package_summary(self):
+        conn = MagicMock()
+        skill = {
+            "skill_id": "sk-general",
+            "skill_name": "General Skill",
+            "skill_code": "general_skill",
+            "skill_category": "general",
+            "skill_scope": "general",
+            "capability_type": "directory_query",
+            "execution_profile": "general_flexible",
+            "visibility_scope": "shared",
+            "owner_user_id": "owner-1",
+            "updated_by": "owner-1",
+        }
+        version = {
+            "skill_version_id": "v-general",
+            "version_label": "v3",
+            "is_published": 1,
+            "package_id": "pkg-123",
+            "input_schema_json": '{"fields":[{"key":"query","required":true}]}',
+            "skill_config_json": '{"run_contract":{"needs_data_source":true}}',
+            "output_schema_json": '{"fields":[{"key":"answer"}]}',
+        }
+        package = {
+            "package_id": "pkg-123",
+            "source_type": "github",
+            "source_ref": "https://github.com/acme/skills/tree/main/skill.md",
+            "source_repo": "acme/skills",
+            "source_path": "skills/skill.md",
+            "source_branch": "main",
+            "import_status": "ready",
+            "pack_format": "skill_md",
+        }
+
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, package]):
+            result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
+
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result["package_id"], "pkg-123")
+        self.assertEqual(result["package_source_type"], "github")
+        self.assertEqual(result["package_source_repo"], "acme/skills")
+        self.assertEqual(result["package_source_path"], "skills/skill.md")
+        self.assertEqual(result["package_import_status"], "ready")
+        self.assertEqual(result["package_pack_format"], "skill_md")
+
 
 class TestStreamSkillRun(unittest.TestCase):
     @patch("app.services.skill_run_service._update_run_failed")
