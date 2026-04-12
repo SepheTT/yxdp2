@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from app.graph.state import GraphState
+from app.llm.model_router import resolve_task_model
 
 logger = logging.getLogger(__name__)
 
@@ -591,12 +592,13 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> str:
         return json.dumps({"title": "Mock", "sections": mock_sections, "summary": "mock模式"}, ensure_ascii=False)
 
     import httpx
+    task_model = resolve_task_model("run_reasoning_units", settings=settings)
     try:
         response = httpx.post(
             f"{settings.llm_api_base}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
             json={
-                "model": "MiniMax-M2.5",
+                "model": task_model,
                 "messages": [
                     {"role": "user", "content": prompt},
                 ],

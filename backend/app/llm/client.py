@@ -92,6 +92,7 @@ class LLMClient:
             "allowed_tools": allowed_tools,
         }
         prompt_hash = hashlib.sha256(json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        effective_model_name = model_override or self.settings.llm_model_name
 
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
@@ -147,7 +148,7 @@ class LLMClient:
 
         meta = {
             "task": task_name,
-            "model_name": self.settings.llm_model_name,
+            "model_name": effective_model_name,
             "model_version": self.settings.default_model_version,
             "prompt_hash": prompt_hash,
             "tool_calls": tool_calls,

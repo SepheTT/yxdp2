@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import dataclass
@@ -12,6 +13,27 @@ def _parse_optional_bool(val: str | None) -> bool | None:
     if val is None or val.strip() == "":
         return None
     return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, str]:
+    value = str(raw or "").strip()
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{field_name} must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{field_name} must be a JSON object")
+
+    result: dict[str, str] = {}
+    for key, item in parsed.items():
+        name = str(key or "").strip()
+        model = str(item or "").strip()
+        if not name or not model:
+            continue
+        result[name] = model
+    return result
 
 
 @dataclass(frozen=True)
@@ -30,6 +52,7 @@ class Settings:
     llm_api_base: str
     llm_api_key: str
     llm_model_name: str
+    llm_task_model_overrides: dict[str, str]
     llm_temperature: float
     llm_top_p: float
     llm_max_tokens: int
@@ -271,6 +294,10 @@ def get_settings() -> Settings:
         llm_api_base=llm_api_base,
         llm_api_key=llm_api_key,
         llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3.5-27b"),
+        llm_task_model_overrides=_parse_json_mapping_env(
+            os.getenv("LLM_TASK_MODEL_OVERRIDES_JSON"),
+            field_name="LLM_TASK_MODEL_OVERRIDES_JSON",
+        ),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
         llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),

@@ -12,7 +12,7 @@
 它的目标不是替代 Phase 1 的 canonical model / package substrate 改造，而是回答一个更现实的问题：
 
 > 当前 Phase 0 的好结果，究竟有多少来自 schema 设计本身，多少依赖于强模型或手工构造过程；  
-> 当生产环境候选模型切换为 `Qwen3.5 27B`、`Qwen3.5 35B`、`MiniMax 2.5` 时，Clinical Method Engine V2 的哪几层仍然成立，哪几层需要降级、改造或加兜底。
+> 当生产环境候选模型切换为 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 时，Clinical Method Engine V2 的哪几层仍然成立，哪几层需要降级、改造或加兜底。
 
 这份计划服务于两个决策：
 
@@ -82,7 +82,7 @@ Phase 0 **没有**证明以下事情已经能在生产环境自动成立：
 - 这轮评测不是从零开始比较三个完全陌生的候选，而是要回答：
   - `MiniMax-M2.5` 是否仍然是最优基线
   - `qwen3.5-27b` 是否可以替代或承接部分层
-  - `qwen3.5-35b` 是否值得作为更高成本候选接入
+  - `qwen3.5-35b-a3b` 是否值得作为更高成本候选接入
 
 ---
 
@@ -92,8 +92,9 @@ Phase 0 **没有**证明以下事情已经能在生产环境自动成立：
 
 - `Qwen3.5 27B`
   - canonical model string 目标值：`qwen3.5-27b`
-- `Qwen3.5 35B`
-  - canonical model string 目标值：`qwen3.5-35b`（待 gateway 可用性确认）
+- `Qwen3.5 35B A3B`
+  - canonical model string：`qwen3.5-35b-a3b`
+  - gateway 说明：已验证 `qwen3.5-35b-a3b` 可调通；`Qwen/Qwen3.5-35B-A3B` 不作为 canonical model string 使用
 - `MiniMax 2.5`
   - canonical model string 目标值：`MiniMax-M2.5`
 
@@ -668,7 +669,7 @@ Clinical runtime 的关键要求是：
 - 冻结评测所使用的已解析文本输入版本
 - 冻结 gold artifacts
 - 冻结 metrics 与门槛
-- 确认 `Qwen3.5 27B`、`Qwen3.5 35B`、`MiniMax 2.5` 三者都可从当前 LLM gateway 访问，并记录：
+- 确认 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 三者都可从当前 LLM gateway 访问，并记录：
   - endpoint
   - canonical model string
   - 最大 context window（若可得）

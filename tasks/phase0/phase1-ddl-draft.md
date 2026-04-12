@@ -41,7 +41,7 @@ Track A 只做以下三类结构工作：
 
 Track B 则负责：
 
-1. 用 `Qwen3.5 27B`、`Qwen3.5 35B`、`MiniMax 2.5` 跑模型适配评测
+1. 用 `Qwen3.5 27B`、`Qwen3.5 35B A3B`、`MiniMax 2.5` 跑模型适配评测
 2. 评估 `L1 patient_facts`、`L2 event_graph / episodes`、`L3b hybrid signals`
 3. 给出 Clinical 自动化 runtime 的上线边界与默认模型建议
 

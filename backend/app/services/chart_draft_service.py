@@ -9,6 +9,7 @@ import logging
 from typing import Any
 
 from pydantic import BaseModel, Field
+from app.llm.model_router import resolve_task_model
 
 logger = logging.getLogger(__name__)
 
@@ -214,11 +215,12 @@ def generate_draft_with_llm(
 
     try:
         import httpx
+        task_model = resolve_task_model("generate_chart_skill_draft", settings=settings)
         response = httpx.post(
             f"{settings.llm_api_base}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
             json={
-                "model": "MiniMax-M2.5",
+                "model": task_model,
                 "messages": [
                     {"role": "system", "content": "你是临床药学专家。按要求的 markdown 格式输出审查单元，不要用 JSON。"},
                     {"role": "user", "content": user_message},
