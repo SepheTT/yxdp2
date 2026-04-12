@@ -674,6 +674,8 @@ Clinical runtime 的关键要求是：
   - canonical model string
   - 最大 context window（若可得）
   - 配额 / 限流约束（若可得）
+  - 建议执行入口：
+    - `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/scripts/phase1_model_gateway_check.py`
 - 为 `Case A / B` 编写完整 `patient_facts gold`
 - 冻结 `L2 runtime shape = 三步 orchestration`
 - 明确扩展病例（3–5 份）的纳入计划，而不只停留在两份 seed cases
