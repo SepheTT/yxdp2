@@ -445,6 +445,77 @@ class TestInstallServiceLogic(unittest.TestCase):
         mock_execute.assert_not_called()
 
 
+class TestListingPackageSummary(unittest.TestCase):
+    @patch("app.services.market_service.fetch_all")
+    def test_list_listings_includes_package_summary(self, mock_fetch_all):
+        from app.services.market_service import list_listings
+
+        mock_fetch_all.side_effect = [
+            [
+                {
+                    "listing_id": "lst-1",
+                    "skill_id": "sk-1",
+                    "status": "published",
+                    "source_type": "github",
+                    "source_repo": "acme/repo",
+                    "source_path": "skills/demo",
+                    "display_name": "Demo Listing",
+                    "display_description": None,
+                    "tags": "[]",
+                    "extra_meta_json": "{}",
+                    "install_count": 1,
+                    "created_at": "2026-04-12T00:00:00Z",
+                    "updated_at": "2026-04-12T00:00:00Z",
+                    "skill_name": "Demo Skill",
+                    "skill_code": "demo_skill",
+                    "skill_category": "general",
+                    "execution_profile": "general_flexible",
+                    "skill_scope": "general",
+                    "capability_type": "directory_query",
+                    "skill_kind": "package",
+                    "domain_engine": "general",
+                    "capability_family": "utility",
+                    "domain_profile_json": None,
+                    "default_launch_contract_json": None,
+                }
+            ],
+            [
+                {
+                    "skill_id": "sk-1",
+                    "runtime_mode": "default",
+                    "runtime_adapter": "prompt",
+                    "output_object_types_json": '["consult_answer"]',
+                    "launch_contract_json": '{"mode":"chat","entry_label":"开始","result_surface":"chat_session","supports_inline_edit":false,"export_formats":[],"history_mode":"session"}',
+                    "reasoning_schema_json": None,
+                    "is_published": 1,
+                    "rn_latest": 1,
+                    "rn_pub": 1,
+                    "package_id": "pkg-1",
+                }
+            ],
+            [
+                {
+                    "package_id": "pkg-1",
+                    "source_type": "github",
+                    "source_ref": "https://github.com/acme/repo/tree/main/skills/demo",
+                    "source_repo": "acme/repo",
+                    "source_path": "skills/demo",
+                    "source_branch": "main",
+                    "import_status": "ready",
+                    "pack_format": "skill_md",
+                }
+            ],
+        ]
+
+        result = list_listings(MagicMock(), include_all=True)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["package_id"], "pkg-1")
+        self.assertEqual(result[0]["package_source_repo"], "acme/repo")
+        self.assertEqual(result[0]["package_source_path"], "skills/demo")
+        self.assertEqual(result[0]["package_pack_format"], "skill_md")
+
+
 class TestListInstallsUserId(_MarketTestBase):
     """Verify installs endpoint uses current user's user_id."""
 

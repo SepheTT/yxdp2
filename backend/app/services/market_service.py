@@ -5,7 +5,7 @@ import uuid
 from typing import Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
-from app.services.skill_service import _apply_skill_canonical_fields
+from app.services.skill_service import _apply_skill_canonical_fields, _apply_skill_package_summary
 
 logger = logging.getLogger(__name__)
 
@@ -22,13 +22,15 @@ def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
         WITH ranked AS (
             SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
                    launch_contract_json, reasoning_schema_json, is_published,
+                   package_id,
                    ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                    ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
             FROM skill_versions
             WHERE skill_id = ANY(%s)
         )
         SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
-               launch_contract_json, reasoning_schema_json, is_published, rn_latest, rn_pub
+               launch_contract_json, reasoning_schema_json, is_published, rn_latest, rn_pub,
+               package_id
         FROM ranked
         WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
         """,
@@ -40,6 +42,60 @@ def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
         if sid not in version_map or (row["is_published"] and row["rn_pub"] == 1):
             version_map[sid] = row
     return version_map
+
+
+def _load_package_summaries(conn, package_ids: list[str]) -> dict[str, dict]:
+    keys = [str(package_id or "").strip() for package_id in package_ids if str(package_id or "").strip()]
+    if not keys:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT package_id, source_type, source_ref, source_repo, source_path,
+               source_branch, import_status, pack_format
+        FROM skill_packages
+        WHERE package_id = ANY(%s)
+        """,
+        (keys,),
+    )
+    return {
+        str(row.get("package_id")): {
+            "package_id": row.get("package_id"),
+            "package_source_type": row.get("source_type"),
+            "package_source_ref": row.get("source_ref"),
+            "package_source_repo": row.get("source_repo"),
+            "package_source_path": row.get("source_path"),
+            "package_source_branch": row.get("source_branch"),
+            "package_import_status": row.get("import_status"),
+            "package_pack_format": row.get("pack_format"),
+        }
+        for row in rows
+        if row.get("package_id")
+    }
+
+
+def _attach_package_summary(version: dict | None, package_map: dict[str, dict]) -> dict | None:
+    if not version:
+        return version
+    package_id = str(version.get("package_id") or "").strip()
+    if not package_id:
+        return version
+    return {
+        **version,
+        **package_map.get(
+            package_id,
+            {
+                "package_id": package_id,
+                "package_source_type": None,
+                "package_source_ref": None,
+                "package_source_repo": None,
+                "package_source_path": None,
+                "package_source_branch": None,
+                "package_import_status": None,
+                "package_pack_format": None,
+            },
+        ),
+    }
 
 
 def _build_installed_version(row: dict) -> dict | None:
@@ -237,15 +293,20 @@ def list_listings(
         conn,
         [row["skill_id"] for row in rows if row.get("skill_id")],
     )
+    package_map = _load_package_summaries(
+        conn,
+        [version.get("package_id") for version in version_map.values() if version.get("package_id")],
+    )
 
     from app.services.launch_contract_service import infer_launch_contract
 
     for row in rows:
         row["tags"] = loads_json(row.get("tags"), [])
         row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
-        version = version_map.get(row.get("skill_id"))
+        version = _attach_package_summary(version_map.get(row.get("skill_id")), package_map)
         enriched = _apply_skill_canonical_fields(row, version=version)
         row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=version))
         row["launch_contract"] = infer_launch_contract(skill=row, version=version)
     return rows
 
@@ -267,9 +328,14 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
         row["tags"] = loads_json(row.get("tags"), [])
         row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
         version_map = _load_preferred_versions(conn, [row["skill_id"]])
-        version = version_map.get(row["skill_id"])
+        package_map = _load_package_summaries(
+            conn,
+            [version.get("package_id") for version in version_map.values() if version.get("package_id")],
+        )
+        version = _attach_package_summary(version_map.get(row["skill_id"]), package_map)
         enriched = _apply_skill_canonical_fields(row, version=version)
         row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=version))
         from app.services.launch_contract_service import infer_launch_contract
 
         row["launch_contract"] = infer_launch_contract(skill=row, version=version)

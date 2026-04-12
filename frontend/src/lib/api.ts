@@ -1737,6 +1737,14 @@ export type MarketListing = {
   source_type: string;
   source_repo?: string | null;
   source_path?: string | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   status: "draft" | "published" | "archived";
   trust_level: "untrusted" | "community" | "official";
   display_name: string;

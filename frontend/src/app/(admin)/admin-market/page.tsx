@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Globe,
@@ -94,6 +95,25 @@ function canonicalBadges(item: {
     item.runtime_adapter ? `runtime:${item.runtime_adapter}` : null,
     item.capability_family ? `family:${item.capability_family}` : null,
   ].filter((value): value is string => Boolean(value));
+}
+
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
 }
 
 export default function AdminMarketPage(): JSX.Element {
@@ -393,9 +413,36 @@ export default function AdminMarketPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
-                            {record.source_type}
-                          </Badge>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
+                                {record.source_type}
+                              </Badge>
+                              {record.package_pack_format ? (
+                                <Badge variant="outline">{record.package_pack_format}</Badge>
+                              ) : null}
+                              {packageSourceLabel(record.package_source_type) ? (
+                                <Badge variant="outline">
+                                  {packageSourceLabel(record.package_source_type)}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            {(record.source_repo || record.source_path) ? (
+                              <div className="text-xs text-muted-foreground">
+                                {[record.source_repo, record.source_path]
+                                  .filter((value): value is string => Boolean(String(value ?? "").trim()))
+                                  .join(" / ")}
+                              </div>
+                            ) : null}
+                            {record.package_id ? (
+                              <Link
+                                href={`/skill-packages/${record.package_id}`}
+                                className="inline-flex text-xs text-info-fg hover:underline"
+                              >
+                                Package {record.package_id.slice(0, 8)}…
+                              </Link>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell>{record.install_count}</TableCell>
                         <TableCell>
