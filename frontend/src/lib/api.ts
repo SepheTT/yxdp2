@@ -639,6 +639,8 @@ export type ImportMarkdownSkillOptions = {
 export type ImportMarkdownSkillResult = {
   skill_id: string;
   version_id: string;
+  package_id?: string | null;
+  listing_id?: string | null;
   skill_name: string;
   skill_code: string;
   skill_category: string;
@@ -1947,6 +1949,7 @@ export type ImportResult = {
   skill_id: string;
   version_id: string;
   listing_id: string;
+  package_id?: string | null;
   source_repo: string;
   source_path: string;
   source_ref: string;
@@ -1966,6 +1969,7 @@ export type ImportResult = {
 export type RefreshResult = {
   listing_id: string;
   version_id: string;
+  package_id?: string | null;
   source_ref: string;
   compatibility_status: string;
   suggested_runtime_mode: string;

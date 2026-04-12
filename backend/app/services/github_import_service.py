@@ -881,6 +881,7 @@ def import_skill_from_github(
             skill_id=listing_row["skill_id"] if listing_row else "",
             version_id=refresh_result.get("version_id", ""),
             listing_id=existing["listing_id"],
+            package_id=refresh_result.get("package_id"),
             source_repo=source_repo,
             source_path=qualified_path,
             source_ref=refresh_result.get("source_ref", ""),
@@ -1215,6 +1216,7 @@ def import_skill_from_github(
         skill_id=skill_id,
         version_id=version_id,
         listing_id=listing_id,
+        package_id=package_id,
         source_repo=source_repo,
         source_path=qualified_path,
         source_ref=resolved_ref,
@@ -1529,6 +1531,7 @@ def refresh_from_source(
     result = {
         "listing_id": listing_id,
         "version_id": version_id,
+        "package_id": package_id,
         "source_ref": resolved_ref,
         "compatibility_status": compat_report.status,
         "suggested_runtime_mode": compat_report.suggested_runtime_mode,

@@ -1458,6 +1458,8 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     return {
         "skill_id": skill_id,
         "version_id": version_id,
+        "package_id": package_id,
+        "listing_id": listing_id,
         "skill_name": skill_name,
         "skill_code": skill_code,
         "skill_category": skill_category,

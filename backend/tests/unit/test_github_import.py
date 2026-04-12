@@ -390,6 +390,7 @@ class TestImportService(unittest.TestCase):
         self.assertEqual(result["source_repo"], "test-org/skills-repo")
         self.assertEqual(result["source_path"], "skills/stroke")
         self.assertEqual(result["runtime_mode"], "default")
+        self.assertTrue(result["package_id"])
         self.assertFalse(result["auto_publish_failed"])
 
     @patch("app.services.github_import_service.update_skill_package_materialization")
@@ -563,6 +564,7 @@ class TestImportService(unittest.TestCase):
             )
 
         self.assertEqual(result["source_ref"], "commit_sha_xyz")
+        self.assertTrue(result["package_id"])
         listing_sql = mock_execute.call_args_list[2][0][1]
         listing_args = mock_execute.call_args_list[2][0][2]
         self.assertIn("source_ref", listing_sql)

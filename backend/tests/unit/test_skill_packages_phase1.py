@@ -50,6 +50,7 @@ class TestGeneralMarkdownImportPackages(unittest.TestCase):
         )
 
         self.assertEqual(result["skill_id"], "sk-1")
+        self.assertEqual(result["package_id"], "pkg-1")
         mock_create_package.assert_called_once()
         self.assertEqual(mock_create_package.call_args.kwargs["owner_user_id"], "owner-1")
         self.assertEqual(mock_create_package.call_args.kwargs["materialized_skill_id"], "sk-1")

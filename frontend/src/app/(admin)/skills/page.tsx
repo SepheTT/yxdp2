@@ -25,6 +25,7 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -87,6 +88,27 @@ function ToolbarField({
 export default function SkillsPage(): JSX.Element {
   const [importUrlValue, setImportUrlValue] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
+  const [lastUrlImportResult, setLastUrlImportResult] = useState<
+    | {
+        mode: "repo";
+        skill_id: string;
+        listing_id: string;
+        package_id?: string | null;
+        source_path: string;
+        runtime_mode: string;
+        execution_protocol?: string;
+      }
+    | {
+        mode: "url";
+        skill_id: string;
+        listing_id?: string | null;
+        package_id?: string | null;
+        skill_name: string;
+        skill_category: string;
+        validation_result: string;
+      }
+    | null
+  >(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
@@ -151,8 +173,17 @@ export default function SkillsPage(): JSX.Element {
       const parsed = parseImportUrl(url, sources);
       if (parsed) {
         const result = await importRepoShortcutFromUrl(url, sources);
+        setLastUrlImportResult({
+          mode: "repo",
+          skill_id: result.skill_id,
+          listing_id: result.listing_id,
+          package_id: result.package_id,
+          source_path: result.source_path,
+          runtime_mode: result.runtime_mode,
+          execution_protocol: result.execution_protocol,
+        });
         const message = result.post_commit_error
-          ? `已导入但 bundle/runtime 尚未就绪：${result.post_commit_error}`
+          ? `已导入 ${result.source_path}，但 bundle/runtime 尚未就绪：${result.post_commit_error}`
           : `已导入技能 ${result.source_path}（${result.runtime_mode} / ${result.execution_protocol ?? "code_block_v1"}）`;
         toast.success(message);
         if (result.missing_dependencies?.length) {
@@ -166,6 +197,15 @@ export default function SkillsPage(): JSX.Element {
       }
 
       const result = await importSkillFromUrl(url);
+      setLastUrlImportResult({
+        mode: "url",
+        skill_id: result.skill_id,
+        listing_id: result.listing_id,
+        package_id: result.package_id,
+        skill_name: result.skill_name,
+        skill_category: result.skill_category,
+        validation_result: result.validation_result,
+      });
       toast.success(
         `已导入 Skill：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`,
       );
@@ -216,6 +256,60 @@ export default function SkillsPage(): JSX.Element {
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
                 </p>
+                {lastUrlImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        {lastUrlImportResult.mode === "repo"
+                          ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
+                          : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {lastUrlImportResult.mode === "repo" ? (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
+                            <Badge variant="outline">
+                              {lastUrlImportResult.execution_protocol ?? "code_block_v1"}
+                            </Badge>
+                          </>
+                        ) : (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.skill_category}</Badge>
+                            <Badge variant="outline">
+                              校验：{lastUrlImportResult.validation_result}
+                            </Badge>
+                          </>
+                        )}
+                        {lastUrlImportResult.package_id ? (
+                          <Badge variant="outline" className="font-mono">
+                            {lastUrlImportResult.package_id}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs">
+                        {lastUrlImportResult.package_id ? (
+                          <Link
+                            href={`/skill-packages/${lastUrlImportResult.package_id}`}
+                            className="text-info-fg hover:underline"
+                          >
+                            查看 Package
+                          </Link>
+                        ) : null}
+                        {lastUrlImportResult.listing_id ? (
+                          <Link href="/admin-market" className="text-info-fg hover:underline">
+                            查看 Listing 管理
+                          </Link>
+                        ) : null}
+                        <Link
+                          href={`/skills/${lastUrlImportResult.skill_id}/edit`}
+                          className="text-info-fg hover:underline"
+                        >
+                          打开 Skill
+                        </Link>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
               </div>
 
               <div className="hidden px-4 md:flex items-stretch">
