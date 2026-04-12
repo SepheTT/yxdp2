@@ -38,6 +38,10 @@ import {
   useSkillEditorState,
   editorDraftToPayload,
 } from "@/components/skill-editor/useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "@/components/skill-editor/canonicalFields";
 import { CAPABILITY_TYPE_SUGGESTIONS } from "@/components/skill-editor/types";
 import PromptEditor from "@/components/skill-editor/PromptEditor";
 import SchemaEditor from "@/components/skill-editor/SchemaEditor";
@@ -126,10 +130,22 @@ export default function PromptNewPage() {
         execution_profile: "general_flexible",
         skill_scope: skillScope,
         capability_type: capabilityType.trim() || null,
+        ...buildCanonicalSkillFields({
+          executionProfile: "general_flexible",
+          skillKind: "prompt",
+          capabilityType,
+        }),
       });
 
       // Create initial version
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile: "general_flexible",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+        }),
+      };
       await createSkillVersion(skill_id, payload);
 
       // Navigate to edit page

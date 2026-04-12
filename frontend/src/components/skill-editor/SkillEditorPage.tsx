@@ -46,6 +46,10 @@ import {
   editorDraftToPayload,
   createEmptyEditorDraft,
 } from "./useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "./canonicalFields";
 import type { StructuredDraftObject } from "./types";
 import {
   CAPABILITY_TYPE_SUGGESTIONS,
@@ -242,6 +246,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           skill_name?: string;
           skill_scope?: "case" | "general";
           capability_type?: string | null;
+          skill_kind?: "prompt" | "package" | "workflow";
+          domain_engine?: "general" | "clinical";
+          capability_family?: string | null;
         } = {};
         if (skillName.trim() && skillName.trim() !== skill.skill_name) {
           metaPayload.skill_name = skillName.trim();
@@ -252,13 +259,34 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         if (capabilityType.trim() !== String(skill.capability_type ?? "").trim()) {
           metaPayload.capability_type = capabilityType.trim() || null;
         }
+        Object.assign(
+          metaPayload,
+          buildCanonicalSkillFields({
+            executionProfile:
+              skill.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            skillKind: skill.skill_kind === "workflow" ? "workflow" : "prompt",
+            capabilityType,
+          }),
+        );
         if (Object.keys(metaPayload).length > 0) {
           await updateSkillMeta(skillId, metaPayload);
           updatedMeta = true;
         }
       }
       if (hasDraftChanges) {
-        const payload = editorDraftToPayload(draftForPersistence);
+        const payload = {
+          ...editorDraftToPayload(draftForPersistence),
+          ...buildCanonicalVersionFields({
+            executionProfile:
+              skill?.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            runtimeMode: draftForPersistence.runtime_mode,
+            runContract: draftForPersistence.run_contract,
+          }),
+        };
         const result = await createSkillVersion(skillId, payload);
         // Optimistically pin the freshly created version so follow-up actions
         // like publish won't race with the async reload and send an empty body.

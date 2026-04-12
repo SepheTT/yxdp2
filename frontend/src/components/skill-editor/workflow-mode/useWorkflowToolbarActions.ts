@@ -11,6 +11,10 @@ import {
   type SkillItem,
   type SkillVersion,
 } from "@/lib/api";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "../canonicalFields";
 import type { WorkflowCatalogScope } from "./workflow-definition";
 
 type RouterLike = {
@@ -217,7 +221,13 @@ export function useWorkflowToolbarActions({
 
     try {
       if (isEditMode && hasSkillNameChange && !hasVersionChanges && skillId) {
-        await updateSkillMeta(skillId, { skill_name: skillName.trim() });
+        await updateSkillMeta(skillId, {
+          skill_name: skillName.trim(),
+          ...buildCanonicalSkillFields({
+            executionProfile: "general_flexible",
+            skillKind: "workflow",
+          }),
+        });
         toast.success("技能名称已更新，无需新建版本");
         await loadEditorData(selectedVersionId || undefined);
         return;
@@ -238,6 +248,10 @@ export function useWorkflowToolbarActions({
           skill_category: "workflow",
           applicable_review_type: "general_task",
           execution_profile: "general_flexible",
+          ...buildCanonicalSkillFields({
+            executionProfile: "general_flexible",
+            skillKind: "workflow",
+          }),
         });
         nextSkillId = created.skill_id;
 
@@ -245,7 +259,13 @@ export function useWorkflowToolbarActions({
           await setSkillVisibility(nextSkillId, "system");
         }
       } else if (skill && skillName.trim() !== skill.skill_name) {
-        await updateSkillMeta(nextSkillId, { skill_name: skillName.trim() });
+        await updateSkillMeta(nextSkillId, {
+          skill_name: skillName.trim(),
+          ...buildCanonicalSkillFields({
+            executionProfile: "general_flexible",
+            skillKind: "workflow",
+          }),
+        });
       }
 
       if (!nextSkillId) {
@@ -256,6 +276,10 @@ export function useWorkflowToolbarActions({
         runtime_mode: "workflow",
         clinical_intent: workflowIntent.trim() || undefined,
         workflow_definition: draftWorkflowDefinition,
+        ...buildCanonicalVersionFields({
+          executionProfile: "general_flexible",
+          runtimeMode: "workflow",
+        }),
       });
 
       if (!skillId) {

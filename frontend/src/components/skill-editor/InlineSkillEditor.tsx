@@ -27,6 +27,7 @@ import {
   versionToEditorDraft,
   editorDraftToPayload,
 } from "./useSkillEditorState";
+import { buildCanonicalVersionFields } from "./canonicalFields";
 import type { EditorDraft } from "./types";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -205,7 +206,17 @@ export default function InlineSkillEditor({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile:
+            skill?.execution_profile === "general_flexible"
+              ? "general_flexible"
+              : "medical_strict",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+        }),
+      };
       const result = await createSkillVersion(skillId, payload);
       showToast("success", `已保存草稿: ${result.version_id.slice(0, 8)}`);
       await loadData({ nextVersionId: result.version_id });
@@ -214,7 +225,7 @@ export default function InlineSkillEditor({
     } finally {
       setSaving(false);
     }
-  }, [draft, skillId, showToast, loadData]);
+  }, [draft, loadData, showToast, skill, skillId]);
 
   // ─── Publish ──────────────────────────────────────────────────
 

@@ -1244,6 +1244,11 @@ export async function updateSkillMeta(
     skill_category?: string;
     skill_scope?: SkillScope | null;
     capability_type?: string | null;
+    skill_kind?: "prompt" | "package" | "workflow";
+    domain_engine?: "general" | "clinical";
+    capability_family?: string | null;
+    domain_profile?: Record<string, unknown> | null;
+    default_launch_contract?: LaunchContract | null;
   }
 ): Promise<{ skill_id: string; updated: boolean }> {
   return requestJson<{ skill_id: string; updated: boolean }>(`/skill-editor/${skillId}`, {
