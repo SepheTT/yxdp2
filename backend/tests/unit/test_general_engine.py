@@ -221,6 +221,9 @@ class TestDefaultToolLoop(unittest.TestCase):
         ), patch(
             "app.services.kb_service.list_bound_doc_ids_for_skills",
             return_value=["doc-1"],
+        ), patch(
+            "app.services.library_access_service.resolve_readable_doc_ids_for_skill",
+            return_value=["doc-1"],
         ):
             tools, executors, lr_trace = _build_skill_runtime_tools(conn, "skill-1")
 

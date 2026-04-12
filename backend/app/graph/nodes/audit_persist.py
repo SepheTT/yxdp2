@@ -4,6 +4,7 @@ import uuid
 
 from app.core.database import dumps_json, execute, utc_now_iso
 from app.graph.state import GraphState
+from app.services.trace_view_service import PHASE1_TRACE_VERSION, build_review_run_trace_payload
 from app.tools.write_audit import build_audit_payload
 
 
@@ -49,5 +50,28 @@ def audit_persist(state: GraphState, conn) -> GraphState:
             utc_now_iso(),
         ),
     )
+
+    review_trace = build_review_run_trace_payload(
+        retrieval_trace=state.get("retrieval_trace", []),
+        llm_events=state.get("llm_events", []),
+        warnings=state.get("warnings", []),
+        errors=state.get("errors", []),
+        flags=state.get("flags", {}),
+        skill_versions_used=state.get("skill_versions_used", []),
+    )
+    if review_trace is not None:
+        execute(
+            conn,
+            """
+            UPDATE review_runs
+            SET trace_json = %s, trace_version = %s
+            WHERE run_id = %s
+            """,
+            (
+                dumps_json(review_trace),
+                PHASE1_TRACE_VERSION,
+                state["run_id"],
+            ),
+        )
 
     return state

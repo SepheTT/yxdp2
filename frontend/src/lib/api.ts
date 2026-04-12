@@ -194,6 +194,8 @@ export type ReviewDetail = {
   platform_context?: PlatformContext | null;
   // v7: platform document outputs (summary/education)
   platform_document_outputs?: PlatformDocumentOutput[] | null;
+  trace?: Record<string, unknown> | null;
+  trace_version?: string | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -2197,6 +2199,7 @@ export type GeneralTaskDetail = {
   warnings: string[];
   trace?: GeneralTaskTrace | null;
   workflow_trace?: WorkflowTraceStep[] | null;
+  trace_version?: string | null;
   events?: Array<Record<string, unknown>>;
   started_at?: string | null;
   ended_at?: string | null;
