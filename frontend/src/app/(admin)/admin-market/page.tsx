@@ -82,6 +82,20 @@ function MetricCard({
   );
 }
 
+function canonicalBadges(item: {
+  skill_kind?: string | null;
+  domain_engine?: string | null;
+  runtime_adapter?: string | null;
+  capability_family?: string | null;
+}): string[] {
+  return [
+    item.skill_kind ? `kind:${item.skill_kind}` : null,
+    item.domain_engine ? `domain:${item.domain_engine}` : null,
+    item.runtime_adapter ? `runtime:${item.runtime_adapter}` : null,
+    item.capability_family ? `family:${item.capability_family}` : null,
+  ].filter((value): value is string => Boolean(value));
+}
+
 export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -340,6 +354,7 @@ export default function AdminMarketPage(): JSX.Element {
                       record.latest_imported_version_id &&
                       record.latest_imported_version_id !== record.version_id,
                     );
+                    const metadataBadges = canonicalBadges(record);
                     return (
                       <TableRow key={record.listing_id}>
                         <TableCell>
@@ -348,6 +363,16 @@ export default function AdminMarketPage(): JSX.Element {
                               {record.display_name || record.skill_name || record.skill_id}
                             </div>
                             <div className="text-xs text-muted-foreground">{record.skill_id}</div>
+                            {metadataBadges.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {metadataBadges.map((badge) => (
+                                  <Badge key={badge} variant="outline">{badge}</Badge>
+                                ))}
+                                {record.launch_contract?.mode ? (
+                                  <Badge variant="outline">launch:{record.launch_contract.mode}</Badge>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell>

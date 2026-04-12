@@ -67,6 +67,20 @@ const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
   untrusted: "secondary",
 };
 
+function canonicalBadges(item: {
+  skill_kind?: string | null;
+  domain_engine?: string | null;
+  runtime_adapter?: string | null;
+  capability_family?: string | null;
+}): string[] {
+  return [
+    item.skill_kind ? `kind:${item.skill_kind}` : null,
+    item.domain_engine ? `domain:${item.domain_engine}` : null,
+    item.runtime_adapter ? `runtime:${item.runtime_adapter}` : null,
+    item.capability_family ? `family:${item.capability_family}` : null,
+  ].filter((value): value is string => Boolean(value));
+}
+
 export default function MarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -132,6 +146,7 @@ export default function MarketPage(): JSX.Element {
   function renderListingCard(item: MarketListing) {
     const installed = installedIds.has(item.listing_id);
     const installId = installMap.get(item.listing_id);
+    const metadataBadges = canonicalBadges(item);
     return (
       <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
         <CardHeader className="pb-2">
@@ -152,6 +167,19 @@ export default function MarketPage(): JSX.Element {
         </CardHeader>
         <CardContent className="space-y-3 pt-0">
           <DescriptionText text={item.display_description} />
+
+          {metadataBadges.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {metadataBadges.map((badge) => (
+                <Badge key={badge} variant="outline">
+                  {badge}
+                </Badge>
+              ))}
+              {item.launch_contract?.mode ? (
+                <Badge variant="outline">launch:{item.launch_contract.mode}</Badge>
+              ) : null}
+            </div>
+          ) : null}
 
           {(item.tags ?? []).length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -201,6 +229,7 @@ export default function MarketPage(): JSX.Element {
   }
 
   function renderInstallCard(item: SkillInstall) {
+    const metadataBadges = canonicalBadges(item);
     return (
       <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
         <CardHeader className="pb-2">
@@ -221,6 +250,19 @@ export default function MarketPage(): JSX.Element {
         </CardHeader>
         <CardContent className="space-y-3 pt-0">
           <DescriptionText text={item.display_description} />
+
+          {metadataBadges.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {metadataBadges.map((badge) => (
+                <Badge key={badge} variant="outline">
+                  {badge}
+                </Badge>
+              ))}
+              {item.launch_contract?.mode ? (
+                <Badge variant="outline">launch:{item.launch_contract.mode}</Badge>
+              ) : null}
+            </div>
+          ) : null}
 
           {(item.tags ?? []).length > 0 && (
             <div className="flex flex-wrap gap-1.5">

@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
+from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +214,8 @@ def build_run_config(target: dict) -> dict:
     """Build the run-config response from a resolved target."""
     skill = target["skill"]
     version = target.get("version")
+    if skill:
+        skill = _apply_skill_canonical_fields(skill, version=version)
 
     config: dict[str, Any] = {
         "skill_id": skill["skill_id"] if skill else None,
@@ -220,11 +223,17 @@ def build_run_config(target: dict) -> dict:
         "skill_code": skill.get("skill_code") if skill else None,
         "skill_category": skill.get("skill_category") if skill else None,
         "execution_profile": skill.get("execution_profile") if skill else None,
+        "skill_kind": skill.get("skill_kind") if skill else None,
+        "domain_engine": skill.get("domain_engine") if skill else None,
+        "capability_family": skill.get("capability_family") if skill else None,
+        "domain_profile": skill.get("domain_profile") if skill else None,
         "clinical_intent": version.get("clinical_intent") if version else None,
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
         "runtime_mode": (version.get("runtime_mode") or "default") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter") if skill else None,
         "runtime_status": version.get("runtime_status") if version else None,
+        "output_object_types": skill.get("output_object_types") if skill else None,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": target["can_run"],
         "block_reason": target["block_reason"],
@@ -280,6 +289,7 @@ def get_run_config_v2(
         skill.get("skill_scope"),
         execution_profile=str(skill.get("execution_profile") or ""),
     )
+    skill = _apply_skill_canonical_fields(skill, version=version)
 
     from app.services.launch_contract_service import infer_launch_contract
 
@@ -293,9 +303,15 @@ def get_run_config_v2(
         "execution_profile": skill.get("execution_profile"),
         "skill_scope": skill_scope,
         "capability_type": normalize_capability_type(skill.get("capability_type")),
+        "skill_kind": skill.get("skill_kind"),
+        "domain_engine": skill.get("domain_engine"),
+        "capability_family": skill.get("capability_family"),
+        "domain_profile": skill.get("domain_profile"),
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
         "clinical_intent": version.get("clinical_intent") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter"),
+        "output_object_types": skill.get("output_object_types"),
         "input_schema": _parse_input_schema(version) if version else None,
         "skill_config_json": normalize_skill_config(
             skill_scope,

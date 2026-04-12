@@ -238,6 +238,19 @@ function listLabel(items: string[], emptyLabel: string): JSX.Element {
   );
 }
 
+function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
+  if (!config) {
+    return [];
+  }
+  const values = [
+    config.skill_kind ? `kind:${config.skill_kind}` : null,
+    config.domain_engine ? `domain:${config.domain_engine}` : null,
+    config.runtime_adapter ? `runtime:${config.runtime_adapter}` : null,
+    config.capability_family ? `family:${config.capability_family}` : null,
+  ];
+  return values.filter((value): value is string => Boolean(value));
+}
+
 type KbBindingCollection = {
   collectionId: string;
   label: string;
@@ -1071,6 +1084,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
   const needsCase = Boolean(runContract.needs_case);
   const supportsCaseUpload = Boolean(runContract.supports_case_upload);
+  const canonicalBadges = canonicalBadgeValues(config);
 
   return (
     <>
@@ -1093,6 +1107,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   {config.selected_version_label ? (
                     <Badge variant="outline">版本 {config.selected_version_label}</Badge>
                   ) : null}
+                  {canonicalBadges.map((badge) => (
+                    <Badge key={badge} variant="outline">
+                      {badge}
+                    </Badge>
+                  ))}
                 </div>
                 <div>
                   <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
@@ -1123,6 +1142,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     <span>需要数据表</span>
                     <Badge variant={needsDataSource ? "info" : "secondary"}>
                       {needsDataSource ? "是" : "否"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>启动模式</span>
+                    <Badge variant="outline">{config.launch_contract?.mode ?? "job"}</Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>输出对象</span>
+                    <Badge variant="outline">
+                      {(config.output_object_types ?? []).join(", ") || "-"}
                     </Badge>
                   </div>
                 </div>

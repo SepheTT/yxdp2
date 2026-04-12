@@ -399,13 +399,27 @@ export type SkillRunConfigV2 = {
   execution_profile?: string | null;
   skill_scope: SkillScope;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
   selected_version_id?: string | null;
   selected_version_label?: string | null;
   clinical_intent?: string | null;
+  runtime_mode?: string | null;
+  runtime_adapter?: string | null;
+  runtime_status?: string | null;
+  output_object_types?: string[] | null;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
   launch_contract?: LaunchContract | null;
+  can_run?: boolean;
+  block_reason?: string | null;
+  block_message?: string | null;
+  is_owner?: boolean;
+  is_installed?: boolean;
+  effective_install_source?: "owner" | "user" | "system" | "default" | null;
 };
 
 export type SkillRunCreatePayload = {
@@ -1667,6 +1681,16 @@ export type MarketListing = {
   skill_name?: string;
   skill_code?: string;
   skill_category?: string;
+  execution_profile?: string | null;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
+  launch_contract?: LaunchContract | null;
 };
 
 export type SkillInstall = {
@@ -1687,7 +1711,15 @@ export type SkillInstall = {
   skill_code?: string;
   skill_status?: string;
   skill_category?: string;
-  execution_profile?: string;
+  execution_profile?: string | null;
+  skill_scope?: SkillScope | null;
+  capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
   launch_contract?: LaunchContract | null;
 };
 
