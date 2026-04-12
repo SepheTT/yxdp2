@@ -1074,10 +1074,16 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         execution_profile=str(skill_row.get("execution_profile") or ""),
         runtime_mode=runtime_mode,
     )
-    launch_contract = _normalize_launch_contract_payload(
-        payload.get("launch_contract"),
-        field_name="launch_contract",
-    )
+    raw_launch_contract = payload.get("launch_contract")
+    try:
+        launch_contract = _normalize_launch_contract_payload(
+            raw_launch_contract,
+            field_name="launch_contract",
+        )
+    except ValueError:
+        # Frontend may send an outdated or partially-invalid contract during phased rollout.
+        # In that case we fall back to canonical inference instead of persisting bad state.
+        launch_contract = None
     output_object_types = _normalize_output_object_types(
         payload.get("output_object_types"),
         execution_profile=str(skill_row.get("execution_profile") or ""),

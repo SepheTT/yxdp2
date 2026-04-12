@@ -1,0 +1,196 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  getChatSession,
+  getSkillRunConfigV2,
+  listChatModels,
+  listSkills,
+  resolvePinnedSession,
+  toInitialMessages,
+  type ChatModel,
+  type ChatSession,
+  type SkillItem,
+  type SkillRunConfigV2,
+} from "@/lib/api";
+import type { RunProgressState } from "@/lib/run-progress";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
+import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
+import { ArrowRight, FolderOpen, PanelRightOpen } from "lucide-react";
+
+function workspaceBadgeLabel(config: SkillRunConfigV2 | null): string {
+  if (!config?.launch_contract?.mode) {
+    return "workspace";
+  }
+  return `${config.launch_contract.mode}:${config.launch_contract.result_surface}`;
+}
+
+export function SkillWorkspacePage({ skillId }: { skillId: string }) {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
+  const [session, setSession] = useState<ChatSession | null>(null);
+  const [initialMessages, setInitialMessages] = useState<ReturnType<typeof toInitialMessages>>([]);
+  const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
+  const [models, setModels] = useState<ChatModel[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [runHistoryOpen, setRunHistoryOpen] = useState(false);
+  const chatViewRef = useRef<ChatViewHandle>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+
+    Promise.all([
+      getSkillRunConfigV2(skillId),
+      resolvePinnedSession(skillId),
+      listChatModels(),
+      listSkills({ status: "published" }).catch(() => [] as SkillItem[]),
+    ])
+      .then(async ([runConfig, pinnedSession, modelList, skillList]) => {
+        const sessionDetail = await getChatSession(pinnedSession.session_id);
+        if (cancelled) return;
+        setConfig(runConfig);
+        setSession(sessionDetail);
+        setInitialMessages(toInitialMessages(sessionDetail.messages));
+        setInitialRunProgressByToolCall(sessionDetail.runProgressByToolCall ?? {});
+        setModels(modelList);
+        setSkills(skillList);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "加载 Workspace 失败");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [skillId]);
+
+  if (loading) {
+    return (
+      <>
+        <Header fixed />
+        <Main>
+          <div className="space-y-4">
+            <Skeleton className="h-28 w-full rounded-[28px]" />
+            <Skeleton className="h-[680px] w-full rounded-[28px]" />
+          </div>
+        </Main>
+      </>
+    );
+  }
+
+  if (loadError || !config || !session) {
+    return (
+      <>
+        <Header fixed />
+        <Main>
+          <Alert variant="destructive">
+            <AlertDescription>{loadError || "Workspace 加载失败"}</AlertDescription>
+          </Alert>
+        </Main>
+      </>
+    );
+  }
+
+  const isWorkspaceMode = config.launch_contract?.mode === "workspace";
+
+  return (
+    <>
+      <Header
+        fixed
+        breadcrumbs={[
+          { label: "我的技能", href: "/my-skills" },
+          { label: config.skill_name, href: `/skills/${skillId}/run` },
+          { label: "Workspace" },
+        ]}
+      />
+      <Main className="gap-5">
+        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success">Workspace</Badge>
+                <Badge variant="outline">{workspaceBadgeLabel(config)}</Badge>
+                {config.runtime_adapter ? <Badge variant="outline">{config.runtime_adapter}</Badge> : null}
+                {config.capability_family ? <Badge variant="outline">{config.capability_family}</Badge> : null}
+              </div>
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  基于 pinned session 保留连续上下文，并使用 ChatView + ArtifactPanel 承载可编辑产物。
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setRunHistoryOpen(true)}>
+                <PanelRightOpen className="mr-2 h-4 w-4" />
+                打开运行历史
+              </Button>
+              <Link href={`/skills/${skillId}/run`}>
+                <Button variant="outline">
+                  <ArrowRight className="mr-2 h-4 w-4" />
+                  切到统一运行页
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          {!isWorkspaceMode ? (
+            <Alert className="mt-4">
+              <FolderOpen className="h-4 w-4" />
+              <AlertDescription>
+                当前 skill 的 launch contract 不是 `workspace`，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+
+        <div className="overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+          <ChatView
+            ref={chatViewRef}
+            key={session.session_id}
+            sessionId={session.session_id}
+            session={session}
+            initialMessages={initialMessages}
+            initialRunProgressByToolCall={initialRunProgressByToolCall}
+            models={models}
+            skills={skills}
+            onSessionUpdate={setSession}
+            onRunHistoryOpen={() => {
+              chatViewRef.current?.closeArtifact();
+              setRunHistoryOpen(true);
+            }}
+            onArtifactOpen={() => setRunHistoryOpen(false)}
+          />
+        </div>
+      </Main>
+
+      <RunHistoryDrawer
+        sessionId={session.session_id}
+        scope="session"
+        open={runHistoryOpen}
+        onClose={() => setRunHistoryOpen(false)}
+        onOpenArtifact={(data) => {
+          setRunHistoryOpen(false);
+          chatViewRef.current?.openArtifact(data);
+        }}
+        onScrollToToolCall={(toolCallId) => chatViewRef.current?.scrollToToolCall(toolCallId)}
+      />
+    </>
+  );
+}

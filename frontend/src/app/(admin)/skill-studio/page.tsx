@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { buildStudioReturnView } from "@/lib/skill-studio-navigation";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 
 const MODE_CARDS = [
   {
@@ -936,7 +937,7 @@ export default function SkillStudioPage() {
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-1">
                             {skill.can_run ? (
-                              <Link href={`/skills/${skill.skill_id}/run`}>
+                              <Link href={getSkillPrimaryRunHref(skill.skill_id, skill.launch_contract)}>
                                 <Button variant="ghost" size="sm" className="h-7 text-xs">
                                   <Play className="mr-1 h-3.5 w-3.5" />
                                   运行

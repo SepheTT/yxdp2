@@ -11,6 +11,7 @@ import {
   setSkillVisibility,
   createChatSession,
 } from "@/lib/api";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -530,7 +531,7 @@ function SkillLaunchActions({
 
   if (mode === "workspace") {
     return (
-      <Button size="sm" disabled title="工作台模式即将支持">
+      <Button size="sm" onClick={() => router.push(getSkillPrimaryRunHref(skillId, lc))}>
         <Play className="mr-1 h-3.5 w-3.5" />
         {lc?.entry_label ?? "工作台"}
       </Button>
@@ -538,7 +539,7 @@ function SkillLaunchActions({
   }
 
   const handleDirectRun = () => {
-    router.push(`/skills/${skillId}/run`);
+    router.push(getSkillPrimaryRunHref(skillId, lc));
   };
 
   const handleChat = async () => {

@@ -499,6 +499,9 @@ export type SkillRunDetail = {
   ended_at?: string | null;
   duration_ms?: number | null;
   warnings?: Array<unknown>;
+  trace?: GeneralTaskTrace | Record<string, unknown> | null;
+  workflow_trace?: WorkflowTraceStep[] | null;
+  trace_version?: string | null;
   events: SkillRunEvent[];
   platform_context?: PlatformContext | null;
 };

@@ -45,6 +45,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 
 type GeneralInputValue = string | boolean;
 
@@ -1112,6 +1113,24 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const packageLocation = [config.package_source_repo, config.package_source_path]
     .filter((value): value is string => Boolean(String(value ?? "").trim()))
     .join(" · ");
+  const workflowTrace = Array.isArray(runDetail?.workflow_trace)
+    ? runDetail.workflow_trace
+    : Array.isArray(analysisResult.workflow_trace)
+      ? (analysisResult.workflow_trace as Array<Record<string, unknown>>)
+      : [];
+  const runTrace = isObjectRecord(runDetail?.trace)
+    ? asRecord(runDetail.trace)
+    : isObjectRecord(analysisResult.trace)
+      ? asRecord(analysisResult.trace)
+      : null;
+  const traceVersion = runDetail?.trace_version ?? (runTrace && typeof runTrace.trace_version === "string" ? runTrace.trace_version : null);
+  const traceSteps = runTrace && Array.isArray(runTrace.steps) ? runTrace.steps : [];
+  const retrievalTrace = runTrace && Array.isArray(runTrace.retrieval_trace) ? runTrace.retrieval_trace : [];
+  const llmEvents = runTrace && Array.isArray(runTrace.llm_events) ? runTrace.llm_events : [];
+  const traceWarnings = runTrace && Array.isArray(runTrace.warnings) ? runTrace.warnings : [];
+  const traceErrors = runTrace && Array.isArray(runTrace.errors) ? runTrace.errors : [];
+  const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
+  const runPrefersWorkspace = config.launch_contract?.mode === "workspace";
 
   return (
     <>
@@ -1151,6 +1170,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
                   这页先做 `V1.5` 的最小前端闭环：按新真源读取运行配置，用统一入口创建 run，并在页内轮询状态与结果。
                 </p>
+                {runPrefersWorkspace ? (
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-300/50 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950">
+                    <span>当前 Skill 的正式入口是 Workspace，统一运行页保留为调试/兼容入口。</span>
+                    <Link href={`/skills/${skillId}/workspace`}>
+                      <Button size="sm" variant="outline" className="border-emerald-300/70 bg-white">
+                        打开 Workspace
+                      </Button>
+                    </Link>
+                  </div>
+                ) : null}
               </div>
               <div className="min-w-[240px] rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
                 <div className="text-sm font-medium">运行契约摘要</div>
@@ -1643,6 +1672,54 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           <AlertDescription>{warning}</AlertDescription>
                         </Alert>
                       ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {workflowTrace.length > 0 ? (
+                  <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen />
+                ) : null}
+
+                {runTrace ? (
+                  <div className="space-y-3">
+                    <Label>统一 Trace / Observability</Label>
+                    <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{traceVersion || "trace"}</Badge>
+                        {typeof runTrace.run_type === "string" ? (
+                          <Badge variant="outline">{runTrace.run_type}</Badge>
+                        ) : null}
+                        {typeof runTrace.runtime_mode === "string" ? (
+                          <Badge variant="outline">{runTrace.runtime_mode}</Badge>
+                        ) : null}
+                        {traceSteps.length > 0 ? (
+                          <Badge variant="secondary">{traceSteps.length} steps</Badge>
+                        ) : null}
+                        {retrievalTrace.length > 0 ? (
+                          <Badge variant="secondary">{retrievalTrace.length} retrieval traces</Badge>
+                        ) : null}
+                        {llmEvents.length > 0 ? (
+                          <Badge variant="secondary">{llmEvents.length} llm events</Badge>
+                        ) : null}
+                        {traceWarnings.length > 0 ? (
+                          <Badge variant="warning">{traceWarnings.length} warnings</Badge>
+                        ) : null}
+                        {traceErrors.length > 0 ? (
+                          <Badge variant="danger">{traceErrors.length} errors</Badge>
+                        ) : null}
+                      </div>
+                      {traceFlags ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {Object.entries(traceFlags).map(([key, value]) => (
+                            <Badge key={key} variant="outline">
+                              {key}:{String(value)}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                      <pre className="mt-3 max-h-[320px] overflow-auto rounded-2xl border border-border/70 bg-background/80 p-4 text-xs leading-6 text-muted-foreground">
+                        {formatJson(runTrace)}
+                      </pre>
                     </div>
                   </div>
                 ) : null}
