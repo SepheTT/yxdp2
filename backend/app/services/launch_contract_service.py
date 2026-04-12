@@ -54,12 +54,14 @@ def infer_launch_contract(
 
     Priority:
     1. Explicit launch_contract stored on version (validated)
-    2. Infer from runtime_mode / reasoning_schema
-    3. Default: job + review_detail
+    2. Explicit default_launch_contract stored on skill (validated)
+    3. Infer from runtime_mode / reasoning_schema
+    4. Default: job + review_detail
     """
+    from app.core.database import loads_json
+
     # 1. Explicit contract on version
     if version:
-        from app.core.database import loads_json
         explicit = loads_json(version.get("launch_contract_json"), None)
         if isinstance(explicit, dict):
             validated = validate_launch_contract(explicit)
@@ -70,10 +72,23 @@ def infer_launch_contract(
                 skill.get("skill_id"),
             )
 
-    # 2. Infer from runtime_mode
+    # 2. Explicit default contract on skill
+    explicit_default = loads_json(skill.get("default_launch_contract_json"), None)
+    if isinstance(explicit_default, dict):
+        validated = validate_launch_contract(explicit_default)
+        if validated:
+            return validated
+        logger.warning(
+            "Skill %s has invalid default_launch_contract, falling back to inference",
+            skill.get("skill_id"),
+        )
+
+    # 3. Infer from runtime_mode / runtime_adapter
     runtime_mode = ""
+    runtime_adapter = ""
     if version:
         runtime_mode = str(version.get("runtime_mode") or "").strip()
+        runtime_adapter = str(version.get("runtime_adapter") or "").strip()
 
     if runtime_mode == "chat":
         return _chat_contract()
@@ -81,22 +96,27 @@ def infer_launch_contract(
     if runtime_mode in ("artifact_editor", "deep_agent_workspace"):
         return _workspace_contract()
 
-    # 3. Infer from reasoning_schema
+    if not runtime_mode:
+        if runtime_adapter == "deep_agent":
+            return _workspace_contract()
+        if runtime_adapter == "workflow":
+            return _job_contract(result_surface="artifact_preview")
+
+    # 4. Infer from reasoning_schema
     if reasoning_schema is None and version:
-        from app.core.database import loads_json
         reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
 
     if _has_document_units(reasoning_schema):
         return _job_contract(result_surface="artifact_preview")
 
-    # 4. General-flexible skill without reasoning_schema → chat
+    # 5. General-flexible skill without reasoning_schema → chat
     #    These are conversational skills (translation, Q&A, etc.)
     execution_profile = str(skill.get("execution_profile") or "").strip()
     has_reasoning = isinstance(reasoning_schema, dict) and bool(reasoning_schema.get("reasoning_units"))
     if execution_profile == "general_flexible" and not has_reasoning:
         return _chat_contract()
 
-    # 5. Default
+    # 6. Default
     return _job_contract(result_surface="review_detail")
 
 

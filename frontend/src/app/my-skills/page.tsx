@@ -96,6 +96,18 @@ function SkillCard({
           <Badge variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}>
             {skill.skill_category}
           </Badge>
+          {skill.skill_kind && (
+            <Badge variant="secondary">{skill.skill_kind}</Badge>
+          )}
+          {skill.domain_engine && (
+            <Badge variant="outline">{skill.domain_engine}</Badge>
+          )}
+          {skill.runtime_adapter && (
+            <Badge variant="outline">{skill.runtime_adapter}</Badge>
+          )}
+          {skill.capability_family && (
+            <Badge variant="outline">{skill.capability_family}</Badge>
+          )}
           {skill.execution_profile && (
             <Badge variant="outline">
               {skill.execution_profile === "medical_strict" ? "医学严格" : "通用灵活"}

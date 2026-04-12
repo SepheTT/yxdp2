@@ -340,6 +340,28 @@ export default function SkillsPage(): JSX.Element {
                         <TableCell className="align-top">
                           <div className="space-y-1">
                             <div className="font-medium text-foreground">{record.skill_name}</div>
+                            <div className="flex flex-wrap gap-1">
+                              {record.skill_kind ? (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  {record.skill_kind}
+                                </Badge>
+                              ) : null}
+                              {record.domain_engine ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.domain_engine}
+                                </Badge>
+                              ) : null}
+                              {record.runtime_adapter ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.runtime_adapter}
+                                </Badge>
+                              ) : null}
+                              {record.capability_family ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.capability_family}
+                                </Badge>
+                              ) : null}
+                            </div>
                             <div className="text-xs text-muted-foreground">
                               {record.execution_profile || "未设置执行配置"}
                             </div>

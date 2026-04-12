@@ -345,6 +345,13 @@ export type SkillItem = {
   applicable_review_type: ReviewType;
   status: "draft" | "published" | "archived" | string;
   execution_profile?: string;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  default_launch_contract?: LaunchContract | null;
+  runtime_adapter?: string | null;
+  output_object_types?: string[] | null;
   owner_user_id?: string | null;
   visibility_scope?: string | null;
   updated_by?: string | null;
@@ -477,9 +484,14 @@ export type RuleCollectionOption = {
 export type SkillVersion = {
   skill_version_id: string;
   skill_id: string;
+  package_id?: string | null;
   version_label: string;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow" | string | null;
+  domain_engine?: "general" | "clinical" | string | null;
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
   clinical_intent?: string | null;
   logic_notes?: string | null;
   contraindication_notes?: string | null;
@@ -498,12 +510,17 @@ export type SkillVersion = {
   release_note?: string | null;
   created_at: string;
   runtime_mode?: string | null;
+  runtime_adapter?: string | null;
   execution_protocol?: string | null;
   has_bundle?: boolean;
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
   skill_config?: Record<string, unknown> | null;
+  runtime_bundle?: Record<string, unknown> | null;
+  authoring_bundle?: Record<string, unknown> | null;
+  launch_contract?: LaunchContract | null;
+  output_object_types?: string[] | null;
 };
 
 export type CreateSkillPayload = {
@@ -514,6 +531,11 @@ export type CreateSkillPayload = {
   execution_profile?: "medical_strict" | "general_flexible";
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  skill_kind?: "prompt" | "package" | "workflow";
+  domain_engine?: "general" | "clinical";
+  capability_family?: string | null;
+  domain_profile?: Record<string, unknown> | null;
+  default_launch_contract?: LaunchContract | null;
 };
 
 export type CreateSkillVersionPayload = {
@@ -530,10 +552,16 @@ export type CreateSkillVersionPayload = {
   rule_templates?: Record<string, unknown>[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: string;
+  runtime_adapter?: string;
   execution_protocol?: string;
   agent_policy?: Record<string, unknown> | null;
   workflow_definition?: Record<string, unknown> | null;
   skill_config?: Record<string, unknown>;
+  package_id?: string | null;
+  runtime_bundle?: Record<string, unknown> | null;
+  authoring_bundle?: Record<string, unknown> | null;
+  launch_contract?: LaunchContract | null;
+  output_object_types?: string[] | null;
 };
 
 export type WorkflowAvailableSkill = {
