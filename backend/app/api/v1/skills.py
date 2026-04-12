@@ -41,6 +41,7 @@ from app.services.skill_service import (
     rollback_skill,
     validate_version,
 )
+from app.services.skill_package_service import get_skill_package, list_skill_packages
 from app.services.workflow_service import list_available_skills_for_workflow
 
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -74,6 +75,46 @@ def get_skills(
         department=current_user.department,
         include_run_summary=include_run_summary,
     ))
+
+
+@router.get("/packages")
+def get_skill_packages(
+    source_type: Optional[str] = Query(default=None),
+    import_status: Optional[str] = Query(default=None),
+    materialized_skill_id: Optional[str] = Query(default=None),
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    items = list_skill_packages(
+        conn,
+        owner_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+        source_type=source_type,
+        import_status=import_status,
+        materialized_skill_id=materialized_skill_id,
+        include_system=include_system,
+    )
+    return ok(items)
+
+
+@router.get("/packages/{package_id}")
+def get_skill_package_item(
+    package_id: str,
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    item = get_skill_package(
+        conn,
+        package_id,
+        owner_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+        include_system=include_system,
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="skill package not found")
+    return ok(item)
 
 
 @router.post("")

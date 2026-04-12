@@ -34,6 +34,7 @@ from app.services.compatibility_scanner import (
     scan_bundle,
     validate_runtime_override,
 )
+from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,51 @@ def _build_scan_kwargs(meta: dict) -> dict:
     kwargs["active_python_packages"] = active_py
     kwargs["active_npm_packages"] = active_npm
     return kwargs
+
+
+def _build_package_manifest(
+    *,
+    skill_name: str,
+    skill_path: str,
+    resolved_ref: str,
+    is_bundle: bool,
+    has_scripts: bool,
+    pack_format: str,
+) -> dict[str, Any]:
+    return {
+        "entry": "SKILL.md",
+        "skill_name": skill_name,
+        "skill_path": skill_path,
+        "source": "github_import",
+        "source_ref": resolved_ref,
+        "is_bundle": is_bundle,
+        "has_scripts": has_scripts,
+        "pack_format": pack_format,
+    }
+
+
+def _build_file_manifest(tree_entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for entry in tree_entries:
+        path = str(entry.get("path") or "").strip()
+        if not path:
+            continue
+        role = "reference"
+        if path == "SKILL.md":
+            role = "entrypoint"
+        elif path.startswith("scripts/"):
+            role = "script"
+        elif path.startswith("assets/"):
+            role = "asset"
+        items.append(
+            {
+                "path": path,
+                "type": entry.get("type"),
+                "size": entry.get("size"),
+                "role": role,
+            }
+        )
+    return items
 
 
 class RuntimeUpgradeRequired(ValueError):
@@ -963,6 +1009,32 @@ def import_skill_from_github(
         bundle_root = str(tmp_dir) if tmp_dir else None
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
+        package_id = create_skill_package(
+            conn,
+            owner_user_id=user_id or "admin",
+            source_type="github",
+            source_ref=resolved_ref,
+            source_repo=source_repo,
+            source_path=qualified_path,
+            source_branch=cfg.branch,
+            source_commit_sha=resolved_ref,
+            pack_format=pack_format,
+            bundle_root_path=bundle_root,
+            manifest=_build_package_manifest(
+                skill_name=skill_name,
+                skill_path=qualified_path,
+                resolved_ref=resolved_ref,
+                is_bundle=is_bundle,
+                has_scripts=has_scripts,
+                pack_format=pack_format,
+            ),
+            file_manifest=_build_file_manifest(tree_entries),
+            compatibility_status=compat_report.status,
+            compatibility_report=asdict(compat_report),
+            import_status="materialized",
+            materialized_skill_id=skill_id,
+            materialized_version_id=version_id,
+        )
         execution_protocol = (
             "tool_runtime_v1"
             if effective_mode == "deep_agent"
@@ -991,11 +1063,12 @@ def import_skill_from_github(
                 is_published, release_note,
                 pack_format, skill_md_path,
                 runtime_mode, execution_protocol, agent_policy_json, runtime_status,
+                package_id,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -1016,6 +1089,7 @@ def import_skill_from_github(
                 execution_protocol,
                 dumps_json(agent_policy),
                 runtime_status,
+                package_id,
                 bundle_root,
                 resolved_ref,
                 compat_report.status,
@@ -1082,6 +1156,11 @@ def import_skill_from_github(
                    SET bundle_root_path = %s, bundle_status = 'ready'
                    WHERE skill_version_id = %s""",
                 (str(final_dir), version_id),
+            )
+            update_skill_package_materialization(
+                conn,
+                package_id,
+                bundle_root_path=str(final_dir),
             )
             conn.commit()
         except Exception as exc:
@@ -1287,6 +1366,32 @@ def refresh_from_source(
         bundle_root = str(tmp_dir) if tmp_dir else None
         bundle_status = "staging" if is_bundle else None
         runtime_status = "pending" if effective_mode == "deep_agent" else None
+        package_id = create_skill_package(
+            conn,
+            owner_user_id=str(listing.get("publisher_id") or "system"),
+            source_type="github",
+            source_ref=resolved_ref,
+            source_repo=owner + "/" + repo,
+            source_path=str(listing.get("source_path") or skill_path),
+            source_branch=branch,
+            source_commit_sha=resolved_ref,
+            pack_format=pack_format,
+            bundle_root_path=bundle_root,
+            manifest=_build_package_manifest(
+                skill_name=str(listing.get("display_name") or skill_id),
+                skill_path=str(listing.get("source_path") or skill_path),
+                resolved_ref=resolved_ref,
+                is_bundle=is_bundle,
+                has_scripts=has_scripts,
+                pack_format=pack_format,
+            ),
+            file_manifest=_build_file_manifest(tree_entries),
+            compatibility_status=compat_report.status,
+            compatibility_report=asdict(compat_report),
+            import_status="materialized",
+            materialized_skill_id=skill_id,
+            materialized_version_id=version_id,
+        )
         execution_protocol = (
             "tool_runtime_v1"
             if effective_mode == "deep_agent"
@@ -1315,11 +1420,12 @@ def refresh_from_source(
                 is_published, release_note,
                 pack_format, skill_md_path,
                 runtime_mode, execution_protocol, agent_policy_json, runtime_status,
+                package_id,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -1340,6 +1446,7 @@ def refresh_from_source(
                 execution_protocol,
                 dumps_json(agent_policy),
                 runtime_status,
+                package_id,
                 bundle_root,
                 resolved_ref,
                 compat_report.status,
@@ -1390,6 +1497,11 @@ def refresh_from_source(
                    SET bundle_root_path = %s, bundle_status = 'ready'
                    WHERE skill_version_id = %s""",
                 (str(final_dir), version_id),
+            )
+            update_skill_package_materialization(
+                conn,
+                package_id,
+                bundle_root_path=str(final_dir),
             )
             conn.commit()
         except Exception as exc:

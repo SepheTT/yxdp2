@@ -537,6 +537,29 @@ export type SkillVersion = {
   output_object_types?: string[] | null;
 };
 
+export type SkillPackage = {
+  package_id: string;
+  owner_user_id: string;
+  source_type: string;
+  source_ref?: string | null;
+  source_repo?: string | null;
+  source_path?: string | null;
+  source_branch?: string | null;
+  source_commit_sha?: string | null;
+  pack_format?: string | null;
+  bundle_root_path?: string | null;
+  manifest?: Record<string, unknown>;
+  file_manifest?: Array<Record<string, unknown>>;
+  compatibility_status?: string | null;
+  compatibility_report?: Record<string, unknown> | null;
+  import_status?: string | null;
+  materialized_skill_id?: string | null;
+  materialized_skill_name?: string | null;
+  materialized_version_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type CreateSkillPayload = {
   skill_name: string;
   skill_code: string;
@@ -1193,6 +1216,35 @@ export async function importSkillFromUrl(url: string): Promise<ImportMarkdownSki
 
 export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
+}
+
+export async function listSkillPackages(params?: {
+  source_type?: string;
+  import_status?: string;
+  materialized_skill_id?: string;
+  include_system?: boolean;
+}): Promise<SkillPackage[]> {
+  return requestJson<SkillPackage[]>(
+    withQuery("/skills/packages", {
+      source_type: params?.source_type,
+      import_status: params?.import_status,
+      materialized_skill_id: params?.materialized_skill_id,
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function getSkillPackage(
+  packageId: string,
+  params?: { include_system?: boolean },
+): Promise<SkillPackage> {
+  return requestJson<SkillPackage>(
+    withQuery(`/skills/packages/${packageId}`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
 }
 
 export async function listSkillVersions(skillId: string): Promise<SkillVersion[]> {

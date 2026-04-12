@@ -18,6 +18,7 @@ from app.services.skill_config_service import (
     normalize_skill_config,
 )
 from app.services.data_table_service import delete_skill_data_tables
+from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -1305,6 +1306,11 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
     skill_code = requested_code or _safe_skill_code("general_task", file_name)
+    package_owner_user_id = str(
+        overrides.get("owner_user_id")
+        or overrides.get("updated_by")
+        or "system"
+    ).strip() or "system"
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
     create_payload = {
@@ -1340,8 +1346,41 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         source_type="frontmatter",
     )
 
+    package_id = create_skill_package(
+        conn,
+        owner_user_id=package_owner_user_id,
+        source_type="upload_file",
+        source_ref=stored_path,
+        pack_format="skill_md",
+        manifest={
+            "entry": "SKILL.md",
+            "source": "import_markdown",
+            "skill_name": skill_name,
+        },
+        file_manifest=[
+            {"path": file_name, "role": "entrypoint", "media_type": "text/markdown"},
+        ],
+        compatibility_status="compatible",
+        compatibility_report={"status": "compatible", "source": "markdown_import"},
+        import_status="materialized",
+        materialized_skill_id=skill_id,
+    )
+
     # Create version with pack_format + skill_md_path (is_published=1)
-    version_id = _create_general_version(conn, skill_id, overrides, stored_path, full_content, skill_meta=_skill_meta)
+    version_id = _create_general_version(
+        conn,
+        skill_id,
+        overrides,
+        stored_path,
+        full_content,
+        skill_meta=_skill_meta,
+        package_id=package_id,
+    )
+    update_skill_package_materialization(
+        conn,
+        package_id,
+        materialized_version_id=version_id,
+    )
 
     # Auto-list in market + auto-install for system user
     now = utc_now_iso()
@@ -1390,7 +1429,16 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     }
 
 
-def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: str, full_content: str, *, skill_meta: dict | None = None) -> str:
+def _create_general_version(
+    conn,
+    skill_id: str,
+    overrides: dict,
+    stored_path: str,
+    full_content: str,
+    *,
+    skill_meta: dict | None = None,
+    package_id: str | None = None,
+) -> str:
     """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
     version_id = str(uuid.uuid4())
     version_label = str(
@@ -1415,8 +1463,8 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
           contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, package_id, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1440,6 +1488,7 @@ def _create_general_version(conn, skill_id: str, overrides: dict, stored_path: s
             runtime_mode,
             execution_protocol,
             agent_policy_json,
+            package_id,
             utc_now_iso(),
         ),
     )
