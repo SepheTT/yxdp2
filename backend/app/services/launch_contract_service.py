@@ -96,6 +96,9 @@ def infer_launch_contract(
     if runtime_mode in ("artifact_editor", "deep_agent_workspace"):
         return _workspace_contract()
 
+    if runtime_adapter == "clinical_event":
+        return _job_contract(result_surface="artifact_preview")
+
     if not runtime_mode:
         if runtime_adapter == "deep_agent":
             return _workspace_contract()

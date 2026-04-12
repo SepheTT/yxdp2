@@ -9,6 +9,109 @@ from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 CLINICAL_METHOD_BUNDLE_TYPE = "clinical_method_bundle"
 CLINICAL_METHOD_BUNDLE_VERSION = "clinical_case_v1"
 CLINICAL_CASE_RUNTIME_ADAPTER = "clinical_case"
+CLINICAL_EVENT_RUNTIME_ADAPTER = "clinical_event"
+
+
+def _normalize_clinical_runtime_adapter(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    if value == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return CLINICAL_EVENT_RUNTIME_ADAPTER
+    return CLINICAL_CASE_RUNTIME_ADAPTER
+
+
+def _bundle_version_for_runtime_adapter(runtime_adapter: str) -> str:
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return "clinical_event_v1"
+    return CLINICAL_METHOD_BUNDLE_VERSION
+
+
+def _clinical_mode_for_runtime_adapter(runtime_adapter: str) -> str:
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return "clinical_event"
+    return "clinical_case"
+
+
+def _default_clinical_event_trigger() -> dict[str, Any]:
+    return {
+        "trigger_type": "manual_event",
+        "supported_event_types": [
+            "medication_order",
+            "lab_result",
+            "discharge",
+            "follow_up",
+        ],
+        "dispatch_mode": "manual",
+        "summary_field": "event_summary",
+    }
+
+
+def _default_clinical_event_input_schema() -> dict[str, Any]:
+    return {
+        "schema_id": "clinical_event_input_v1",
+        "source": "general",
+        "fields": [
+            {
+                "key": "event_type",
+                "label": "事件类型",
+                "type": "select",
+                "required": True,
+                "options": [
+                    {"label": "医嘱审核", "value": "medication_order"},
+                    {"label": "检验结果触发", "value": "lab_result"},
+                    {"label": "出院触发", "value": "discharge"},
+                    {"label": "随访触发", "value": "follow_up"},
+                ],
+            },
+            {
+                "key": "event_summary",
+                "label": "事件摘要",
+                "type": "textarea",
+                "required": True,
+                "placeholder": "请输入本次触发事件的简要说明",
+                "span": 2,
+            },
+            {
+                "key": "patient_context",
+                "label": "患者上下文",
+                "type": "textarea",
+                "required": False,
+                "placeholder": "可选：补充患者背景、诊断或关键病程",
+                "span": 2,
+            },
+            {
+                "key": "trigger_payload_json",
+                "label": "事件载荷(JSON)",
+                "type": "textarea",
+                "required": False,
+                "placeholder": "{\"order_id\":\"...\",\"result\":\"...\"}",
+                "span": 2,
+            },
+        ],
+    }
+
+
+def _resolve_event_trigger(
+    *,
+    runtime_adapter: str,
+    event_trigger: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return None
+    if isinstance(event_trigger, dict) and event_trigger:
+        return copy.deepcopy(event_trigger)
+    return _default_clinical_event_trigger()
+
+
+def _resolve_event_input_schema(
+    *,
+    runtime_adapter: str,
+    input_schema: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return None
+    if isinstance(input_schema, dict) and input_schema:
+        return copy.deepcopy(input_schema)
+    return _default_clinical_event_input_schema()
 
 
 def is_clinical_method_bundle(bundle: Any) -> bool:
@@ -34,7 +137,10 @@ def build_clinical_method_bundle(
     fill_missing: bool = True,
     source: str = "chart_studio",
     runtime_adapter: str = CLINICAL_CASE_RUNTIME_ADAPTER,
+    input_schema: dict[str, Any] | None = None,
+    event_trigger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    normalized_runtime_adapter = _normalize_clinical_runtime_adapter(runtime_adapter)
     authoring_bundle = resolve_skill_authoring_bundle(
         review_type=review_type,
         capability_type=capability_type,
@@ -49,14 +155,17 @@ def build_clinical_method_bundle(
     compat_mode = str((authoring_bundle.get("authoring_meta") or {}).get("compat_mode") or "").strip()
     if compat_mode:
         compatibility["compat_mode"] = compat_mode
-    if source.startswith("legacy") or compat_mode:
+    if normalized_runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        if source.startswith("legacy") or compat_mode:
+            compatibility["adapter"] = "legacy_clinical_event_adapter"
+    elif source.startswith("legacy") or compat_mode:
         compatibility["adapter"] = "legacy_chart_qc_adapter"
 
-    return {
+    bundle: dict[str, Any] = {
         "bundle_type": CLINICAL_METHOD_BUNDLE_TYPE,
-        "bundle_version": CLINICAL_METHOD_BUNDLE_VERSION,
-        "runtime_adapter": str(runtime_adapter or CLINICAL_CASE_RUNTIME_ADAPTER),
-        "clinical_mode": "clinical_case",
+        "bundle_version": _bundle_version_for_runtime_adapter(normalized_runtime_adapter),
+        "runtime_adapter": normalized_runtime_adapter,
+        "clinical_mode": _clinical_mode_for_runtime_adapter(normalized_runtime_adapter),
         "review_type": str(review_type or ""),
         "capability_type": str(capability_type or ""),
         "clinical_intent": str(clinical_intent or ""),
@@ -66,6 +175,19 @@ def build_clinical_method_bundle(
         "resolved_sources": copy.deepcopy(resolved_sources or authoring_bundle.get("resolved_sources") or {}),
         "compatibility": compatibility,
     }
+    resolved_event_trigger = _resolve_event_trigger(
+        runtime_adapter=normalized_runtime_adapter,
+        event_trigger=event_trigger,
+    )
+    resolved_input_schema = _resolve_event_input_schema(
+        runtime_adapter=normalized_runtime_adapter,
+        input_schema=input_schema,
+    )
+    if resolved_event_trigger is not None:
+        bundle["event_trigger"] = resolved_event_trigger
+    if resolved_input_schema is not None:
+        bundle["input_schema"] = resolved_input_schema
+    return bundle
 
 
 def extract_clinical_method_components(
@@ -78,6 +200,7 @@ def extract_clinical_method_components(
         return None
     runtime_bundle = bundle or {}
     raw_authoring = runtime_bundle.get("authoring_bundle")
+    runtime_adapter = _normalize_clinical_runtime_adapter(runtime_bundle.get("runtime_adapter"))
     if isinstance(raw_authoring, dict):
         section_schema = raw_authoring.get("section_schema")
         facts_contract = raw_authoring.get("facts_contract")
@@ -117,7 +240,16 @@ def extract_clinical_method_components(
         "clinical_intent": str(runtime_bundle.get("clinical_intent") or ""),
         "logic_notes": str(runtime_bundle.get("logic_notes") or ""),
         "resolved_sources": copy.deepcopy(runtime_bundle.get("resolved_sources") or resolved_authoring.get("resolved_sources") or {}),
-        "runtime_adapter": str(runtime_bundle.get("runtime_adapter") or CLINICAL_CASE_RUNTIME_ADAPTER),
+        "runtime_adapter": runtime_adapter,
+        "clinical_mode": _clinical_mode_for_runtime_adapter(runtime_adapter),
+        "input_schema": _resolve_event_input_schema(
+            runtime_adapter=runtime_adapter,
+            input_schema=runtime_bundle.get("input_schema") if isinstance(runtime_bundle.get("input_schema"), dict) else None,
+        ),
+        "event_trigger": _resolve_event_trigger(
+            runtime_adapter=runtime_adapter,
+            event_trigger=runtime_bundle.get("event_trigger") if isinstance(runtime_bundle.get("event_trigger"), dict) else None,
+        ),
         "compatibility": copy.deepcopy(runtime_bundle.get("compatibility") or {}),
     }
 
@@ -136,6 +268,9 @@ def resolve_clinical_runtime_context(
     clinical_intent: str = "",
     logic_notes: str = "",
     explicit_fields: set[str] | None = None,
+    runtime_adapter: str = CLINICAL_CASE_RUNTIME_ADAPTER,
+    input_schema: dict[str, Any] | None = None,
+    event_trigger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from_runtime = extract_clinical_method_components(
         runtime_bundle,
@@ -177,10 +312,22 @@ def resolve_clinical_runtime_context(
             "clinical_intent": str(clinical_intent or ""),
             "logic_notes": str(logic_notes or ""),
             "resolved_sources": copy.deepcopy(resolved_authoring.get("resolved_sources") or {}),
-            "runtime_adapter": CLINICAL_CASE_RUNTIME_ADAPTER,
+            "runtime_adapter": _normalize_clinical_runtime_adapter(authoring_bundle.get("runtime_adapter")),
+            "clinical_mode": _clinical_mode_for_runtime_adapter(
+                _normalize_clinical_runtime_adapter(authoring_bundle.get("runtime_adapter"))
+            ),
+            "input_schema": _resolve_event_input_schema(
+                runtime_adapter=_normalize_clinical_runtime_adapter(authoring_bundle.get("runtime_adapter")),
+                input_schema=authoring_bundle.get("input_schema") if isinstance(authoring_bundle.get("input_schema"), dict) else None,
+            ),
+            "event_trigger": _resolve_event_trigger(
+                runtime_adapter=_normalize_clinical_runtime_adapter(authoring_bundle.get("runtime_adapter")),
+                event_trigger=authoring_bundle.get("event_trigger") if isinstance(authoring_bundle.get("event_trigger"), dict) else None,
+            ),
             "compatibility": {},
         }
 
+    normalized_runtime_adapter = _normalize_clinical_runtime_adapter(runtime_adapter)
     resolved_authoring = resolve_skill_authoring_bundle(
         review_type=review_type,
         capability_type=capability_type,
@@ -198,6 +345,15 @@ def resolve_clinical_runtime_context(
         "clinical_intent": str(clinical_intent or ""),
         "logic_notes": str(logic_notes or ""),
         "resolved_sources": copy.deepcopy(resolved_authoring.get("resolved_sources") or {}),
-        "runtime_adapter": CLINICAL_CASE_RUNTIME_ADAPTER,
+        "runtime_adapter": normalized_runtime_adapter,
+        "clinical_mode": _clinical_mode_for_runtime_adapter(normalized_runtime_adapter),
+        "input_schema": _resolve_event_input_schema(
+            runtime_adapter=normalized_runtime_adapter,
+            input_schema=input_schema if isinstance(input_schema, dict) else None,
+        ),
+        "event_trigger": _resolve_event_trigger(
+            runtime_adapter=normalized_runtime_adapter,
+            event_trigger=event_trigger if isinstance(event_trigger, dict) else None,
+        ),
         "compatibility": {},
     }

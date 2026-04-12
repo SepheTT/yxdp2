@@ -379,7 +379,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     Validation chain (5 gates + runtime checks):
     1. skill exists
-    2. execution_profile == "general_flexible"
+    2. execution_profile == "general_flexible" or runtime_adapter == "clinical_event"
     3. skill is published
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
@@ -405,10 +405,6 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise ValueError(f"skill not found: {skill_id}")
-
-    # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
-        raise ValueError("skill is not a general_flexible skill")
 
     # Gate 3: published
     if skill.get("status") != "published":
@@ -445,6 +441,11 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         )
     if not version:
         raise ValueError("skill has no published version")
+
+    # Gate 2: execution_profile / adapter compatibility
+    runtime_adapter = str(version.get("runtime_adapter") or "").strip()
+    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != "clinical_event":
+        raise ValueError("skill is not a general_flexible skill")
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)

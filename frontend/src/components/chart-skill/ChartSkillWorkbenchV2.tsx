@@ -53,6 +53,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [logicNotes, setLogicNotes] = useState("");
   const [enabledExtensions, setEnabledExtensions] = useState<string[]>([]);
   const [requiredCaseViews, setRequiredCaseViews] = useState<string[]>([]);
+  const [eventTriggerText, setEventTriggerText] = useState("{}");
+  const [inputSchemaText, setInputSchemaText] = useState("{}");
   const [dirty, setDirty] = useState(false);
 
   // Reasoning schema state
@@ -62,6 +64,23 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [overviewExpanded, setOverviewExpanded] = useState(true);
   const [globalExpanded, setGlobalExpanded] = useState(false);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
+  const isClinicalEvent = authoring?.clinical_mode === "clinical_event";
+
+  const parseEventJson = useCallback((label: string, raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("必须是 JSON 对象");
+      }
+      return parsed as Record<string, unknown>;
+    } catch (err) {
+      throw new Error(`${label} JSON 解析失败：${err instanceof Error ? err.message : "格式错误"}`);
+    }
+  }, []);
 
   // ── Load ──
   const loadAuthoring = useCallback(async () => {
@@ -74,6 +93,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       setLogicNotes(data.version.logic_notes || "");
       setEnabledExtensions(data.enabled_extensions || []);
       setRequiredCaseViews(data.required_case_views || []);
+      setEventTriggerText(JSON.stringify(data.event_trigger ?? {}, null, 2));
+      setInputSchemaText(JSON.stringify(data.input_schema ?? {}, null, 2));
 
       // Load reasoning_schema if exists, otherwise init empty
       // For now, reasoning_schema is stored inline or mock
@@ -112,6 +133,12 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const updatedMeta = { ...currentMeta };
       const currentSectionSchema = (authoring?.authoring.section_schema ?? undefined) as Record<string, unknown> | undefined;
       const currentReportTemplate = (authoring?.authoring.report_template ?? undefined) as Record<string, unknown> | undefined;
+      const eventPayload = isClinicalEvent
+        ? {
+            input_schema: parseEventJson("事件输入 schema", inputSchemaText),
+            event_trigger: parseEventJson("事件触发配置", eventTriggerText),
+          }
+        : {};
 
       await chartStudioUpdateAuthoring(skillId, {
         clinical_intent: clinicalIntent,
@@ -122,6 +149,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         authoring_meta: updatedMeta,
         required_case_views: requiredCaseViews,
         reasoning_schema: reasoningSchema.reasoning_units.length > 0 ? (reasoningSchema as unknown as Record<string, unknown>) : null,
+        ...eventPayload,
       });
       toast.success("已保存");
       await loadAuthoring();
@@ -131,21 +159,28 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring]);
+  }, [skillId, clinicalIntent, logicNotes, enabledExtensions, requiredCaseViews, reasoningSchema, authoring, loadAuthoring, isClinicalEvent, inputSchemaText, eventTriggerText, parseEventJson]);
 
   // ── Validate ──
   const handleValidate = useCallback(async () => {
     try {
+      const eventPayload = isClinicalEvent
+        ? {
+            input_schema: parseEventJson("事件输入 schema", inputSchemaText),
+            event_trigger: parseEventJson("事件触发配置", eventTriggerText),
+          }
+        : {};
       const result = await chartStudioValidate(skillId, {
         reasoning_schema: reasoningSchema.reasoning_units.length > 0
           ? (reasoningSchema as unknown as Record<string, unknown>)
           : null,
+        ...eventPayload,
       });
       setValidation(result);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "校验失败");
     }
-  }, [skillId, reasoningSchema]);
+  }, [skillId, reasoningSchema, isClinicalEvent, inputSchemaText, eventTriggerText, parseEventJson]);
 
   useEffect(() => { if (authoring) handleValidate(); }, [authoring, handleValidate]);
 
@@ -307,6 +342,39 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
                   />
                 </div>
+                {isClinicalEvent && (
+                  <Card className="border-dashed">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm">事件触发配置</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">event_trigger (JSON)</Label>
+                        <Textarea
+                          rows={8}
+                          className="font-mono text-xs"
+                          value={eventTriggerText}
+                          onChange={(e) => {
+                            setEventTriggerText(e.target.value);
+                            setDirty(true);
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">input_schema (JSON)</Label>
+                        <Textarea
+                          rows={10}
+                          className="font-mono text-xs"
+                          value={inputSchemaText}
+                          onChange={(e) => {
+                            setInputSchemaText(e.target.value);
+                            setDirty(true);
+                          }}
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
                 <InputAssetsPanel
                   skillId={skillId}
                   kbBindings={authoring.kb_bindings}
@@ -382,20 +450,31 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             </CardHeader>
             {globalExpanded && (
               <CardContent className="space-y-4 pt-0">
-                <CaseReadingPanel
-                  authoring={authoring.authoring}
-                  resolvedSources={authoring.resolved_sources}
-                  onSectionSchemaChange={(schema) => {
-                    setAuthoring((prev) =>
-                      prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
-                    );
-                    setDirty(true);
-                  }}
-                />
-                <FactBuildingPanel
-                  enabledExtensions={enabledExtensions}
-                  onToggle={handleExtensionToggle}
-                />
+                {isClinicalEvent ? (
+                  <Alert>
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription className="text-xs">
+                      事件触发型技能不使用病例切分与事实扩展配置；请在上方维护事件 trigger 与输入 schema。
+                    </AlertDescription>
+                  </Alert>
+                ) : (
+                  <>
+                    <CaseReadingPanel
+                      authoring={authoring.authoring}
+                      resolvedSources={authoring.resolved_sources}
+                      onSectionSchemaChange={(schema) => {
+                        setAuthoring((prev) =>
+                          prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
+                        );
+                        setDirty(true);
+                      }}
+                    />
+                    <FactBuildingPanel
+                      enabledExtensions={enabledExtensions}
+                      onToggle={handleExtensionToggle}
+                    />
+                  </>
+                )}
               </CardContent>
             )}
           </Card>

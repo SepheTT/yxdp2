@@ -67,13 +67,42 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, None, version],
+            side_effect=[skill, None, None, version],
         ):
             result = resolve_public_run_target(conn, "sk-system", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertTrue(result["can_run"])
         self.assertFalse(result["is_installed"])
         self.assertIsNone(result["effective_install_source"])
+
+    def test_medical_strict_clinical_event_can_run_via_public_target(self):
+        conn = MagicMock()
+        skill = {
+            "skill_id": "sk-event",
+            "skill_name": "Clinical Event Skill",
+            "skill_code": "clinical_event_skill",
+            "execution_profile": "medical_strict",
+            "status": "published",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        preview_version = {"runtime_adapter": "clinical_event"}
+        version = {
+            "skill_version_id": "v-event",
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "runtime_adapter": "clinical_event",
+        }
+
+        with patch(
+            "app.services.skill_run_service.fetch_one",
+            side_effect=[skill, preview_version, None, version],
+        ):
+            result = resolve_public_run_target(conn, "sk-event", user_id=_TEST_USER_ID, is_admin=False)
+
+        self.assertTrue(result["can_run"])
+        self.assertEqual(result["version"]["skill_version_id"], "v-event")
 
 
 class TestRunConfigV2(unittest.TestCase):
@@ -411,6 +440,35 @@ class TestBatchRunSummary(unittest.TestCase):
         self.assertFalse(result["sk-1"]["can_run"])
         self.assertEqual(result["sk-1"]["run_block_reason"], "no_published_version")
         self.assertEqual(result["sk-1"]["effective_install_source"], "default")
+
+    def test_batch_run_summary_marks_clinical_event_as_runnable(self):
+        conn = MagicMock()
+        skill_rows = [{
+            "skill_id": "sk-event",
+            "status": "published",
+            "execution_profile": "medical_strict",
+            "owner_user_id": "system",
+            "updated_by": "system",
+            "visibility_scope": "system",
+        }]
+        latest_pub_rows = [{
+            "skill_id": "sk-event",
+            "skill_version_id": "v-event",
+            "runtime_mode": "default",
+            "runtime_status": "ready",
+            "bundle_root_path": None,
+            "runtime_adapter": "clinical_event",
+        }]
+
+        with patch(
+            "app.services.skill_run_service.fetch_all",
+            side_effect=[skill_rows, [], latest_pub_rows],
+        ):
+            result = batch_run_summary(conn, ["sk-event"], user_id=_TEST_USER_ID)
+
+        self.assertTrue(result["sk-event"]["can_run"])
+        self.assertIsNone(result["sk-event"]["run_block_reason"])
+        self.assertIsNone(result["sk-event"]["effective_install_source"])
 
 
 if __name__ == "__main__":

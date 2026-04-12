@@ -206,6 +206,150 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(response["data"]["version_id"], "ver-1")
         mock_publish_version.assert_called_once()
 
+    @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-event")
+    @patch("app.api.v1.chart_studio.create_skill", return_value="skill-event")
+    def test_create_chart_skill_supports_clinical_event_mode(
+        self,
+        mock_create_skill,
+        mock_create_skill_version,
+    ) -> None:
+        from app.api.v1.chart_studio import create_chart_skill
+        from app.schemas.chart_studio import CreateChartSkillRequest
+
+        response = create_chart_skill(
+            CreateChartSkillRequest(
+                skill_name="Event Skill",
+                skill_code="event-skill",
+                clinical_mode="clinical_event",
+            ),
+            conn=object(),
+            current_user=_admin_user(),
+        )
+
+        self.assertEqual(response["data"]["skill_id"], "skill-event")
+        create_skill_payload = mock_create_skill.call_args.args[1]
+        self.assertEqual(create_skill_payload["skill_scope"], "general")
+        self.assertEqual(create_skill_payload["capability_type"], "clinical_event")
+        self.assertEqual(create_skill_payload["applicable_review_type"], "clinical_event_review")
+
+        version_payload = mock_create_skill_version.call_args.args[2]
+        self.assertEqual(version_payload["runtime_adapter"], "clinical_event")
+        self.assertIn("input_schema", version_payload)
+        self.assertEqual(version_payload["runtime_bundle"]["clinical_mode"], "clinical_event")
+        self.assertEqual(version_payload["runtime_bundle"]["event_trigger"]["trigger_type"], "manual_event")
+
+    @patch("app.api.v1.chart_studio._check_skill_write_access")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_validate_event_authoring_uses_event_requirements(
+        self,
+        mock_fetch_one,
+        mock_check_access,
+    ) -> None:
+        from app.api.v1.chart_studio import validate_authoring
+        from app.schemas.chart_studio import ValidateAuthoringRequest
+        from app.services.clinical_method_bundle_service import build_clinical_method_bundle
+
+        runtime_bundle = build_clinical_method_bundle(
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+            clinical_intent="event",
+            logic_notes="notes",
+            authoring_meta={},
+            explicit_fields={"authoring_meta"},
+            source="clinical_event_studio_update",
+            runtime_adapter="clinical_event",
+            input_schema={"fields": [{"key": "event_type", "required": True}]},
+            event_trigger={"trigger_type": "lab_result"},
+        )
+        mock_check_access.return_value = None
+        mock_fetch_one.side_effect = [
+            {
+                **self._skill_row(),
+                "applicable_review_type": "clinical_event_review",
+                "capability_type": "clinical_event",
+            },
+            {
+                "skill_version_id": "ver-event",
+                "compiled_dsl_json": "{}",
+                "validation_result": "pass",
+                "section_schema_json": None,
+                "facts_contract_json": None,
+                "report_template_json": None,
+                "reasoning_schema_json": json.dumps({"reasoning_units": []}, ensure_ascii=False),
+                "input_schema_json": json.dumps(runtime_bundle["input_schema"], ensure_ascii=False),
+                "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
+                "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
+                "runtime_adapter": "clinical_event",
+                "authoring_meta_json": json.dumps({"event_trigger": runtime_bundle["event_trigger"]}, ensure_ascii=False),
+                "clinical_intent": "event",
+                "logic_notes": "notes",
+            },
+            {"cnt": 0},
+        ]
+
+        response = validate_authoring(
+            "skill-1",
+            ValidateAuthoringRequest(),
+            conn=object(),
+            current_user=_admin_user(),
+        )
+
+        data = response["data"]
+        self.assertTrue(data["ready"])
+        self.assertEqual(data["blockers"], [])
+
+    @patch("app.api.v1.chart_studio.publish_version", return_value=[])
+    @patch("app.api.v1.chart_studio._check_skill_write_access")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_publish_event_skill_uses_event_readiness_checks(
+        self,
+        mock_fetch_one,
+        mock_check_access,
+        mock_publish_version,
+    ) -> None:
+        from app.api.v1.chart_studio import publish_chart_skill
+        from app.services.clinical_method_bundle_service import build_clinical_method_bundle
+
+        runtime_bundle = build_clinical_method_bundle(
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+            clinical_intent="event",
+            logic_notes="notes",
+            authoring_meta={},
+            explicit_fields={"authoring_meta"},
+            source="clinical_event_studio_update",
+            runtime_adapter="clinical_event",
+            input_schema={"fields": [{"key": "event_type", "required": True}]},
+            event_trigger={"trigger_type": "manual_event"},
+        )
+        mock_check_access.return_value = None
+        mock_fetch_one.side_effect = [
+            {
+                **self._skill_row(),
+                "applicable_review_type": "clinical_event_review",
+                "capability_type": "clinical_event",
+            },
+            {
+                "skill_version_id": "ver-event",
+                "section_schema_json": None,
+                "facts_contract_json": None,
+                "report_template_json": None,
+                "reasoning_schema_json": None,
+                "input_schema_json": json.dumps(runtime_bundle["input_schema"], ensure_ascii=False),
+                "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
+                "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
+                "runtime_adapter": "clinical_event",
+                "authoring_meta_json": json.dumps({"event_trigger": runtime_bundle["event_trigger"]}, ensure_ascii=False),
+                "clinical_intent": "event",
+                "logic_notes": "notes",
+            },
+            {"sandbox_run_id": "sb-event", "passed": 1},
+        ]
+
+        response = publish_chart_skill("skill-1", conn=object(), current_user=_admin_user())
+        self.assertEqual(response["data"]["version_id"], "ver-event")
+        mock_publish_version.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

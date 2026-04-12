@@ -119,6 +119,44 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(body["run_id"], "run-general-runtime-1")
         mock_create_general_task.assert_called_once()
 
+    @patch("app.services.skill_run_router_service.create_general_task")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_routes_clinical_event_to_general_task(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_create_general_task,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-clinical-event",
+            "skill_scope": "case",
+            "capability_type": "clinical_event",
+            "execution_profile": "medical_strict",
+            "domain_engine": "clinical",
+            "runtime_adapter": "clinical_event",
+        }
+        mock_create_general_task.return_value = {
+            "run_id": "run-event-1",
+            "status": "queued",
+            "engine_profile": "general_flexible",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-clinical-event",
+                "general_input": {"event_summary": "INR 升高，触发点评"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["runner_scope"], "general")
+        self.assertEqual(body["run_id"], "run-event-1")
+        mock_create_general_task.assert_called_once()
+
     @patch("app.services.skill_run_router_service.create_review_with_progress")
     @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_case_scope_routes_to_review_workflow(

@@ -8,6 +8,7 @@ export type ReviewType =
   | "antibiotic_medication_review"
   | "medication_analysis_case_review"
   | "chart_qc_case_review"
+  | "clinical_event_review"
   | "general_task";
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
@@ -788,6 +789,7 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   antibiotic_medication_review: "抗菌药",
   medication_analysis_case_review: "全量用药分析",
   chart_qc_case_review: "病历质控",
+  clinical_event_review: "临床事件触发",
   general_task: "通用任务",
 };
 
@@ -4166,6 +4168,7 @@ export type ChartAuthoringVersion = {
   validation_result: string;
   validation_messages: Array<Record<string, unknown>>;
   rule_count: number;
+  runtime_adapter?: string | null;
 };
 
 export type ChartAuthoringBundle = {
@@ -4191,6 +4194,8 @@ export type ChartAuthoringResponse = {
   skill_code: string;
   review_type: string;
   capability_type: string | null;
+  clinical_mode: string;
+  runtime_adapter: string | null;
   version: ChartAuthoringVersion;
   authoring: ChartAuthoringBundle;
   section_summary: ChartAuthoringSectionSummary;
@@ -4200,6 +4205,8 @@ export type ChartAuthoringResponse = {
   local_policy_notes: string;
   required_case_views: string[];
   reasoning_schema: Record<string, unknown> | null;
+  input_schema: Record<string, unknown> | null;
+  event_trigger: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -4216,6 +4223,7 @@ export async function chartStudioCreateSkill(data: {
   skill_name: string;
   skill_code: string;
   applicable_review_type?: string;
+  clinical_mode?: string;
   preset_bundle_id?: string;
   clinical_intent?: string;
 }): Promise<{ skill_id: string; version_id: string }> {
@@ -4238,6 +4246,8 @@ export async function chartStudioUpdateAuthoring(
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
     authoring_meta?: Record<string, unknown>;
+    input_schema?: Record<string, unknown>;
+    event_trigger?: Record<string, unknown>;
     clinical_intent?: string;
     logic_notes?: string;
     required_case_views?: string[];
@@ -4294,6 +4304,8 @@ export async function chartStudioValidate(
     section_schema?: Record<string, unknown>;
     facts_contract?: Record<string, unknown>;
     report_template?: Record<string, unknown>;
+    input_schema?: Record<string, unknown>;
+    event_trigger?: Record<string, unknown>;
     reasoning_schema?: Record<string, unknown> | null;
   },
 ): Promise<ChartValidationResult> {

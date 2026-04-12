@@ -30,6 +30,10 @@ def _resolve_skill_owner_id(skill: dict) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
 
+def _is_clinical_event_version(version: dict | None) -> bool:
+    return str((version or {}).get("runtime_adapter") or "").strip() == "clinical_event"
+
+
 def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> bool:
     """Mirror skill detail visibility for public run endpoints."""
     if is_admin:
@@ -78,8 +82,17 @@ def resolve_public_run_target(
     owner_id = _resolve_skill_owner_id(skill)
     result["is_owner"] = (owner_id == user_id) or is_admin
 
+    preview_version = fetch_one(
+        conn,
+        """SELECT runtime_adapter
+           FROM skill_versions
+           WHERE skill_id = %s AND is_published = 1
+           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
+        (skill_id,),
+    )
+
     # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
+    if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(preview_version):
         result["block_reason"] = "medical_strict"
         result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
         return result
@@ -878,7 +891,7 @@ def batch_run_summary(
     latest_pub_rows = fetch_all(
         conn,
         """SELECT DISTINCT ON (skill_id)
-                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
            FROM skill_versions
            WHERE skill_id = ANY(%s) AND is_published = 1
            ORDER BY skill_id, created_at DESC, skill_version_id DESC""",
@@ -896,7 +909,7 @@ def batch_run_summary(
     if pinned_version_ids:
         pinned_rows = fetch_all(
             conn,
-            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
                FROM skill_versions
                WHERE skill_version_id = ANY(%s)
                  AND (bundle_status IS NULL OR bundle_status = 'ready')""",
@@ -914,10 +927,6 @@ def batch_run_summary(
         owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
         is_owner = (owner_uid == user_id) or is_admin
 
-        # medical_strict skills can run via case workflow (skill-runs page)
-        if skill.get("execution_profile") != "general_flexible":
-            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
-            continue
         if skill.get("status") != "published":
             results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
             continue
@@ -946,6 +955,10 @@ def batch_run_summary(
 
         if not version:
             results[sid] = {"can_run": False, "run_block_reason": "no_published_version", "effective_install_source": eis}
+            continue
+
+        if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(version):
+            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
             continue
 
         rm = version.get("runtime_mode") or "default"

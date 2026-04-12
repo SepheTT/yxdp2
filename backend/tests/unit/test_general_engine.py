@@ -379,6 +379,51 @@ class TestCommitBeforeThread(unittest.TestCase):
 
         self.assertEqual(call_order, ["commit", "commit", "submit"])
 
+    @patch("app.services.general_task_service._build_file_role_context", return_value={"system": [], "data": [], "has_visible_samples": False})
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-event")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_clinical_event_runtime_adapter_is_accepted_by_general_engine(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        _mock_now,
+        _mock_uuid,
+        mock_executor,
+        _mock_context,
+    ):
+        from app.services.general_task_service import create_general_task
+
+        skill = {
+            "skill_id": "sk-event",
+            "execution_profile": "medical_strict",
+            "status": "published",
+            "skill_name": "Clinical Event",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        version = {
+            "skill_version_id": "v-event",
+            "clinical_intent": "event intent",
+            "skill_md_path": None,
+            "created_at": "2026-03-01",
+            "runtime_mode": "default",
+            "runtime_adapter": "clinical_event",
+        }
+        mock_fetch_one.side_effect = [skill, None, version]
+
+        conn = MagicMock()
+        result = create_general_task(conn, {"skill_id": "sk-event", "input_text": "INR 升高"}, user_id="system")
+
+        self.assertEqual(result["run_id"], "run-event")
+        self.assertEqual(result["status"], "queued")
+        insert_args = mock_execute.call_args_list[0].args[2]
+        self.assertIn('"skill_version_id": "v-event"', insert_args[7])
+        mock_executor.submit.assert_called_once()
+
 
 class TestCallLlmRawUrlConstruction(unittest.TestCase):
     """T-G15: Local URL construction logic."""

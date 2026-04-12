@@ -99,6 +99,66 @@ class ClinicalMethodBundleServiceTests(unittest.TestCase):
         self.assertEqual(resolved["authoring_bundle"]["section_schema"]["schema_id"], "bundle-schema")
         self.assertEqual(resolved["reasoning_schema"]["reasoning_units"][0]["unit_id"], "bundle-unit")
 
+    def test_build_and_extract_clinical_event_bundle(self) -> None:
+        from app.services.clinical_method_bundle_service import (
+            CLINICAL_EVENT_RUNTIME_ADAPTER,
+            build_clinical_method_bundle,
+            extract_clinical_method_components,
+        )
+
+        bundle = build_clinical_method_bundle(
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+            clinical_intent="当化验异常时触发点评",
+            logic_notes="重点关注高风险异常值",
+            authoring_meta={"compat_mode": "legacy_clinical_event_adapter"},
+            reasoning_schema={"reasoning_units": [{"unit_id": "event-unit", "unit_type": "review", "checkpoints": []}]},
+            explicit_fields={"authoring_meta"},
+            source="clinical_event_studio_update",
+            runtime_adapter=CLINICAL_EVENT_RUNTIME_ADAPTER,
+            input_schema={"fields": [{"key": "event_type", "required": True}]},
+            event_trigger={"trigger_type": "lab_result", "dispatch_mode": "manual"},
+        )
+
+        self.assertEqual(bundle["runtime_adapter"], CLINICAL_EVENT_RUNTIME_ADAPTER)
+        self.assertEqual(bundle["bundle_version"], "clinical_event_v1")
+        self.assertEqual(bundle["clinical_mode"], "clinical_event")
+        self.assertEqual(bundle["input_schema"]["fields"][0]["key"], "event_type")
+        self.assertEqual(bundle["event_trigger"]["trigger_type"], "lab_result")
+
+        extracted = extract_clinical_method_components(
+            bundle,
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+        )
+        assert extracted is not None
+        self.assertEqual(extracted["runtime_adapter"], CLINICAL_EVENT_RUNTIME_ADAPTER)
+        self.assertEqual(extracted["clinical_mode"], "clinical_event")
+        self.assertEqual(extracted["input_schema"]["fields"][0]["key"], "event_type")
+        self.assertEqual(extracted["event_trigger"]["trigger_type"], "lab_result")
+
+    def test_runtime_context_legacy_event_fields_fallback(self) -> None:
+        from app.services.clinical_method_bundle_service import (
+            CLINICAL_EVENT_RUNTIME_ADAPTER,
+            resolve_clinical_runtime_context,
+        )
+
+        resolved = resolve_clinical_runtime_context(
+            review_type="clinical_event_review",
+            capability_type="clinical_event",
+            clinical_intent="legacy event intent",
+            logic_notes="legacy event notes",
+            runtime_adapter=CLINICAL_EVENT_RUNTIME_ADAPTER,
+            input_schema={"fields": [{"key": "event_summary", "required": True}]},
+            event_trigger={"trigger_type": "manual_event"},
+        )
+
+        self.assertEqual(resolved["runtime_adapter"], CLINICAL_EVENT_RUNTIME_ADAPTER)
+        self.assertEqual(resolved["clinical_mode"], "clinical_event")
+        self.assertEqual(resolved["clinical_intent"], "legacy event intent")
+        self.assertEqual(resolved["input_schema"]["fields"][0]["key"], "event_summary")
+        self.assertEqual(resolved["event_trigger"]["trigger_type"], "manual_event")
+
 
 if __name__ == "__main__":
     unittest.main()

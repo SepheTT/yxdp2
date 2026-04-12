@@ -49,6 +49,8 @@ def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
     domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
     execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
 
+    if runtime_adapter == "clinical_event":
+        return "general"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":

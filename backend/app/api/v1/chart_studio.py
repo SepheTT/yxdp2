@@ -28,6 +28,8 @@ from app.schemas.common import ok
 from app.services.document_section_service import load_section_preset, normalize_section_schema
 from app.services.facts_contract_validator import validate_facts_contract
 from app.services.clinical_method_bundle_service import (
+    CLINICAL_CASE_RUNTIME_ADAPTER,
+    CLINICAL_EVENT_RUNTIME_ADAPTER,
     build_clinical_method_bundle,
     resolve_clinical_runtime_context,
 )
@@ -43,6 +45,46 @@ router = APIRouter(prefix="/chart-studio", tags=["chart-studio"])
 _PRESET_ROOT = Path(__file__).resolve().parents[2] / "chart_platform" / "presets"
 
 
+def _normalize_clinical_mode(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    if value == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return CLINICAL_EVENT_RUNTIME_ADAPTER
+    return CLINICAL_CASE_RUNTIME_ADAPTER
+
+
+def _default_clinical_event_skill_config() -> dict[str, Any]:
+    return {
+        "required_case_views": [],
+        "clinical_domains": ["clinical_event"],
+        "run_contract": {
+            "needs_case": False,
+            "supports_case_upload": False,
+            "needs_data_source": False,
+            "needs_kb_selector": False,
+            "needs_rule_selector": False,
+        },
+        "ui_manifest": {
+            "display_name": "Clinical Event Skill",
+            "short_description": "事件触发型临床技能",
+            "badges": ["clinical_event"],
+            "empty_state_hint": "请提供事件触发上下文后再运行。",
+        },
+    }
+
+
+def _has_event_input_fields(schema: Any) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    fields = schema.get("fields")
+    return isinstance(fields, list) and any(isinstance(field, dict) and str(field.get("key") or "").strip() for field in fields)
+
+
+def _event_trigger_ready(trigger: Any) -> bool:
+    if not isinstance(trigger, dict):
+        return False
+    return bool(str(trigger.get("trigger_type") or "").strip())
+
+
 def _load_latest_chart_version(conn, skill_id: str) -> dict[str, Any] | None:
     return fetch_one(
         conn,
@@ -50,7 +92,8 @@ def _load_latest_chart_version(conn, skill_id: str) -> dict[str, Any] | None:
         SELECT skill_version_id, version_label,
                section_schema_json, facts_contract_json,
                report_template_json, authoring_meta_json,
-               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               reasoning_schema_json, input_schema_json,
+               runtime_bundle_json, authoring_bundle_json, runtime_adapter,
                skill_config_json,
                clinical_intent, logic_notes, is_published,
                compiled_dsl_json, validation_result, validation_messages_json
@@ -170,15 +213,21 @@ def create_chart_skill(
     current_user=Depends(require_role("member")),
 ):
     """Create a chart-type skill with optional preset bundle."""
+    clinical_mode = _normalize_clinical_mode(payload.clinical_mode)
+    is_clinical_event = clinical_mode == CLINICAL_EVENT_RUNTIME_ADAPTER
+    review_type = (
+        str(payload.applicable_review_type or "").strip()
+        or ("clinical_event_review" if is_clinical_event else "chart_qc_case_review")
+    )
     try:
         skill_id = create_skill(conn, {
             "skill_name": payload.skill_name,
             "skill_code": payload.skill_code,
             "skill_category": "record",
-            "applicable_review_type": payload.applicable_review_type,
+            "applicable_review_type": review_type,
             "execution_profile": "medical_strict",
-            "skill_scope": "case",
-            "capability_type": "chart_qc",
+            "skill_scope": "general" if is_clinical_event else "case",
+            "capability_type": "clinical_event" if is_clinical_event else "chart_qc",
             "owner_user_id": current_user.user_id,
             "updated_by": current_user.user_id,
             "visibility_scope": "user",
@@ -191,9 +240,10 @@ def create_chart_skill(
     version_payload: dict[str, Any] = {
         "version_label": "v0.1",
         "clinical_intent": payload.clinical_intent or "",
+        "runtime_adapter": clinical_mode,
     }
     preset_id = (payload.preset_bundle_id or "").strip()
-    if preset_id:
+    if preset_id and not is_clinical_event:
         # Section schema preset may have a different ID than the bundle
         section_preset_id = preset_id
         try:
@@ -213,17 +263,19 @@ def create_chart_skill(
             version_payload["report_template"] = load_report_template_preset(preset_id)
         except ValueError:
             pass
-        version_payload["authoring_meta"] = {
-            "preset_bundle_id": preset_id,
-            "preset_refs": {
-                "section_schema_id": section_preset_id,
-                "facts_contract_id": preset_id,
-                "report_template_id": preset_id,
-            },
-        }
+            version_payload["authoring_meta"] = {
+                "preset_bundle_id": preset_id,
+                "preset_refs": {
+                    "section_schema_id": section_preset_id,
+                    "facts_contract_id": preset_id,
+                    "report_template_id": preset_id,
+                },
+            }
+    if is_clinical_event:
+        version_payload["skill_config"] = _default_clinical_event_skill_config()
     version_payload["runtime_bundle"] = build_clinical_method_bundle(
-        review_type=payload.applicable_review_type,
-        capability_type="chart_qc",
+        review_type=review_type,
+        capability_type="clinical_event" if is_clinical_event else "chart_qc",
         clinical_intent=version_payload.get("clinical_intent") or "",
         logic_notes="",
         section_schema=version_payload.get("section_schema"),
@@ -236,9 +288,19 @@ def create_chart_skill(
             for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
             if field_name in version_payload
         },
-        source="legacy_chart_studio_create",
+        source="clinical_event_studio_create" if is_clinical_event else "legacy_chart_studio_create",
+        runtime_adapter=clinical_mode,
+        input_schema=version_payload.get("input_schema"),
+        event_trigger=version_payload.get("event_trigger"),
     )
     version_payload["authoring_bundle"] = version_payload["runtime_bundle"].get("authoring_bundle")
+    if is_clinical_event:
+        version_payload["input_schema"] = version_payload["runtime_bundle"].get("input_schema") or {}
+        event_trigger = version_payload["runtime_bundle"].get("event_trigger")
+        authoring_meta = dict(version_payload.get("authoring_meta") or {})
+        if isinstance(event_trigger, dict):
+            authoring_meta["event_trigger"] = event_trigger
+        version_payload["authoring_meta"] = authoring_meta
 
     try:
         version_id = create_skill_version(conn, skill_id, version_payload)
@@ -281,6 +343,13 @@ def get_authoring(
         reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
         clinical_intent=str(version.get("clinical_intent") or ""),
         logic_notes=str(version.get("logic_notes") or ""),
+        runtime_adapter=str(version.get("runtime_adapter") or ""),
+        input_schema=loads_json(version.get("input_schema_json"), None),
+        event_trigger=(
+            (loads_json(version.get("authoring_meta_json"), None) or {}).get("event_trigger")
+            if isinstance(loads_json(version.get("authoring_meta_json"), None), dict)
+            else None
+        ),
         explicit_fields={
             field_name
             for field_name, column_name in (
@@ -296,6 +365,10 @@ def get_authoring(
     reasoning_schema = runtime_context.get("reasoning_schema")
     clinical_intent = runtime_context.get("clinical_intent") or str(version.get("clinical_intent") or "")
     logic_notes = runtime_context.get("logic_notes") or str(version.get("logic_notes") or "")
+    runtime_adapter = str(runtime_context.get("runtime_adapter") or version.get("runtime_adapter") or CLINICAL_CASE_RUNTIME_ADAPTER)
+    clinical_mode = str(runtime_context.get("clinical_mode") or runtime_adapter or CLINICAL_CASE_RUNTIME_ADAPTER)
+    input_schema = runtime_context.get("input_schema")
+    event_trigger = runtime_context.get("event_trigger")
 
     # Build section schema summary
     resolved_schema = authoring_bundle.get("section_schema") or {}
@@ -364,6 +437,8 @@ def get_authoring(
         "skill_code": str(skill.get("skill_code") or ""),
         "review_type": review_type,
         "capability_type": capability_type,
+        "clinical_mode": clinical_mode,
+        "runtime_adapter": runtime_adapter,
         "version": {
             "version_id": str(version.get("skill_version_id") or ""),
             "version_label": str(version.get("version_label") or ""),
@@ -382,6 +457,8 @@ def get_authoring(
         "local_policy_notes": local_policy_notes,
         "required_case_views": required_case_views if isinstance(required_case_views, list) else [],
         "reasoning_schema": reasoning_schema,
+        "input_schema": input_schema if isinstance(input_schema, dict) else None,
+        "event_trigger": event_trigger if isinstance(event_trigger, dict) else None,
     })
 
 
@@ -419,6 +496,13 @@ def update_authoring(
         reasoning_schema=loads_json(latest_version.get("reasoning_schema_json"), None),
         clinical_intent=str(latest_version.get("clinical_intent") or ""),
         logic_notes=str(latest_version.get("logic_notes") or ""),
+        runtime_adapter=str(latest_version.get("runtime_adapter") or ""),
+        input_schema=loads_json(latest_version.get("input_schema_json"), None),
+        event_trigger=(
+            (loads_json(latest_version.get("authoring_meta_json"), None) or {}).get("event_trigger")
+            if isinstance(loads_json(latest_version.get("authoring_meta_json"), None), dict)
+            else None
+        ),
         explicit_fields={
             field_name
             for field_name, column_name in (
@@ -441,8 +525,19 @@ def update_authoring(
         if "reasoning_schema" in payload.model_fields_set
         else base_context.get("reasoning_schema")
     )
+    merged_input_schema = (
+        payload.input_schema
+        if "input_schema" in payload.model_fields_set
+        else base_context.get("input_schema")
+    )
+    merged_event_trigger = (
+        payload.event_trigger
+        if "event_trigger" in payload.model_fields_set
+        else base_context.get("event_trigger")
+    )
     merged_clinical_intent = payload.clinical_intent if payload.clinical_intent is not None else base_context.get("clinical_intent", "")
     merged_logic_notes = payload.logic_notes if payload.logic_notes is not None else base_context.get("logic_notes", "")
+    runtime_adapter = str(base_context.get("runtime_adapter") or latest_version.get("runtime_adapter") or CLINICAL_CASE_RUNTIME_ADAPTER)
 
     runtime_bundle = build_clinical_method_bundle(
         review_type=review_type,
@@ -455,22 +550,33 @@ def update_authoring(
         authoring_meta=merged_authoring_meta if isinstance(merged_authoring_meta, dict) else None,
         reasoning_schema=merged_reasoning_schema if isinstance(merged_reasoning_schema, dict) else None,
         explicit_fields={"section_schema", "facts_contract", "report_template", "authoring_meta"},
-        source="legacy_chart_studio_update",
+        source="clinical_event_studio_update" if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER else "legacy_chart_studio_update",
+        runtime_adapter=runtime_adapter,
+        input_schema=merged_input_schema if isinstance(merged_input_schema, dict) else None,
+        event_trigger=merged_event_trigger if isinstance(merged_event_trigger, dict) else None,
     )
     resolved_authoring = runtime_bundle.get("authoring_bundle") or {}
+    merged_authoring_meta = dict(resolved_authoring.get("authoring_meta") or {})
+    if isinstance(runtime_bundle.get("event_trigger"), dict):
+        merged_authoring_meta["event_trigger"] = runtime_bundle.get("event_trigger")
 
     version_payload: dict[str, Any] = {
         "section_schema": resolved_authoring.get("section_schema"),
         "facts_contract": resolved_authoring.get("facts_contract"),
         "report_template": resolved_authoring.get("report_template"),
-        "authoring_meta": resolved_authoring.get("authoring_meta"),
+        "authoring_meta": merged_authoring_meta,
         "runtime_bundle": runtime_bundle,
         "authoring_bundle": {
             **resolved_authoring,
             "reasoning_schema": merged_reasoning_schema if isinstance(merged_reasoning_schema, dict) else None,
+            "runtime_adapter": runtime_adapter,
+            "input_schema": merged_input_schema if isinstance(merged_input_schema, dict) else None,
+            "event_trigger": runtime_bundle.get("event_trigger") if isinstance(runtime_bundle.get("event_trigger"), dict) else None,
         },
         "clinical_intent": str(merged_clinical_intent or ""),
         "logic_notes": str(merged_logic_notes or ""),
+        "runtime_adapter": runtime_adapter,
+        "input_schema": merged_input_schema if isinstance(merged_input_schema, dict) else {},
     }
     if "reasoning_schema" in payload.model_fields_set:
         version_payload["reasoning_schema"] = merged_reasoning_schema
@@ -521,7 +627,9 @@ def validate_authoring(
         """
         SELECT skill_version_id, compiled_dsl_json, validation_result,
                section_schema_json, facts_contract_json, report_template_json,
-               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               reasoning_schema_json, input_schema_json,
+               runtime_bundle_json, authoring_bundle_json, runtime_adapter,
+               authoring_meta_json,
                clinical_intent, logic_notes
         FROM skill_versions
         WHERE skill_id = %s
@@ -544,42 +652,60 @@ def validate_authoring(
         section_schema=loads_json(version.get("section_schema_json"), None),
         facts_contract=loads_json(version.get("facts_contract_json"), None),
         report_template=loads_json(version.get("report_template_json"), None),
-        authoring_meta=None,
+        authoring_meta=loads_json(version.get("authoring_meta_json"), None),
         reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
         clinical_intent=str(version.get("clinical_intent") or ""),
         logic_notes=str(version.get("logic_notes") or ""),
+        runtime_adapter=str(version.get("runtime_adapter") or ""),
+        input_schema=payload.input_schema if payload.input_schema is not None else loads_json(version.get("input_schema_json"), None),
+        event_trigger=payload.event_trigger if payload.event_trigger is not None else (
+            (loads_json(version.get("authoring_meta_json"), None) or {}).get("event_trigger")
+            if isinstance(loads_json(version.get("authoring_meta_json"), None), dict)
+            else None
+        ),
         explicit_fields={
             field_name
             for field_name, column_name in (
                 ("section_schema", "section_schema_json"),
                 ("facts_contract", "facts_contract_json"),
                 ("report_template", "report_template_json"),
+                ("authoring_meta", "authoring_meta_json"),
             )
             if version.get(column_name) is not None
         },
     )
     authoring_bundle = runtime_context.get("authoring_bundle") or {}
+    runtime_adapter = str(runtime_context.get("runtime_adapter") or version.get("runtime_adapter") or CLINICAL_CASE_RUNTIME_ADAPTER)
+    is_clinical_event = runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER
 
-    # Check section_schema
-    section_schema = payload.section_schema or authoring_bundle.get("section_schema")
-    if not isinstance(section_schema, dict) or not section_schema.get("sections"):
-        blockers.append({"code": "missing_section_schema", "message": "缺少文书切分方案"})
+    if is_clinical_event:
+        input_schema = runtime_context.get("input_schema")
+        event_trigger = runtime_context.get("event_trigger")
+        if not _has_event_input_fields(input_schema):
+            blockers.append({"code": "missing_event_input_schema", "message": "缺少事件输入 schema（input_schema.fields）"})
+        if not _event_trigger_ready(event_trigger):
+            blockers.append({"code": "missing_event_trigger", "message": "缺少事件触发配置（event_trigger.trigger_type）"})
     else:
-        try:
-            normalized = normalize_section_schema(section_schema)
-            section_count = len(normalized.get("sections") or [])
-            if section_count == 0:
-                blockers.append({"code": "empty_sections", "message": "文书切分方案中没有定义任何文书类型"})
-        except ValueError as exc:
-            blockers.append({"code": "invalid_section_schema", "message": f"文书切分方案校验失败: {exc}"})
+        # Check section_schema
+        section_schema = payload.section_schema or authoring_bundle.get("section_schema")
+        if not isinstance(section_schema, dict) or not section_schema.get("sections"):
+            blockers.append({"code": "missing_section_schema", "message": "缺少文书切分方案"})
+        else:
+            try:
+                normalized = normalize_section_schema(section_schema)
+                section_count = len(normalized.get("sections") or [])
+                if section_count == 0:
+                    blockers.append({"code": "empty_sections", "message": "文书切分方案中没有定义任何文书类型"})
+            except ValueError as exc:
+                blockers.append({"code": "invalid_section_schema", "message": f"文书切分方案校验失败: {exc}"})
 
-    # Check facts_contract
-    facts_contract = payload.facts_contract or authoring_bundle.get("facts_contract")
-    fc_blockers, fc_warnings = validate_facts_contract(facts_contract)
-    blockers.extend(fc_blockers)
-    warnings.extend(fc_warnings)
-    if not isinstance(facts_contract, dict):
-        pass  # Already handled by validator
+        # Check facts_contract
+        facts_contract = payload.facts_contract or authoring_bundle.get("facts_contract")
+        fc_blockers, fc_warnings = validate_facts_contract(facts_contract)
+        blockers.extend(fc_blockers)
+        warnings.extend(fc_warnings)
+        if not isinstance(facts_contract, dict):
+            pass  # Already handled by validator
 
     # Check reasoning_schema. Support payload override including explicit null/empty schema.
     if "reasoning_schema" in payload.model_fields_set:
@@ -668,7 +794,8 @@ def publish_chart_skill(
         conn,
         """
         SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json,
-               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               reasoning_schema_json, input_schema_json,
+               runtime_bundle_json, authoring_bundle_json, runtime_adapter, authoring_meta_json,
                clinical_intent, logic_notes
         FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1
         """,
@@ -688,16 +815,24 @@ def publish_chart_skill(
         section_schema=loads_json(version.get("section_schema_json"), None),
         facts_contract=loads_json(version.get("facts_contract_json"), None),
         report_template=loads_json(version.get("report_template_json"), None),
-        authoring_meta=None,
+        authoring_meta=loads_json(version.get("authoring_meta_json"), None),
         reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
         clinical_intent=str(version.get("clinical_intent") or ""),
         logic_notes=str(version.get("logic_notes") or ""),
+        runtime_adapter=str(version.get("runtime_adapter") or ""),
+        input_schema=loads_json(version.get("input_schema_json"), None),
+        event_trigger=(
+            (loads_json(version.get("authoring_meta_json"), None) or {}).get("event_trigger")
+            if isinstance(loads_json(version.get("authoring_meta_json"), None), dict)
+            else None
+        ),
         explicit_fields={
             field_name
             for field_name, column_name in (
                 ("section_schema", "section_schema_json"),
                 ("facts_contract", "facts_contract_json"),
                 ("report_template", "report_template_json"),
+                ("authoring_meta", "authoring_meta_json"),
             )
             if version.get(column_name) is not None
         },
@@ -705,17 +840,24 @@ def publish_chart_skill(
 
     # Readiness gate: run the same validation as POST /validate
     authoring_bundle = runtime_context.get("authoring_bundle") or {}
-    section_schema = authoring_bundle.get("section_schema")
-    if not isinstance(section_schema, dict) or not section_schema.get("sections"):
-        raise HTTPException(422, "发布失败：缺少文书切分方案（section_schema）")
-    try:
-        normalize_section_schema(section_schema)
-    except ValueError as exc:
-        raise HTTPException(422, f"发布失败：文书切分方案校验不通过 — {exc}") from exc
-    fc = authoring_bundle.get("facts_contract")
-    fc_blockers, _ = validate_facts_contract(fc)
-    if fc_blockers:
-        raise HTTPException(422, f"发布失败：事实契约存在阻断项 — {fc_blockers[0]['message']}")
+    runtime_adapter = str(runtime_context.get("runtime_adapter") or version.get("runtime_adapter") or CLINICAL_CASE_RUNTIME_ADAPTER)
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        if not _has_event_input_fields(runtime_context.get("input_schema")):
+            raise HTTPException(422, "发布失败：缺少事件输入 schema（input_schema.fields）")
+        if not _event_trigger_ready(runtime_context.get("event_trigger")):
+            raise HTTPException(422, "发布失败：缺少事件触发配置（event_trigger.trigger_type）")
+    else:
+        section_schema = authoring_bundle.get("section_schema")
+        if not isinstance(section_schema, dict) or not section_schema.get("sections"):
+            raise HTTPException(422, "发布失败：缺少文书切分方案（section_schema）")
+        try:
+            normalize_section_schema(section_schema)
+        except ValueError as exc:
+            raise HTTPException(422, f"发布失败：文书切分方案校验不通过 — {exc}") from exc
+        fc = authoring_bundle.get("facts_contract")
+        fc_blockers, _ = validate_facts_contract(fc)
+        if fc_blockers:
+            raise HTTPException(422, f"发布失败：事实契约存在阻断项 — {fc_blockers[0]['message']}")
 
     # Validate reasoning_schema if present
     rs = runtime_context.get("reasoning_schema")
