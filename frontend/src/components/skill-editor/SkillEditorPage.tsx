@@ -64,6 +64,7 @@ import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
 import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
@@ -321,6 +322,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 : "medical_strict",
             runtimeMode: draftForPersistence.runtime_mode,
             runContract: draftForPersistence.run_contract,
+            launchContract: draftForPersistence.launch_contract,
           }),
         };
         const result = await createSkillVersion(skillId, payload);
@@ -1108,6 +1110,23 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       value={draft.run_contract}
                       skillScope={skillScope}
                       onChange={(updated) => dispatch({ type: "SET_RUN_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">Launch Contract</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skillScope}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
                       saving={saving}
                     />
                   </CardContent>

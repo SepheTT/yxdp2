@@ -1105,6 +1105,17 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     report_template = _resolve_structured_object("report_template", "report_template_json")
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
     reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
+    if launch_contract is None:
+        from app.services.launch_contract_service import infer_launch_contract
+
+        launch_contract = infer_launch_contract(
+            skill=skill_row,
+            version={
+                "runtime_mode": runtime_mode,
+                "runtime_adapter": runtime_adapter,
+            },
+            reasoning_schema=reasoning_schema,
+        )
     resolved_authoring_bundle = resolve_skill_authoring_bundle(
         review_type=str(skill_row.get("applicable_review_type") or ""),
         capability_type=normalize_capability_type(skill_row.get("capability_type")),

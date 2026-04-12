@@ -9,7 +9,7 @@ import {
   versionToEditorDraft,
   editorDraftToPayload,
 } from "./useSkillEditorState";
-import { createDefaultRunContract } from "./types";
+import { createDefaultLaunchContract, createDefaultRunContract } from "./types";
 import type { SkillVersion } from "../../lib/api";
 
 let passed = 0;
@@ -71,6 +71,14 @@ const baseVersion: SkillVersion = {
     },
     evidence_policy: { priority: ["rule_asset"] },
   },
+  launch_contract: {
+    mode: "job",
+    entry_label: "开始分析",
+    result_surface: "review_detail",
+    supports_inline_edit: false,
+    export_formats: [],
+    history_mode: "runs",
+  },
 };
 
 test("versionToEditorDraft extracts run_contract from skill_config", () => {
@@ -82,6 +90,11 @@ test("versionToEditorDraft extracts run_contract from skill_config", () => {
     needs_kb_selector: true,
     needs_rule_selector: false,
   });
+});
+
+test("versionToEditorDraft hydrates explicit launch_contract when present", () => {
+  const draft = versionToEditorDraft(baseVersion);
+  assert.deepEqual(draft.launch_contract, baseVersion.launch_contract);
 });
 
 test("versionToEditorDraft preserves _rawSkillConfig for merge-safe saves", () => {
@@ -133,6 +146,7 @@ test("versionToEditorDraft hydrates empty config with safe defaults", () => {
   const draft = versionToEditorDraft({
     ...baseVersion,
     skill_config: null,
+    launch_contract: null,
   });
   assert.deepEqual(draft.required_case_views, []);
   assert.deepEqual(draft.required_assets, []);
@@ -149,6 +163,7 @@ test("versionToEditorDraft hydrates empty config with safe defaults", () => {
     needs_kb_selector: false,
     needs_rule_selector: false,
   });
+  assert.deepEqual(draft.launch_contract, createDefaultLaunchContract("case", "default"));
 });
 
 test("editorDraftToPayload includes merged skill_config (run_contract + config fields + preserved fields)", () => {
@@ -221,6 +236,7 @@ test("applySkillScopeToDraft('general') clears required_case_views and forces ge
   assert.equal(updated.run_contract.needs_case, false);
   assert.equal(updated.run_contract.supports_case_upload, false);
   assert.equal(updated.run_contract.needs_kb_selector, true);
+  assert.equal(updated.launch_contract.mode, "job");
 });
 
 test("applySkillScopeToDraft('case') restores case run_contract flags", () => {
@@ -260,6 +276,18 @@ test("createDefaultRunContract('unknown') falls back to case-like (aligned with 
   const rc = createDefaultRunContract("unknown_scope");
   assert.equal(rc.needs_case, true, "unknown scope: should default to case-like (needs_case=true)");
   assert.equal(rc.supports_case_upload, true, "unknown scope: should default to case-like (supports_case_upload=true)");
+});
+
+test("createDefaultLaunchContract('general') defaults to chat", () => {
+  const contract = createDefaultLaunchContract("general", "default");
+  assert.equal(contract.mode, "chat");
+  assert.equal(contract.result_surface, "chat_session");
+});
+
+test("createDefaultLaunchContract('case', 'deep_agent') defaults to workspace", () => {
+  const contract = createDefaultLaunchContract("case", "deep_agent");
+  assert.equal(contract.mode, "workspace");
+  assert.equal(contract.result_surface, "workspace_editor");
 });
 
 // ─── Three-value semantic tests (undefined / null / object) ─────────

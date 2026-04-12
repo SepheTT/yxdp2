@@ -12,9 +12,11 @@ import type {
   RunContract,
 } from "./types";
 import {
+  createDefaultLaunchContract,
   createDefaultDerivedViewsConfig,
   createDefaultRunContract,
   DERIVED_VIEW_OPTIONS,
+  normalizeLaunchContractForDraft,
   REQUIRED_ASSET_OPTIONS,
   REQUIRED_CASE_VIEW_OPTIONS,
 } from "./types";
@@ -45,6 +47,7 @@ type Action =
   | { type: "SET_REQUIRED_ASSETS"; payload: RequiredAssetName[] }
   | { type: "SET_DERIVED_VIEWS"; payload: EditorDraft["derived_views"] }
   | { type: "SET_RUN_CONTRACT"; payload: RunContract }
+  | { type: "SET_LAUNCH_CONTRACT"; payload: EditorDraft["launch_contract"] }
   | { type: "APPLY_SKILL_SCOPE_RULES"; payload: string }
   | { type: "RESET_EMPTY_DRAFT_FOR_SCOPE"; payload: string };
 
@@ -130,6 +133,10 @@ export function applySkillScopeToDraft(state: EditorDraft, skillScope: string): 
       needs_case: isCaseScope,
       supports_case_upload: isCaseScope,
     },
+    launch_contract: normalizeLaunchContractForDraft(state.launch_contract, {
+      skillScope,
+      runtimeMode: state.runtime_mode,
+    }),
   };
 }
 
@@ -153,6 +160,7 @@ export function createEmptyEditorDraft(skillScope = "case"): EditorDraft {
     required_assets: [],
     derived_views: createDefaultDerivedViewsConfig(),
     run_contract: createDefaultRunContract(skillScope),
+    launch_contract: createDefaultLaunchContract(skillScope, "default"),
     _rawSkillConfig: {},
   };
 }
@@ -240,6 +248,8 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
       ? (rawSkillConfig.run_contract as Record<string, unknown>)
       : {};
   const defaultRunContract = createDefaultRunContract(version.skill_scope ?? "case");
+  const normalizedRuntimeMode =
+    (version.runtime_mode as "default" | "deep_agent" | "workflow" | null | undefined) ?? "default";
 
   return {
     prompt_template,
@@ -253,7 +263,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     authoring_meta: normalizeStructuredDraftObject(version.authoring_meta),
     rule_templates,
     risk_mapping_rules,
-    runtime_mode: (version.runtime_mode as "default" | "deep_agent" | "workflow") ?? "default",
+    runtime_mode: normalizedRuntimeMode,
     execution_protocol: version.execution_protocol ?? "code_block_v1",
     agent_policy,
     agent_policy_text: JSON.stringify(
@@ -273,6 +283,10 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
       needs_kb_selector: Boolean(rawRunContract.needs_kb_selector ?? false),
       needs_rule_selector: Boolean(rawRunContract.needs_rule_selector ?? false),
     },
+    launch_contract: normalizeLaunchContractForDraft(version.launch_contract, {
+      skillScope: version.skill_scope ?? "case",
+      runtimeMode: normalizedRuntimeMode,
+    }),
     _rawSkillConfig: rawSkillConfig,
   };
 }
@@ -412,7 +426,14 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
       return { ...state, contraindication_notes: action.payload };
 
     case "SET_RUNTIME_MODE":
-      return { ...state, runtime_mode: action.payload };
+      return {
+        ...state,
+        runtime_mode: action.payload,
+        launch_contract: normalizeLaunchContractForDraft(state.launch_contract, {
+          skillScope: state.run_contract.needs_case ? "case" : "general",
+          runtimeMode: action.payload,
+        }),
+      };
 
     case "SET_AGENT_POLICY_TEXT":
       return { ...state, agent_policy_text: action.payload };
@@ -446,6 +467,9 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_RUN_CONTRACT":
       return { ...state, run_contract: action.payload };
+
+    case "SET_LAUNCH_CONTRACT":
+      return { ...state, launch_contract: action.payload };
 
     case "APPLY_SKILL_SCOPE_RULES":
       return applySkillScopeToDraft(state, action.payload);

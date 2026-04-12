@@ -270,7 +270,7 @@ export default function SkillsPage(): JSX.Element {
             description="支持 URL、仓库和本地 Package 三种导入路径，统一进入 Package substrate。"
           >
             <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
-              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+              <div id="import-url" className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">从 URL 导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
                   <Input
@@ -349,7 +349,7 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+              <div id="import-repo" className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">从仓库导入</h4>
                 <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
                   浏览已配置的 GitHub 仓库，选择技能并按 bundle/runtime 兼容性导入。
@@ -369,7 +369,7 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div className="rounded-[6px] border border-border bg-muted/20 p-4">
+              <div id="import-local" className="rounded-[6px] border border-border bg-muted/20 p-4">
                 <h4 className="mb-2 text-sm font-medium text-foreground">本地 Package 导入</h4>
                 <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
                   支持单文件、ZIP 包和浏览器目录上传。导入后进入 Package Studio，再决定是否 materialize 成 Skill。

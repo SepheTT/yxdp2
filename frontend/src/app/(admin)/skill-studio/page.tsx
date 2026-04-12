@@ -56,6 +56,73 @@ const MODE_CARDS = [
   },
 ];
 
+type StudioArchetype = "prompt" | "package" | "workflow" | "clinical";
+
+const ARCHETYPE_CARDS: Array<{
+  key: StudioArchetype;
+  title: string;
+  description: string;
+  badge: string;
+}> = [
+  {
+    key: "prompt",
+    title: "Prompt Skill",
+    description: "单个 Prompt / Tool-facing 技能，适合问答、查询、审阅类能力。",
+    badge: "Prompt Studio",
+  },
+  {
+    key: "package",
+    title: "Package Skill",
+    description: "先导入 Package，再进入 Package Studio 决定是否 materialize。",
+    badge: "Package Studio",
+  },
+  {
+    key: "workflow",
+    title: "Workflow Skill",
+    description: "编排多个已存在 Skill，形成可运行的流程入口。",
+    badge: "Flow Studio",
+  },
+  {
+    key: "clinical",
+    title: "Clinical Method Skill",
+    description: "面向病例/病历场景的技能工作台与临床模板化入口。",
+    badge: "Clinical Studio",
+  },
+];
+
+const SOURCE_CHOOSER: Record<
+  StudioArchetype,
+  Array<{
+    title: string;
+    description: string;
+    href: string;
+    tone?: "default" | "outline" | "secondary";
+  }>
+> = {
+  prompt: [
+    { title: "空白创建", description: "直接进入 Prompt Studio，从零编写 Prompt 与输入字段。", href: "/skill-studio/prompt", tone: "default" },
+    { title: "AI 对话创建", description: "通过对话采集需求，再自动生成技能草稿。", href: "/skill-studio/ai-create", tone: "secondary" },
+    { title: "URL 导入", description: "从公开 SKILL.md 地址导入后继续编辑。", href: "/skills#import-url", tone: "outline" },
+    { title: "本地上传", description: "上传本地文件 / ZIP / 目录，先进入 package substrate。", href: "/skills#import-local", tone: "outline" },
+  ],
+  package: [
+    { title: "GitHub 导入", description: "从仓库扫描 skill bundle，并在 Package Studio 中查看兼容性。", href: "/skills#import-repo", tone: "default" },
+    { title: "URL 导入", description: "通过 URL 快速生成 package 与 materialized skill。", href: "/skills#import-url", tone: "outline" },
+    { title: "本地上传", description: "单文件 / ZIP / 目录上传进入统一 package pipeline。", href: "/skills#import-local", tone: "secondary" },
+    { title: "浏览 Package Studio", description: "查看已导入 package，继续 materialize 或回看 provenance。", href: "/skill-packages", tone: "outline" },
+  ],
+  workflow: [
+    { title: "空白创建", description: "创建新的 workflow skill，再逐步添加节点与分支。", href: "/skill-studio/flow?scope=user", tone: "default" },
+    { title: "继续最近 workflow", description: "先进入 Flow Studio，基于已有 prompt/package 继续编排。", href: "/skill-studio/flow?scope=user", tone: "secondary" },
+    { title: "导入基础 Skill", description: "先把 prompt/package 导入系统，再回到 Flow Studio 作为节点素材。", href: "/skills#import-repo", tone: "outline" },
+  ],
+  clinical: [
+    { title: "模板创建", description: "进入病历工作台，基于 chart/workbench 预设创建病例技能。", href: "/skill-studio/chart", tone: "default" },
+    { title: "本地上传", description: "上传临床方法 bundle 或样板 package，再进入 Package Studio。", href: "/skills#import-local", tone: "secondary" },
+    { title: "GitHub 导入", description: "从远程仓库导入 clinical package，再决定是否 materialize。", href: "/skills#import-repo", tone: "outline" },
+  ],
+};
+
 type StudioSkillFilter = "all" | "workflow" | "flow-ready" | "other";
 type StudioSortMode = "recent" | "workflow-first" | "name";
 type StudioStatusFilter = "all" | "draft" | "published" | "archived";
@@ -155,6 +222,7 @@ export default function SkillStudioPage() {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
+  const [selectedArchetype, setSelectedArchetype] = useState<StudioArchetype>("prompt");
   const [filter, setFilter] = useState<StudioSkillFilter>(() => parseFilterValue(searchParams.get("type"), STUDIO_SKILL_FILTERS, "all"));
   const [sortMode, setSortMode] = useState<StudioSortMode>(() => parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent"));
   const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>(() => parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all"));
@@ -337,6 +405,13 @@ export default function SkillStudioPage() {
     return nextQuery ? `${base}?${nextQuery}` : base;
   }
 
+  function resolveChooserHref(href: string): string {
+    if (href.startsWith("/skill-studio/")) {
+      return withReturnTo(href, "studio-chooser");
+    }
+    return href;
+  }
+
   return (
     <>
       <Header breadcrumbs={[{ label: "创作中心" }]} />
@@ -381,6 +456,67 @@ export default function SkillStudioPage() {
             </div>
           </div>
         </section>
+
+        <PageSectionCard
+          title="两步开始"
+          description="先选 Skill archetype，再选来源。Phase 3 之后，Skill Studio 首页默认按这两个维度组织入口。"
+        >
+          <div className="grid gap-6 px-6 py-6">
+            <div className="space-y-3">
+              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 1 · 选择 Archetype</div>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                {ARCHETYPE_CARDS.map((card) => (
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={() => setSelectedArchetype(card.key)}
+                    className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
+                      selectedArchetype === card.key
+                        ? "border-primary bg-primary/5 shadow-sm"
+                        : "border-border/70 bg-muted/10 hover:bg-muted/20"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-sm font-semibold text-foreground">{card.title}</div>
+                      <Badge variant={selectedArchetype === card.key ? "default" : "outline"} className="text-[10px]">
+                        {card.badge}
+                      </Badge>
+                    </div>
+                    <p className="mt-3 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 2 · 选择来源</div>
+                <Badge variant="secondary">{selectedArchetype}</Badge>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                {SOURCE_CHOOSER[selectedArchetype].map((source) => (
+                  <Card key={`${selectedArchetype}-${source.title}`} className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">{source.title}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <p className="text-sm leading-6 text-muted-foreground">{source.description}</p>
+                      <Link href={resolveChooserHref(source.href)}>
+                        <Button
+                          size="sm"
+                          variant={source.tone ?? "outline"}
+                          className="w-full"
+                        >
+                          进入
+                        </Button>
+                      </Link>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          </div>
+        </PageSectionCard>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {MODE_CARDS.map((card) => {

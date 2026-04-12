@@ -40,6 +40,8 @@ import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
+import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -220,6 +222,7 @@ export default function InlineSkillEditor({
               : "medical_strict",
           runtimeMode: draft.runtime_mode,
           runContract: draft.run_contract,
+          launchContract: draft.launch_contract,
         }),
       };
       const result = await createSkillVersion(skillId, payload);
@@ -628,6 +631,29 @@ export default function InlineSkillEditor({
                         </CardContent>
                       </Card>
                     )}
+
+                    <Separator />
+
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_RUN_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
+
+                    <Separator />
+
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
 
                     {/* Runtime status */}
                     {draft.runtime_mode === "deep_agent" && (
