@@ -27,10 +27,13 @@ from app.schemas.chart_studio import (
 from app.schemas.common import ok
 from app.services.document_section_service import load_section_preset, normalize_section_schema
 from app.services.facts_contract_validator import validate_facts_contract
+from app.services.clinical_method_bundle_service import (
+    build_clinical_method_bundle,
+    resolve_clinical_runtime_context,
+)
 from app.services.skill_authoring_service import (
     load_facts_contract_preset,
     load_report_template_preset,
-    resolve_skill_authoring_bundle,
 )
 from app.services.skill_config_service import normalize_capability_type
 from app.services.skill_service import create_skill, create_skill_version, publish_version
@@ -38,6 +41,26 @@ from app.services.skill_service import create_skill, create_skill_version, publi
 router = APIRouter(prefix="/chart-studio", tags=["chart-studio"])
 
 _PRESET_ROOT = Path(__file__).resolve().parents[2] / "chart_platform" / "presets"
+
+
+def _load_latest_chart_version(conn, skill_id: str) -> dict[str, Any] | None:
+    return fetch_one(
+        conn,
+        """
+        SELECT skill_version_id, version_label,
+               section_schema_json, facts_contract_json,
+               report_template_json, authoring_meta_json,
+               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               skill_config_json,
+               clinical_intent, logic_notes, is_published,
+               compiled_dsl_json, validation_result, validation_messages_json
+        FROM skill_versions
+        WHERE skill_id = %s
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
 
 
 def _raise_for_value_error(exc: ValueError) -> None:
@@ -198,6 +221,24 @@ def create_chart_skill(
                 "report_template_id": preset_id,
             },
         }
+    version_payload["runtime_bundle"] = build_clinical_method_bundle(
+        review_type=payload.applicable_review_type,
+        capability_type="chart_qc",
+        clinical_intent=version_payload.get("clinical_intent") or "",
+        logic_notes="",
+        section_schema=version_payload.get("section_schema"),
+        facts_contract=version_payload.get("facts_contract"),
+        report_template=version_payload.get("report_template"),
+        authoring_meta=version_payload.get("authoring_meta"),
+        reasoning_schema=None,
+        explicit_fields={
+            field_name
+            for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
+            if field_name in version_payload
+        },
+        source="legacy_chart_studio_create",
+    )
+    version_payload["authoring_bundle"] = version_payload["runtime_bundle"].get("authoring_bundle")
 
     try:
         version_id = create_skill_version(conn, skill_id, version_payload)
@@ -222,43 +263,24 @@ def get_authoring(
         raise HTTPException(404, "skill not found")
     _check_skill_visibility(skill, current_user)
 
-    # Find latest version (most recent first — draft edits must be visible)
-    version = fetch_one(
-        conn,
-        """
-        SELECT skill_version_id, version_label,
-               section_schema_json, facts_contract_json,
-               report_template_json, authoring_meta_json,
-               reasoning_schema_json,
-               clinical_intent, logic_notes, is_published,
-               compiled_dsl_json, validation_result, validation_messages_json
-        FROM skill_versions
-        WHERE skill_id = %s
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (skill_id,),
-    )
+    version = _load_latest_chart_version(conn, skill_id)
     if not version:
         raise HTTPException(404, "no version found for this skill")
 
     review_type = str(skill.get("applicable_review_type") or "")
     capability_type = normalize_capability_type(skill.get("capability_type"))
-
-    section_schema = loads_json(version.get("section_schema_json"), None)
-    facts_contract = loads_json(version.get("facts_contract_json"), None)
-    report_template = loads_json(version.get("report_template_json"), None)
-    authoring_meta = loads_json(version.get("authoring_meta_json"), None)
-    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
-
-    authoring_bundle = resolve_skill_authoring_bundle(
+    runtime_context = resolve_clinical_runtime_context(
         review_type=review_type,
         capability_type=capability_type,
-        section_schema=section_schema,
-        facts_contract=facts_contract,
-        report_template=report_template,
-        authoring_meta=authoring_meta,
-        fill_missing=True,
+        runtime_bundle=loads_json(version.get("runtime_bundle_json"), None),
+        authoring_bundle=loads_json(version.get("authoring_bundle_json"), None),
+        section_schema=loads_json(version.get("section_schema_json"), None),
+        facts_contract=loads_json(version.get("facts_contract_json"), None),
+        report_template=loads_json(version.get("report_template_json"), None),
+        authoring_meta=loads_json(version.get("authoring_meta_json"), None),
+        reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
+        clinical_intent=str(version.get("clinical_intent") or ""),
+        logic_notes=str(version.get("logic_notes") or ""),
         explicit_fields={
             field_name
             for field_name, column_name in (
@@ -270,6 +292,10 @@ def get_authoring(
             if version.get(column_name) is not None
         },
     )
+    authoring_bundle = runtime_context.get("authoring_bundle") or {}
+    reasoning_schema = runtime_context.get("reasoning_schema")
+    clinical_intent = runtime_context.get("clinical_intent") or str(version.get("clinical_intent") or "")
+    logic_notes = runtime_context.get("logic_notes") or str(version.get("logic_notes") or "")
 
     # Build section schema summary
     resolved_schema = authoring_bundle.get("section_schema") or {}
@@ -342,8 +368,8 @@ def get_authoring(
             "version_id": str(version.get("skill_version_id") or ""),
             "version_label": str(version.get("version_label") or ""),
             "is_published": bool(version.get("is_published")),
-            "clinical_intent": str(version.get("clinical_intent") or ""),
-            "logic_notes": str(version.get("logic_notes") or ""),
+            "clinical_intent": str(clinical_intent or ""),
+            "logic_notes": str(logic_notes or ""),
             "validation_result": str(version.get("validation_result") or ""),
             "validation_messages": validation_messages if isinstance(validation_messages, list) else [],
             "rule_count": rule_count,
@@ -375,23 +401,81 @@ def update_authoring(
         raise HTTPException(404, "skill not found")
     _check_skill_write_access(skill, current_user)
 
-    version_payload: dict[str, Any] = {}
-    if payload.section_schema is not None:
-        version_payload["section_schema"] = payload.section_schema
-    if payload.facts_contract is not None:
-        version_payload["facts_contract"] = payload.facts_contract
-    if payload.report_template is not None:
-        version_payload["report_template"] = payload.report_template
-    if payload.authoring_meta is not None:
-        version_payload["authoring_meta"] = payload.authoring_meta
-    # reasoning_schema: None means "explicitly clear", missing/undefined means "inherit"
-    # Use model_fields_set to distinguish "sent null" from "not sent"
+    latest_version = _load_latest_chart_version(conn, skill_id)
+    if not latest_version:
+        raise HTTPException(404, "no version found for this skill")
+
+    review_type = str(skill.get("applicable_review_type") or "")
+    capability_type = normalize_capability_type(skill.get("capability_type"))
+    base_context = resolve_clinical_runtime_context(
+        review_type=review_type,
+        capability_type=capability_type,
+        runtime_bundle=loads_json(latest_version.get("runtime_bundle_json"), None),
+        authoring_bundle=loads_json(latest_version.get("authoring_bundle_json"), None),
+        section_schema=loads_json(latest_version.get("section_schema_json"), None),
+        facts_contract=loads_json(latest_version.get("facts_contract_json"), None),
+        report_template=loads_json(latest_version.get("report_template_json"), None),
+        authoring_meta=loads_json(latest_version.get("authoring_meta_json"), None),
+        reasoning_schema=loads_json(latest_version.get("reasoning_schema_json"), None),
+        clinical_intent=str(latest_version.get("clinical_intent") or ""),
+        logic_notes=str(latest_version.get("logic_notes") or ""),
+        explicit_fields={
+            field_name
+            for field_name, column_name in (
+                ("section_schema", "section_schema_json"),
+                ("facts_contract", "facts_contract_json"),
+                ("report_template", "report_template_json"),
+                ("authoring_meta", "authoring_meta_json"),
+            )
+            if latest_version.get(column_name) is not None
+        },
+    )
+    base_authoring = base_context.get("authoring_bundle") or {}
+
+    merged_section_schema = payload.section_schema if payload.section_schema is not None else base_authoring.get("section_schema")
+    merged_facts_contract = payload.facts_contract if payload.facts_contract is not None else base_authoring.get("facts_contract")
+    merged_report_template = payload.report_template if payload.report_template is not None else base_authoring.get("report_template")
+    merged_authoring_meta = payload.authoring_meta if payload.authoring_meta is not None else base_authoring.get("authoring_meta")
+    merged_reasoning_schema = (
+        payload.reasoning_schema
+        if "reasoning_schema" in payload.model_fields_set
+        else base_context.get("reasoning_schema")
+    )
+    merged_clinical_intent = payload.clinical_intent if payload.clinical_intent is not None else base_context.get("clinical_intent", "")
+    merged_logic_notes = payload.logic_notes if payload.logic_notes is not None else base_context.get("logic_notes", "")
+
+    runtime_bundle = build_clinical_method_bundle(
+        review_type=review_type,
+        capability_type=capability_type,
+        clinical_intent=str(merged_clinical_intent or ""),
+        logic_notes=str(merged_logic_notes or ""),
+        section_schema=merged_section_schema if isinstance(merged_section_schema, dict) else None,
+        facts_contract=merged_facts_contract if isinstance(merged_facts_contract, dict) else None,
+        report_template=merged_report_template if isinstance(merged_report_template, dict) else None,
+        authoring_meta=merged_authoring_meta if isinstance(merged_authoring_meta, dict) else None,
+        reasoning_schema=merged_reasoning_schema if isinstance(merged_reasoning_schema, dict) else None,
+        explicit_fields={"section_schema", "facts_contract", "report_template", "authoring_meta"},
+        source="legacy_chart_studio_update",
+    )
+    resolved_authoring = runtime_bundle.get("authoring_bundle") or {}
+
+    version_payload: dict[str, Any] = {
+        "section_schema": resolved_authoring.get("section_schema"),
+        "facts_contract": resolved_authoring.get("facts_contract"),
+        "report_template": resolved_authoring.get("report_template"),
+        "authoring_meta": resolved_authoring.get("authoring_meta"),
+        "runtime_bundle": runtime_bundle,
+        "authoring_bundle": {
+            **resolved_authoring,
+            "reasoning_schema": merged_reasoning_schema if isinstance(merged_reasoning_schema, dict) else None,
+        },
+        "clinical_intent": str(merged_clinical_intent or ""),
+        "logic_notes": str(merged_logic_notes or ""),
+    }
     if "reasoning_schema" in payload.model_fields_set:
-        version_payload["reasoning_schema"] = payload.reasoning_schema
-    if payload.clinical_intent is not None:
-        version_payload["clinical_intent"] = payload.clinical_intent
-    if payload.logic_notes is not None:
-        version_payload["logic_notes"] = payload.logic_notes
+        version_payload["reasoning_schema"] = merged_reasoning_schema
+    elif isinstance(merged_reasoning_schema, dict):
+        version_payload["reasoning_schema"] = merged_reasoning_schema
 
     # Merge required_case_views into skill_config
     if payload.required_case_views is not None:
@@ -437,7 +521,8 @@ def validate_authoring(
         """
         SELECT skill_version_id, compiled_dsl_json, validation_result,
                section_schema_json, facts_contract_json, report_template_json,
-               reasoning_schema_json
+               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               clinical_intent, logic_notes
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY created_at DESC
@@ -449,8 +534,34 @@ def validate_authoring(
         blockers.append({"code": "no_version", "message": "没有可用的技能版本"})
         return ok({"ready": False, "blockers": blockers, "warnings": warnings})
 
+    review_type = str(skill.get("applicable_review_type") or "")
+    capability_type = normalize_capability_type(skill.get("capability_type"))
+    runtime_context = resolve_clinical_runtime_context(
+        review_type=review_type,
+        capability_type=capability_type,
+        runtime_bundle=loads_json(version.get("runtime_bundle_json"), None),
+        authoring_bundle=loads_json(version.get("authoring_bundle_json"), None),
+        section_schema=loads_json(version.get("section_schema_json"), None),
+        facts_contract=loads_json(version.get("facts_contract_json"), None),
+        report_template=loads_json(version.get("report_template_json"), None),
+        authoring_meta=None,
+        reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
+        clinical_intent=str(version.get("clinical_intent") or ""),
+        logic_notes=str(version.get("logic_notes") or ""),
+        explicit_fields={
+            field_name
+            for field_name, column_name in (
+                ("section_schema", "section_schema_json"),
+                ("facts_contract", "facts_contract_json"),
+                ("report_template", "report_template_json"),
+            )
+            if version.get(column_name) is not None
+        },
+    )
+    authoring_bundle = runtime_context.get("authoring_bundle") or {}
+
     # Check section_schema
-    section_schema = payload.section_schema or loads_json(version.get("section_schema_json"), None)
+    section_schema = payload.section_schema or authoring_bundle.get("section_schema")
     if not isinstance(section_schema, dict) or not section_schema.get("sections"):
         blockers.append({"code": "missing_section_schema", "message": "缺少文书切分方案"})
     else:
@@ -463,7 +574,7 @@ def validate_authoring(
             blockers.append({"code": "invalid_section_schema", "message": f"文书切分方案校验失败: {exc}"})
 
     # Check facts_contract
-    facts_contract = payload.facts_contract or loads_json(version.get("facts_contract_json"), None)
+    facts_contract = payload.facts_contract or authoring_bundle.get("facts_contract")
     fc_blockers, fc_warnings = validate_facts_contract(facts_contract)
     blockers.extend(fc_blockers)
     warnings.extend(fc_warnings)
@@ -474,7 +585,7 @@ def validate_authoring(
     if "reasoning_schema" in payload.model_fields_set:
         reasoning_schema = payload.reasoning_schema
     else:
-        reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+        reasoning_schema = runtime_context.get("reasoning_schema")
     if isinstance(reasoning_schema, dict) and reasoning_schema.get("reasoning_units"):
         units = reasoning_schema["reasoning_units"]
         unit_ids = set()
@@ -501,7 +612,7 @@ def validate_authoring(
                 warnings.append({"code": "no_data_deps", "message": f"审查单元「{uname}」没有数据依赖"})
 
     # Check report_template
-    report_template = payload.report_template or loads_json(version.get("report_template_json"), None)
+    report_template = payload.report_template or authoring_bundle.get("report_template")
     if not isinstance(report_template, dict):
         warnings.append({"code": "missing_report_template", "message": "缺少报告模板，将使用默认预设"})
 
@@ -557,7 +668,8 @@ def publish_chart_skill(
         conn,
         """
         SELECT skill_version_id, section_schema_json, facts_contract_json, report_template_json,
-               reasoning_schema_json
+               reasoning_schema_json, runtime_bundle_json, authoring_bundle_json,
+               clinical_intent, logic_notes
         FROM skill_versions WHERE skill_id = %s ORDER BY created_at DESC LIMIT 1
         """,
         (skill_id,),
@@ -566,21 +678,47 @@ def publish_chart_skill(
         raise HTTPException(422, "no version to publish")
     version_id = str(version["skill_version_id"])
 
+    review_type = str(skill.get("applicable_review_type") or "")
+    capability_type = normalize_capability_type(skill.get("capability_type"))
+    runtime_context = resolve_clinical_runtime_context(
+        review_type=review_type,
+        capability_type=capability_type,
+        runtime_bundle=loads_json(version.get("runtime_bundle_json"), None),
+        authoring_bundle=loads_json(version.get("authoring_bundle_json"), None),
+        section_schema=loads_json(version.get("section_schema_json"), None),
+        facts_contract=loads_json(version.get("facts_contract_json"), None),
+        report_template=loads_json(version.get("report_template_json"), None),
+        authoring_meta=None,
+        reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
+        clinical_intent=str(version.get("clinical_intent") or ""),
+        logic_notes=str(version.get("logic_notes") or ""),
+        explicit_fields={
+            field_name
+            for field_name, column_name in (
+                ("section_schema", "section_schema_json"),
+                ("facts_contract", "facts_contract_json"),
+                ("report_template", "report_template_json"),
+            )
+            if version.get(column_name) is not None
+        },
+    )
+
     # Readiness gate: run the same validation as POST /validate
-    section_schema = loads_json(version.get("section_schema_json"), None)
+    authoring_bundle = runtime_context.get("authoring_bundle") or {}
+    section_schema = authoring_bundle.get("section_schema")
     if not isinstance(section_schema, dict) or not section_schema.get("sections"):
         raise HTTPException(422, "发布失败：缺少文书切分方案（section_schema）")
     try:
         normalize_section_schema(section_schema)
     except ValueError as exc:
         raise HTTPException(422, f"发布失败：文书切分方案校验不通过 — {exc}") from exc
-    fc = loads_json(version.get("facts_contract_json"), None)
+    fc = authoring_bundle.get("facts_contract")
     fc_blockers, _ = validate_facts_contract(fc)
     if fc_blockers:
         raise HTTPException(422, f"发布失败：事实契约存在阻断项 — {fc_blockers[0]['message']}")
 
     # Validate reasoning_schema if present
-    rs = loads_json(version.get("reasoning_schema_json"), None)
+    rs = runtime_context.get("reasoning_schema")
     if isinstance(rs, dict) and rs.get("reasoning_units"):
         unit_ids: set[str] = set()
         cp_ids: set[str] = set()

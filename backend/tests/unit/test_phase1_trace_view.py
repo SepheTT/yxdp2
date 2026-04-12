@@ -143,3 +143,62 @@ class TestPhase1TraceIntegration(unittest.TestCase):
         assert detail is not None
         self.assertEqual(detail["trace_version"], PHASE1_TRACE_VERSION)
         self.assertEqual(detail["trace"]["retrieval_trace"][0]["finding_id"], "f-1")
+
+    def test_normalize_general_run_detail_keeps_trace_top_level_only(self):
+        from app.services.skill_run_router_service import _normalize_general_run_detail
+
+        detail = _normalize_general_run_detail(
+            {
+                "run_id": "run-1",
+                "status": "success",
+                "skill_id": "skill-1",
+                "output": "done",
+                "artifacts": [{"path": "/tmp/out.txt"}],
+                "warnings": ["warn-1"],
+                "trace": {"workflow_trace": [{"node_id": "n-1"}]},
+                "workflow_trace": [{"node_id": "n-1"}],
+                "trace_version": PHASE1_TRACE_VERSION,
+                "events": [],
+            },
+            {"capability_type": "utility"},
+        )
+
+        self.assertNotIn("trace", detail["analysis_result"])
+        self.assertNotIn("workflow_trace", detail["analysis_result"])
+        self.assertEqual(detail["trace"]["workflow_trace"][0]["node_id"], "n-1")
+        self.assertEqual(detail["trace_version"], PHASE1_TRACE_VERSION)
+
+    @patch("app.graph.nodes.audit_persist.execute")
+    @patch("app.graph.nodes.audit_persist.build_audit_payload")
+    def test_audit_persist_writes_review_trace_on_success(
+        self,
+        mock_build_audit_payload,
+        mock_execute,
+    ):
+        from app.graph.nodes.audit_persist import audit_persist
+
+        mock_build_audit_payload.return_value = {
+            "skill_version_bundle": {"versions": ["v1"]},
+            "kb_snapshot_id": "kb-1",
+            "model_name": "MiniMax-M2.5",
+            "model_version": "2026-04",
+            "prompt_hash": "hash-1",
+            "retrieval_trace": [{"finding_id": "f-1"}],
+            "final_report_hash": "rep-1",
+        }
+        state = {
+            "run_id": "run-1",
+            "report": {"findings": [{"evidence": [{"source_scope": "kb"}]}]},
+            "retrieval_trace": [{"finding_id": "f-1"}],
+            "skill_versions_used": ["v1"],
+            "llm_events": [{"task": "run_reasoning_units"}],
+            "warnings": [],
+            "errors": [],
+            "flags": {"blocked": False},
+        }
+
+        audit_persist(state, MagicMock())
+
+        update_calls = [call for call in mock_execute.call_args_list if "UPDATE review_runs" in call.args[1]]
+        self.assertEqual(len(update_calls), 1)
+        self.assertEqual(update_calls[0].args[2][1], PHASE1_TRACE_VERSION)
