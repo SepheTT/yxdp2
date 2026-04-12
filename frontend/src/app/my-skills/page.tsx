@@ -66,6 +66,12 @@ function formatTime(value?: string | null): string {
   });
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim();
+  if (!value) return null;
+  return `pkg:${value}`;
+}
+
 function SkillCard({
   skill,
   showActions,
@@ -107,6 +113,12 @@ function SkillCard({
           )}
           {skill.capability_family && (
             <Badge variant="outline">{skill.capability_family}</Badge>
+          )}
+          {packageSourceLabel(skill.package_source_type) && (
+            <Badge variant="outline">{packageSourceLabel(skill.package_source_type)}</Badge>
+          )}
+          {skill.package_pack_format && (
+            <Badge variant="outline">{skill.package_pack_format}</Badge>
           )}
           {skill.execution_profile && (
             <Badge variant="outline">

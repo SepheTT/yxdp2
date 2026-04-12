@@ -32,13 +32,14 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   updateSkillMeta,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   applySkillScopeToDraft,
@@ -64,6 +65,7 @@ import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { SkillConfigPanel } from "./SkillConfigPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
@@ -121,6 +123,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     {}
   );
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -187,6 +192,37 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+
+  useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPackageLoading(true);
+    setPackageError(null);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
   const baselineDraft = useMemo(() => {
     if (selectedVersion) return versionToEditorDraft(selectedVersion);
     // Zero-version skill: compare against scope-aware empty draft
@@ -1102,6 +1138,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     />
                   </CardContent>
                 </Card>
+
+                <SkillPackageInfoCard
+                  packageId={selectedVersion?.package_id}
+                  packageData={selectedPackage}
+                  loading={packageLoading}
+                  error={packageError}
+                />
 
                 <Card>
                   <CardHeader className="py-3">

@@ -206,6 +206,33 @@ def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any]
     return item
 
 
+def _apply_skill_package_summary(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
+    item = dict(skill)
+    package_fields = {
+        "package_id": None,
+        "package_source_type": None,
+        "package_source_ref": None,
+        "package_source_repo": None,
+        "package_source_path": None,
+        "package_source_branch": None,
+        "package_import_status": None,
+        "package_pack_format": None,
+    }
+    if version:
+        package_fields = {
+            "package_id": version.get("package_id"),
+            "package_source_type": version.get("package_source_type"),
+            "package_source_ref": version.get("package_source_ref"),
+            "package_source_repo": version.get("package_source_repo"),
+            "package_source_path": version.get("package_source_path"),
+            "package_source_branch": version.get("package_source_branch"),
+            "package_import_status": version.get("package_import_status"),
+            "package_pack_format": version.get("package_pack_format"),
+        }
+    item.update(package_fields)
+    return item
+
+
 def _safe_skill_code(review_type: str, file_name: str) -> str:
     review_slug = _slug_text(review_type.replace("_medication_review", "")) or "skill"
     file_slug = _slug_text(file_name.rsplit(".", 1)[0])[:24]
@@ -739,14 +766,34 @@ def list_skills(
                 SELECT skill_id, version_label, is_published, clinical_intent,
                        runtime_mode, runtime_adapter, output_object_types_json,
                        launch_contract_json, reasoning_schema_json,
+                       package_id, package_source_type, package_source_ref,
+                       package_source_repo, package_source_path, package_source_branch,
+                       package_import_status, package_pack_format,
                        ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                        ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
-                FROM skill_versions
-                WHERE skill_id = ANY(%s)
+                FROM (
+                    SELECT sv.skill_id, sv.version_label, sv.is_published, sv.clinical_intent,
+                           sv.runtime_mode, sv.runtime_adapter, sv.output_object_types_json,
+                           sv.launch_contract_json, sv.reasoning_schema_json, sv.package_id,
+                           p.source_type AS package_source_type,
+                           p.source_ref AS package_source_ref,
+                           p.source_repo AS package_source_repo,
+                           p.source_path AS package_source_path,
+                           p.source_branch AS package_source_branch,
+                           p.import_status AS package_import_status,
+                           p.pack_format AS package_pack_format,
+                           sv.created_at
+                    FROM skill_versions sv
+                    LEFT JOIN skill_packages p ON p.package_id = sv.package_id
+                    WHERE sv.skill_id = ANY(%s)
+                ) ranked_source
             )
             SELECT skill_id, version_label, is_published, clinical_intent,
                    runtime_mode, runtime_adapter, output_object_types_json,
                    launch_contract_json, reasoning_schema_json,
+                   package_id, package_source_type, package_source_ref,
+                   package_source_repo, package_source_path, package_source_branch,
+                   package_import_status, package_pack_format,
                    rn_latest, rn_pub
             FROM ranked
             WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
@@ -772,6 +819,7 @@ def list_skills(
     for idx, row in enumerate(rows):
         sid = row["skill_id"]
         row = _apply_skill_canonical_fields(row, version=_lc_version_map.get(sid))
+        row = _apply_skill_package_summary(row, version=_lc_version_map.get(sid))
         pub_ver = published_map.get(sid)
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
@@ -809,15 +857,25 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         """
         SELECT skill_id, version_label, is_published, clinical_intent,
                runtime_mode, runtime_adapter, output_object_types_json,
-               launch_contract_json, reasoning_schema_json
-        FROM skill_versions
-        WHERE skill_id = %s
-        ORDER BY is_published DESC, created_at DESC
+               launch_contract_json, reasoning_schema_json,
+               sv.package_id,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
+        FROM skill_versions sv
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
+        WHERE sv.skill_id = %s
+        ORDER BY sv.is_published DESC, sv.created_at DESC
         LIMIT 1
         """,
         (skill_id,),
     )
     skill = _apply_skill_canonical_fields(skill, version=best_version)
+    skill = _apply_skill_package_summary(skill, version=best_version)
 
     published = fetch_one(
         conn,

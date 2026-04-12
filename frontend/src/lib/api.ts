@@ -360,6 +360,14 @@ export type SkillItem = {
   current_version?: string | null;
   published_version?: string | null;
   clinical_intent?: string | null;
+  package_id?: string | null;
+  package_source_type?: string | null;
+  package_source_ref?: string | null;
+  package_source_repo?: string | null;
+  package_source_path?: string | null;
+  package_source_branch?: string | null;
+  package_import_status?: string | null;
+  package_pack_format?: string | null;
   // Run summary fields (only present when include_run_summary=true)
   can_run?: boolean;
   run_block_reason?: string | null;

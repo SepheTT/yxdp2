@@ -16,12 +16,13 @@ import {
 } from "@/components/ui/select";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   versionToEditorDraft,
@@ -35,6 +36,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
@@ -81,6 +83,9 @@ export default function InlineSkillEditor({
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
 
   const lastLoadedSnapshotRef = useRef<string>("");
   const [pendingRefresh, setPendingRefresh] = useState(false);
@@ -280,6 +285,38 @@ export default function InlineSkillEditor({
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
 
   useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSelectedPackage(null);
+    setPackageError(null);
+    setPackageLoading(true);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
+
+  useEffect(() => {
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
@@ -416,6 +453,14 @@ export default function InlineSkillEditor({
       {/* Tabbed content */}
       <div className="flex-1 overflow-y-auto">
         <div className="p-3">
+          <div className="mb-3">
+            <SkillPackageInfoCard
+              packageId={selectedVersion?.package_id}
+              packageData={selectedPackage}
+              loading={packageLoading}
+              error={packageError}
+            />
+          </div>
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>

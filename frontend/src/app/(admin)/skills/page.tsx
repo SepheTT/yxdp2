@@ -61,6 +61,12 @@ function formatDateTime(raw: string | null | undefined): string {
   }
 }
 
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim();
+  if (!value) return null;
+  return `pkg:${value}`;
+}
+
 function ToolbarField({
   label,
   className,
@@ -361,10 +367,27 @@ export default function SkillsPage(): JSX.Element {
                                   {record.capability_family}
                                 </Badge>
                               ) : null}
+                              {packageSourceLabel(record.package_source_type) ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {packageSourceLabel(record.package_source_type)}
+                                </Badge>
+                              ) : null}
+                              {record.package_pack_format ? (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {record.package_pack_format}
+                                </Badge>
+                              ) : null}
                             </div>
                             <div className="text-xs text-muted-foreground">
                               {record.execution_profile || "未设置执行配置"}
                             </div>
+                            {(record.package_source_repo || record.package_source_path) ? (
+                              <div className="text-xs text-muted-foreground">
+                                {[record.package_source_repo, record.package_source_path]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="align-top font-mono text-xs text-muted-foreground">
