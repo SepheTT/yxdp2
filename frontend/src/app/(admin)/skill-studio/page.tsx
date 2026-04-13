@@ -417,7 +417,7 @@ export default function SkillStudioPage() {
     <>
       <Header breadcrumbs={[{ label: "创作中心" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[28px] border border-border bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Studio Entry</Badge>
@@ -437,12 +437,12 @@ export default function SkillStudioPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">Prompt 编辑</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">手工精调</div>
                 <div className="mt-1 text-xs text-muted-foreground">适合明确控制模板与字段结构。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">AI 创建</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">对话起稿</div>
                 <div className="mt-1 text-xs text-muted-foreground">适合快速生成技能草稿与配置。</div>
@@ -474,7 +474,7 @@ export default function SkillStudioPage() {
                     className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
                       selectedArchetype === card.key
                         ? "border-primary bg-primary/5 shadow-sm"
-                        : "border-border/70 bg-muted/10 hover:bg-muted/20"
+                        : "border-border bg-secondary hover:bg-secondary"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-3">
@@ -496,7 +496,7 @@ export default function SkillStudioPage() {
               </div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 {SOURCE_CHOOSER[selectedArchetype].map((source) => (
-                  <Card key={`${selectedArchetype}-${source.title}`} className="border-border/70 shadow-sm">
+                  <Card key={`${selectedArchetype}-${source.title}`} className="border-border shadow-sm">
                     <CardHeader className="pb-2">
                       <CardTitle className="text-base">{source.title}</CardTitle>
                     </CardHeader>
@@ -532,9 +532,9 @@ export default function SkillStudioPage() {
             return (
               <Card
                 key={card.title}
-                className={`gap-0 overflow-hidden border-border/70 shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
+                className={`gap-0 overflow-hidden border-border shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
               >
-                <CardHeader className="border-b border-border/70 bg-muted/20">
+                <CardHeader className="border-b border-border bg-secondary">
                   <div className="flex items-center justify-between">
                     <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
                     {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
@@ -545,7 +545,7 @@ export default function SkillStudioPage() {
                   <p className="text-sm text-muted-foreground">{card.description}</p>
 
                   {card.href === "/skill-studio/flow" ? (
-                    <div className="rounded-2xl border border-border/70 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
+                    <div className="rounded-2xl border border-border bg-secondary px-3 py-3 text-xs text-muted-foreground">
                       {latestWorkflowSkill
                         ? `最近更新的 workflow：${latestWorkflowSkill.skill_name}`
                         : latestFlowReadySkill
@@ -713,7 +713,7 @@ export default function SkillStudioPage() {
                   </Button>
                 </div>
 
-                <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/10 px-4 py-3">
+                <div className="space-y-2 rounded-2xl border border-border bg-secondary px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span>当前显示 {filteredSkills.length} / {skills.length} 条</span>
                     <span>·</span>
@@ -787,7 +787,7 @@ export default function SkillStudioPage() {
               </div>
 
               <div className="grid gap-3 md:grid-cols-2">
-                <div className="rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
                   <div className="text-xs font-medium tracking-wide text-muted-foreground">最近更新的 workflow</div>
                   <div className="mt-2 text-sm font-semibold text-foreground">
                     {latestWorkflowSkill?.skill_name || "暂无"}
@@ -804,7 +804,7 @@ export default function SkillStudioPage() {
                   ) : null}
                 </div>
 
-                <div className="rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
                   <div className="text-xs font-medium tracking-wide text-muted-foreground">最近可转 Flow 的技能</div>
                   <div className="mt-2 text-sm font-semibold text-foreground">
                     {latestFlowReadySkill?.skill_name || "暂无"}
@@ -859,10 +859,10 @@ export default function SkillStudioPage() {
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border/70">
+              <div className="overflow-x-auto rounded-2xl border border-border">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-muted/20 text-left text-muted-foreground">
+                    <tr className="bg-secondary text-left text-muted-foreground">
                       <th className="px-4 py-2.5 font-medium">名称</th>
                       <th className="px-4 py-2.5 font-medium">类型</th>
                       <th className="px-4 py-2.5 font-medium">状态</th>
@@ -879,7 +879,7 @@ export default function SkillStudioPage() {
                       const canFlow = isFlowReadySkill(skill);
                       const updatedAt = formatUpdatedAt(skill.updated_at);
                       return (
-                      <tr key={skill.skill_id} className="border-t border-border/70 hover:bg-muted/20">
+                      <tr key={skill.skill_id} className="border-t border-border hover:bg-secondary">
                         <td className="px-4 py-2.5">
                           <div className="space-y-1">
                             <div className="font-medium text-foreground">{skill.skill_name}</div>

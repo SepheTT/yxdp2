@@ -89,7 +89,7 @@ function WorkflowTraceSummary({ trace }: { trace: WorkflowTraceItem[] }) {
   const failedCount = trace.filter((step) => step.status === "failed" || step.status === "error").length;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border border-border/70 bg-muted/20">
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border border-border bg-secondary">
       <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2.5 text-left">
         {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
         <GitBranch className="h-4 w-4 text-muted-foreground" />
@@ -126,7 +126,7 @@ function WorkflowTraceDetail({ trace }: { trace: WorkflowTraceItem[] }) {
   const successCount = trace.filter((step) => step.status === "success").length;
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+    <div className="rounded-2xl border border-border bg-secondary px-4 py-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2 font-medium text-foreground">
           <GitBranch className="h-4 w-4 text-muted-foreground" />
@@ -145,7 +145,7 @@ function WorkflowTraceDetail({ trace }: { trace: WorkflowTraceItem[] }) {
           return (
             <div
               key={`${step.node_id || step.skill_name || "step"}-${index}`}
-              className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm"
+              className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">Step {index + 1}</Badge>
@@ -176,7 +176,7 @@ function WorkflowTraceDetail({ trace }: { trace: WorkflowTraceItem[] }) {
               ) : null}
 
               {outputPreview ? (
-                <div className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-3">
+                <div className="mt-3 rounded-xl border border-border-faint bg-secondary px-3 py-3">
                   <div className="text-xs font-medium text-muted-foreground">输出预览</div>
                   <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-foreground">{outputPreview}</pre>
                 </div>
@@ -227,7 +227,7 @@ export function WorkflowTracePanel({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="w-full">
-      <CollapsibleTrigger className="mb-2 flex w-full items-center justify-between rounded-2xl border border-border/70 bg-muted/10 px-4 py-3 text-left">
+      <CollapsibleTrigger className="mb-2 flex w-full items-center justify-between rounded-2xl border border-border bg-secondary px-4 py-3 text-left">
         <div className="flex items-center gap-2">
           <GitBranch className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-medium text-foreground">查看工作流逐步轨迹</span>

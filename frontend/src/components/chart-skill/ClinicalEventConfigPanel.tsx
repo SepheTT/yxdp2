@@ -165,7 +165,7 @@ export function ClinicalEventConfigPanel({
 
         <div className="space-y-2">
           <Label className="text-xs">运行表单预览</Label>
-          <div className="rounded-lg border bg-muted/20 p-3">
+          <div className="rounded-lg border bg-secondary p-3">
             <FormPreview
               fields={schemaFields}
               values={previewValues}

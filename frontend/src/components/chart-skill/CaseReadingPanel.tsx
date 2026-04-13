@@ -192,7 +192,7 @@ export function CaseReadingPanel({ authoring, resolvedSources, onSectionSchemaCh
             <div key={idx} className="rounded-md border">
               {/* Section header - always visible */}
               <div
-                className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50"
+                className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-secondary"
                 onClick={() => setExpandedIdx(isExpanded ? null : idx)}
               >
                 {isExpanded ? (
@@ -217,7 +217,7 @@ export function CaseReadingPanel({ authoring, resolvedSources, onSectionSchemaCh
 
               {/* Expanded detail */}
               {isExpanded && (
-                <div className="border-t px-3 py-3 space-y-3 bg-muted/20">
+                <div className="border-t px-3 py-3 space-y-3 bg-secondary">
                   {/* Required / Multi-instance toggles */}
                   <div className="flex gap-6">
                     <label className="flex items-center gap-2 text-xs">

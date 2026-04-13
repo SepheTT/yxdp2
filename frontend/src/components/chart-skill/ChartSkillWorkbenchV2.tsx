@@ -296,13 +296,13 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           <p className="text-xs text-muted-foreground">
             {authoring.skill_code} &middot; {authoring.version.version_label}
             {authoring.version.is_published && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
                 已发布
               </span>
             )}
           </p>
         </div>
-        {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">● 未保存</span>}
+        {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saving} onClick={handleSave}>
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
@@ -334,7 +334,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           {/* ━━━ Section 1: 技能概要 ━━━ */}
           <Card>
             <CardHeader
-              className="py-3 px-4 cursor-pointer hover:bg-muted/30"
+              className="py-3 px-4 cursor-pointer hover:bg-secondary"
               onClick={() => setOverviewExpanded(!overviewExpanded)}
             >
               <div className="flex items-center gap-2">
@@ -443,7 +443,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           {/* ━━━ Section 3: 全局设置 ━━━ */}
           <Card>
             <CardHeader
-              className="py-3 px-4 cursor-pointer hover:bg-muted/30"
+              className="py-3 px-4 cursor-pointer hover:bg-secondary"
               onClick={() => setGlobalExpanded(!globalExpanded)}
             >
               <div className="flex items-center gap-2">
@@ -648,7 +648,7 @@ function ImportCheckpointsButton({ skillId, dirty, onImported }: { skillId: stri
             {preview.warnings.length > 0 && (
               <div className="space-y-1">
                 {preview.warnings.map((w, i) => (
-                  <p key={i} className="text-xs text-amber-600 dark:text-amber-400">⚠ {w}</p>
+                  <p key={i} className="text-xs text-amber-600">⚠ {w}</p>
                 ))}
               </div>
             )}

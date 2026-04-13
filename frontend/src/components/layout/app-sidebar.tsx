@@ -77,7 +77,7 @@ export function AppSidebar() {
               type="button"
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[rgba(0,0,0,0.04)] transition-colors outline-none"
             >
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-200">
                 <User className="size-4" />
               </div>
               <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">
@@ -108,7 +108,7 @@ export function AppSidebar() {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => logout()}
-              className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950"
+              className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50"
             >
               <LogOut className="mr-2 h-4 w-4" />
               退出登录
