@@ -1223,3 +1223,188 @@ def import_checkpoints(
             "standard_name": normalised.get("standard_name", ""),
         },
     })
+
+
+# ---------------------------------------------------------------------------
+# Phase A.5: Unit dry-run
+# ---------------------------------------------------------------------------
+
+from pydantic import BaseModel as _BaseModel
+
+
+class _DryRunUnitRequest(_BaseModel):
+    version_id: str
+    unit_id: str
+    case_id: str
+
+
+@router.post("/{skill_id}/dry-run-unit")
+def dry_run_unit(
+    skill_id: str,
+    payload: _DryRunUnitRequest,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    """Execute a single reasoning unit against a case without persisting results.
+
+    Only skill owner or admin can use this endpoint. Returns checkpoint_outcomes
+    and llm_events for the specified unit.
+    """
+    import time as _time
+
+    _check_skill_write_access(conn, skill_id, current_user)
+
+    # Load skill version
+    version = fetch_one(
+        conn,
+        """
+        SELECT skill_version_id, reasoning_schema_json, runtime_bundle_json,
+               authoring_bundle_json, section_schema_json, facts_contract_json,
+               report_template_json, authoring_meta_json, clinical_intent, logic_notes,
+               skill_config_json, runtime_adapter
+        FROM skill_versions
+        WHERE skill_id = %s AND skill_version_id = %s
+        """,
+        (skill_id, payload.version_id),
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+
+    # Parse reasoning_schema and find target unit
+    from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
+    ctx = resolve_clinical_runtime_context(
+        review_type=str(fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,)).get("applicable_review_type", "")),
+        runtime_bundle=loads_json(version.get("runtime_bundle_json"), None),
+        authoring_bundle=loads_json(version.get("authoring_bundle_json"), None),
+        section_schema=loads_json(version.get("section_schema_json"), None),
+        facts_contract=loads_json(version.get("facts_contract_json"), None),
+        report_template=loads_json(version.get("report_template_json"), None),
+        authoring_meta=loads_json(version.get("authoring_meta_json"), None),
+        reasoning_schema=loads_json(version.get("reasoning_schema_json"), None),
+        clinical_intent=str(version.get("clinical_intent") or ""),
+        logic_notes=str(version.get("logic_notes") or ""),
+    )
+    reasoning_schema = ctx.get("reasoning_schema") or {}
+    units = reasoning_schema.get("reasoning_units") or []
+    target_unit = None
+    for u in units:
+        if u.get("unit_id") == payload.unit_id:
+            target_unit = u
+            break
+    if not target_unit:
+        raise HTTPException(status_code=404, detail=f"Unit '{payload.unit_id}' not found in reasoning_schema")
+
+    # Load case facts
+    case_facts = fetch_one(
+        conn,
+        "SELECT patient_facts_json, clinical_facts_json FROM case_structured_facts WHERE case_id = %s",
+        (payload.case_id,),
+    )
+    if not case_facts:
+        raise HTTPException(status_code=404, detail="Case structured facts not found")
+
+    patient_facts = loads_json(case_facts.get("patient_facts_json"), {})
+    clinical_facts = loads_json(case_facts.get("clinical_facts_json"), {})
+
+    # Load document sections
+    section_schema = (ctx.get("authoring_bundle") or {}).get("section_schema") or {}
+    section_hash = ""
+    if section_schema:
+        import hashlib
+        section_hash = hashlib.sha256(
+            json.dumps(section_schema, sort_keys=True, ensure_ascii=False).encode()
+        ).hexdigest()[:16]
+
+    doc_sections_row = fetch_one(
+        conn,
+        "SELECT sections_json FROM case_document_sections WHERE case_id = %s AND section_schema_hash = %s",
+        (payload.case_id, section_hash),
+    ) if section_hash else None
+
+    section_files = []
+    if doc_sections_row:
+        sections_data = loads_json(doc_sections_row.get("sections_json"), {})
+        if isinstance(sections_data, dict):
+            section_files = sections_data.get("section_files") or []
+
+    # Execute the unit using the core logic
+    from app.graph.nodes.run_reasoning_units import (
+        _select_sections,
+        _select_facts,
+        _build_unit_fact_pack,
+        _assemble_prompt,
+        _call_llm,
+        _parse_review_response,
+        _default_platform_confidence,
+        _build_section_type_to_roles,
+        emit_outcome,
+        map_raw_result_to_status,
+    )
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    role_map = _build_section_type_to_roles(section_schema)
+    clinical_intent_text = ctx.get("clinical_intent", "")
+    logic_notes_text = ctx.get("logic_notes", "")
+    review_type = str(fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,)).get("applicable_review_type", ""))
+
+    t0 = _time.monotonic()
+    section_texts, section_ids = _select_sections(target_unit, section_files, role_map)
+    fact_data, matched_paths, missing_paths = _select_facts(target_unit, patient_facts, clinical_facts)
+
+    # For non-review units, just return empty
+    if target_unit.get("unit_type", "review") != "review":
+        return ok({"unit_id": payload.unit_id, "unit_name": target_unit.get("unit_name", ""), "checkpoint_outcomes": [], "llm_events": [], "duration_ms": 0, "message": "Non-review units not supported for dry-run"})
+
+    # Build fake state for _build_unit_fact_pack
+    fake_state = {"patient_facts": patient_facts, "clinical_decision_facts": clinical_facts}
+    unit_fact_pack = _build_unit_fact_pack(target_unit, patient_facts, clinical_facts, fake_state)
+
+    checkpoints = target_unit.get("checkpoints") or []
+    _MAX_CPS = 3
+    batch_list = [checkpoints[i:i + _MAX_CPS] for i in range(0, len(checkpoints), _MAX_CPS)] if checkpoints else [[]]
+
+    all_outcomes: list[dict] = []
+    all_events: list[dict] = []
+
+    for batch_idx, batch_cps in enumerate(batch_list):
+        bid = f"{batch_idx + 1}/{len(batch_list)}"
+        batch_unit = dict(target_unit, checkpoints=batch_cps, _batch_id=bid)
+        prompt = _assemble_prompt(
+            unit=batch_unit, clinical_intent=clinical_intent_text, logic_notes=logic_notes_text,
+            section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+        )
+        llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
+        all_events.append(llm_event)
+        parsed = _parse_review_response(llm_response, batch_unit, review_type, 0, checkpoints=batch_cps)
+        if not parsed.get("parsed_ok", True):
+            llm_event["parse_ok"] = False
+
+        cp_lookup = {str(cp.get("id", "")): cp for cp in batch_cps}
+        for r in (parsed.get("results") or []):
+            cp_id = str(r.get("id", ""))
+            cp_info = cp_lookup.get(cp_id, {"id": cp_id})
+            raw_result = str(r.get("result", "unknown"))
+            all_outcomes.append(emit_outcome(
+                unit=target_unit, checkpoint=cp_info,
+                raw_result=raw_result,
+                status=map_raw_result_to_status(raw_result),
+                source="llm",
+                confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
+                rationale=str(r.get("reasoning", "")),
+                recommendation=str(r.get("recommendation", "")),
+                selected_section_ids=section_ids,
+                selected_fact_paths=matched_paths,
+                missing_required_inputs=missing_paths,
+                batch_id=bid,
+            ))
+
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+
+    return ok({
+        "unit_id": payload.unit_id,
+        "unit_name": target_unit.get("unit_name", ""),
+        "checkpoint_outcomes": all_outcomes,
+        "llm_events": all_events,
+        "duration_ms": duration_ms,
+    })

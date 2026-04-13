@@ -4381,3 +4381,44 @@ export async function chartStudioImportConfirm(
     body: JSON.stringify({ mode: "confirm", ...payload }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase A.5: Unit dry-run
+// ---------------------------------------------------------------------------
+
+export type DryRunUnitResult = {
+  unit_id: string;
+  unit_name: string;
+  checkpoint_outcomes: Array<{
+    unit_id: string;
+    unit_name: string;
+    checkpoint_id: string;
+    checkpoint_text: string;
+    raw_result: string;
+    status: string;
+    source: string;
+    checkpoint_severity: string;
+    confidence: number | null;
+    clinician_visible: boolean;
+    rationale: string;
+    recommendation: string;
+    kb_query_hints: string[];
+    selected_section_ids: string[];
+    selected_fact_paths: string[];
+    missing_required_inputs: string[];
+    batch_id: string | null;
+    llm_event_id: string | null;
+  }>;
+  llm_events: Array<Record<string, unknown>>;
+  duration_ms: number;
+};
+
+export async function chartStudioDryRunUnit(
+  skillId: string,
+  payload: { version_id: string; unit_id: string; case_id: string },
+): Promise<DryRunUnitResult> {
+  return requestJson(`/chart-studio/${skillId}/dry-run-unit`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

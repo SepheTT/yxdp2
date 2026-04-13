@@ -5,7 +5,7 @@ from typing import Any
 from app.core.database import loads_json
 
 
-PHASE1_TRACE_VERSION = "phase1_v1"
+PHASE1_TRACE_VERSION = "phase1_v2"
 
 
 def build_general_run_trace_payload(
@@ -59,6 +59,8 @@ def build_review_run_trace_payload(
     flags: dict[str, Any] | None = None,
     skill_versions_used: list[Any] | None = None,
     error_stage: str | None = None,
+    unit_outcomes: list[dict[str, Any]] | None = None,
+    outcome_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         "trace_version": PHASE1_TRACE_VERSION,
@@ -78,6 +80,10 @@ def build_review_run_trace_payload(
         payload["skill_versions_used"] = skill_versions_used
     if error_stage:
         payload["error_stage"] = error_stage
+    if unit_outcomes:
+        payload["unit_outcomes"] = unit_outcomes
+    if outcome_summary:
+        payload["outcome_summary"] = outcome_summary
     if len(payload) <= 2:
         return None
     return payload

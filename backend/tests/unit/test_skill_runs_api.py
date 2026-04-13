@@ -517,7 +517,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["analysis_result"]["summary"], "ok")
         self.assertEqual(data["derived_views_status"], "ready")
         self.assertEqual(data["warnings"][0]["type"], "required_local_views_unavailable")
-        self.assertEqual(data["trace_version"], "phase1_v1")
+        self.assertEqual(data["trace_version"], "phase1_v2")
         self.assertEqual(data["trace"]["run_type"], "review")
         self.assertEqual(len(data["trace"]["retrieval_trace"]), 1)
 
@@ -645,8 +645,8 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "derived_views_json": None,
                 "derived_views_status": "skipped",
                 "platform_context_json": None,
-                "trace_json": '{"trace_version":"phase1_v1","run_type":"review","llm_events":[{"task":"judge"}],"warnings":[]}',
-                "trace_version": "phase1_v1",
+                "trace_json": '{"trace_version":"phase1_v2","run_type":"review","llm_events":[{"task":"judge"}],"warnings":[]}',
+                "trace_version": "phase1_v2",
                 "error_text": None,
                 "warning_text": None,
                 "created_at": "2026-04-01T00:00:00Z",
@@ -670,7 +670,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()["data"]
-        self.assertEqual(data["trace_version"], "phase1_v1")
+        self.assertEqual(data["trace_version"], "phase1_v2")
         self.assertEqual(data["trace"]["run_type"], "review")
         self.assertEqual(len(data["trace"]["llm_events"]), 1)
         self.assertNotIn("retrieval_trace", data["trace"])

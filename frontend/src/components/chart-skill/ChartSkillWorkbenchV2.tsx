@@ -34,6 +34,7 @@ import { InputAssetsPanel } from "./InputAssetsPanel";
 import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
 import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
+import { UnitDryRunPanel } from "./UnitDryRunPanel";
 
 type Props = {
   skillId: string;
@@ -437,6 +438,13 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
               schema={reasoningSchema}
               issues={unitIssues}
               onSchemaChange={handleSchemaChange}
+            />
+
+            {/* Phase A.5: Unit dry-run */}
+            <UnitDryRunPanel
+              skillId={skillId}
+              versionId={authoring?.version?.version_id}
+              units={reasoningSchema.reasoning_units.filter((u) => u.unit_type === "review")}
             />
           </div>
 
