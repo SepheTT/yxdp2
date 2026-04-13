@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -1000,6 +1001,27 @@ export default function ReviewDetailPage(): JSX.Element {
                   {detail.platform_context && (
                     <PlatformContextSection context={detail.platform_context} />
                   )}
+
+                  {(() => {
+                    const traceObj = detail.trace as Record<string, unknown> | null | undefined;
+                    const unitOutcomesRaw = traceObj?.unit_outcomes;
+                    if (!Array.isArray(unitOutcomesRaw) || unitOutcomesRaw.length === 0) return null;
+                    return (
+                      <Card className="gap-0">
+                        <CardHeader className="border-b border-border-faint">
+                          <CardTitle className="text-base">执行明细</CardTitle>
+                          <CardDescription>每个检查点的判断结果，包括 pass/na 等非 finding 项</CardDescription>
+                        </CardHeader>
+                        <CardContent className="px-6 py-5">
+                          <CheckpointOutcomesPanel
+                            outcomes={unitOutcomesRaw as CheckpointOutcome[]}
+                            summary={traceObj?.outcome_summary as OutcomeSummary | undefined}
+                            llmEvents={traceObj?.llm_events as Array<Record<string, unknown>> | undefined}
+                          />
+                        </CardContent>
+                      </Card>
+                    );
+                  })()}
 
                   {/* v7: Platform document outputs (summary/education) */}
                   {detail.platform_document_outputs && detail.platform_document_outputs.length > 0 && (

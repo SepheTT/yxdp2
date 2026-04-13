@@ -125,6 +125,7 @@ storage_root: /Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage
   "source": "llm",
   "checkpoint_severity": "medium",
   "confidence": 0.76,
+  "clinician_visible": true,
   "rationale": "出院计划已包含消化内科就诊...",
   "recommendation": "建议在出院小结中明确...",
   "kb_query_hints": ["卒中出血后抗栓恢复时间窗"],
@@ -157,6 +158,19 @@ storage_root: /Users/ryan/Documents/dev/vscodeprjs/yxdp2/storage
 | `insufficient_info` | `insufficient` | LLM 认为信息不足 |
 | — | `skipped` | precondition 或 completion_policy 产出（非 LLM） |
 | — | `error` | parse 失败、超时、异常 |
+
+**Clinician 可见性（error/timeout 隔离）**：
+
+| 字段 | 语义 | 默认值 |
+| --- | --- | --- |
+| `clinician_visible` | 这个 outcome 是否可以投影为 clinician-facing finding | `true` |
+
+规则：
+- `source=llm` 且 `status` 不是 `error` → `clinician_visible=true`
+- `source=parser / timeout / exception` → `clinician_visible=false`
+- `source=precondition / completion_policy` → `clinician_visible=true`（skipped/insufficient 仍然对临床有信息量）
+
+投影到 finding 时：`clinician_visible=false` 的 outcome **不进入** clinician-facing finding 列表，只留在 observation 层供调试。这防止了"两个 unit 解析失败，把结果拖成低质量占位 insufficient"的问题——parse failure 只记录不投影。
 
 **输入溯源**：
 
@@ -193,6 +207,9 @@ def emit_outcome(
     batch_id: str | None = None,
     llm_event_id: str | None = None,
 ) -> dict:
+    # clinician_visible: error/timeout/exception 类 outcome 不投影为 finding
+    clinician_visible = source not in ("parser", "timeout", "exception") and status != "error"
+    
     return {
         "unit_id": unit.get("unit_id", ""),
         "unit_name": unit.get("unit_name", ""),
@@ -203,6 +220,7 @@ def emit_outcome(
         "source": source,
         "checkpoint_severity": str(checkpoint.get("severity", "")),
         "confidence": confidence,
+        "clinician_visible": clinician_visible,
         "rationale": str(rationale)[:500],
         "recommendation": str(recommendation)[:300],
         "kb_query_hints": kb_query_hints or [],
@@ -524,7 +542,11 @@ review_trace = build_review_run_trace_payload(
 
 ### 4.4 前端改动
 
-在 `UnifiedSkillRunPage.tsx` 的 run detail 区域新增一个 "执行明细" 折叠面板：
+#### 4.4.1 主战场：reviewer 详情页（`/reviews/[runId]`）
+
+**这是日常最常看的页面。** observation panel 必须优先接到这里。
+
+在 `frontend/src/app/(reviewer)/reviews/[runId]/page.tsx` 的 run detail 区域新增 "执行明细" 折叠面板。数据来源：`review_service.get_review_detail()` 返回的 `trace_json.unit_outcomes` + `trace_json.outcome_summary`。
 
 ```
 📋 执行明细（2 action units / 2 checkpoints）
@@ -542,7 +564,11 @@ review_trace = build_review_run_trace_payload(
     → 建议：建议在出院小结中明确...
 ```
 
-数据来源：`runDetail.trace?.unit_outcomes` + `runDetail.trace?.outcome_summary`。
+`clinician_visible=false` 的 outcome（parser/timeout/exception）在面板里用灰色 `⚙️ error` 标签展示，但不出现在 findings 列表里。
+
+#### 4.4.2 同步接入 skill run 页面
+
+在 `UnifiedSkillRunPage.tsx`（`/skills/[id]/run`）的 run detail 区域也接同一个 `CheckpointOutcomesPanel` 组件。两个页面复用同一个组件，只是数据来源不同。
 
 ### 4.5 改动清单
 
@@ -551,8 +577,10 @@ review_trace = build_review_run_trace_payload(
 | `run_reasoning_units.py` | 修改 _execute_one_unit（收集 outcomes + section_ids + fact_paths）、_call_llm 加 instrumentation、主函数汇总 | ~100 行 |
 | `trace_view_service.py` | build_review_run_trace_payload 加 unit_outcomes + outcome_summary | ~8 行 |
 | `audit_persist.py` | 传入 unit_outcomes + outcome_summary | ~5 行 |
-| `UnifiedSkillRunPage.tsx` | 新增 CheckpointOutcomesPanel 折叠面板 | ~100 行 |
-| **总计** | | **~215 行** |
+| `CheckpointOutcomesPanel.tsx` | 新建共享组件 | ~100 行 |
+| `reviews/[runId]/page.tsx` | 接入 CheckpointOutcomesPanel（**主战场**） | ~15 行 |
+| `UnifiedSkillRunPage.tsx` | 接入 CheckpointOutcomesPanel | ~10 行 |
+| **总计** | | **~240 行** |
 
 ### 4.6 验证标准
 
@@ -567,38 +595,142 @@ review_trace = build_review_run_trace_payload(
 
 ---
 
-## 5. Phase A.5：Unit Dry-Run 内部端点
+## 5. Phase A.5：Unit Dry-Run（API + Web）
 
 ### 5.1 目标
 
-提供一个"单独跑某个 unit"的内部接口或 CLI 脚本，不需要整条 pipeline 全跑。用于 skill 调优和医生 review。
+提供一个"单独跑某个 unit"的能力，不需要整条 pipeline 全跑。同时提供 Web 入口，让 skill 作者在 Chart Studio 里直接试跑。
 
-### 5.2 设计
+### 5.2 后端 API 端点
 
-```python
-# scripts/dry_run_unit.py
-def dry_run_unit(
-    skill_id: str,
-    version_id: str,
-    unit_id: str,
-    case_id: str,
-) -> dict:
-    """
-    1. 从 DB 加载 skill version 的 reasoning_schema
-    2. 从 DB 加载 case 的 patient_facts + clinical_facts + document_sections
-    3. 只执行指定的 unit（调 _execute_one_unit）
-    4. 返回 checkpoint_outcomes + llm_events
-    """
+```
+POST /api/v1/chart-studio/{skill_id}/dry-run-unit
 ```
 
-也可以做成一个内部 API 端点（不对外暴露），让 Chart Studio 前端能调用。
+Request body:
 
-### 5.3 改动清单
+```json
+{
+  "version_id": "74027443-...",
+  "unit_id": "stroke0413_v13_bleed_rebalance_action",
+  "case_id": "db7a9621-..."
+}
+```
+
+Response:
+
+```json
+{
+  "unit_id": "stroke0413_v13_bleed_rebalance_action",
+  "unit_name": "出血后停-治-评估-再启动闭环",
+  "checkpoint_outcomes": [
+    {
+      "checkpoint_id": "BL-01",
+      "raw_result": "needs_plan",
+      "status": "needs_plan",
+      "source": "llm",
+      "clinician_visible": true,
+      "confidence": 0.76,
+      "rationale": "...",
+      "recommendation": "...",
+      "selected_section_ids": ["daily_progress_note#5", "discharge_summary#1"],
+      "selected_fact_paths": ["adverse_events", "followup_plan"],
+      "missing_required_inputs": ["nursing_note"]
+    }
+  ],
+  "llm_events": [
+    {
+      "task": "run_reasoning_units",
+      "unit_id": "stroke0413_v13_bleed_rebalance_action",
+      "model_name": "MiniMax-M2.5",
+      "latency_ms": 9100,
+      "prompt_chars": 15600,
+      "response_chars": 2400
+    }
+  ],
+  "duration_ms": 9500
+}
+```
+
+后端实现：复用 `_execute_one_unit` 的核心逻辑，但不写入 state / DB / trace。纯计算，返回结果。
+
+### 5.3 Web 交互设计
+
+#### 入口位置
+
+Chart Studio workbench（`ChartSkillWorkbenchV2.tsx`）的每个 action unit 卡片旁加一个"试跑"按钮。
+
+#### 病例选择的数据来源
+
+试跑需要一个 case_id。前端通过以下**已有 API** 获取可选病例列表，不需要新建接口：
+
+```
+GET /api/v1/reviews?skill_ids={skill_id}&page_size=10&sort=created_at:desc
+```
+
+这个接口已经存在（`review_service.list_reviews`），返回该 skill 最近的 review cases 列表。前端拿到后展示为下拉选择器：
+
+```
+最近病例：
+  ▸ 脑卒中0447210_韩吉华 (2026-04-13 15:30)
+  ▸ 脑卒中0488476_何金泉 (2026-04-12 22:00)
+  ────────────────────────
+  手动输入 case_id: [____________]
+```
+
+**权限**：只显示当前用户有权限的 cases（`list_reviews` 已有 RBAC 过滤）。
+
+**前端实现**：在 Sheet 打开时调用一次 `listReviews({ skill_ids: [skillId], page_size: 10 })`，缓存结果。取最近 review rows 后，**按 `case_id` 去重**生成"最近病例"下拉项（显示 case_name + 时间，值为 case_id）。用户可以从列表选，也可以手动输入 case_id。
+
+#### 交互流程
+
+```
+1. 作者在 Chart Studio 看到 skill 的 reasoning units 列表
+2. 每个 action unit 旁有 [▶ 试跑] 按钮
+3. 点击后弹出 Sheet：
+   - 病例选择器（下拉：最近 10 条 review cases + 手动输入 case_id）
+   - 当前 skill version 自动填入
+   - 当前 unit 自动填入
+4. 点击"执行"
+5. 加载态（spinner + "正在执行..."）
+6. 返回后展示：
+   - CheckpointOutcomesPanel（复用 Phase A 的组件）
+   - 额外显示 selected_section_ids / missing_required_inputs
+   - LLM 调用延迟和 prompt 大小
+7. 作者可以关闭面板，修改 unit 的 task_template / policy_notes，再次试跑
+```
+
+#### UI 位置
+
+不开独立页面。在 workbench 现有的 unit 展示区域内，每个 unit 卡片右上角加按钮。试跑结果以 Sheet（侧边抽屉）展示，不离开 workbench 页面。
+
+### 5.4 前后端契约
+
+| 层 | 文件 | 改动 |
+| --- | --- | --- |
+| 后端 API | `chart_studio.py` | 新增 `POST /{skill_id}/dry-run-unit` 端点 |
+| 后端 service | `run_reasoning_units.py` | 抽出 `execute_single_unit_standalone(...)` 公共函数 |
+| 前端 API | `api.ts` | 新增 `chartStudioDryRunUnit(skillId, body)` 函数 |
+| 前端类型 | `api.ts` | 新增 `DryRunUnitResult` 类型 |
+| 前端组件 | `ChartSkillWorkbenchV2.tsx` | 每个 unit 卡片加 [▶ 试跑] 按钮 + Sheet |
+| 前端组件 | `CheckpointOutcomesPanel.tsx`（Phase A 已建） | 复用 |
+
+### 5.5 权限
+
+- 只有 skill 的 owner 或 admin 能调用 dry-run
+- 只能对自己有权限的 case 执行
+- 不写入任何持久化数据
+
+### 5.6 改动清单
 
 | 文件 | 改动类型 | 预计行数 |
 | --- | --- | --- |
-| `scripts/dry_run_unit.py` | 新建 CLI 脚本 | ~100 行 |
-| **总计** | | **~100 行** |
+| `chart_studio.py` | 新增 dry-run-unit 端点 | ~60 行 |
+| `run_reasoning_units.py` | 抽出 `execute_single_unit_standalone` | ~40 行 |
+| `api.ts` | 新增函数 + 类型 | ~25 行 |
+| `ChartSkillWorkbenchV2.tsx` | 试跑按钮 + Sheet + 病例选择器 | ~120 行 |
+| `scripts/dry_run_unit.py` | CLI 版本（保留，工程调试用） | ~80 行 |
+| **总计** | | **~325 行** |
 
 ---
 
@@ -798,21 +930,105 @@ GET /api/v1/chart-studio/{skill_id}/snapshots/{version_id}  # 查看快照详情
 GET /api/v1/chart-studio/{skill_id}/snapshots/diff?a={v1}&b={v2}  # 结构级 diff
 ```
 
-### 6.5 前端改动
+### 6.5 前端设计与契约
 
-Chart Studio 版本历史中增加快照信息展示和 diff viewer：
+#### 6.5.1 页面归属
+
+快照和 diff 功能挂在 **Chart Studio workbench** 现有的版本选择器区域，不开独立页面。
+
+具体位置：`ChartSkillWorkbenchV2.tsx` 的版本选择器下方，展开为一个 "版本历史" 面板。
+
+#### 6.5.2 交互流程
 
 ```
-v1.3.1 (published) — digest: sha256:a3f2c1... — 2026-04-13 16:52
-v1.3.0 (published) — digest: sha256:b7d4e2... — 2026-04-13 08:32
+1. 作者在 Chart Studio workbench 点击 "版本历史" 展开面板
+2. 面板显示该 skill 的所有已发布版本 + 快照摘要：
 
-[对比 v1.3.0 → v1.3.1]
-  reasoning_schema:
-    units_removed: stroke0413_v13_intensive_bridge_action
-    units_changed: (none)
-    units_added: (none)
-  其他文件: 无变化
+   v1.3.1 (当前发布) — sha256:a3f2c1... — 2026-04-13 16:52
+   v1.3.0 — sha256:b7d4e2... — 2026-04-13 08:32
+   v1.1.0 — sha256:c9d5f3... — 2026-04-12 22:00
+
+3. 选择两个版本，点击 [对比]
+4. diff 结果以 Sheet（侧边抽屉）展示：
+
+   reasoning_schema:
+     units_removed: stroke0413_v13_intensive_bridge_action
+     units_changed: (none)
+     units_added: (none)
+   其他文件: 无变化
+
+5. 对 reasoning_schema 的变化，展示结构级 diff（unit/checkpoint/selector 级别）
+6. 对其他文件（section_schema / facts_contract 等），展示 "changed / unchanged" 摘要
 ```
+
+#### 6.5.3 前后端契约
+
+**后端 API 响应类型**：
+
+```typescript
+// GET /chart-studio/{skill_id}/snapshots
+type SnapshotListItem = {
+  version_id: string;
+  version_label: string;
+  published_at: string;
+  content_digest: string;
+  runtime_adapter: string;
+  source_file_count: number;
+  compiled_file_count: number;
+};
+
+// GET /chart-studio/{skill_id}/snapshots/{version_id}
+// 后端根据角色裁剪响应：owner/admin 返回 full，其他角色返回 summary_only
+type SnapshotDetail = {
+  access_level: "full" | "summary_only";
+  manifest: {
+    snapshot_version: string;
+    content_digest: string;
+    source_files: Array<{ name: string; size: number; sha256: string }>;
+    compiled_files: Array<{ name: string; size: number; sha256: string }>;
+  };
+  source: Record<string, unknown> | null;   // owner/admin: 各 source/ 文件内容; 其他: null
+  compiled: Record<string, unknown> | null; // owner/admin: 各 compiled/ 文件内容; 其他: null
+};
+
+// GET /chart-studio/{skill_id}/snapshots/diff?a={v1}&b={v2}
+type SnapshotDiff = {
+  added_files: string[];
+  removed_files: string[];
+  changed_files: Array<{ name: string; diff_summary: string }>;
+  reasoning_schema_diff: {
+    units_added: string[];
+    units_removed: string[];
+    units_changed: Array<{
+      unit_id: string;
+      changes: string[];  // e.g. "task_template changed", "checkpoint AT-02 added"
+    }>;
+  } | null;
+};
+```
+
+**前端 api.ts 新增**：
+
+```typescript
+function chartStudioListSnapshots(skillId: string): Promise<SnapshotListItem[]>
+function chartStudioGetSnapshot(skillId: string, versionId: string): Promise<SnapshotDetail>
+function chartStudioDiffSnapshots(skillId: string, versionA: string, versionB: string): Promise<SnapshotDiff>
+```
+
+**前端组件**：
+
+| 组件 | 位置 | 说明 |
+| --- | --- | --- |
+| `VersionHistoryPanel` | `ChartSkillWorkbenchV2.tsx` 内（版本选择器下方） | 列出快照 + 选择对比 |
+| `SnapshotDiffSheet` | Sheet 侧边抽屉 | 展示结构级 diff |
+
+#### 6.5.4 权限（后端裁剪，不靠前端隐藏）
+
+- **owner / admin**：`GET /snapshots/{version_id}` 返回 `access_level=full`，含 source + compiled 全量内容
+- **其他角色（member / reviewer）**：返回 `access_level=summary_only`，`source=null`，`compiled=null`，只有 manifest 摘要
+- **裁剪在后端做**，不是"API 吐全量、前端不展示"。后端在序列化响应时根据角色决定是否填充 source/compiled
+- diff 端点对非 owner 只返回 `reasoning_schema_diff`（结构变化），不返回文件内容级 diff
+- **前端 `access_level=summary_only` 时的展示规则**：SnapshotDiffSheet 只展示 digest / file list / reasoning_schema_diff，不渲染"查看内容"入口。VersionHistoryPanel 中 detail 按钮对 summary_only 项显示为灰色 disabled
 
 ### 6.6 改动清单
 
@@ -823,8 +1039,11 @@ v1.3.0 (published) — digest: sha256:b7d4e2... — 2026-04-13 08:32
 | `database_pg.py` | 加 2 列 migration | ~5 行 |
 | `chart_studio.py` | 3 个新端点 | ~80 行 |
 | `backfill_skill_snapshots.py` | 一次性脚本 | ~50 行 |
-| 前端版本历史 + diff viewer | 新组件 | ~200 行 |
-| **总计** | | **~630 行** |
+| `api.ts` | 3 个新函数 + 3 个类型 | ~60 行 |
+| `VersionHistoryPanel.tsx` | 新建：快照列表 + 对比选择 | ~120 行 |
+| `SnapshotDiffSheet.tsx` | 新建：结构级 diff 展示 | ~100 行 |
+| `ChartSkillWorkbenchV2.tsx` | 接入 VersionHistoryPanel | ~15 行 |
+| **总计** | | **~725 行** |
 
 ### 6.7 验证标准
 
@@ -978,14 +1197,52 @@ def replay_full_pack(conn, skill_id, version_id, pack_dir):
         print(f"  {status} {r['variant']}: expected={r['expected']} actual={r['actual']}")
 ```
 
-### 7.6 改动清单
+### 7.5b D3：review_service 端到端 Smoke
+
+#### 目标
+
+抓住 node-level dry-run 和 facts-level replay 都测不到的问题——例如 review_service 的用户上下文传播、KB 可见域、trace 持久化。我们刚修掉的"KB 绑定存在但命中为 0"就是这类 bug。
+
+#### 设计
+
+不是测 reasoning 逻辑，而是测"从 `create_review_async` 到 `finalize` 整条链路跑通"：
+
+```python
+# scripts/review_service_smoke.py 或 tests/unit/test_review_e2e_smoke.py
+
+def test_review_e2e_smoke():
+    """
+    1. 用韩吉华病例创建一条 review（通过 create_review_async 或等价接口）
+    2. 等待 run 完成（poll status 或同步等待）
+    3. 验证：
+       - run.status == "success"
+       - run.trace_json 非空且包含 unit_outcomes
+       - run.trace_json.llm_events 包含 run_reasoning_units 事件
+       - run.aggregated_findings_json 非空
+       - findings 表有对应记录
+       - audit_runs 表有对应记录且 retrieval_trace_json 或 trace_json 非空
+       - KB 检索有命中（evidence_links 表有记录，或 warning 不含 "skill_kb_hits=0"）
+    4. 不验证 finding 的具体内容（那是 D1 的事）
+    """
+```
+
+关键：这条 smoke **穿过 review_service.py**，不绕过它。它测的是管道集成，不是推理逻辑。
+
+#### 改动清单
+
+| 文件 | 改动类型 | 预计行数 |
+| --- | --- | --- |
+| `scripts/review_service_smoke.py` 或 `tests/unit/test_review_e2e_smoke.py` | 新建 | ~120 行 |
+
+### 7.6 改动清单（D 总计）
 
 | 文件 | 改动类型 | 预计行数 |
 | --- | --- | --- |
 | `scripts/replay_regression_pack.py` | 新建脚本（D1 + D2） | ~250 行 |
 | D1 reasoning variants（4-5 个 facts JSON + expected） | 手工构造 | ~300 行 JSON |
 | D2 extraction variants（3-4 个 text + expected） | 手工构造 | ~100 行 |
-| **总计** | | **~650 行** |
+| D3 review_service e2e smoke | 新建 | ~120 行 |
+| **总计** | | **~770 行** |
 
 ### 7.7 验证标准
 
@@ -994,7 +1251,21 @@ def replay_full_pack(conn, skill_id, version_id, pack_dir):
 - [ ] variant_03 (active bleed + continued) 的 BL-01 返回 issue
 - [ ] D2 variant_01 (exclude hemorrhage) 的 stroke_type = ischemic
 - [ ] D2 variant_02 (positive hemorrhage) 的 stroke_type = hemorrhagic
-- [ ] 全量 replay 耗时 < 5 分钟
+- [ ] D3 review_service smoke：run.status=success + trace_json 有 unit_outcomes + KB 有命中
+- [ ] 全量 replay 耗时 < 5 分钟（不含 D3，D3 单独跑约 3 分钟）
+
+### 7.8 D 的验收条件（示范 skill hardened 门槛）
+
+**D1 reasoning pack 不能只有韩吉华一份病例的变体。** 验收条件：
+
+1. D1 reasoning pack 至少覆盖 **2 份不同卒中病例**（韩吉华 + 第 2 份）
+2. D2 extraction micro-pack 至少覆盖 4 种诊断措辞变体
+3. D3 review_service smoke 全通过
+4. 全量 scorecard pass rate ≥ 90%（允许 LLM 波动导致的 tolerance 内偏差）
+
+如果第 2 份病例到位晚于 D1 开发完成：D1 先用韩吉华变体交付，但**不标记为"示范 skill hardened"**。示范 skill hardened 标记要等第 2 份病例的 D1 回归也通过后才能打。
+
+**获取第 2 份病例应和 Phase D 并行启动，不能等 A-D 全做完。**
 
 ---
 
@@ -1070,9 +1341,11 @@ for pc in preconditions:
 
 ```
 A0: 定义 outcome schema + emit_outcome builder          → 0.5 天
+     含 clinician_visible 隔离规则
  ↓
-A:  接 observation layer + instrumented LLM events       → 1.5 天
+A:  接 observation layer + instrumented LLM events       → 2 天
      含 section_ids / fact_paths / missing_inputs / outcome_summary
+     前端同时接 reviewer 详情页 + skill run 页
  ↓
 A.5: unit dry-run CLI endpoint                           → 0.5 天
  ↓
@@ -1080,9 +1353,11 @@ B:  skill snapshot + digest + semantic diff              → 3.5-4 天
      含 source/compiled 分层、reasoning_schema 结构 diff
      第一周 warn-only，后续阻塞 publish
  ↓
-D:  regression pack 双层                                  → 2.5-3 天
-     D1: reasoning regression (facts-level 变体)
+D:  regression pack 三层                                   → 3-3.5 天
+     D1: reasoning regression (facts-level 变体, ≥2 份不同病例)
      D2: extraction micro-pack (text-level 变体)
+     D3: review_service 端到端 smoke
+     并行：获取第 2 份卒中病例
  ↓
 C:  conservative precondition                            → 0.5 天
      高置信 → na，低置信 → skipped
@@ -1100,12 +1375,81 @@ C:  conservative precondition                            → 0.5 天
 | Phase | 后端 | 前端 | 数据 | 总计 |
 | --- | --- | --- | --- | --- |
 | A0 | 0.5 天 | — | — | 0.5 天 |
-| A | 1 天 | 0.5 天 | — | 1.5 天 |
-| A.5 | 0.5 天 | — | — | 0.5 天 |
-| B | 2 天 | 1 天 | 0.5 天（backfill） | 3.5 天 |
-| D | 1 天 | — | 1.5 天（构造 variants） | 2.5 天 |
+| A | 1 天 | 1 天（reviewer页 + run页） | — | 2 天 |
+| A.5 | 0.5 天 | 1 天（试跑按钮 + Sheet + 病例选择） | — | 1.5 天 |
+| B | 2 天 | 1.5 天（VersionHistoryPanel + DiffSheet + api.ts） | 0.5 天（backfill） | 4 天 |
+| D | 1.5 天（含 D3 smoke） | — | 1.5 天（构造 variants） | 3 天 |
 | C | 0.5 天 | — | — | 0.5 天 |
-| **总计** | | | | **9 天** |
+| **总计** | | | | **11.5 天** |
+
+---
+
+## 9.5 前后端契约总览
+
+为避免"后端做完再回头对前端字段"的返工，以下列出 A-D 涉及的所有前后端契约变更。
+
+### 9.5.1 需要扩展的 api.ts 类型
+
+| 类型 | 新增字段 / 新类型 | 来源 Phase |
+| --- | --- | --- |
+| `ReviewDetail` | `trace?.unit_outcomes: CheckpointOutcome[]` | A |
+| `ReviewDetail` | `trace?.outcome_summary: OutcomeSummary` | A |
+| `ReviewDetail` | `trace?.llm_events[].unit_id / template_hash / ...` | A |
+
+> **后端响应落点**：以上 `ReviewDetail` 字段由 `review_service.get_review_detail()` 返回，经 `reviews API` 的 `/api/v1/reviews/{run_id}` 端点暴露。trace_json 的解析由 `parse_review_run_trace_view()` 处理。前端 `api.ts` 的 `getReviewDetail()` 消费此响应。
+| 新类型 `CheckpointOutcome` | 见 § 3.2 的完整 schema | A0 |
+| 新类型 `OutcomeSummary` | `{ total_units, total_checkpoints, pass, na, ... }` | A0 |
+| 新类型 `DryRunUnitResult` | 见 § 5.2 response 结构 | A.5 |
+| 新函数 `chartStudioDryRunUnit` | `POST /{skill_id}/dry-run-unit` | A.5 |
+| 新类型 `SnapshotListItem` / `SnapshotDetail` / `SnapshotDiff` | 见 § 6.5.3 | B |
+| 新函数 `chartStudioListSnapshots` / `GetSnapshot` / `DiffSnapshots` | 见 § 6.5.3 | B |
+
+### 9.5.2 需要修改的前端页面
+
+| 页面 | 改动 | 来源 Phase |
+| --- | --- | --- |
+| `reviews/[runId]/page.tsx`（**主战场**） | 接入 `CheckpointOutcomesPanel` | A |
+| `UnifiedSkillRunPage.tsx` | 接入 `CheckpointOutcomesPanel` | A |
+| `ChartSkillWorkbenchV2.tsx` | 每个 unit 加 [▶ 试跑] + Sheet | A.5 |
+| `ChartSkillWorkbenchV2.tsx` | 版本选择器下方接入 `VersionHistoryPanel` | B |
+
+### 9.5.3 新建的前端组件
+
+| 组件 | 用途 | 来源 Phase |
+| --- | --- | --- |
+| `CheckpointOutcomesPanel.tsx` | 展示 per-unit/checkpoint outcome（含 pass/na） | A |
+| `VersionHistoryPanel.tsx` | 快照列表 + 对比选择 | B |
+| `SnapshotDiffSheet.tsx` | 结构级 diff 侧边抽屉 | B |
+
+---
+
+## 9.6 trace_json 体积控制策略
+
+### 问题
+
+unit_outcomes + llm_events + rationale + selected inputs 全塞进 `review_runs.trace_json` 后，单行 JSON 可能膨胀。当前 2 个 action unit 约 3-5KB，但如果 skill 有 6+ units 且每个有 3 个 checkpoint，trace 可能超过 30KB。
+
+### 控制规则
+
+| 字段 | 截断规则 |
+| --- | --- |
+| `rationale` | 最多 500 字符（emit_outcome 里已限制） |
+| `recommendation` | 最多 300 字符（emit_outcome 里已限制） |
+| `checkpoint_text` | 最多 200 字符（emit_outcome 里已限制） |
+| `selected_section_ids` | 最多 20 条（超过截断 + 加 `_truncated: true`） |
+| `selected_fact_paths` | 最多 30 条 |
+| `kb_query_hints` | 最多 5 条 |
+| `llm_events` | 每个 event 不存 prompt/response 原文（只存 hash + chars） |
+
+### 前端懒加载
+
+- `outcome_summary` 直接展示（体积固定，~200 bytes）
+- `unit_outcomes` 列表默认折叠，点击 unit 才展开 rationale / selected_inputs
+### 大 trace 的处理策略
+
+**A-D 本轮做法**：整包返回 trace_json，前端 outcome_summary 直接展示、unit_outcomes 默认折叠。以当前 skill 规模（6 units / 3 action checkpoints），trace 预计 5-15KB，不需要拆接口。
+
+**后续优化（不在本轮）**：如果未来 skill 扩展到 10+ units 导致 trace > 50KB，再考虑拆 review detail 子接口（如 `GET /reviews/{runId}/trace/unit-outcomes`）。**本轮不设计这个接口，避免过度工程化。**
 
 ---
 
@@ -1401,47 +1745,53 @@ skill 级条件决定"这个 skill 能不能跑"，unit 级条件决定"这个 u
 ## 12. 全路线图总览
 
 ```
-Phase A0 (0.5天)  → Phase A (1.5天) → Phase A.5 (0.5天)
-                                           ↓
-Phase B (3.5天)  ←─────────────────────────┘
-     ↓
-Phase D (2.5天)
+Phase A0 (0.5天)  → Phase A (2天) → Phase A.5 (1.5天, 含 Web)
+                                          ↓
+Phase B (4天, 含 Web)  ←──────────────────┘
+     ↓                                         ┌── 并行：获取第 2 份卒中病例
+Phase D (3天)  ←───────────────────────────────┘
+     D1: reasoning regression (≥2 病例)
+     D2: extraction micro-pack
+     D3: review_service e2e smoke
      ↓
 Phase C (0.5天)
      ↓
-[Gap: 用 A-D 成果跑 2-3 个不同病例的真实 skill 调优]
+[Gap: 用 A-D 成果 + 第 2 份病例做真实 skill 调优]
      ↓
 Phase E (6天)    ← 依赖 A-D 全部产出 + 多病例实践反馈
 ```
 
 | Phase | 内容 | 时间 | 累计 |
 | --- | --- | --- | --- |
-| A0 | outcome schema + emit_outcome builder | 0.5 天 | 0.5 天 |
-| A | observation layer + instrumented LLM events | 1.5 天 | 2 天 |
-| A.5 | unit dry-run CLI | 0.5 天 | 2.5 天 |
-| B | skill snapshot + digest + semantic diff | 3.5 天 | 6 天 |
-| D | regression pack（reasoning + extraction 双层） | 2.5 天 | 8.5 天 |
-| C | conservative precondition | 0.5 天 | 9 天 |
+| A0 | outcome schema + emit_outcome builder + clinician_visible 隔离 | 0.5 天 | 0.5 天 |
+| A | observation layer + instrumented LLM events + **reviewer 详情页 + run 页** | 2 天 | 2.5 天 |
+| A.5 | unit dry-run **API + Web**（试跑按钮 + Sheet + 病例选择） | 1.5 天 | 4 天 |
+| B | skill snapshot + digest + semantic diff + **VersionHistoryPanel + DiffSheet** | 4 天 | 8 天 |
+| D | regression pack 三层（D1 + D2 + **D3 review_service smoke**） | 3 天 | 11 天 |
+| C | conservative precondition | 0.5 天 | 11.5 天 |
 | — | **Gap: 多病例实践调优** | **1-2 周** | — |
-| E | Clinical Blueprint Compiler | 6 天 | 15 天 |
+| E | Clinical Blueprint Compiler | 6 天 | 17.5 天 |
 
 ---
 
 ## 13. 成功标准
 
-### A-D 完成后（9 天）：
+### A-D 完成后（11.5 天）：
 
-1. **调试**：打开任意一条 run，立刻看到"AT-01 判了 pass，理由是 XXX；选中了 orders#1 和 daily_progress_note#3；LLM 用了 8.2s"
-2. **回归**：改了 skill 的 reasoning_schema 后，跑一遍 regression pack（D1 + D2），5 分钟出 scorecard
+1. **调试（reviewer 主战场）**：打开 `/reviews/[runId]`，立刻看到"AT-01 判了 pass，理由是 XXX；选中了 orders#1 和 daily_progress_note#3；LLM 用了 8.2s"。同时 `/skills/[id]/run` 也有相同面板。
+2. **回归**：改了 skill 的 reasoning_schema 后，跑一遍 regression pack（D1 + D2 + D3），5 分钟出 scorecard
 3. **版本追溯**：查看 v1.3.0 → v1.3.1 的 diff——"删除了 stroke0413_v13_intensive_bridge_action unit"
 4. **结果可信度**：每条 finding 旁边能看到 raw_result / status / source / confidence / selected_sections / missing_inputs
 5. **非回归确认**：新加一个 unit 后，已有 unit 的 pass/na 判断没有意外翻转
 6. **抽取层回归**：修改了 extract_clinical_facts_v1 后，排除语义过滤仍然正确
 7. **快速诊断**：unit 判了 pass 是因为"真的合理"还是"没选到关键 section"——看 selected_section_ids 和 missing_required_inputs 就知道
+8. **error 隔离**：parser/timeout/exception 类 outcome 在 observation 面板可见（灰色标签），但不投影为 clinician-facing finding，不会产生低质量占位 insufficient
+9. **管道集成验证**：review_service 端到端 smoke 通过——create_review → finalize 全链路、KB 命中、trace_json 写入
+10. **示范 skill hardened 门槛**：D1 reasoning pack 至少覆盖 2 份不同病例 + D2 + D3 全通过 + scorecard pass rate ≥ 90%
 
-### Phase E 完成后（累计 15 天 + 实践 gap）：
+### Phase E 完成后（累计 17.5 天 + 实践 gap）：
 
-8. **医生可写**：临床药师写一份卒中用药点评的蓝图 YAML，系统自动编译成 3 个 reasoning_units
-9. **可预览**：编译结果展示每个 unit 的 checkpoints / selectors / preconditions，医生确认后才发布
-10. **可验证**：编译出来的 skill 能 dry-run 单个 unit、能跑 regression pack、能和手写版本 diff 对比
-11. **可迭代**：医生改一行蓝图 → 重新编译 → 跑 regression → 看 diff → 确认发布，整个循环 < 10 分钟
+11. **医生可写**：临床药师写一份卒中用药点评的蓝图 YAML，系统自动编译成 3 个 reasoning_units
+12. **可预览**：编译结果展示每个 unit 的 checkpoints / selectors / preconditions，医生确认后才发布
+13. **可验证**：编译出来的 skill 能 dry-run 单个 unit、能跑 regression pack、能和手写版本 diff 对比
+14. **可迭代**：医生改一行蓝图 → 重新编译 → 跑 regression → 看 diff → 确认发布，整个循环 < 10 分钟

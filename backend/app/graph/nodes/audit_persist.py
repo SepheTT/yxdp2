@@ -58,6 +58,8 @@ def audit_persist(state: GraphState, conn) -> GraphState:
         errors=state.get("errors", []),
         flags=state.get("flags", {}),
         skill_versions_used=state.get("skill_versions_used", []),
+        unit_outcomes=state.get("unit_outcomes"),
+        outcome_summary=state.get("outcome_summary"),
     )
     if review_trace is not None:
         execute(

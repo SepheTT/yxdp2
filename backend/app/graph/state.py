@@ -60,6 +60,8 @@ class GraphState(TypedDict, total=False):
     report_sections: dict[str, Any]
     platform_document_outputs: list[dict[str, Any]]
     platform_reasoning_executed: bool
+    unit_outcomes: list[dict[str, Any]]
+    outcome_summary: dict[str, Any]
     aggregator_version: str
     missing_facts: list[str]
     missing_facts_raw: dict[str, list[str]]

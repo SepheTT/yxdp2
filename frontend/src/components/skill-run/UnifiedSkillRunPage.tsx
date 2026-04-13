@@ -46,6 +46,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
+import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 
 type GeneralInputValue = string | boolean;
 
@@ -1130,6 +1131,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const traceWarnings = runTrace && Array.isArray(runTrace.warnings) ? runTrace.warnings : [];
   const traceErrors = runTrace && Array.isArray(runTrace.errors) ? runTrace.errors : [];
   const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
+  const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
+  const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
   const runPrefersWorkspace = config.launch_contract?.mode === "workspace";
 
   return (
@@ -1678,6 +1681,17 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
                 {workflowTrace.length > 0 ? (
                   <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen />
+                ) : null}
+
+                {unitOutcomes && unitOutcomes.length > 0 ? (
+                  <div className="space-y-2">
+                    <Label>执行明细</Label>
+                    <CheckpointOutcomesPanel
+                      outcomes={unitOutcomes}
+                      summary={outcomeSummary}
+                      llmEvents={llmEvents as Array<Record<string, unknown>>}
+                    />
+                  </div>
                 ) : null}
 
                 {runTrace ? (
