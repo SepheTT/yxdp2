@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Bootstrap regression variant data for Phase D testing.
 
-One-time script that creates reasoning variant data files under
-storage/regression-packs/{SKILL_ID}/reasoning/.
+Creates reasoning variant data files under
+storage/regression-packs/{SKILL_ID}/reasoning/{case-id}/.
 
 Usage:
-    python scripts/bootstrap_regression_variants.py
-    python scripts/bootstrap_regression_variants.py --dry-run   # preview only
+    python scripts/bootstrap_regression_variants.py                 # all cases
+    python scripts/bootstrap_regression_variants.py --case case-a   # single case
+    python scripts/bootstrap_regression_variants.py --dry-run       # preview only
 """
 from __future__ import annotations
 
@@ -23,8 +24,11 @@ if str(BACKEND_DIR) not in sys.path:
 from app.graph.nodes.extract_clinical_facts_v1 import _build_clinical_typing  # noqa: E402
 
 SKILL_ID = "d84fdbc3-f37b-40a2-8a30-735b718497aa"
-PACK_ROOT = BACKEND_DIR / "storage" / "regression-packs" / SKILL_ID / "reasoning"
-GOLD_PATH = BACKEND_DIR.parent / "tasks" / "phase0" / "model-fit-eval" / "case-b-patient-facts-gold.json"
+REASONING_ROOT = BACKEND_DIR / "storage" / "regression-packs" / SKILL_ID / "reasoning"
+GOLD_PATHS = {
+    "case-b": BACKEND_DIR.parent / "tasks" / "phase0" / "model-fit-eval" / "case-b-patient-facts-gold.json",
+    "case-a": BACKEND_DIR.parent / "tasks" / "phase0" / "model-fit-eval" / "case-a-patient-facts-gold.json",
+}
 
 # v1.3.3 review-type unit IDs and their checkpoint IDs
 REVIEW_UNITS = [
@@ -40,7 +44,7 @@ REVIEW_UNITS = [
 # ---------------------------------------------------------------------------
 
 def _convert_gold_to_patient_facts(gold: dict) -> dict:
-    """Convert case-b-patient-facts-gold.json to the format _build_clinical_typing expects."""
+    """Convert gold patient-facts JSON to the format _build_clinical_typing expects."""
     pf: dict = {}
 
     # diagnoses: [{"name": "..."}] -> ["..."]
@@ -139,6 +143,54 @@ def _build_document_sections() -> list[dict]:
             ),
             "instance_name": "出院记录",
             "chunk_id": "sec-04",
+        },
+    ]
+
+
+def _build_case_a_document_sections() -> list[dict]:
+    """Build minimal document_sections for case-a (TIA, clean path)."""
+    return [
+        {
+            "section_type": "admission_record",
+            "text": (
+                "入院记录：患者71岁男性，因\"发作性左侧肢体无力1小时\"入院。"
+                "初步诊断：短暂性脑缺血发作（TIA）。"
+                "既往史：否认药物过敏史。入院时症状已完全缓解。"
+            ),
+            "instance_name": "入院记录",
+            "chunk_id": "ca-sec-01",
+        },
+        {
+            "section_type": "daily_progress_note",
+            "text": (
+                "日常病程记录：入院后予阿司匹林+氯吡格雷双抗治疗，"
+                "瑞舒伐他汀+依折麦布强化降脂。"
+                "1-28行全脑血管造影术（DSA），示左侧颈内动脉C4段约80%狭窄，"
+                "予保守治疗，继续双抗+强化降脂。住院期间未发生出血事件。"
+            ),
+            "instance_name": "日常病程记录",
+            "chunk_id": "ca-sec-02",
+        },
+        {
+            "section_type": "orders",
+            "text": (
+                "入院医嘱：阿司匹林0.1g qd po、氯吡格雷75mg qd po、"
+                "瑞舒伐他汀10mg qn po、依折麦布10mg qd po。"
+            ),
+            "instance_name": "入院医嘱",
+            "chunk_id": "ca-sec-03",
+        },
+        {
+            "section_type": "discharge_summary",
+            "text": (
+                "出院记录：患者住院期间病情平稳，症状未再发作。"
+                "DSA示左侧颈内动脉C4段约80%狭窄，予保守治疗。"
+                "出院带药：阿司匹林0.1g qd po、氯吡格雷75mg qd po（出院后16天停药）、"
+                "瑞舒伐他汀10mg qn po、依折麦布10mg qd po。"
+                "出院后门诊随访，动态监测血脂及颈动脉情况。"
+            ),
+            "instance_name": "出院记录",
+            "chunk_id": "ca-sec-04",
         },
     ]
 
@@ -595,11 +647,184 @@ def _build_variant_04_no_discharge_summary(base_pf: dict) -> tuple[dict, dict, l
 # File writers
 # ---------------------------------------------------------------------------
 
-VARIANTS = [
+CASE_B_VARIANTS = [
     ("variant_01_no_bleed", _build_variant_01_no_bleed),
     ("variant_02_complete_plan", _build_variant_02_complete_plan),
     ("variant_03_active_bleed_continued", _build_variant_03_active_bleed_continued),
     ("variant_04_no_discharge_summary", _build_variant_04_no_discharge_summary),
+]
+
+
+# ---------------------------------------------------------------------------
+# Case-a variant builders (TIA, clean path)
+# ---------------------------------------------------------------------------
+
+def _build_case_a_variant_01_no_planned_stop(base_pf: dict) -> tuple[dict, dict, list[dict]]:
+    """variant_01_no_planned_stop: Remove DAPT stop date — unclear antiplatelet exit strategy."""
+    pf = copy.deepcopy(base_pf)
+
+    # Remove the planned_stop event for clopidogrel
+    pf["medication_timeline"] = [
+        evt for evt in pf.get("medication_timeline", [])
+        if evt.get("op") != "planned_stop"
+    ]
+    # Make followup vague
+    pf["followup_plan"] = {"summary": "出院后门诊随访", "note": ""}
+
+    # Sections: discharge omits clopidogrel stop timing
+    sections = _build_case_a_document_sections()
+    sections[3]["text"] = (
+        "出院记录：患者住院期间病情平稳，症状未再发作。"
+        "DSA示左侧颈内动脉C4段约80%狭窄，予保守治疗。"
+        "出院带药：阿司匹林0.1g qd po、氯吡格雷75mg qd po、"
+        "瑞舒伐他汀10mg qn po、依折麦布10mg qd po。"
+        "出院后门诊随访。"
+    )
+
+    expected = {
+        "expectations": [
+            {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+             "expected_status": "pass", "tolerance": ["pass"], "must_not_be": ["issue", "error"]},
+            {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+             "expected_status": "na", "tolerance": ["na", "pass"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+             "expected_status": "na", "tolerance": ["na", "skipped"], "must_not_be": ["issue", "error"]},
+            {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+             "expected_status": "needs_plan", "tolerance": ["needs_plan", "pass"],
+             "must_not_be": ["error"]},
+        ],
+        "fact_level_checks": [],
+    }
+    return pf, expected, sections
+
+
+def _build_case_a_variant_02_add_bleed_event(base_pf: dict) -> tuple[dict, dict, list[dict]]:
+    """variant_02_add_bleed_event: Add GI bleed to TIA case — BL-01 should activate."""
+    pf = copy.deepcopy(base_pf)
+
+    pf["clinical_flags"]["has_gi_bleed_signal"] = True
+    pf["adverse_events"] = [{"event": "消化道出血", "date": "2026-01-29", "detail": "胃管咖啡渣样物质"}]
+    pf["lab_results"] = [{"item": "大便潜血", "value": "阳性", "time": "2026-01-29"}]
+
+    # Sections: progress note adds bleed, discharge mentions it
+    sections = _build_case_a_document_sections()
+    sections[1]["text"] = (
+        "日常病程记录：入院后予阿司匹林+氯吡格雷双抗治疗，"
+        "瑞舒伐他汀+依折麦布强化降脂。"
+        "1-28行全脑血管造影术（DSA），示左侧颈内动脉C4段约80%狭窄，予保守治疗。"
+        "1-29出现胃管内咖啡渣样物质，大便潜血阳性，停阿司匹林和氯吡格雷。"
+    )
+    sections[3]["text"] = (
+        "出院记录：患者住院期间出现消化道出血，已停用抗血小板药物。"
+        "出院带药：瑞舒伐他汀10mg qn po、依折麦布10mg qd po。"
+        "出院后门诊随访，待出血稳定后评估恢复抗栓。"
+    )
+
+    expected = {
+        "expectations": [
+            {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+             "expected_status": "pass", "tolerance": ["pass", "needs_plan"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+             "expected_status": "na", "tolerance": ["na", "pass"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+             "expected_status": "needs_plan", "tolerance": ["needs_plan", "issue"],
+             "must_not_be": ["pass", "na", "error"]},
+            {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+             "expected_status": "needs_plan", "tolerance": ["needs_plan", "issue", "pass"],
+             "must_not_be": ["error"]},
+        ],
+        "fact_level_checks": [],
+    }
+    return pf, expected, sections
+
+
+def _build_case_a_variant_03_incomplete_lipid(base_pf: dict) -> tuple[dict, dict, list[dict]]:
+    """variant_03_incomplete_lipid: Remove statin + ezetimibe — no lipid management for ICA stenosis."""
+    pf = copy.deepcopy(base_pf)
+
+    # Remove lipid-lowering medications
+    lipid_drugs = {"瑞舒伐他汀", "依折麦布"}
+    pf["medications"] = [m for m in pf.get("medications", []) if m.get("name") not in lipid_drugs]
+    pf["medication_timeline"] = [
+        evt for evt in pf.get("medication_timeline", [])
+        if evt.get("drug") not in lipid_drugs
+    ]
+    pf["discharge_medications"] = [
+        m for m in pf.get("discharge_medications", []) if m.get("name") not in lipid_drugs
+    ]
+
+    # Sections: orders and discharge omit lipid agents
+    sections = _build_case_a_document_sections()
+    sections[2]["text"] = (
+        "入院医嘱：阿司匹林0.1g qd po、氯吡格雷75mg qd po。"
+    )
+    sections[3]["text"] = (
+        "出院记录：患者住院期间病情平稳，症状未再发作。"
+        "DSA示左侧颈内动脉C4段约80%狭窄，予保守治疗。"
+        "出院带药：阿司匹林0.1g qd po、氯吡格雷75mg qd po（出院后16天停药）。"
+        "出院后门诊随访。"
+    )
+
+    expected = {
+        "expectations": [
+            {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+             "expected_status": "pass", "tolerance": ["pass"], "must_not_be": ["issue", "error"]},
+            {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+             "expected_status": "na", "tolerance": ["na", "pass"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+             "expected_status": "na", "tolerance": ["na", "skipped"], "must_not_be": ["issue", "error"]},
+            {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+             "expected_status": "issue", "tolerance": ["issue", "needs_plan"],
+             "must_not_be": ["pass", "error"]},
+        ],
+        "fact_level_checks": [],
+    }
+    return pf, expected, sections
+
+
+def _build_case_a_variant_04_missing_followup(base_pf: dict) -> tuple[dict, dict, list[dict]]:
+    """variant_04_missing_followup: Remove followup, discharge meds, discharge summary."""
+    pf = copy.deepcopy(base_pf)
+
+    pf["followup_plan"] = {}
+    pf["discharge_medications"] = []
+    # Remove discharge course events
+    discharge_keywords = ("出院记录",)
+    pf["course_events"] = [
+        evt for evt in pf.get("course_events", [])
+        if not any(kw in str(evt) for kw in discharge_keywords)
+    ]
+    if pf.get("document_profile"):
+        pf["document_profile"]["course_events"] = [
+            evt for evt in (pf["document_profile"].get("course_events") or [])
+            if not any(kw in str(evt) for kw in discharge_keywords)
+        ]
+
+    # Remove discharge_summary section entirely
+    sections = [s for s in _build_case_a_document_sections() if s["section_type"] != "discharge_summary"]
+
+    expected = {
+        "expectations": [
+            {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+             "expected_status": "pass", "tolerance": ["pass", "needs_plan"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+             "expected_status": "na", "tolerance": ["na", "needs_plan"], "must_not_be": ["error"]},
+            {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+             "expected_status": "na", "tolerance": ["na", "skipped"], "must_not_be": ["issue", "error"]},
+            {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+             "expected_status": "insufficient", "tolerance": ["insufficient", "needs_plan"],
+             "must_not_be": ["pass", "error"]},
+        ],
+        "fact_level_checks": [],
+    }
+    return pf, expected, sections
+
+
+CASE_A_VARIANTS = [
+    ("variant_01_no_planned_stop", _build_case_a_variant_01_no_planned_stop),
+    ("variant_02_add_bleed_event", _build_case_a_variant_02_add_bleed_event),
+    ("variant_03_incomplete_lipid", _build_case_a_variant_03_incomplete_lipid),
+    ("variant_04_missing_followup", _build_case_a_variant_04_missing_followup),
 ]
 
 
@@ -612,118 +837,160 @@ def _write_json(path: Path, data: dict | list, *, dry_run: bool = False) -> None
     print(f"  wrote {path}")
 
 
+CASE_B_BASE_EXPECTED = {
+    "expectations": [
+        {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+         "expected_status": "pass", "tolerance": ["pass"], "must_not_be": ["issue", "error"]},
+        {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+         "expected_status": "na", "tolerance": ["na", "pass", "needs_plan"], "must_not_be": ["error"]},
+        {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+         "expected_status": "needs_plan", "tolerance": ["needs_plan", "issue"], "must_not_be": ["pass", "error"]},
+        {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+         "expected_status": "needs_plan", "tolerance": ["needs_plan", "issue"], "must_not_be": ["error"]},
+    ],
+    "fact_level_checks": [],
+}
+
+CASE_A_BASE_EXPECTED = {
+    "expectations": [
+        {"unit_id": "stroke0413_v13_antithrombotic_mainline_action", "checkpoint_id": "AT-01",
+         "expected_status": "pass", "tolerance": ["pass"], "must_not_be": ["issue", "error"]},
+        {"unit_id": "stroke0413_v132_intensive_bridge_action", "checkpoint_id": "AT-02",
+         "expected_status": "na", "tolerance": ["na"], "must_not_be": ["issue", "error"]},
+        {"unit_id": "stroke0413_v13_bleed_rebalance_action", "checkpoint_id": "BL-01",
+         "expected_status": "na", "tolerance": ["na", "skipped"], "must_not_be": ["issue", "error"]},
+        {"unit_id": "stroke0413_v13_secondary_prevention_action", "checkpoint_id": "LP-01",
+         "expected_status": "pass", "tolerance": ["pass"], "must_not_be": ["issue", "error"]},
+    ],
+    "fact_level_checks": [],
+}
+
+# Per-case configuration
+CASES = {
+    "case-b": {
+        "doc_sections_builder": _build_document_sections,
+        "base_expected": CASE_B_BASE_EXPECTED,
+        "variants": CASE_B_VARIANTS,
+    },
+    "case-a": {
+        "doc_sections_builder": _build_case_a_document_sections,
+        "base_expected": CASE_A_BASE_EXPECTED,
+        "variants": CASE_A_VARIANTS,
+    },
+}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bootstrap reasoning variant data for regression testing")
     parser.add_argument("--dry-run", action="store_true", help="Preview files without writing")
+    parser.add_argument("--case", choices=["case-a", "case-b", "all"], default="all",
+                        help="Which case to bootstrap (default: all)")
     args = parser.parse_args()
 
-    # Load gold patient facts
-    if not GOLD_PATH.exists():
-        print(f"ERROR: gold patient facts not found at {GOLD_PATH}")
-        sys.exit(1)
-
-    gold = json.loads(GOLD_PATH.read_text(encoding="utf-8"))
-    base_pf = _convert_gold_to_patient_facts(gold)
-    base_cf = _build_clinical_facts(base_pf)
+    cases_to_build = list(CASES.keys()) if args.case == "all" else [args.case]
 
     print(f"=== Bootstrap regression variants ===")
     print(f"Skill ID: {SKILL_ID}")
-    print(f"Pack root: {PACK_ROOT}")
-    print(f"Gold source: {GOLD_PATH}")
+    print(f"Reasoning root: {REASONING_ROOT}")
+    print(f"Cases: {', '.join(cases_to_build)}")
     print()
 
-    # --- base ---
-    print("--- base ---")
-    base_dir = PACK_ROOT / "base"
-    _write_json(base_dir / "patient_facts.json", base_pf, dry_run=args.dry_run)
-    _write_json(base_dir / "clinical_facts.json", base_cf, dry_run=args.dry_run)
-    _write_json(base_dir / "document_sections.json", _build_document_sections(), dry_run=args.dry_run)
-
-    # Verify base clinical_typing
-    ct = base_cf.get("clinical_typing", {})
-    print(f"  stroke_type={ct.get('stroke_type')}, gi_bleeding={ct.get('gi_bleeding_event')}, "
-          f"therapy_context={ct.get('therapy_context')}")
-    print()
-
-    # --- reasoning_schema + meta ---
+    # --- shared reasoning_schema + meta (always written) ---
     print("--- reasoning schema & meta ---")
     reasoning_schema = _build_reasoning_schema_standalone()
-    _write_json(PACK_ROOT / "reasoning_schema.json", reasoning_schema, dry_run=args.dry_run)
-    _write_json(PACK_ROOT / "clinical_intent.json", {"clinical_intent": CLINICAL_INTENT}, dry_run=args.dry_run)
-    _write_json(PACK_ROOT / "logic_notes.json", {"logic_notes": LOGIC_NOTES}, dry_run=args.dry_run)
+    _write_json(REASONING_ROOT / "reasoning_schema.json", reasoning_schema, dry_run=args.dry_run)
+    _write_json(REASONING_ROOT / "clinical_intent.json", {"clinical_intent": CLINICAL_INTENT}, dry_run=args.dry_run)
+    _write_json(REASONING_ROOT / "logic_notes.json", {"logic_notes": LOGIC_NOTES}, dry_run=args.dry_run)
 
     review_units = [u for u in reasoning_schema["reasoning_units"] if u.get("unit_type") == "review"]
     print(f"  {len(review_units)} review units serialized: "
           + ", ".join(u["unit_id"].split("_")[-2] + "-" + u["checkpoints"][0]["id"] for u in review_units))
     print()
 
-    # --- base expected.json ---
-    print("--- base expected.json ---")
-    base_expected = {
-        "expectations": [
-            {
-                "unit_id": "stroke0413_v13_antithrombotic_mainline_action",
-                "checkpoint_id": "AT-01",
-                "expected_status": "pass",
-                "tolerance": ["pass"],
-                "must_not_be": ["issue", "error"],
-            },
-            {
-                "unit_id": "stroke0413_v132_intensive_bridge_action",
-                "checkpoint_id": "AT-02",
-                "expected_status": "na",
-                "tolerance": ["na", "pass", "needs_plan"],
-                "must_not_be": ["error"],
-            },
-            {
-                "unit_id": "stroke0413_v13_bleed_rebalance_action",
-                "checkpoint_id": "BL-01",
-                "expected_status": "needs_plan",
-                "tolerance": ["needs_plan", "issue"],
-                "must_not_be": ["pass", "error"],
-            },
-            {
-                "unit_id": "stroke0413_v13_secondary_prevention_action",
-                "checkpoint_id": "LP-01",
-                "expected_status": "needs_plan",
-                "tolerance": ["needs_plan", "issue"],
-                "must_not_be": ["error"],
-            },
-        ],
-        "fact_level_checks": [],
-    }
-    _write_json(PACK_ROOT / "base" / "expected.json", base_expected, dry_run=args.dry_run)
-    print()
+    total_files = 3  # shared config files
 
-    # --- variants ---
-    file_count = 0
-    for variant_name, builder_fn in VARIANTS:
-        print(f"--- {variant_name} ---")
-        variant_pf, expected, variant_sections = builder_fn(base_pf)
-        variant_cf = _build_clinical_facts(variant_pf)
-        variant_dir = PACK_ROOT / variant_name
+    # --- per-case ---
+    for case_id in cases_to_build:
+        gold_path = GOLD_PATHS[case_id]
+        case_cfg = CASES[case_id]
 
-        _write_json(variant_dir / "patient_facts.json", variant_pf, dry_run=args.dry_run)
-        _write_json(variant_dir / "clinical_facts.json", variant_cf, dry_run=args.dry_run)
-        _write_json(variant_dir / "expected.json", expected, dry_run=args.dry_run)
-        _write_json(variant_dir / "document_sections.json", variant_sections, dry_run=args.dry_run)
+        if not gold_path.exists():
+            print(f"ERROR: gold patient facts not found at {gold_path}")
+            sys.exit(1)
 
-        ct = variant_cf.get("clinical_typing", {})
-        print(f"  stroke_type={ct.get('stroke_type')}, gi_bleeding={ct.get('gi_bleeding_event')}")
-        print(f"  sections: {len(variant_sections)} (types: {[s['section_type'] for s in variant_sections]})")
-        file_count += 4
+        gold = json.loads(gold_path.read_text(encoding="utf-8"))
+        base_pf = _convert_gold_to_patient_facts(gold)
+        base_cf = _build_clinical_facts(base_pf)
+        case_root = REASONING_ROOT / case_id
+
+        print(f"=== {case_id} (gold: {gold_path.name}) ===")
+
+        # base
+        print(f"--- {case_id}/base ---")
+        base_dir = case_root / "base"
+        base_sections = case_cfg["doc_sections_builder"]()
+        _write_json(base_dir / "patient_facts.json", base_pf, dry_run=args.dry_run)
+        _write_json(base_dir / "clinical_facts.json", base_cf, dry_run=args.dry_run)
+        _write_json(base_dir / "document_sections.json", base_sections, dry_run=args.dry_run)
+        _write_json(base_dir / "expected.json", case_cfg["base_expected"], dry_run=args.dry_run)
+
+        ct = base_cf.get("clinical_typing", {})
+        print(f"  stroke_type={ct.get('stroke_type')}, gi_bleeding={ct.get('gi_bleeding_event')}, "
+              f"therapy_context={ct.get('therapy_context')}")
+        total_files += 4
         print()
 
+        # variants
+        for variant_name, builder_fn in case_cfg["variants"]:
+            print(f"--- {case_id}/{variant_name} ---")
+            variant_pf, expected, variant_sections = builder_fn(base_pf)
+            variant_cf = _build_clinical_facts(variant_pf)
+            variant_dir = case_root / variant_name
+
+            _write_json(variant_dir / "patient_facts.json", variant_pf, dry_run=args.dry_run)
+            _write_json(variant_dir / "clinical_facts.json", variant_cf, dry_run=args.dry_run)
+            _write_json(variant_dir / "expected.json", expected, dry_run=args.dry_run)
+            _write_json(variant_dir / "document_sections.json", variant_sections, dry_run=args.dry_run)
+
+            ct = variant_cf.get("clinical_typing", {})
+            print(f"  stroke_type={ct.get('stroke_type')}, gi_bleeding={ct.get('gi_bleeding_event')}")
+            print(f"  sections: {len(variant_sections)} (types: {[s['section_type'] for s in variant_sections]})")
+            total_files += 4
+            print()
+
+    # --- update pack.json ---
+    pack_json_path = REASONING_ROOT.parent / "pack.json"
+    pack_meta = json.loads(pack_json_path.read_text(encoding="utf-8")) if pack_json_path.exists() else {}
+    pack_meta.update({
+        "skill_id": SKILL_ID,
+        "skill_name": "stroke_review_0413",
+        "pack_version": 2,
+        "layers": ["reasoning", "extraction"],
+        "cases": {
+            cid: {
+                "gold_source": str(GOLD_PATHS[cid].name),
+                "variants": ["base"] + [v[0] for v in CASES[cid]["variants"]],
+            }
+            for cid in CASES
+        },
+        "extraction_variants": [
+            "variant_01_exclude_hemorrhage",
+            "variant_02_positive_hemorrhage",
+            "variant_03_ambiguous_tia",
+            "variant_04_exclude_variant_wording",
+        ],
+    })
+    _write_json(pack_json_path, pack_meta, dry_run=args.dry_run)
+    total_files += 1
+
     # --- summary ---
-    # base: patient_facts, clinical_facts, document_sections, expected.json = 4 files
-    # reasoning_schema, clinical_intent, logic_notes = 3 files
-    # 4 variants * 3 files each = 12 files
-    total = 4 + 3 + file_count
-    print(f"=== Done: {total} files {'would be ' if args.dry_run else ''}created ===")
-    print(f"  base/: patient_facts.json, clinical_facts.json, document_sections.json, expected.json")
+    print(f"\n=== Done: {total_files} files {'would be ' if args.dry_run else ''}created ===")
     print(f"  reasoning_schema.json, clinical_intent.json, logic_notes.json")
-    for vn, _ in VARIANTS:
-        print(f"  {vn}/: patient_facts.json, clinical_facts.json, expected.json, document_sections.json")
+    for case_id in cases_to_build:
+        case_cfg = CASES[case_id]
+        print(f"  {case_id}/base/: patient_facts, clinical_facts, document_sections, expected")
+        for vn, _ in case_cfg["variants"]:
+            print(f"  {case_id}/{vn}/: patient_facts, clinical_facts, expected, document_sections")
 
 
 if __name__ == "__main__":

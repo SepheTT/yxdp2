@@ -1,0 +1,111 @@
+{
+  "diagnoses": [
+    "短暂性脑缺血发作"
+  ],
+  "medications": [
+    {
+      "name": "阿司匹林",
+      "dose": "0.1 g",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "氯吡格雷",
+      "dose": "75 mg",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "瑞舒伐他汀",
+      "dose": "10 mg",
+      "frequency": "qn",
+      "route": "po"
+    },
+    {
+      "name": "依折麦布",
+      "dose": "10 mg",
+      "frequency": "qd",
+      "route": "po"
+    }
+  ],
+  "lab_results": [],
+  "procedures": [
+    "全脑血管造影术 (DSA)"
+  ],
+  "course_events": [
+    "入院记录",
+    "首次病程记录",
+    "术后首次病程记录"
+  ],
+  "clinical_flags": {
+    "has_gi_bleed_signal": false,
+    "has_ppi_therapy": false
+  },
+  "document_profile": {
+    "course_events": [
+      "入院记录",
+      "首次病程记录",
+      "术后首次病程记录"
+    ],
+    "procedure_lines": [
+      "全脑血管造影术 (DSA)"
+    ],
+    "imaging_lines": [
+      "MRA 左侧颈内动脉狭窄",
+      "DSA 左侧颈内动脉 C4 段约 80%"
+    ]
+  },
+  "adverse_events": [],
+  "medication_timeline": [
+    {
+      "ts": "2026-01-25T21:19:00+08:00",
+      "op": "start",
+      "drug": "阿司匹林"
+    },
+    {
+      "ts": "2026-01-25T21:19:00+08:00",
+      "op": "start",
+      "drug": "氯吡格雷"
+    },
+    {
+      "ts": "2026-01-25T21:19:00+08:00",
+      "op": "start",
+      "drug": "瑞舒伐他汀"
+    },
+    {
+      "ts": "2026-01-26T11:22:00+08:00",
+      "op": "start",
+      "drug": "依折麦布"
+    },
+    {
+      "ts": "2026-01-30T08:44:00+08:00",
+      "op": "discharge"
+    },
+    {
+      "ts": "2026-02-15",
+      "op": "planned_stop",
+      "drug": "氯吡格雷"
+    }
+  ],
+  "followup_plan": {},
+  "demographics": {
+    "age": 71,
+    "sex": "male",
+    "admission": "2026-01-25T21:00:00+08:00",
+    "discharge": "2026-01-30T08:44:00+08:00"
+  },
+  "medication_changes": [],
+  "discharge_medications": [],
+  "comorbidities": [],
+  "chief_complaint": "",
+  "known_allergies": "",
+  "vitals": [],
+  "imaging": [
+    {
+      "description": "MRA 左侧颈内动脉狭窄"
+    },
+    {
+      "description": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+    }
+  ]
+}

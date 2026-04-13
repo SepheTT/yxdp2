@@ -1,0 +1,20 @@
+[
+  {
+    "section_type": "admission_record",
+    "text": "入院记录：患者71岁男性，因\"发作性左侧肢体无力1小时\"入院。初步诊断：短暂性脑缺血发作（TIA）。既往史：否认药物过敏史。入院时症状已完全缓解。",
+    "instance_name": "入院记录",
+    "chunk_id": "ca-sec-01"
+  },
+  {
+    "section_type": "daily_progress_note",
+    "text": "日常病程记录：入院后予阿司匹林+氯吡格雷双抗治疗，瑞舒伐他汀+依折麦布强化降脂。1-28行全脑血管造影术（DSA），示左侧颈内动脉C4段约80%狭窄，予保守治疗，继续双抗+强化降脂。住院期间未发生出血事件。",
+    "instance_name": "日常病程记录",
+    "chunk_id": "ca-sec-02"
+  },
+  {
+    "section_type": "orders",
+    "text": "入院医嘱：阿司匹林0.1g qd po、氯吡格雷75mg qd po、瑞舒伐他汀10mg qn po、依折麦布10mg qd po。",
+    "instance_name": "入院医嘱",
+    "chunk_id": "ca-sec-03"
+  }
+]

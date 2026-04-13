@@ -123,6 +123,22 @@ def replay_extraction_variant(variant_dir: Path) -> dict:
 # D1: Reasoning replay
 # ---------------------------------------------------------------------------
 
+def _discover_reasoning_cases(reasoning_dir: Path) -> dict[str, Path]:
+    """Detect flat (legacy) vs case-subdir layout.
+
+    Returns dict mapping case_id -> case_dir.
+    Flat layout (base/ directly under reasoning/) -> {"_flat": reasoning_dir}.
+    Case layout (case-*/ subdirs with base/) -> {"case-b": ..., "case-a": ...}.
+    """
+    if (reasoning_dir / "base").is_dir():
+        return {"_flat": reasoning_dir}
+    cases: dict[str, Path] = {}
+    for child in sorted(reasoning_dir.iterdir()):
+        if child.is_dir() and (child / "base").is_dir():
+            cases[child.name] = child
+    return cases
+
+
 def _match_expectations(
     outcomes: list[dict],
     expectations: list[dict],
@@ -338,40 +354,51 @@ def _render_scorecard(
                 )
                 lines.append(f"  FAIL {r['variant']:40s}  {detail_str}")
 
-    # D1 section
+    # D1 section — group by case
     if d1_results:
         lines.append("--- D1: Reasoning ---")
+
+        # Group results by case
+        case_groups: dict[str, list[dict]] = {}
         for r in d1_results:
-            total += 1
-            if r.get("skipped"):
-                lines.append(f"  -- {r['variant']:40s}  SKIPPED")
-                continue
+            case_id = r.get("case", "_flat")
+            case_groups.setdefault(case_id, []).append(r)
 
-            # Build per-checkpoint status string
-            cp_parts: list[str] = []
-            for d in r.get("details", []):
-                cp_id = d.get("checkpoint_id", "?")
-                actual = d.get("actual_status", "?")
-                cp_parts.append(f"{cp_id}={actual}")
-            cp_str = "  ".join(cp_parts)
+        for case_id, case_results in case_groups.items():
+            if case_id != "_flat":
+                lines.append(f"  [{case_id}]")
 
-            duration_str = f"  ({r.get('duration_ms', 0)}ms)" if r.get("duration_ms") else ""
+            for r in case_results:
+                total += 1
+                if r.get("skipped"):
+                    lines.append(f"  -- {r['variant']:40s}  SKIPPED")
+                    continue
 
-            if r["match"]:
-                passed += 1
-                lines.append(f"  OK {r['variant']:40s}  {cp_str}{duration_str}")
-            else:
-                # Find which checks failed
-                fail_parts: list[str] = []
+                # Build per-checkpoint status string
+                cp_parts: list[str] = []
                 for d in r.get("details", []):
-                    if not d.get("passed"):
-                        cp_id = d.get("checkpoint_id", "?")
-                        actual = d.get("actual_status", "?")
-                        tol = d.get("tolerance", [])
-                        fail_parts.append(f"{cp_id}={actual} (expected in {tol})")
-                fail_str = ", ".join(fail_parts)
-                lines.append(f"  FAIL {r['variant']:40s}  {cp_str}{duration_str}")
-                lines.append(f"       failure: {fail_str}")
+                    cp_id = d.get("checkpoint_id", "?")
+                    actual = d.get("actual_status", "?")
+                    cp_parts.append(f"{cp_id}={actual}")
+                cp_str = "  ".join(cp_parts)
+
+                duration_str = f"  ({r.get('duration_ms', 0)}ms)" if r.get("duration_ms") else ""
+
+                if r["match"]:
+                    passed += 1
+                    lines.append(f"  OK {r['variant']:40s}  {cp_str}{duration_str}")
+                else:
+                    # Find which checks failed
+                    fail_parts: list[str] = []
+                    for d in r.get("details", []):
+                        if not d.get("passed"):
+                            cp_id = d.get("checkpoint_id", "?")
+                            actual = d.get("actual_status", "?")
+                            tol = d.get("tolerance", [])
+                            fail_parts.append(f"{cp_id}={actual} (expected in {tol})")
+                    fail_str = ", ".join(fail_parts)
+                    lines.append(f"  FAIL {r['variant']:40s}  {cp_str}{duration_str}")
+                    lines.append(f"       failure: {fail_str}")
 
     # Summary
     pct = (passed / total * 100) if total > 0 else 0
@@ -455,25 +482,29 @@ def main() -> None:
             if ln_path.exists():
                 logic_notes = json.loads(ln_path.read_text(encoding="utf-8")).get("logic_notes", "")
 
-            base_dir = reasoning_dir / "base"
+            # Discover cases (flat legacy or case-subdir layout)
+            cases = _discover_reasoning_cases(reasoning_dir)
+            for case_id, case_dir in cases.items():
+                case_base_dir = case_dir / "base"
 
-            # Collect variant directories (base + variant_*)
-            variant_dirs: list[Path] = []
-            if base_dir.exists() and (base_dir / "expected.json").exists():
-                variant_dirs.append(base_dir)
-            for d in sorted(reasoning_dir.iterdir()):
-                if d.is_dir() and d.name.startswith("variant_") and (d / "expected.json").exists():
-                    variant_dirs.append(d)
+                # Collect variant directories (base + variant_*)
+                variant_dirs: list[Path] = []
+                if case_base_dir.exists() and (case_base_dir / "expected.json").exists():
+                    variant_dirs.append(case_base_dir)
+                for d in sorted(case_dir.iterdir()):
+                    if d.is_dir() and d.name.startswith("variant_") and (d / "expected.json").exists():
+                        variant_dirs.append(d)
 
-            for variant_dir in variant_dirs:
-                result = replay_reasoning_variant(
-                    variant_dir,
-                    base_dir=base_dir,
-                    reasoning_schema=reasoning_schema,
-                    clinical_intent=clinical_intent,
-                    logic_notes=logic_notes,
-                )
-                d1_results.append(result)
+                for variant_dir in variant_dirs:
+                    result = replay_reasoning_variant(
+                        variant_dir,
+                        base_dir=case_base_dir,
+                        reasoning_schema=reasoning_schema,
+                        clinical_intent=clinical_intent,
+                        logic_notes=logic_notes,
+                    )
+                    result["case"] = case_id
+                    d1_results.append(result)
 
     # --- Output ---
     if args.json:
