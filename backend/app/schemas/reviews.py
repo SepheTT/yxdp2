@@ -174,6 +174,12 @@ class AggregatedFindingItem(BaseModel):
     case_evidence: list[str] = Field(default_factory=list)
     kb_evidence: list[str] = Field(default_factory=list)
     dedupe_key: Optional[str] = None
+    title: Optional[str] = None
+    review_type: Optional[str] = None
+    source_unit: Optional[str] = None
+    source_unit_idx: Optional[int] = None
+    checkpoint_id: Optional[str] = None
+    checkpoint_severity: Optional[str] = None
 
 
 class ExportFormat(BaseModel):

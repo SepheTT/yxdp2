@@ -45,7 +45,30 @@ def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
     validated = []
     for f in findings:
         try:
-            item = AggregatedFindingItem.model_validate(f)
+            normalized = dict(f)
+            if not normalized.get("source_unit") and normalized.get("_source_unit"):
+                normalized["source_unit"] = normalized.get("_source_unit")
+            if normalized.get("source_unit_idx") is None and normalized.get("_source_unit_idx") is not None:
+                normalized["source_unit_idx"] = normalized.get("_source_unit_idx")
+            if not normalized.get("checkpoint_id") and normalized.get("_checkpoint_id"):
+                normalized["checkpoint_id"] = normalized.get("_checkpoint_id")
+            if not normalized.get("checkpoint_severity") and normalized.get("_checkpoint_severity"):
+                normalized["checkpoint_severity"] = normalized.get("_checkpoint_severity")
+            if not str(normalized.get("rule_id") or "").strip() and normalized.get("checkpoint_id"):
+                normalized["rule_id"] = str(normalized.get("checkpoint_id") or "").strip()
+            if not str(normalized.get("title") or "").strip():
+                source_unit = str(normalized.get("source_unit") or "").strip()
+                checkpoint_id = str(normalized.get("checkpoint_id") or "").strip()
+                trigger = normalized.get("trigger_conditions")
+                if source_unit and checkpoint_id and trigger:
+                    normalized["title"] = f"{source_unit} / {checkpoint_id}"
+                elif source_unit and checkpoint_id:
+                    normalized["title"] = f"{source_unit} / {checkpoint_id}"
+                elif source_unit:
+                    normalized["title"] = source_unit
+                elif checkpoint_id:
+                    normalized["title"] = checkpoint_id
+            item = AggregatedFindingItem.model_validate(normalized)
             validated.append(item.model_dump())
         except Exception as e:
             logger.warning("Aggregated finding validation failed for %s: %s", f.get("finding_id"), e)
