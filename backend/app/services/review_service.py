@@ -1906,7 +1906,7 @@ def list_reviews(
     rows = fetch_all(
         conn,
         f"""
-        SELECT rr.run_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
+        SELECT rr.run_id, rr.case_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
                rr.duration_ms, rr.engine_profile, rr.owner_user_id, rr.visibility_scope,
                rc.case_name, rc.patient_id_masked
         {base_sql}

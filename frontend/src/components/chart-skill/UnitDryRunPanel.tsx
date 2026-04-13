@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
-import { chartStudioDryRunUnit, type DryRunUnitResult } from "@/lib/api";
+import { chartStudioDryRunUnit, listReviews, type DryRunUnitResult } from "@/lib/api";
 import { CheckpointOutcomesPanel } from "@/components/observation/CheckpointOutcomesPanel";
 
 type ReasoningUnit = {
@@ -24,12 +25,35 @@ type Props = {
   units: ReasoningUnit[];
 };
 
+type CaseOption = { case_id: string; case_name: string; created_at: string };
+
 export function UnitDryRunPanel({ skillId, versionId, units }: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selectedUnitId, setSelectedUnitId] = useState("");
   const [caseId, setCaseId] = useState("");
+  const [recentCases, setRecentCases] = useState<CaseOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<DryRunUnitResult | null>(null);
+
+  // Load recent cases when sheet opens (deduplicated by case_id)
+  const loadRecentCases = useCallback(async () => {
+    try {
+      const data = await listReviews({ page_size: 20 });
+      const seen = new Set<string>();
+      const cases: CaseOption[] = [];
+      for (const r of data.items ?? []) {
+        const id = r.case_id;
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        cases.push({ case_id: id, case_name: r.case_name || id, created_at: r.created_at || "" });
+        if (cases.length >= 10) break;
+      }
+      setRecentCases(cases);
+      if (cases.length > 0 && !caseId) setCaseId(cases[0].case_id);
+    } catch { /* non-critical */ }
+  }, [caseId]);
+
+  useEffect(() => { if (sheetOpen) void loadRecentCases(); }, [sheetOpen, loadRecentCases]);
 
   if (!units.length || !versionId) return null;
 
@@ -91,12 +115,26 @@ export function UnitDryRunPanel({ skillId, versionId, units }: Props) {
           </SheetHeader>
 
           <div className="space-y-4 pt-4">
-            {/* Case ID input */}
+            {/* Case selector */}
             <div className="space-y-1.5">
-              <Label className="text-xs">病例 ID（从 review 详情页 URL 中获取）</Label>
+              <Label className="text-xs">选择病例</Label>
+              {recentCases.length > 0 && (
+                <Select value={caseId} onValueChange={setCaseId}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="选择最近的病例..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {recentCases.map((c) => (
+                      <SelectItem key={c.case_id} value={c.case_id} className="text-xs">
+                        {c.case_name} ({c.created_at.slice(0, 10)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <Input
                 className="h-8 text-xs font-mono"
-                placeholder="输入 case_id..."
+                placeholder="或手动输入 case_id..."
                 value={caseId}
                 onChange={(e) => setCaseId(e.target.value.trim())}
               />

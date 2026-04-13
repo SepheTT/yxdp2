@@ -1377,27 +1377,60 @@ def dry_run_unit(
         llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
         all_events.append(llm_event)
         parsed = _parse_review_response(llm_response, batch_unit, review_type, 0, checkpoints=batch_cps)
-        if not parsed.get("parsed_ok", True):
-            llm_event["parse_ok"] = False
 
         cp_lookup = {str(cp.get("id", "")): cp for cp in batch_cps}
-        for r in (parsed.get("results") or []):
-            cp_id = str(r.get("id", ""))
-            cp_info = cp_lookup.get(cp_id, {"id": cp_id})
-            raw_result = str(r.get("result", "unknown"))
-            all_outcomes.append(emit_outcome(
-                unit=target_unit, checkpoint=cp_info,
-                raw_result=raw_result,
-                status=map_raw_result_to_status(raw_result),
-                source="llm",
-                confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
-                rationale=str(r.get("reasoning", "")),
-                recommendation=str(r.get("recommendation", "")),
-                selected_section_ids=section_ids,
-                selected_fact_paths=matched_paths,
-                missing_required_inputs=missing_paths,
-                batch_id=bid,
-            ))
+
+        if not parsed.get("parsed_ok", True):
+            # Parser or LLM error — emit error outcomes for all checkpoints in this batch
+            llm_event["parse_ok"] = False
+            error_source = "timeout" if "timeout" in str(llm_event.get("validation_error", "")).lower() else "parser"
+            for cp in batch_cps:
+                all_outcomes.append(emit_outcome(
+                    unit=target_unit, checkpoint=cp,
+                    raw_result="parse_error" if error_source == "parser" else "timeout",
+                    status="error",
+                    source=error_source,
+                    rationale=str(llm_event.get("validation_error", "LLM response could not be parsed"))[:200],
+                    selected_section_ids=section_ids,
+                    selected_fact_paths=matched_paths,
+                    missing_required_inputs=missing_paths,
+                    batch_id=bid,
+                ))
+        else:
+            for r in (parsed.get("results") or []):
+                cp_id = str(r.get("id", ""))
+                cp_info = cp_lookup.get(cp_id, {"id": cp_id})
+                raw_result = str(r.get("result", "unknown"))
+                all_outcomes.append(emit_outcome(
+                    unit=target_unit, checkpoint=cp_info,
+                    raw_result=raw_result,
+                    status=map_raw_result_to_status(raw_result),
+                    source="llm",
+                    confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
+                    rationale=str(r.get("reasoning", "")),
+                    recommendation=str(r.get("recommendation", "")),
+                    selected_section_ids=section_ids,
+                    selected_fact_paths=matched_paths,
+                    missing_required_inputs=missing_paths,
+                    batch_id=bid,
+                ))
+
+            # Completion policy: emit outcomes for checkpoints missing from LLM response
+            result_ids = {str(r.get("id", "")) for r in (parsed.get("results") or [])}
+            for cp in batch_cps:
+                cp_id = str(cp.get("id", ""))
+                if cp_id and cp_id not in result_ids:
+                    all_outcomes.append(emit_outcome(
+                        unit=target_unit, checkpoint=cp,
+                        raw_result="missing",
+                        status="insufficient",
+                        source="completion_policy",
+                        rationale="LLM 未返回该检查点的判定结果。",
+                        selected_section_ids=section_ids,
+                        selected_fact_paths=matched_paths,
+                        missing_required_inputs=missing_paths,
+                        batch_id=bid,
+                    ))
 
     duration_ms = int((_time.monotonic() - t0) * 1000)
 

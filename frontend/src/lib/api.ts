@@ -66,6 +66,7 @@ function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string
 
 export type ReviewListItem = {
   run_id: string;
+  case_id?: string | null;
   case_name: string;
   patient_id_masked: string;
   review_types: ReviewType[];
