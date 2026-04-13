@@ -123,7 +123,7 @@
   /* Font */
   --font-sans: var(--font-space-grotesk), "Noto Sans SC", -apple-system, system-ui,
     "Segoe UI", "Helvetica", "Arial", sans-serif;
-  --font-mono: var(--font-geist-mono), 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --font-mono: var(--font-geist-mono), 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Consolas', monospace;
 
   --border-color: var(--border);
 
