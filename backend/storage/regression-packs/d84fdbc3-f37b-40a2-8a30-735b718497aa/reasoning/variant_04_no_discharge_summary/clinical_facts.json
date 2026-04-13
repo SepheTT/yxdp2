@@ -1,0 +1,19 @@
+{
+  "clinical_typing": {
+    "primary_problem_tags": [
+      "ischemic_stroke"
+    ],
+    "acute_flags": [
+      "possible_gi_bleeding"
+    ],
+    "therapy_context": [
+      "antithrombotic_management",
+      "lipid_lowering_management",
+      "gastroprotection_in_use"
+    ],
+    "stroke_type": "ischemic",
+    "af_present": "unknown",
+    "gi_bleeding_event": "yes",
+    "infection_event": "unknown"
+  }
+}

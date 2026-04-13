@@ -1,0 +1,55 @@
+{
+  "expectations": [
+    {
+      "unit_id": "stroke0413_v13_antithrombotic_mainline_action",
+      "checkpoint_id": "AT-01",
+      "expected_status": "pass",
+      "tolerance": [
+        "pass"
+      ],
+      "must_not_be": [
+        "issue",
+        "error"
+      ]
+    },
+    {
+      "unit_id": "stroke0413_v132_intensive_bridge_action",
+      "checkpoint_id": "AT-02",
+      "expected_status": "na",
+      "tolerance": [
+        "na",
+        "pass",
+        "needs_plan"
+      ],
+      "must_not_be": [
+        "error"
+      ]
+    },
+    {
+      "unit_id": "stroke0413_v13_bleed_rebalance_action",
+      "checkpoint_id": "BL-01",
+      "expected_status": "pass",
+      "tolerance": [
+        "pass",
+        "needs_plan"
+      ],
+      "must_not_be": [
+        "issue",
+        "error"
+      ]
+    },
+    {
+      "unit_id": "stroke0413_v13_secondary_prevention_action",
+      "checkpoint_id": "LP-01",
+      "expected_status": "pass",
+      "tolerance": [
+        "pass",
+        "needs_plan"
+      ],
+      "must_not_be": [
+        "error"
+      ]
+    }
+  ],
+  "fact_level_checks": []
+}

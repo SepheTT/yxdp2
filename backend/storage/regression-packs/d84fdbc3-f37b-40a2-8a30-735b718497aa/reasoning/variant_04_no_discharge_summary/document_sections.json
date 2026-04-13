@@ -1,0 +1,20 @@
+[
+  {
+    "section_type": "admission_record",
+    "text": "入院记录：患者因\"左侧肢体无力2天\"入院。初步诊断：1.颈内动脉狭窄脑梗死（急性期）2.左侧颈内动脉闭塞。否认药物过敏史。入院时NIHSS评分未记录。",
+    "instance_name": "入院记录",
+    "chunk_id": "sec-01"
+  },
+  {
+    "section_type": "daily_progress_note",
+    "text": "日常病程记录：入院后予阿司匹林+氯吡格雷双抗治疗，瑞舒伐他汀+依洛尤单抗强化降脂，兰索拉唑预防应激性溃疡。11-18夜间行全脑血管造影术，术后加用替罗非班泵入。11-21停替罗非班，恢复氯吡格雷口服。12-01出现胃管内咖啡渣样物质，潜血阳性，停阿司匹林和氯吡格雷，加用艾司奥美拉唑泵入。",
+    "instance_name": "日常病程记录",
+    "chunk_id": "sec-02"
+  },
+  {
+    "section_type": "orders",
+    "text": "入院医嘱：阿司匹林0.1g qd po、氯吡格雷75mg qd po、瑞舒伐他汀10mg qd po、依洛尤单抗140mg st sc、兰索拉唑30mg qd iv、替罗非班100ml continuous infusion、艾司奥美拉唑40mg continuous infusion。",
+    "instance_name": "入院医嘱",
+    "chunk_id": "sec-03"
+  }
+]

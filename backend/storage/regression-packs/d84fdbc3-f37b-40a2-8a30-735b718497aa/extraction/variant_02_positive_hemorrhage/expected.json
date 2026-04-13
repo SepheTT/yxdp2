@@ -1,0 +1,9 @@
+{
+  "fact_level_checks": [
+    {
+      "path": "clinical_typing.stroke_type",
+      "expected": "hemorrhagic",
+      "must_not_be": ["ischemic"]
+    }
+  ]
+}
