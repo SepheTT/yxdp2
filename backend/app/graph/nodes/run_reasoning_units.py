@@ -99,17 +99,27 @@ def emit_outcome(
 # Phase C: Conservative precondition check
 # ---------------------------------------------------------------------------
 
-def _resolve_fact_path(path: str, patient_facts: dict, clinical_facts: dict) -> Any:
-    """Resolve a dotted fact path like 'clinical_facts.clinical_typing.gi_bleeding_event'."""
+_VALID_FACT_ROOTS = {"patient_facts", "clinical_facts"}
+
+
+def _resolve_fact_path(path: str, patient_facts: dict, clinical_facts: dict) -> tuple[Any, str | None]:
+    """Resolve a dotted fact path like 'clinical_facts.clinical_typing.gi_bleeding_event'.
+
+    Returns (value, error).  error is None on success, or a diagnostic string
+    when the root is unrecognised (configuration bug, not extractor miss).
+    """
     segments = path.split(".")
-    source = patient_facts if segments[0] == "patient_facts" else clinical_facts
+    root = segments[0]
+    if root not in _VALID_FACT_ROOTS:
+        return None, f"unsupported fact root '{root}' (expected one of {_VALID_FACT_ROOTS})"
+    source = patient_facts if root == "patient_facts" else clinical_facts
     value: Any = source
     for seg in segments[1:]:
         if isinstance(value, dict):
             value = value.get(seg)
         else:
-            return None
-    return value
+            return None, None
+    return value, None
 
 
 def _check_precondition(
@@ -123,7 +133,12 @@ def _check_precondition(
     'unknown'), indicating the extractor may have missed it.
     """
     path = pc.get("path", "")
-    value = _resolve_fact_path(path, patient_facts, clinical_facts)
+    value, resolve_error = _resolve_fact_path(path, patient_facts, clinical_facts)
+
+    if resolve_error is not None:
+        # Configuration bug — treat as met so the LLM still runs, and log a warning
+        logger.warning("Precondition config error for path '%s': %s — skipping precondition", path, resolve_error)
+        return True, "high"
 
     # Path not found or None → low confidence (extractor might have missed it)
     if value is None:
