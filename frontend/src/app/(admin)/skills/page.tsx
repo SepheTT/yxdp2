@@ -81,7 +81,7 @@ function ToolbarField({
 }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="text-badge text-muted-foreground">{label}</div>
       {children}
     </div>
   );
@@ -270,8 +270,8 @@ export default function SkillsPage(): JSX.Element {
             description="支持 URL、仓库和本地 Package 三种导入路径，统一进入 Package substrate。"
           >
             <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
-              <div id="import-url" className="rounded-[6px] border border-border bg-muted/20 p-4">
-                <h4 className="mb-2 text-sm font-medium text-foreground">从 URL 导入</h4>
+              <div id="import-url" className="rounded-md border border-border-faint bg-secondary p-4">
+                <h4 className="mb-2 text-caption font-medium text-foreground">从 URL 导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
                   <Input
                     placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
@@ -285,7 +285,7 @@ export default function SkillsPage(): JSX.Element {
                     导入
                   </Button>
                 </form>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                <p className="mt-2 text-badge leading-relaxed text-muted-foreground">
                   支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
                 </p>
                 {lastUrlImportResult ? (
@@ -296,7 +296,7 @@ export default function SkillsPage(): JSX.Element {
                           ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
                           : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
                       </div>
-                      <div className="flex flex-wrap gap-2 text-xs">
+                      <div className="flex flex-wrap gap-2 text-badge">
                         {lastUrlImportResult.mode === "repo" ? (
                           <>
                             <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
@@ -318,7 +318,7 @@ export default function SkillsPage(): JSX.Element {
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="flex flex-wrap gap-3 text-xs">
+                      <div className="flex flex-wrap gap-3 text-badge">
                         {lastUrlImportResult.package_id ? (
                           <Link
                             href={`/skill-packages/${lastUrlImportResult.package_id}`}
@@ -349,9 +349,9 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div id="import-repo" className="rounded-[6px] border border-border bg-muted/20 p-4">
-                <h4 className="mb-2 text-sm font-medium text-foreground">从仓库导入</h4>
-                <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+              <div id="import-repo" className="rounded-md border border-border-faint bg-secondary p-4">
+                <h4 className="mb-2 text-caption font-medium text-foreground">从仓库导入</h4>
+                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
                   浏览已配置的 GitHub 仓库，选择技能并按 bundle/runtime 兼容性导入。
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -369,9 +369,9 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div id="import-local" className="rounded-[6px] border border-border bg-muted/20 p-4">
-                <h4 className="mb-2 text-sm font-medium text-foreground">本地 Package 导入</h4>
-                <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+              <div id="import-local" className="rounded-md border border-border-faint bg-secondary p-4">
+                <h4 className="mb-2 text-caption font-medium text-foreground">本地 Package 导入</h4>
+                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
                   支持单文件、ZIP 包和浏览器目录上传。导入后进入 Package Studio，再决定是否 materialize 成 Skill。
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -420,12 +420,12 @@ export default function SkillsPage(): JSX.Element {
                       <div className="font-medium">
                         最近一次本地导入：{lastLocalImportResult.package.package_id}
                       </div>
-                      <div className="flex flex-wrap gap-2 text-xs">
+                      <div className="flex flex-wrap gap-2 text-badge">
                         <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
                         <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
                         <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
                       </div>
-                      <div className="flex flex-wrap gap-3 text-xs">
+                      <div className="flex flex-wrap gap-3 text-badge">
                         <Link
                           href={`/skill-packages/${lastLocalImportResult.package_id}`}
                           className="text-info-fg hover:underline"
@@ -537,8 +537,8 @@ export default function SkillsPage(): JSX.Element {
             ) : (
               <>
                 <Table className="min-w-[1040px]">
-                  <TableHeader className="bg-muted/25">
-                    <TableRow className="hover:bg-muted/25">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
                       <TableHead className="w-[260px]">Skill 名称</TableHead>
                       <TableHead className="w-[220px]">Skill Code</TableHead>
                       <TableHead className="w-[140px]">分类</TableHead>
@@ -586,11 +586,11 @@ export default function SkillsPage(): JSX.Element {
                                 </Badge>
                               ) : null}
                             </div>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-badge text-muted-foreground">
                               {record.execution_profile || "未设置执行配置"}
                             </div>
                             {(record.package_source_repo || record.package_source_path) ? (
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 {[record.package_source_repo, record.package_source_path]
                                   .filter(Boolean)
                                   .join(" · ")}
@@ -598,13 +598,13 @@ export default function SkillsPage(): JSX.Element {
                             ) : null}
                           </div>
                         </TableCell>
-                        <TableCell className="align-top font-mono text-xs text-muted-foreground">
+                        <TableCell className="align-top font-mono text-badge text-muted-foreground">
                           {record.skill_code}
                         </TableCell>
-                        <TableCell className="align-top text-sm text-muted-foreground">
+                        <TableCell className="align-top text-caption-light text-muted-foreground">
                           {record.skill_category}
                         </TableCell>
-                        <TableCell className="align-top text-sm text-muted-foreground">
+                        <TableCell className="align-top text-caption-light text-muted-foreground">
                           {record.current_version || "-"}
                         </TableCell>
                         <TableCell className="align-top">
@@ -614,12 +614,12 @@ export default function SkillsPage(): JSX.Element {
                             {STATUS_LABEL[record.status] ?? record.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="align-top text-sm">
+                        <TableCell className="align-top">
                           <div className="space-y-1">
-                            <div className="tabular-nums text-foreground">
+                            <div className="tabular-nums text-caption-light text-foreground">
                               {formatDateTime(record.updated_at)}
                             </div>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-badge text-muted-foreground">
                               创建于 {formatDateTime(record.created_at)}
                             </div>
                           </div>
@@ -707,7 +707,7 @@ export default function SkillsPage(): JSX.Element {
                   </TableBody>
                 </Table>
 
-                <div className="border-t border-border/80 px-3">
+                <div className="border-t border-border-faint px-3">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}
