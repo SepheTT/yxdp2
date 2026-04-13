@@ -535,7 +535,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             ref={panelIframeRef}
             srcDoc={data.interactive
               ? wrapHtmlArtifact(displayCode)
-              : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"></head><body>${displayCode}</body></html>`
+              : `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"><style>html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:transparent}*{box-sizing:border-box;max-width:100%}img,svg,canvas,video,iframe,embed,object{max-width:100%!important;height:auto!important}pre,code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{width:100%!important;table-layout:fixed}th,td{overflow-wrap:anywhere;word-break:break-word}</style></head><body>${displayCode}</body></html>`
             }
             className="w-full border-0 bg-card flex-1"
             style={{ minHeight: "400px", height: data.interactive ? `${panelHeight}px` : "100%" }}
@@ -544,28 +544,31 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           />
         ) : data.type === "markdown" ? (
           usePlateEdit && isEditing ? (
-            <div className="overflow-auto h-full">
+            <div className="h-full overflow-y-auto overflow-x-hidden">
               <div className="flex items-center gap-2 px-4 py-1.5 bg-info-bg border-b border-info-border text-xs text-info-fg">
                 <Pencil className="h-3 w-3" />
                 WYSIWYG 编辑模式 — 直接点击内容即可编辑，选中文字可触发 AI 编辑
               </div>
-              <div className="p-4 ring-1 ring-inset ring-info-border rounded-b-md min-h-[400px]">
+              <div className="min-h-[400px] rounded-b-md p-4 ring-1 ring-inset ring-info-border">
                 <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} enableAI />
               </div>
             </div>
           ) : FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
-            <div className="p-4 overflow-auto h-full">
+            <div className="h-full overflow-y-auto overflow-x-hidden p-4">
               <PlateMarkdownRenderer markdown={displayCode} readOnly />
             </div>
           ) : (
-            <div className="p-4 overflow-auto h-full">
-              <MarkdownRenderer content={displayCode} />
+            <div className="h-full overflow-y-auto overflow-x-hidden p-4">
+              <MarkdownRenderer
+                content={displayCode}
+                className="prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
+              />
             </div>
           )
         ) : data.type === "text" ? (
           <pre
             data-testid="artifact-text-preview"
-            className="whitespace-pre-wrap p-4 font-sans text-sm leading-6 overflow-auto h-full bg-card text-foreground"
+            className="h-full overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-card p-4 font-sans text-sm leading-6 text-foreground [overflow-wrap:anywhere]"
           >
             {displayCode}
           </pre>
@@ -574,6 +577,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             code={displayCode}
             language={data.language}
             title={data.title}
+            wrapLongLines
           />
         )}
       </ArtifactContent>

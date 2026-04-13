@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { LogOut, Settings, User, Wrench } from 'lucide-react'
+import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, User, Wrench } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
+  useSidebar,
 } from '@/components/ui/sidebar'
 import {
   DropdownMenu,
@@ -21,6 +22,7 @@ import { buildSidebarData } from './sidebar-data'
 import { getFeatureFlags } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import type { SidebarData } from './types'
+import { Button } from '@/components/ui/button'
 
 const ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
@@ -30,6 +32,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function AppSidebar() {
   const { user, logout } = useAuth()
+  const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
   const role = user?.role || 'member'
 
   const [data, setData] = useState<SidebarData>(() =>
@@ -53,6 +56,14 @@ export function AppSidebar() {
       })
   }, [role])
 
+  function handleSidebarModeToggle() {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    setOpen(state !== 'expanded')
+  }
+
   return (
     <Sidebar collapsible='icon'>
       <SidebarHeader>
@@ -63,6 +74,30 @@ export function AppSidebar() {
           <span className='text-nav text-foreground group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='ml-auto size-7 text-muted-foreground group-data-[collapsible=icon]:hidden'
+            onClick={handleSidebarModeToggle}
+            title='精简侧边栏'
+            aria-label='精简侧边栏'
+          >
+            <PanelLeftClose className='size-4' />
+          </Button>
+        </div>
+        <div className='hidden justify-center px-2 pb-1 group-data-[collapsible=icon]:flex'>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='size-7 text-muted-foreground'
+            onClick={handleSidebarModeToggle}
+            title='展开侧边栏'
+            aria-label='展开侧边栏'
+          >
+            <PanelLeftOpen className='size-4' />
+          </Button>
         </div>
       </SidebarHeader>
       <SidebarContent>

@@ -11,6 +11,7 @@ import {
 } from "@/components/ai-elements/code-block";
 import { CheckIcon, CopyIcon, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 
 /** Performance threshold: skip Shiki for very large inline code blocks */
@@ -26,6 +27,7 @@ type CodeArtifactProps = {
   onOpenInPanel?: (data: ArtifactPanelData) => void;
   /** Override max chars for inline highlighting */
   maxInlineChars?: number;
+  wrapLongLines?: boolean;
 };
 
 export function CodeArtifact({
@@ -35,6 +37,7 @@ export function CodeArtifact({
   showOpenInPanel = false,
   onOpenInPanel,
   maxInlineChars = INLINE_HIGHLIGHT_MAX_CHARS,
+  wrapLongLines = false,
 }: CodeArtifactProps) {
   const isTruncated = code.length > maxInlineChars;
   const displayCode = isTruncated ? code.slice(0, maxInlineChars) : code;
@@ -72,12 +75,13 @@ export function CodeArtifact({
         showOpenInPanel={showOpenInPanel}
         onOpenInPanel={onOpenInPanel}
         onOpen={handleOpen}
+        wrapLongLines={wrapLongLines}
       />
     );
   }
 
   return (
-    <CodeBlock code={displayCode} language={language}>
+    <CodeBlock code={displayCode} language={language} wrapLongLines={wrapLongLines}>
       <CodeBlockHeader>
         <CodeBlockTitle>
           <CodeBlockFilename>{title || language}</CodeBlockFilename>
@@ -116,6 +120,7 @@ function PlainCodeBlock({
   showOpenInPanel,
   onOpenInPanel,
   onOpen,
+  wrapLongLines,
 }: {
   code: string;
   displayCode: string;
@@ -125,6 +130,7 @@ function PlainCodeBlock({
   showOpenInPanel: boolean;
   onOpenInPanel?: (data: ArtifactPanelData) => void;
   onOpen: () => void;
+  wrapLongLines: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -166,7 +172,12 @@ function PlainCodeBlock({
           </Button>
         </div>
       </div>
-      <pre className="m-0 p-4 text-sm font-mono text-foreground overflow-auto max-h-[300px] border-0 bg-transparent">
+      <pre
+        className={cn(
+          "m-0 max-h-[300px] overflow-auto border-0 bg-transparent p-4 text-sm font-mono text-foreground",
+          wrapLongLines && "overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere]",
+        )}
+      >
         {displayCode}
         {isTruncated && "\n\n... (内容过长，已截断)"}
       </pre>

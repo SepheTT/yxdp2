@@ -317,6 +317,16 @@ def _build_reasoning_schema_standalone() -> dict:
                 "unit_id": "stroke0413_v13_bleed_rebalance_action",
                 "unit_name": "出血后停-治-评估-再启动闭环",
                 "unit_type": "review",
+                "preconditions": [
+                    {
+                        "type": "fact_flag",
+                        "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+                        "operator": "truthy",
+                        "on_high_confidence_fail": "na",
+                        "on_low_confidence_fail": "skipped",
+                        "reason_code": "no_material_bleeding_signal",
+                    },
+                ],
                 "task_template": (
                     "请判断出血后再平衡是否需要行动项。"
                     "若病例没有真实出血事件，判 [na]。"

@@ -111,14 +111,15 @@ export function GlobalSearchCommand() {
       onOpenChange={setOpen}
       title="全局搜索"
       description="搜索对话、文件和 Skills"
-      className="max-w-2xl p-0"
+      className="max-h-[calc(100vh-2rem)] p-2 sm:max-w-2xl sm:p-3"
+      showCloseButton={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
         placeholder="搜索对话标题、文件名、Skill 名称或 code"
       />
-      <CommandList className="max-h-[420px]">
+      <CommandList className="max-h-[min(420px,calc(100vh-8rem))]">
         {!hasTypedQuery ? (
           <>
             <CommandGroup heading="快捷入口">

@@ -87,6 +87,7 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   code: string;
   language: string;
   showLineNumbers?: boolean;
+  wrapLongLines?: boolean;
 };
 
 interface TokenizedCode {
@@ -211,10 +212,12 @@ const CodeBlockBody = memo(
   ({
     tokenized,
     showLineNumbers,
+    wrapLongLines,
     className,
   }: {
     tokenized: TokenizedCode;
     showLineNumbers: boolean;
+    wrapLongLines: boolean;
     className?: string;
   }) => {
     const preStyle = useMemo(
@@ -227,12 +230,17 @@ const CodeBlockBody = memo(
     );
     return (
       <pre
-        className={cn("m-0 p-4 text-sm border-0 bg-transparent", className)}
+        className={cn(
+          "m-0 p-4 text-sm border-0 bg-transparent",
+          wrapLongLines && "whitespace-pre-wrap break-words [overflow-wrap:anywhere]",
+          className
+        )}
         style={preStyle}
       >
         <code
           className={cn(
             "font-mono text-sm",
+            wrapLongLines && "break-words [overflow-wrap:anywhere]",
             showLineNumbers && "[counter-increment:line_0] [counter-reset:line]"
           )}
         >
@@ -250,6 +258,7 @@ const CodeBlockBody = memo(
   (prevProps, nextProps) =>
     prevProps.tokenized === nextProps.tokenized &&
     prevProps.showLineNumbers === nextProps.showLineNumbers &&
+    prevProps.wrapLongLines === nextProps.wrapLongLines &&
     prevProps.className === nextProps.className
 );
 CodeBlockBody.displayName = "CodeBlockBody";
@@ -321,10 +330,12 @@ export const CodeBlockContent = ({
   code,
   language,
   showLineNumbers = false,
+  wrapLongLines = false,
 }: {
   code: string;
   language: string;
   showLineNumbers?: boolean;
+  wrapLongLines?: boolean;
 }) => {
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
   const [tokenized, setTokenized] = useState<TokenizedCode>(
@@ -341,8 +352,8 @@ export const CodeBlockContent = ({
   }, [code, language, rawTokens]);
 
   return (
-    <div className="relative overflow-auto">
-      <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
+    <div className={cn("relative overflow-auto", wrapLongLines && "overflow-x-hidden overflow-y-auto")}>
+      <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} wrapLongLines={wrapLongLines} />
     </div>
   );
 };
@@ -351,6 +362,7 @@ export const CodeBlock = ({
   code,
   language,
   showLineNumbers = false,
+  wrapLongLines = false,
   className,
   children,
   ...props
@@ -360,7 +372,7 @@ export const CodeBlock = ({
     <CodeBlockContext.Provider value={contextValue}>
       <CodeBlockContainer className={className} language={language} {...props}>
         {children}
-        <CodeBlockContent code={code} language={language} showLineNumbers={showLineNumbers} />
+        <CodeBlockContent code={code} language={language} showLineNumbers={showLineNumbers} wrapLongLines={wrapLongLines} />
       </CodeBlockContainer>
     </CodeBlockContext.Provider>
   );
