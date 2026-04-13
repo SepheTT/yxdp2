@@ -95,6 +95,119 @@ def emit_outcome(
     }
 
 
+# ---------------------------------------------------------------------------
+# Phase C: Conservative precondition check
+# ---------------------------------------------------------------------------
+
+def _resolve_fact_path(path: str, patient_facts: dict, clinical_facts: dict) -> Any:
+    """Resolve a dotted fact path like 'clinical_facts.clinical_typing.gi_bleeding_event'."""
+    segments = path.split(".")
+    source = patient_facts if segments[0] == "patient_facts" else clinical_facts
+    value: Any = source
+    for seg in segments[1:]:
+        if isinstance(value, dict):
+            value = value.get(seg)
+        else:
+            return None
+    return value
+
+
+def _check_precondition(
+    pc: dict, patient_facts: dict, clinical_facts: dict,
+) -> tuple[bool, str]:
+    """Check a single precondition against extracted facts.
+
+    Returns (met, confidence_level).
+    confidence_level is 'high' when the fact path resolves to a definitive
+    value, 'low' when the path is missing or the value is ambiguous (e.g.
+    'unknown'), indicating the extractor may have missed it.
+    """
+    path = pc.get("path", "")
+    value = _resolve_fact_path(path, patient_facts, clinical_facts)
+
+    # Path not found or None → low confidence (extractor might have missed it)
+    if value is None:
+        return False, "low"
+
+    pc_type = pc.get("type", "fact_flag")
+
+    if pc_type == "fact_flag":
+        op = pc.get("operator", "contains")
+
+        if op == "contains":
+            target = pc.get("value", "")
+            if isinstance(value, list):
+                met = target in value
+            elif isinstance(value, str):
+                met = target in value
+            else:
+                met = str(target) == str(value)
+
+        elif op == "equals":
+            met = str(value) == str(pc.get("value", ""))
+
+        elif op == "not_equals":
+            met = str(value) != str(pc.get("value", ""))
+
+        elif op == "truthy":
+            met = bool(value) and str(value).lower() not in ("unknown", "false", "no", "0", "none", "")
+
+        else:
+            # Unknown operator → conservative, treat as met
+            return True, "high"
+
+        # Value exists but is "unknown" → low confidence even if check fails
+        if not met and str(value).lower() == "unknown":
+            return False, "low"
+
+        return met, "high" if not met else "high"
+
+    # Unknown precondition type → conservative, treat as met
+    return True, "high"
+
+
+def _check_preconditions(
+    unit: dict, patient_facts: dict, clinical_facts: dict,
+) -> tuple[list[dict], bool]:
+    """Check all preconditions for a unit.
+
+    Returns (outcomes, short_circuit).
+    If short_circuit is True, the caller should skip LLM and return outcomes.
+    """
+    preconditions = unit.get("preconditions") or []
+    if not preconditions:
+        return [], False
+
+    checkpoints = unit.get("checkpoints") or []
+
+    for pc in preconditions:
+        met, confidence_level = _check_precondition(pc, patient_facts, clinical_facts)
+        if not met:
+            skip_status = pc.get(f"on_{confidence_level}_confidence_fail", "skipped")
+            raw = "not_applicable" if skip_status == "na" else "signal_absent"
+            reason_code = pc.get("reason_code", "precondition_not_met")
+
+            outcomes = [
+                emit_outcome(
+                    unit=unit,
+                    checkpoint=cp,
+                    raw_result=raw,
+                    status=skip_status,
+                    source="precondition",
+                    rationale=f"Precondition '{pc.get('path')}' not met "
+                              f"({confidence_level} confidence): {reason_code}",
+                )
+                for cp in checkpoints
+            ]
+            logger.info(
+                "  Precondition short-circuit: %s → %s (%s confidence, %s)",
+                pc.get("path"), skip_status, confidence_level, reason_code,
+            )
+            return outcomes, True
+
+    return [], False
+
+
 def map_raw_result_to_status(raw_result: str) -> str:
     """Map LLM raw_result to platform status enum."""
     return _RAW_TO_STATUS.get(raw_result, "insufficient")
@@ -141,6 +254,11 @@ def execute_review_unit_standalone(
 
     logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
                 unit_idx + 1, total_units, unit_name, len(checkpoints))
+
+    # --- Phase C: Precondition short-circuit ---
+    pc_outcomes, short_circuit = _check_preconditions(unit, patient_facts, clinical_facts)
+    if short_circuit:
+        return [], pc_outcomes, []
 
     section_texts, section_ids = _select_sections(unit, section_files, role_map)
     fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)

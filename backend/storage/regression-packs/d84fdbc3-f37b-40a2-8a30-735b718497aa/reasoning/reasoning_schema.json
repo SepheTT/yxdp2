@@ -222,6 +222,16 @@
       "unit_id": "stroke0413_v13_bleed_rebalance_action",
       "unit_name": "出血后停-治-评估-再启动闭环",
       "unit_type": "review",
+      "preconditions": [
+        {
+          "type": "fact_flag",
+          "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+          "operator": "truthy",
+          "on_high_confidence_fail": "na",
+          "on_low_confidence_fail": "skipped",
+          "reason_code": "no_material_bleeding_signal"
+        }
+      ],
       "task_template": "请判断出血后再平衡是否需要行动项。若病例没有真实出血事件，判 [na]。若已经及时停高风险抗栓、给予 PPI/保护、并明确了恢复抗栓的责任门诊、复评监测和时间窗/门槛，判 [pass]；若恢复方向已经存在，但时间窗、稳定标准或责任链条不够具体，判 [needs_plan]；只有当出现出血却未及时停高风险抗栓，或完全没有保护与恢复思路时，才判 [issue]。",
       "policy_notes": "活动性出血阶段未把抗血小板带出院，不应机械判 issue。真正要看的，是有没有把患者从『出血处理中』带回『未来可恢复卒中二级预防』这条路上。",
       "section_selectors": [
