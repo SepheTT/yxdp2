@@ -48,6 +48,20 @@ def _write_text_file(directory: Path, name: str, text: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# DB helpers
+# ---------------------------------------------------------------------------
+
+def _ensure_db_columns(conn: Any, version_id: str, digest: str, path: str) -> None:
+    """Idempotently sync snapshot_digest/snapshot_path on the skill_versions row."""
+    execute(conn, """
+        UPDATE skill_versions
+        SET snapshot_digest = %s, snapshot_path = %s
+        WHERE skill_version_id = %s
+          AND (snapshot_digest IS DISTINCT FROM %s OR snapshot_path IS DISTINCT FROM %s)
+    """, (digest, path, version_id, digest, path))
+
+
+# ---------------------------------------------------------------------------
 # Create snapshot
 # ---------------------------------------------------------------------------
 
@@ -66,8 +80,16 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
     source_dir = snapshot_dir / "source"
     compiled_dir = snapshot_dir / "compiled"
 
-    # Clean previous snapshot if exists
+    # Immutability: refuse to overwrite an existing snapshot
     if snapshot_dir.exists():
+        manifest_path = snapshot_dir / "manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            # Re-sync DB columns in case a prior write succeeded on disk
+            # but the DB UPDATE failed or was rolled back.
+            _ensure_db_columns(conn, version_id, manifest["content_digest"], str(snapshot_dir))
+            return manifest
+        # Incomplete snapshot (no manifest) — remove and recreate
         shutil.rmtree(snapshot_dir)
     source_dir.mkdir(parents=True, exist_ok=True)
     compiled_dir.mkdir(parents=True, exist_ok=True)
@@ -135,11 +157,7 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
     (snapshot_dir / "manifest.json").write_bytes(manifest_content)
 
     # Update DB
-    execute(conn, """
-        UPDATE skill_versions
-        SET snapshot_digest = %s, snapshot_path = %s
-        WHERE skill_version_id = %s
-    """, (content_digest, str(snapshot_dir), version_id))
+    _ensure_db_columns(conn, version_id, content_digest, str(snapshot_dir))
 
     logger.info("Snapshot created: %s/%s digest=%s (%d source + %d compiled files)",
                 skill_id[:8], version_id[:8], content_digest[:24],

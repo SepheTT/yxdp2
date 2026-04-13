@@ -3,15 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Loader2, GitCompare } from "lucide-react";
+import { Loader2, GitCompare, Eye } from "lucide-react";
 import { toast } from "sonner";
 import {
   chartStudioListSnapshots,
   chartStudioDiffSnapshots,
+  chartStudioGetSnapshot,
   type SnapshotListItem,
   type SnapshotDiff,
+  type SnapshotDetail,
 } from "@/lib/api";
 import { SnapshotDiffSheet } from "./SnapshotDiffSheet";
+import { SnapshotDetailSheet } from "./SnapshotDetailSheet";
 
 type Props = {
   skillId: string;
@@ -25,6 +28,9 @@ export function VersionHistoryPanel({ skillId }: Props) {
   const [diffResult, setDiffResult] = useState<SnapshotDiff | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [detailResult, setDetailResult] = useState<SnapshotDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState<string | null>(null);
+  const [detailSheetOpen, setDetailSheetOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,6 +45,19 @@ export function VersionHistoryPanel({ skillId }: Props) {
   }, [skillId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const handleViewDetail = async (versionId: string) => {
+    setDetailLoading(versionId);
+    try {
+      const result = await chartStudioGetSnapshot(skillId, versionId);
+      setDetailResult(result);
+      setDetailSheetOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载快照详情失败");
+    } finally {
+      setDetailLoading(null);
+    }
+  };
 
   const handleDiff = async () => {
     if (!selectedA || !selectedB || selectedA === selectedB) return;
@@ -91,7 +110,14 @@ export function VersionHistoryPanel({ skillId }: Props) {
               <span className="font-mono font-medium">{s.version_label}</span>
               {s.is_published && <Badge variant="default" className="text-[10px] px-1 py-0">published</Badge>}
               <span className="text-muted-foreground font-mono text-[10px]">{s.content_digest.slice(0, 16)}</span>
-              <span className="text-muted-foreground ml-auto">{s.published_at?.slice(0, 10)}</span>
+              <button
+                className="ml-auto text-muted-foreground hover:text-foreground transition-colors"
+                onClick={() => handleViewDetail(s.version_id)}
+                title="查看快照详情"
+              >
+                {detailLoading === s.version_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
+              </button>
+              <span className="text-muted-foreground">{s.published_at?.slice(0, 10)}</span>
             </div>
           );
         })}
@@ -105,6 +131,7 @@ export function VersionHistoryPanel({ skillId }: Props) {
       )}
 
       <SnapshotDiffSheet open={sheetOpen} onOpenChange={setSheetOpen} diff={diffResult} />
+      <SnapshotDetailSheet open={detailSheetOpen} onOpenChange={setDetailSheetOpen} detail={detailResult} />
     </div>
   );
 }

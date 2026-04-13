@@ -4443,7 +4443,15 @@ export type SnapshotDetail = {
   access_level: "full" | "summary_only";
   manifest: {
     snapshot_version: string;
+    skill_id: string;
+    skill_name: string;
+    version_id: string;
+    version_label: string;
+    published_at: string;
     content_digest: string;
+    runtime_adapter: string;
+    domain_engine: string;
+    pack_format: string;
     source_files: Array<{ name: string; size: number; sha256: string }>;
     compiled_files: Array<{ name: string; size: number; sha256: string }>;
   };
