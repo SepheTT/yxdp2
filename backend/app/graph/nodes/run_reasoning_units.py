@@ -115,6 +115,132 @@ def build_outcome_summary(outcomes: list[dict]) -> dict[str, Any]:
     }
 
 
+def execute_review_unit_standalone(
+    *,
+    unit: dict,
+    unit_idx: int,
+    section_files: list[dict],
+    role_map: dict[str, list[str]],
+    patient_facts: dict,
+    clinical_facts: dict,
+    clinical_intent: str,
+    logic_notes: str,
+    review_type: str,
+    state: dict,
+    settings: Any,
+    total_units: int = 1,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
+
+    Returns (findings, checkpoint_outcomes, unit_llm_events).
+    Does NOT handle document (summary/education) units.
+    """
+    unit_name = unit.get("unit_name", f"unit_{unit_idx}")
+    checkpoints = unit.get("checkpoints") or []
+    unit_llm_events: list[dict] = []
+
+    logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
+                unit_idx + 1, total_units, unit_name, len(checkpoints))
+
+    section_texts, section_ids = _select_sections(unit, section_files, role_map)
+    fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
+    unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
+
+    _MAX_CPS_PER_BATCH = 3
+    all_cp = list(checkpoints)
+    batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
+
+    merged_results: list[dict] = []
+    merged_findings: list[dict] = []
+    batch_id_map: dict[str, str] = {}
+
+    for batch_idx, batch_cps in enumerate(batch_list):
+        cp_ids = [cp.get("id", "") for cp in batch_cps]
+        bid = f"{batch_idx + 1}/{len(batch_list)}"
+        for cid in cp_ids:
+            batch_id_map[cid] = bid
+        logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
+        batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
+        prompt = _assemble_prompt(
+            unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
+            section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+        )
+        llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
+        unit_llm_events.append(llm_event)
+        parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
+        if not parsed.get("parsed_ok", True):
+            llm_event["parse_ok"] = False
+        merged_results.extend(parsed.get("results") or [])
+        merged_findings.extend(parsed.get("findings") or [])
+
+    logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
+
+    # Build checkpoint outcomes from ALL results (including pass/na)
+    checkpoint_outcomes: list[dict] = []
+    checkpoint_lookup_local = {str(cp.get("id", "")): cp for cp in all_cp}
+    for r in merged_results:
+        cp_id = str(r.get("id", ""))
+        raw_result = str(r.get("result", "unknown"))
+        cp_info = checkpoint_lookup_local.get(cp_id, {})
+        checkpoint_outcomes.append(emit_outcome(
+            unit=unit, checkpoint=cp_info if cp_info else {"id": cp_id},
+            raw_result=raw_result,
+            status=map_raw_result_to_status(raw_result),
+            source="llm",
+            confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
+            rationale=str(r.get("reasoning", "")),
+            recommendation=str(r.get("recommendation", "")),
+            kb_query_hints=r.get("kb_query_hints") if isinstance(r.get("kb_query_hints"), list) else [],
+            selected_section_ids=section_ids,
+            selected_fact_paths=matched_fact_paths,
+            missing_required_inputs=missing_required_facts,
+            batch_id=batch_id_map.get(cp_id),
+        ))
+
+    # Also emit error outcomes for parse-failed batches where no results came back
+    result_cp_ids = {str(r.get("id", "")) for r in merged_results}
+    for ev in unit_llm_events:
+        if not ev.get("parse_ok", True):
+            # Find checkpoints from this batch that have no results
+            batch_cp_ids = ev.get("checkpoint_ids") or []
+            for cpid in batch_cp_ids:
+                if cpid and cpid not in result_cp_ids:
+                    cp_info = checkpoint_lookup_local.get(cpid, {"id": cpid})
+                    error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                    checkpoint_outcomes.append(emit_outcome(
+                        unit=unit, checkpoint=cp_info,
+                        raw_result="parse_error" if error_source == "parser" else "timeout",
+                        status="error",
+                        source=error_source,
+                        rationale=str(ev.get("validation_error", "LLM response could not be parsed"))[:200],
+                        selected_section_ids=section_ids,
+                        selected_fact_paths=matched_fact_paths,
+                        missing_required_inputs=missing_required_facts,
+                        batch_id=ev.get("batch_id"),
+                    ))
+
+    merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
+    unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
+
+    # Completion policy outcomes for checkpoints missing from LLM response (and not already error)
+    outcome_cp_ids = {str(o.get("checkpoint_id", "")) for o in checkpoint_outcomes}
+    for cp in all_cp:
+        cp_id = str(cp.get("id", ""))
+        if cp_id and cp_id not in outcome_cp_ids:
+            checkpoint_outcomes.append(emit_outcome(
+                unit=unit, checkpoint=cp,
+                raw_result="missing",
+                status="insufficient",
+                source="completion_policy",
+                rationale="LLM 未返回该检查点的判定结果。",
+                selected_section_ids=section_ids,
+                selected_fact_paths=matched_fact_paths,
+                missing_required_inputs=missing_required_facts,
+            ))
+
+    return unit_findings, checkpoint_outcomes, unit_llm_events
+
+
 def run_reasoning_units(state: GraphState) -> GraphState:
     """Execute reasoning_units from the platform workbench."""
     from app.core.config import get_settings
@@ -161,133 +287,21 @@ def run_reasoning_units(state: GraphState) -> GraphState:
             """
             unit_name = unit.get("unit_name", f"unit_{unit_idx}")
             unit_type = unit.get("unit_type", "review")
-            checkpoints = unit.get("checkpoints") or []
-            unit_llm_events: list[dict] = []
-
-            logger.info("Executing reasoning unit %d/%d: %s (%s, %d checkpoints)",
-                        unit_idx + 1, len(units), unit_name, unit_type, len(checkpoints))
-
-            section_texts, section_ids = _select_sections(unit, section_files, role_map)
-            fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
-            unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
             if unit_type == "review":
-                _MAX_CPS_PER_BATCH = 3
-                all_cp = list(checkpoints)
-                batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
+                # Delegate to shared helper (also used by dry-run)
+                unit_findings, checkpoint_outcomes, unit_llm_events = execute_review_unit_standalone(
+                    unit=unit, unit_idx=unit_idx,
+                    section_files=section_files, role_map=role_map,
+                    patient_facts=patient_facts, clinical_facts=clinical_facts,
+                    clinical_intent=clinical_intent, logic_notes=logic_notes,
+                    review_type=review_type, state=state, settings=settings,
+                    total_units=len(units),
+                )
 
-                merged_results: list[dict] = []
-                merged_findings: list[dict] = []
-                batch_id_map: dict[str, str] = {}  # cp_id → batch_id string
-
-                for batch_idx, batch_cps in enumerate(batch_list):
-                    cp_ids = [cp.get("id","") for cp in batch_cps]
-                    bid = f"{batch_idx + 1}/{len(batch_list)}"
-                    for cid in cp_ids:
-                        batch_id_map[cid] = bid
-                    logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
-                    batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
-                    prompt = _assemble_prompt(
-                        unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
-                        section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
-                    )
-                    llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
-                    unit_llm_events.append(llm_event)
-                    parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
-                    if not parsed.get("parsed_ok", True):
-                        llm_event["parse_ok"] = False
-                    merged_results.extend(parsed.get("results") or [])
-                    merged_findings.extend(parsed.get("findings") or [])
-
-                logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
-
-                # Build checkpoint outcomes from ALL results (including pass/na)
-                checkpoint_outcomes: list[dict] = []
-                checkpoint_lookup_local = {str(cp.get("id", "")): cp for cp in all_cp}
-                for r in merged_results:
-                    cp_id = str(r.get("id", ""))
-                    raw_result = str(r.get("result", "unknown"))
-                    cp_info = checkpoint_lookup_local.get(cp_id, {})
-                    checkpoint_outcomes.append(emit_outcome(
-                        unit=unit, checkpoint=cp_info if cp_info else {"id": cp_id},
-                        raw_result=raw_result,
-                        status=map_raw_result_to_status(raw_result),
-                        source="llm",
-                        confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
-                        rationale=str(r.get("reasoning", "")),
-                        recommendation=str(r.get("recommendation", "")),
-                        kb_query_hints=r.get("kb_query_hints") if isinstance(r.get("kb_query_hints"), list) else [],
-                        selected_section_ids=section_ids,
-                        selected_fact_paths=matched_fact_paths,
-                        missing_required_inputs=missing_required_facts,
-                        batch_id=batch_id_map.get(cp_id),
-                    ))
-
-                merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
-                unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
-
-                # Also emit outcomes for completion_policy-generated missing checkpoints
-                result_ids = {str(r.get("id", "")) for r in merged_results}
-                for cp in all_cp:
-                    cp_id = str(cp.get("id", ""))
-                    if cp_id and cp_id not in result_ids:
-                        checkpoint_outcomes.append(emit_outcome(
-                            unit=unit, checkpoint=cp,
-                            raw_result="missing",
-                            status="insufficient",
-                            source="completion_policy",
-                            rationale="LLM 未返回该检查点的判定结果。",
-                            selected_section_ids=section_ids,
-                            selected_fact_paths=matched_fact_paths,
-                            missing_required_inputs=missing_required_facts,
-                        ))
-
-                # High-severity pass gate — only for non-platform (legacy rule-based) findings.
-                # Platform reasoning units already receive case text and structured facts
-                # in the prompt; if the LLM says pass with reasoning, we trust it.
-                # This gate remains as a safety net for the legacy skill_reasoning path
-                # where the LLM sometimes says "pass" on critical checkpoints without
-                # having seen the relevant case text.
-                # (Platform findings are identified by _source_unit on the finding dict,
-                # but at this point we haven't built findings for pass results — so we
-                # check whether this execution IS a platform unit by looking at unit_type.)
-                _is_platform_unit = unit.get("unit_type") == "review" and bool(unit.get("checkpoints"))
-                if not _is_platform_unit:
-                    result_by_id = {str(r.get("id","")): r for r in merged_results}
-                    for cp in all_cp:
-                        cp_id = str(cp.get("id", ""))
-                        cp_severity = str(cp.get("severity", ""))
-                        if cp_severity != "严重不合理":
-                            continue
-                        r = result_by_id.get(cp_id)
-                        if not r or r.get("result") not in ("pass", "na"):
-                            continue
-                        reasoning = str(r.get("reasoning") or "").strip()
-                        has_chart_ref = "病历" in reasoning or "记录" in reasoning or "医嘱" in reasoning
-                        if len(reasoning) < 20:
-                            r["result"] = "insufficient_info"
-                            unit_findings.append(_make_completion_finding(
-                                unit_name=unit_name, review_type=review_type, unit_idx=unit_idx,
-                                checkpoint_id=cp_id, checkpoint_text=str(cp.get("check") or ""),
-                                severity=cp_severity, finding_type="insufficient_info",
-                                reasoning_path="高危检查点判定为 pass 但未提供病历依据，降级为信息不足。",
-                                rule_ref=str(cp.get("rule_ref") or ""),
-                                reference=str(cp.get("reference") or ""),
-                                source=str(cp.get("source") or "inline"),
-                            ))
-                        elif not has_chart_ref:
-                            r["result"] = "fail"
-                            unit_findings.append({
-                                "finding_type": "needs_plan", "risk_level": _severity_to_risk(cp_severity),
-                                "title": f"[{unit_name}] {cp_id}: {str(cp.get('check',''))[:60]}",
-                                "reasoning_path": f"{reasoning}\n\n[降级说明] 高危检查点判定为 pass 但未引用病历原文，降级为待核验。",
-                                "recommendation": "请核实该检查点在病历中的具体情况。",
-                                "trigger_conditions": [{"checkpoint_id": cp_id, "check": str(cp.get("check","")), "severity": cp_severity}],
-                                "evidence_queries": [], "dedupe_key": f"{unit_name}::{cp_id}",
-                                "review_type": review_type, "_source_unit": unit_name,
-                                "_source_unit_idx": unit_idx, "_checkpoint_id": cp_id,
-                                "_checkpoint_severity": cp_severity, "_checkpoint_evidence": "",
-                            })
+                # Note: High-severity pass gate for non-platform units is not applicable
+                # here — execute_review_unit_standalone only handles platform units.
+                # Legacy non-platform pass gates remain in run_skill_reasoning.
 
                 return unit_findings, None, checkpoint_outcomes, unit_llm_events
             else:

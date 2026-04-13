@@ -1327,117 +1327,39 @@ def dry_run_unit(
         if isinstance(sections_data, dict):
             section_files = sections_data.get("section_files") or []
 
-    # Execute the unit using the core logic
+    # Execute using the shared helper (same code path as real pipeline)
     from app.graph.nodes.run_reasoning_units import (
-        _select_sections,
-        _select_facts,
-        _build_unit_fact_pack,
-        _assemble_prompt,
-        _call_llm,
-        _parse_review_response,
-        _default_platform_confidence,
+        execute_review_unit_standalone,
         _build_section_type_to_roles,
-        emit_outcome,
-        map_raw_result_to_status,
     )
     from app.core.config import get_settings
 
     settings = get_settings()
     role_map = _build_section_type_to_roles(section_schema)
-    clinical_intent_text = ctx.get("clinical_intent", "")
-    logic_notes_text = ctx.get("logic_notes", "")
     review_type = str(fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,)).get("applicable_review_type", ""))
 
-    t0 = _time.monotonic()
-    section_texts, section_ids = _select_sections(target_unit, section_files, role_map)
-    fact_data, matched_paths, missing_paths = _select_facts(target_unit, patient_facts, clinical_facts)
-
-    # For non-review units, just return empty
+    # For non-review units, return early
     if target_unit.get("unit_type", "review") != "review":
         return ok({"unit_id": payload.unit_id, "unit_name": target_unit.get("unit_name", ""), "checkpoint_outcomes": [], "llm_events": [], "duration_ms": 0, "message": "Non-review units not supported for dry-run"})
 
-    # Build fake state for _build_unit_fact_pack
-    fake_state = {"patient_facts": patient_facts, "clinical_decision_facts": clinical_facts}
-    unit_fact_pack = _build_unit_fact_pack(target_unit, patient_facts, clinical_facts, fake_state)
+    # Build minimal state dict for fact_pack helper
+    fake_state: dict = {"patient_facts": patient_facts, "clinical_decision_facts": clinical_facts}
 
-    checkpoints = target_unit.get("checkpoints") or []
-    _MAX_CPS = 3
-    batch_list = [checkpoints[i:i + _MAX_CPS] for i in range(0, len(checkpoints), _MAX_CPS)] if checkpoints else [[]]
-
-    all_outcomes: list[dict] = []
-    all_events: list[dict] = []
-
-    for batch_idx, batch_cps in enumerate(batch_list):
-        bid = f"{batch_idx + 1}/{len(batch_list)}"
-        batch_unit = dict(target_unit, checkpoints=batch_cps, _batch_id=bid)
-        prompt = _assemble_prompt(
-            unit=batch_unit, clinical_intent=clinical_intent_text, logic_notes=logic_notes_text,
-            section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
-        )
-        llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
-        all_events.append(llm_event)
-        parsed = _parse_review_response(llm_response, batch_unit, review_type, 0, checkpoints=batch_cps)
-
-        cp_lookup = {str(cp.get("id", "")): cp for cp in batch_cps}
-
-        if not parsed.get("parsed_ok", True):
-            # Parser or LLM error — emit error outcomes for all checkpoints in this batch
-            llm_event["parse_ok"] = False
-            error_source = "timeout" if "timeout" in str(llm_event.get("validation_error", "")).lower() else "parser"
-            for cp in batch_cps:
-                all_outcomes.append(emit_outcome(
-                    unit=target_unit, checkpoint=cp,
-                    raw_result="parse_error" if error_source == "parser" else "timeout",
-                    status="error",
-                    source=error_source,
-                    rationale=str(llm_event.get("validation_error", "LLM response could not be parsed"))[:200],
-                    selected_section_ids=section_ids,
-                    selected_fact_paths=matched_paths,
-                    missing_required_inputs=missing_paths,
-                    batch_id=bid,
-                ))
-        else:
-            for r in (parsed.get("results") or []):
-                cp_id = str(r.get("id", ""))
-                cp_info = cp_lookup.get(cp_id, {"id": cp_id})
-                raw_result = str(r.get("result", "unknown"))
-                all_outcomes.append(emit_outcome(
-                    unit=target_unit, checkpoint=cp_info,
-                    raw_result=raw_result,
-                    status=map_raw_result_to_status(raw_result),
-                    source="llm",
-                    confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
-                    rationale=str(r.get("reasoning", "")),
-                    recommendation=str(r.get("recommendation", "")),
-                    selected_section_ids=section_ids,
-                    selected_fact_paths=matched_paths,
-                    missing_required_inputs=missing_paths,
-                    batch_id=bid,
-                ))
-
-            # Completion policy: emit outcomes for checkpoints missing from LLM response
-            result_ids = {str(r.get("id", "")) for r in (parsed.get("results") or [])}
-            for cp in batch_cps:
-                cp_id = str(cp.get("id", ""))
-                if cp_id and cp_id not in result_ids:
-                    all_outcomes.append(emit_outcome(
-                        unit=target_unit, checkpoint=cp,
-                        raw_result="missing",
-                        status="insufficient",
-                        source="completion_policy",
-                        rationale="LLM 未返回该检查点的判定结果。",
-                        selected_section_ids=section_ids,
-                        selected_fact_paths=matched_paths,
-                        missing_required_inputs=missing_paths,
-                        batch_id=bid,
-                    ))
-
+    t0 = _time.monotonic()
+    unit_findings, checkpoint_outcomes, unit_llm_events = execute_review_unit_standalone(
+        unit=target_unit, unit_idx=0,
+        section_files=section_files, role_map=role_map,
+        patient_facts=patient_facts, clinical_facts=clinical_facts,
+        clinical_intent=ctx.get("clinical_intent", ""),
+        logic_notes=ctx.get("logic_notes", ""),
+        review_type=review_type, state=fake_state, settings=settings,
+    )
     duration_ms = int((_time.monotonic() - t0) * 1000)
 
     return ok({
         "unit_id": payload.unit_id,
         "unit_name": target_unit.get("unit_name", ""),
-        "checkpoint_outcomes": all_outcomes,
-        "llm_events": all_events,
+        "checkpoint_outcomes": checkpoint_outcomes,
+        "llm_events": unit_llm_events,
         "duration_ms": duration_ms,
     })
