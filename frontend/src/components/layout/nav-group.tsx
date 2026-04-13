@@ -66,7 +66,18 @@ function NavBadge({ children }: { children: ReactNode }) {
 }
 
 function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+
+  function handleLinkClick() {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    if (item.collapseSidebarOnClick) {
+      setOpen(false)
+    }
+  }
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -74,7 +85,7 @@ function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }
         isActive={checkIsActive(pathname, item)}
         tooltip={item.title}
       >
-        <Link href={item.url} onClick={() => setOpenMobile(false)}>
+        <Link href={item.url} onClick={handleLinkClick}>
           {item.icon && <item.icon />}
           <span>{item.title}</span>
           {item.badge && <NavBadge>{item.badge}</NavBadge>}
@@ -91,7 +102,18 @@ function SidebarMenuCollapsible({
   item: NavCollapsible
   pathname: string
 }) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+
+  function handleSubItemClick(subItem: { url: string; collapseSidebarOnClick?: boolean }) {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    if (subItem.collapseSidebarOnClick) {
+      setOpen(false)
+    }
+  }
+
   return (
     <Collapsible
       asChild
@@ -115,7 +137,7 @@ function SidebarMenuCollapsible({
                   asChild
                   isActive={checkIsActive(pathname, subItem)}
                 >
-                  <Link href={subItem.url} onClick={() => setOpenMobile(false)}>
+                  <Link href={subItem.url} onClick={() => handleSubItemClick(subItem)}>
                     {subItem.icon && <subItem.icon />}
                     <span>{subItem.title}</span>
                     {subItem.badge && <NavBadge>{subItem.badge}</NavBadge>}

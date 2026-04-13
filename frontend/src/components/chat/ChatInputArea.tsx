@@ -167,7 +167,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
 
   return (
     <div className="border-t border-border-faint bg-white px-4 py-4 md:px-6">
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-3xl">
         <div className="rounded-[12px] border border-border bg-white p-3 shadow-sm md:p-4">
           <div className="flex flex-wrap items-center gap-2">
           {/* File attach button */}

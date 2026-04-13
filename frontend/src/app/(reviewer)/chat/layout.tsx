@@ -4,20 +4,23 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
-  Bell,
+  Check,
   Clock3,
   Loader2,
   Menu,
   MessageSquare,
+  Pencil,
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   getFeatureFlags,
   listChatSessions,
   createChatSession,
   deleteChatSession,
+  updateChatSession,
   type ChatSession,
 } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -34,6 +37,8 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
 
 function formatSessionTime(value?: string | null): string {
   if (!value) {
@@ -60,6 +65,9 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
 
   const filteredSessions = useMemo(() => {
     if (!searchQuery.trim()) return sessions;
@@ -97,6 +105,12 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     return () => clearTimeout(timer);
   }, [pathname, enabled, loadSessions]);
 
+  useEffect(() => {
+    setEditingSessionId(null);
+    setEditingTitle("");
+    setSavingRenameId(null);
+  }, [pathname]);
+
   const handleNew = useCallback(async () => {
     const session = await createChatSession();
     await loadSessions();
@@ -117,6 +131,62 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     },
     [loadSessions, pathname, router]
   );
+
+  const handleStartRename = useCallback((e: React.MouseEvent, session: ChatSession) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setEditingSessionId(session.session_id);
+    setEditingTitle(session.title || "");
+  }, []);
+
+  const handleCancelRename = useCallback((e?: React.MouseEvent | React.KeyboardEvent) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    if (savingRenameId) {
+      return;
+    }
+    setEditingSessionId(null);
+    setEditingTitle("");
+  }, [savingRenameId]);
+
+  const handleRename = useCallback(async (sessionId: string) => {
+    const nextTitle = editingTitle.trim();
+    const currentSession = sessions.find((session) => session.session_id === sessionId);
+
+    if (!nextTitle) {
+      toast.error("会话标题不能为空");
+      return;
+    }
+
+    if (currentSession && nextTitle === currentSession.title.trim()) {
+      setEditingSessionId(null);
+      setEditingTitle("");
+      return;
+    }
+
+    try {
+      setSavingRenameId(sessionId);
+      const updated = await updateChatSession(sessionId, { title: nextTitle });
+      setSessions((prev) => {
+        const merged = prev.map((session) => (
+          session.session_id === sessionId ? { ...session, ...updated } : session
+        ));
+        return merged.sort((a, b) => {
+          const aTime = new Date(a.updated_at).getTime();
+          const bTime = new Date(b.updated_at).getTime();
+          return bTime - aTime;
+        });
+      });
+      dispatchChatSessionUpdated(updated);
+      setEditingSessionId(null);
+      setEditingTitle("");
+      toast.success("会话已重命名");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重命名失败");
+    } finally {
+      setSavingRenameId(null);
+    }
+  }, [editingTitle, sessions]);
 
   if (enabled === null) {
     return <div className="flex items-center justify-center h-full text-muted-foreground">加载中...</div>;
@@ -213,74 +283,152 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
 
           {filteredSessions.map((s) => {
             const isActive = pathname.includes(s.session_id);
+            const isEditing = editingSessionId === s.session_id;
+            const isSaving = savingRenameId === s.session_id;
+            const cardClassName = cn(
+              "group relative block rounded-[12px] border px-2.5 py-2 no-underline transition-all hover:bg-secondary",
+              isActive
+                ? "border-border bg-[rgba(0,0,0,0.06)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
+                : "border-border-faint bg-white",
+            );
+            const cardContent = (
+              <div className="flex items-start gap-2.5">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      {isEditing ? (
+                        <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                          <Input
+                            value={editingTitle}
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleRename(s.session_id);
+                              } else if (e.key === "Escape") {
+                                handleCancelRename(e);
+                              }
+                            }}
+                            className="h-9 rounded-md border-border bg-white text-sm"
+                            placeholder="输入会话标题"
+                            autoFocus
+                            maxLength={80}
+                            disabled={isSaving}
+                          />
+                          <div className="text-[11px] text-muted-foreground">
+                            Enter 保存，Esc 取消
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className="line-clamp-1 text-sm font-medium leading-5 text-foreground"
+                          onDoubleClick={(e) => handleStartRename(e, s)}
+                        >
+                          {s.title}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock3 className="size-3" />
+                          {formatSessionTime(s.last_message_at || s.updated_at)}
+                        </span>
+                        {s.session_type === "scheduled_notify" ? (
+                          <Badge variant="warning" className="h-5 rounded-full px-1.5 py-0 text-[10px] font-medium">
+                            定时通知
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary" className="h-5 rounded-full px-1.5 py-0 text-[10px] font-medium">
+                            标准会话
+                          </Badge>
+                        )}
+                        {s.model_name ? (
+                          <Badge
+                            variant="outline"
+                            className="h-5 max-w-[96px] truncate rounded-full px-1.5 py-0 text-[10px] font-medium"
+                          >
+                            {s.model_name}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div
+                      className={cn(
+                        "flex shrink-0 items-center gap-1 transition-opacity",
+                        isEditing ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                      )}
+                    >
+                      {isEditing ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 rounded-full text-muted-foreground"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              void handleRename(s.session_id);
+                            }}
+                            title="保存"
+                            disabled={isSaving}
+                          >
+                            {isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 rounded-full text-muted-foreground"
+                            onClick={handleCancelRename}
+                            title="取消"
+                            disabled={isSaving}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 rounded-full text-muted-foreground"
+                            onClick={(e) => handleStartRename(e, s)}
+                            title="重命名"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 shrink-0 rounded-full text-muted-foreground"
+                            onClick={(e) => handleDelete(e, s.session_id)}
+                            title="删除"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+
+            if (isEditing) {
+              return (
+                <div key={s.session_id} className={cardClassName}>
+                  {cardContent}
+                </div>
+              );
+            }
+
             return (
               <Link
                 key={s.session_id}
                 href={`/chat/${s.session_id}`}
                 onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "group relative block rounded-[12px] border p-3 no-underline transition-all hover:bg-secondary",
-                  isActive
-                    ? "border-border bg-[rgba(0,0,0,0.06)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
-                    : "border-border-faint bg-white",
-                )}
+                className={cardClassName}
               >
-                <div className="flex items-start gap-3">
-                  <div
-                    className={cn(
-                      "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[12px] border text-muted-foreground",
-                      s.session_type === "scheduled_notify"
-                        ? "border-warning-border bg-warning-bg text-warning-fg"
-                        : "border-border bg-secondary",
-                    )}
-                  >
-                    {s.session_type === "scheduled_notify" ? (
-                      <Bell className="size-4" />
-                    ) : (
-                      <MessageSquare className="size-4" />
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="line-clamp-2 text-sm font-medium leading-5 text-foreground">
-                          {s.title}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock3 className="size-3" />
-                            {formatSessionTime(s.last_message_at || s.updated_at)}
-                          </span>
-                          <span>{s.message_count} 条消息</span>
-                        </div>
-                      </div>
-
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 shrink-0 rounded-full text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                        onClick={(e) => handleDelete(e, s.session_id)}
-                        title="删除"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {s.session_type === "scheduled_notify" ? (
-                        <Badge variant="warning">定时通知</Badge>
-                      ) : (
-                        <Badge variant="secondary">标准会话</Badge>
-                      )}
-                      {s.model_name ? (
-                        <Badge variant="outline" className="max-w-[120px] truncate">
-                          {s.model_name}
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
+                {cardContent}
               </Link>
             );
           })}
@@ -301,7 +449,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="flex h-full overflow-hidden bg-background">
-      <div className="hidden md:flex w-[320px] min-w-[320px] flex-col border-r border-border-faint bg-secondary">
+      <div className="hidden md:flex w-[256px] min-w-[256px] flex-col border-r border-border-faint bg-secondary">
         {contentShell}
       </div>
 
@@ -314,7 +462,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
             </Button>
           </SheetTrigger>
         </div>
-        <SheetContent side="left" className="w-[320px] p-0 flex flex-col">
+        <SheetContent side="left" className="w-[256px] p-0 flex flex-col">
           <SheetHeader className="sr-only">
             <SheetTitle>会话列表</SheetTitle>
           </SheetHeader>

@@ -577,12 +577,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       <div className="flex h-full bg-white">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
-            artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
+            artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
           {activeRunProgress ? (
             <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
-              <div className="mx-auto max-w-4xl">
+              <div className="mx-auto max-w-3xl">
                 <RunStatusStrip
                   title="技能执行进度"
                   runProgress={activeRunProgress.runProgress}
@@ -591,7 +591,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           ) : null}
           <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
-            <div className="mx-auto flex max-w-4xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
@@ -647,7 +647,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
-            <div className="mx-auto max-w-4xl">
+            <div className="mx-auto max-w-3xl">
               {messages.length === 0 ? (
                 <div className="rounded-[12px] border border-dashed border-border bg-secondary px-6 py-12 text-center">
                   <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
@@ -765,7 +765,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         </div>
 
         {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[44%] border-l border-border-faint bg-white overflow-hidden">
+          <div className="w-[54%] border-l border-border-faint bg-white overflow-hidden">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}

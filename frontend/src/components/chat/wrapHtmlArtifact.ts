@@ -24,6 +24,52 @@ export function wrapHtmlArtifact(
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;">
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: hidden;
+  background: transparent;
+}
+body {
+  min-height: 100vh;
+}
+#artifact-fit-root {
+  transform-origin: top left;
+  width: max-content;
+  min-width: 100%;
+}
+#artifact-fit-root,
+#artifact-fit-root * {
+  box-sizing: border-box;
+}
+#artifact-fit-root img,
+#artifact-fit-root svg,
+#artifact-fit-root canvas,
+#artifact-fit-root video,
+#artifact-fit-root iframe,
+#artifact-fit-root embed,
+#artifact-fit-root object {
+  max-width: 100%;
+  height: auto;
+}
+#artifact-fit-root pre,
+#artifact-fit-root code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#artifact-fit-root table {
+  width: 100% !important;
+  table-layout: fixed;
+}
+#artifact-fit-root th,
+#artifact-fit-root td {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+</style>
 <script>
 // Prevent iframe self-navigation (location.href, link clicks)
 document.addEventListener('click', function(e) {
@@ -36,7 +82,7 @@ Object.defineProperty(window, 'location', {
 });
 </script>
 </head>
-<body>${bodyFragment}${runtimeScript}</body>
+<body><div id="artifact-fit-root">${bodyFragment}</div>${runtimeScript}</body>
 </html>`;
 }
 
@@ -49,11 +95,37 @@ const HEIGHT_ONLY_SCRIPT = `
 (function() {
   if (window.__artifactRuntimeInit) return;
   window.__artifactRuntimeInit = true;
+  var root = document.getElementById('artifact-fit-root') || document.body;
+  var raf = null;
+
+  function fitToWidth() {
+    if (!root) return { height: document.body.scrollHeight, scale: 1 };
+    root.style.transform = 'scale(1)';
+    root.style.width = 'max-content';
+    var viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
+    var naturalWidth = Math.max(root.scrollWidth || 0, root.offsetWidth || 0, Math.ceil(root.getBoundingClientRect().width || 0), viewportWidth);
+    var scale = naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
+    root.style.width = naturalWidth + 'px';
+    root.style.transform = 'scale(' + scale + ')';
+    var scaledHeight = Math.ceil(root.getBoundingClientRect().height || document.body.scrollHeight || 0);
+    document.body.style.height = scaledHeight + 'px';
+    document.body.style.overflowX = 'hidden';
+    return { height: scaledHeight, scale: scale };
+  }
 
   function sendMsg(type, extra) {
-    var msg = { type: type, height: document.body.scrollHeight };
+    var fit = fitToWidth();
+    var msg = { type: type, height: fit.height, scale: fit.scale };
     if (extra) for (var k in extra) msg[k] = extra[k];
     parent.postMessage(msg, '*');
+  }
+
+  function scheduleSend(type, extra) {
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(function() {
+      raf = null;
+      sendMsg(type, extra);
+    });
   }
 
   // Ready
@@ -61,8 +133,12 @@ const HEIGHT_ONLY_SCRIPT = `
 
   // Resize observer
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(function() { sendMsg('artifact:resize'); }).observe(document.body);
+    new ResizeObserver(function() { scheduleSend('artifact:resize'); }).observe(document.body);
+    if (root && root !== document.body) {
+      new ResizeObserver(function() { scheduleSend('artifact:resize'); }).observe(root);
+    }
   }
+  window.addEventListener('resize', function() { scheduleSend('artifact:resize'); });
 })();
 </script>`;
 
@@ -74,11 +150,37 @@ const SLIDE_RUNTIME_SCRIPT = `
 (function() {
   if (window.__artifactRuntimeInit) return;
   window.__artifactRuntimeInit = true;
+  var root = document.getElementById('artifact-fit-root') || document.body;
+  var raf = null;
+
+  function fitToWidth() {
+    if (!root) return { height: document.body.scrollHeight, scale: 1 };
+    root.style.transform = 'scale(1)';
+    root.style.width = 'max-content';
+    var viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
+    var naturalWidth = Math.max(root.scrollWidth || 0, root.offsetWidth || 0, Math.ceil(root.getBoundingClientRect().width || 0), viewportWidth);
+    var scale = naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
+    root.style.width = naturalWidth + 'px';
+    root.style.transform = 'scale(' + scale + ')';
+    var scaledHeight = Math.ceil(root.getBoundingClientRect().height || document.body.scrollHeight || 0);
+    document.body.style.height = scaledHeight + 'px';
+    document.body.style.overflowX = 'hidden';
+    return { height: scaledHeight, scale: scale };
+  }
 
   function sendMsg(type, extra) {
-    var msg = { type: type, height: document.body.scrollHeight };
+    var fit = fitToWidth();
+    var msg = { type: type, height: fit.height, scale: fit.scale };
     if (extra) for (var k in extra) msg[k] = extra[k];
     parent.postMessage(msg, '*');
+  }
+
+  function scheduleSend(type, extra) {
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(function() {
+      raf = null;
+      sendMsg(type, extra);
+    });
   }
 
   // ── Explicit slide protocol only ──
@@ -174,7 +276,11 @@ const SLIDE_RUNTIME_SCRIPT = `
   sendMsg('artifact:ready', isSlideMode ? { slideIndex: 0, slideCount: slides.length } : undefined);
 
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(function() { sendMsg('artifact:resize'); }).observe(document.body);
+    new ResizeObserver(function() { scheduleSend('artifact:resize'); }).observe(document.body);
+    if (root && root !== document.body) {
+      new ResizeObserver(function() { scheduleSend('artifact:resize'); }).observe(root);
+    }
   }
+  window.addEventListener('resize', function() { scheduleSend('artifact:resize'); });
 })();
 </script>`;

@@ -60,6 +60,7 @@ export const CHAT_ITEM = {
   title: '新建对话',
   url: '/chat',
   icon: MessageSquare,
+  collapseSidebarOnClick: true,
 }
 
 export const SEARCH_ITEM = {
