@@ -76,12 +76,13 @@ Remove `--shadow-xs` (merge into `--shadow-sm`).
 --font-mono: "Geist Mono", "SF Mono", "Fira Code", "Consolas", monospace; /* unchanged */
 ```
 
-**Migration path** (all three must change together):
+**Migration path** (all four must change together):
 1. `layout.tsx`: Replace `GeistSans` import with `import { Inter } from 'next/font/google'`, configure `Inter({ subsets: ['latin'], variable: '--font-inter' })`. Keep Noto Sans SC via Google Fonts `@import` for Chinese.
 2. `layout.tsx`: Apply `inter.variable` to `<html>` className (replacing `GeistSans.variable`). Keep `GeistMono.variable` for code.
-3. `tailwind.config.ts`: Change `fontFamily.sans` from `var(--font-geist-sans)` to `var(--font-inter)`, keep Noto Sans SC and system fallbacks.
+3. `globals.css`: Update `--font-sans` from `var(--font-geist-sans)` to `var(--font-inter)` in both `:root` and `.dark` blocks. This is the token that `body { font-family: var(--font-sans) }` resolves — missing this step leaves body text on Geist.
+4. `tailwind.config.ts`: Change `fontFamily.sans` from `var(--font-geist-sans)` to `var(--font-inter)`, keep Noto Sans SC and system fallbacks.
 
-This ensures all `font-sans` usages automatically resolve to Inter without a dual font-loading path.
+This ensures both CSS-variable consumers (`var(--font-sans)`) and Tailwind utility consumers (`font-sans`) resolve to Inter without a dual font-loading path.
 
 ### Typography Scale
 
@@ -99,6 +100,16 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | Badge / Micro | 12px | 600 | 1.33 | 0.125px |
 
 **Root font size: keep 14px.** The codebase uses rem-based Tailwind utilities extensively (sidebar widths, header heights, button/input sizing). Changing the root to 16px would rescale all geometry before any component work begins. Instead, introduce explicit Tailwind utility classes for the typography scale above (e.g. `text-page-title`, `text-section-heading`, `text-card-title`, `text-body-lg`) that use fixed `px` values. Body text at 16px is achieved via these classes, not root font-size change.
+
+### Dimensional Convention
+
+**All dimensional values in this spec are pixel targets.** Because root font-size is 14px, Tailwind's default rem utilities produce non-standard pixel values (e.g. `px-6` = 21px, `h-9` = 31.5px, `gap-5` = 17.5px). When implementing:
+
+- Use Tailwind arbitrary values (`p-[24px]`, `h-[36px]`, `gap-[20px]`) to hit exact pixel targets
+- Or extend `tailwind.config.ts` with a custom spacing scale mapped to px values
+- The spec always states the **intended pixel value** — implementers must not assume standard 16px-based rem mapping
+
+Common reference at 14px root: `1rem=14px`, `px-4=14px`, `px-6=21px`, `py-5=17.5px`, `h-9=31.5px`, `h-12=42px`, `gap-6=21px`.
 
 ### Text Hierarchy
 
@@ -144,9 +155,9 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | Property | Current | New |
 |----------|---------|-----|
 | Max width | 1400px | **1400px** (unchanged, business needs width) |
-| Padding | px-4 py-6 | **px-6 py-5** |
+| Padding | ~14px/21px | **24px horizontal, 20px vertical** |
 | Background | inherited | `#ffffff` (pure white) |
-| Section gap | gap-6 | **gap-5** (functional spacing) |
+| Section gap | ~21px | **20px** (functional spacing) |
 
 ### Card Container
 
@@ -155,7 +166,7 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | Border radius | 6px | **12px** |
 | Border | `1px solid border` | `1px solid rgba(0,0,0,0.1)` whisper |
 | Shadow | none | 4-layer stack (max opacity 0.04) |
-| Padding | py-6, content px-6 | **px-5 py-4** (compact) |
+| Padding | ~21px/21px | **20px horizontal, 16px vertical** (compact) |
 | Title | font-semibold | **22px/700, letter-spacing -0.25px** |
 | Description | text-sm muted | **14px/400, `#615d59`** |
 | Header/content divider | border-border/80 | `1px solid rgba(0,0,0,0.06)` |
@@ -189,7 +200,7 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | **Ghost** | Transparent, hover `rgba(0,0,0,0.04)`, text `rgba(0,0,0,0.95)` |
 | **Destructive** | Keep red, radius → 4px |
 | **Link** | `#0075de` text, hover underline |
-| **Common** | 15px/600, padding 8px 16px |
+| **Common** | 15px/600, **8px 16px padding** (use arbitrary `py-[8px] px-[16px]`) |
 
 ### Badge
 
@@ -209,7 +220,7 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | Background | `#ffffff` |
 | Focus | `#097fe8` outline ring |
 | Placeholder | `#a39e98` |
-| Height | h-9 (36px, unchanged) |
+| Height | **36px** (use `h-[36px]`, not `h-9` which is 31.5px at 14px root) |
 
 ### Table
 
@@ -217,10 +228,10 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 |----------|-----|
 | Header bg | **Transparent**, bottom whisper border only |
 | Header text | 13px/600, `#615d59` |
-| Row height | **48px** |
+| Row height | **48px** (use `h-[48px]`) |
 | Row divider | `1px solid rgba(0,0,0,0.06)` |
 | Row hover | `#f6f5f4` |
-| Cell padding | px-4 py-3 |
+| Cell padding | **16px horizontal, 12px vertical** |
 
 ### Dialog / Sheet
 
@@ -239,7 +250,7 @@ This ensures all `font-sans` usages automatically resolve to Inter without a dua
 | Shadow | 4-layer card shadow |
 | Item text | 14px/400 |
 | Item hover | `#f6f5f4` |
-| Item height | 36px, padding 8px 12px |
+| Item height | **36px**, padding **8px 12px** |
 
 ### Tabs
 
