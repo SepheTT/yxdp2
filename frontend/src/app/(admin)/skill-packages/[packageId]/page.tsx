@@ -193,7 +193,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                   <PageSectionCard
                     title="Materialize 结果"
                     description="Package Studio 的最近一次生成结果。"
-                    className="border-border/60"
+                    className="border-border-faint"
                   >
                     <div className="grid gap-4 px-6 py-6 md:grid-cols-2 xl:grid-cols-4">
                       {kv("Skill", lastMaterializeResult.skill_name || lastMaterializeResult.skill_id)}
@@ -212,10 +212,10 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="Manifest"
                   description="当前 package 的标准化 manifest。"
-                  className="border-border/60"
+                  className="border-border-faint"
                 >
                   <div className="px-6 py-6">
-                    <pre className="overflow-x-auto rounded-xl bg-muted/40 p-4 text-xs leading-6 text-foreground">
+                    <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">
                       {manifestText || "{}"}
                     </pre>
                   </div>
@@ -224,10 +224,10 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="File Manifest"
                   description="导入阶段识别到的文件清单。"
-                  className="border-border/60"
+                  className="border-border-faint"
                 >
                   <div className="px-6 py-6">
-                    <pre className="overflow-x-auto rounded-xl bg-muted/40 p-4 text-xs leading-6 text-foreground">
+                    <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">
                       {fileManifestText || "[]"}
                     </pre>
                   </div>
@@ -236,10 +236,10 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="Compatibility Report"
                   description="Track A compatibility scan 的原始输出。"
-                  className="border-border/60"
+                  className="border-border-faint"
                 >
                   <div className="px-6 py-6">
-                    <pre className="overflow-x-auto rounded-xl bg-muted/40 p-4 text-xs leading-6 text-foreground">
+                    <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">
                       {compatibilityReportText || "{}"}
                     </pre>
                   </div>

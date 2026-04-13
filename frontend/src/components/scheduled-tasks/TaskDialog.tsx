@@ -227,8 +227,8 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
           </div>
 
           {/* Schedule Config */}
-          <div className="border-t pt-4">
-            <Label className="text-sm font-semibold">调度配置</Label>
+          <div className="border-t border-border-faint pt-4">
+            <Label className="text-caption font-semibold">调度配置</Label>
             <RadioGroup value={triggerType} onValueChange={(v) => setTriggerType(v as "cron" | "interval")} className="flex gap-4 mt-2">
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="cron" id="cron" />
@@ -283,8 +283,8 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
           </div>
 
           {/* Execution Policy */}
-          <div className="border-t pt-4 space-y-3">
-            <Label className="text-sm font-semibold">执行策略</Label>
+          <div className="border-t border-border-faint pt-4 space-y-3">
+            <Label className="text-caption font-semibold">执行策略</Label>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">失败重试</Label>
@@ -308,8 +308,8 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
           </div>
 
           {/* Notification */}
-          <div className="border-t pt-4">
-            <Label className="text-sm font-semibold">通知</Label>
+          <div className="border-t border-border-faint pt-4">
+            <Label className="text-caption font-semibold">通知</Label>
             <RadioGroup value={notifyOn} onValueChange={(v) => setNotifyOn(v as "always" | "failure" | "never")} className="flex gap-4 mt-2">
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="failure" id="nf" />

@@ -566,7 +566,7 @@ export default function WritingPage() {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   AI 正在生成...
                 </div>
-                <div className="prose prose-sm max-w-none dark:prose-invert whitespace-pre-wrap text-sm">
+                <div className="prose prose-sm max-w-none whitespace-pre-wrap text-sm">
                   {streamingPreview}
                 </div>
               </div>

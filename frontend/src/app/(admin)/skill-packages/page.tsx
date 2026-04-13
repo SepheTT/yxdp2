@@ -125,17 +125,17 @@ export default function SkillPackagesPage(): JSX.Element {
             }
           >
             <div className="grid gap-4 px-6 py-6 md:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
+              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">总包数</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{packages.length}</div>
                 <div className="mt-1 text-xs text-muted-foreground">Track A 当前识别到的导入包对象。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
+              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">已 materialize</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{materializedCount}</div>
                 <div className="mt-1 text-xs text-muted-foreground">已经成功落成 Skill / Version 的包。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
+              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">活跃来源类型</div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {sourceOptions.length > 0 ? (
@@ -223,8 +223,8 @@ export default function SkillPackagesPage(): JSX.Element {
             ) : (
               <>
                 <Table className="min-w-[1100px]">
-                  <TableHeader className="bg-muted/25">
-                    <TableRow className="hover:bg-muted/25">
+                  <TableHeader className="bg-secondary">
+                    <TableRow className="hover:bg-secondary">
                       <TableHead className="w-[250px]">Package</TableHead>
                       <TableHead className="w-[160px]">来源</TableHead>
                       <TableHead className="w-[220px]">Repo / Path</TableHead>
@@ -305,7 +305,7 @@ export default function SkillPackagesPage(): JSX.Element {
                   </TableBody>
                 </Table>
 
-                <div className="border-t border-border/80 px-3">
+                <div className="border-t border-border-faint px-3">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}

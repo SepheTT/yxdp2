@@ -32,9 +32,9 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 const TYPE_COLORS: Record<string, string> = {
-  review: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-  summary: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
-  education: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
+  review: "bg-info-bg text-info-fg",
+  summary: "bg-success-bg text-success-fg",
+  education: "bg-purple-bg text-purple-fg",
 };
 
 export function ReasoningUnitCard({
@@ -53,7 +53,7 @@ export function ReasoningUnitCard({
     <Card className={`${blockerCount > 0 ? "border-destructive/50" : ""}`} id={`unit-${unit.unit_id}`}>
       {/* Card header */}
       <div
-        className="flex items-center gap-2 px-3 py-2.5 cursor-pointer hover:bg-muted/30"
+        className="flex items-center gap-2 px-3 py-2.5 cursor-pointer hover:bg-secondary"
         onClick={onToggle}
       >
         <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />

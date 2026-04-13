@@ -212,7 +212,7 @@ export default function KbSubmissionsPage(): JSX.Element {
               </div>
 
               {totalPages > 1 ? (
-                <div className="flex items-center justify-end gap-2 border-t border-border/70 px-6 py-4">
+                <div className="flex items-center justify-end gap-2 border-t border-border-faint px-6 py-4">
                   <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                     上一页
                   </Button>

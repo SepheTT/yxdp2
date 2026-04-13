@@ -66,7 +66,7 @@ export function PlatformContextSection({ context }: Props) {
                   )}
                   {notIdentified && notIdentified.length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      <span className="text-amber-600 text-[10px]">缺失：</span>
+                      <span className="text-warning-fg text-[10px]">缺失：</span>
                       {notIdentified.map((s, i) => (
                         <Badge key={i} variant="destructive" className="text-[10px]">
                           {s}
@@ -97,7 +97,7 @@ export function PlatformContextSection({ context }: Props) {
                 <span>
                   {patientFacts.has_allergies ? (
                     <span className="flex items-center gap-0.5">
-                      <CheckCircle2 className="h-3 w-3 text-green-500" />
+                      <CheckCircle2 className="h-3 w-3 text-success-fg" />
                       有过敏史
                     </span>
                   ) : (
@@ -132,17 +132,17 @@ export function PlatformContextSection({ context }: Props) {
           <div className="flex gap-3 text-xs">
             <span className="flex items-center gap-1">
               {clinicalFacts.has_clinical_typing ? (
-                <CheckCircle2 className="h-3 w-3 text-green-500" />
+                <CheckCircle2 className="h-3 w-3 text-success-fg" />
               ) : (
-                <AlertCircle className="h-3 w-3 text-amber-500" />
+                <AlertCircle className="h-3 w-3 text-warning-fg" />
               )}
               临床归纳
             </span>
             <span className="flex items-center gap-1">
               {clinicalFacts.has_missing_info ? (
-                <AlertCircle className="h-3 w-3 text-amber-500" />
+                <AlertCircle className="h-3 w-3 text-warning-fg" />
               ) : (
-                <CheckCircle2 className="h-3 w-3 text-green-500" />
+                <CheckCircle2 className="h-3 w-3 text-success-fg" />
               )}
               缺口检测
             </span>

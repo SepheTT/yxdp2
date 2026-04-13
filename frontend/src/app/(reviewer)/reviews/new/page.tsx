@@ -594,8 +594,7 @@ export default function NewReviewPage(): JSX.Element {
       <Header breadcrumbs={[{ label: '任务看板', href: '/reviews' }, { label: '开始任务' }]} />
       <Main>
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
-          <section className="relative overflow-hidden rounded-[10px] border border-border bg-card">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.16),transparent_34%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))]" />
+          <section className="relative overflow-hidden rounded-lg border border-border bg-card">
             <div className="relative flex flex-col gap-5 px-6 py-7 sm:px-8">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">三步向导</Badge>
@@ -633,7 +632,7 @@ export default function NewReviewPage(): JSX.Element {
                         }
                       }}
                       className={cn(
-                        "rounded-[10px] border p-4 text-left transition-all",
+                        "rounded-lg border p-4 text-left transition-all",
                         isActive && "border-primary/30 bg-primary/5 shadow-sm",
                         isCompleted && "border-success-border bg-success-bg/70",
                         !isActive && !isCompleted && "border-border bg-card",
@@ -647,7 +646,7 @@ export default function NewReviewPage(): JSX.Element {
                               "flex size-10 items-center justify-center rounded-2xl border",
                               isActive && "border-primary/20 bg-primary/10 text-primary",
                               isCompleted && "border-success-border bg-success-bg text-success-fg",
-                              !isActive && !isCompleted && "border-border bg-muted/40 text-muted-foreground",
+                              !isActive && !isCompleted && "border-border bg-secondary text-muted-foreground",
                             )}
                           >
                             <Icon className="size-4.5" />
@@ -772,7 +771,7 @@ export default function NewReviewPage(): JSX.Element {
                               className="sr-only"
                               onChange={handleFilesSelected}
                             />
-                            <div className="flex min-h-[164px] flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed border-border bg-muted/20 px-6 py-8 text-center transition-colors hover:border-primary/30 hover:bg-primary/5">
+                            <div className="flex min-h-[164px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary px-6 py-8 text-center transition-colors hover:border-primary/30 hover:bg-primary/5">
                               <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                                 <Upload className="size-5" />
                               </div>
@@ -785,7 +784,7 @@ export default function NewReviewPage(): JSX.Element {
                             </div>
                           </label>
 
-                          <div className="flex min-h-12 flex-wrap gap-2 rounded-[10px] border border-border/70 bg-card/70 px-4 py-3">
+                          <div className="flex min-h-12 flex-wrap gap-2 rounded-lg border border-border-faint bg-card px-4 py-3">
                             {selectedFileNames.length ? (
                               selectedFileNames.map((name) => (
                                 <Badge key={name} variant="secondary" className="max-w-full truncate">
@@ -935,7 +934,7 @@ export default function NewReviewPage(): JSX.Element {
                             )}
                           />
 
-                          <div className="rounded-[10px] border border-border/70 bg-muted/20 px-4 py-3 text-sm leading-6 text-muted-foreground">
+                          <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3 text-sm leading-6 text-muted-foreground">
                             严格模式会强化分析门禁；允许信息不足结论则会保留 `insufficient_info` 结果，而不是强行给出结论。
                           </div>
                         </div>
@@ -945,7 +944,7 @@ export default function NewReviewPage(): JSX.Element {
                             control={form.control}
                             name="strict_mode"
                             render={({ field }) => (
-                              <FormItem className="flex items-start justify-between gap-4 rounded-[10px] border border-border/70 bg-card/70 px-4 py-4">
+                              <FormItem className="flex items-start justify-between gap-4 rounded-lg border border-border-faint bg-card px-4 py-4">
                                 <div className="space-y-1">
                                   <FormLabel>严格模式</FormLabel>
                                   <p className="text-sm leading-6 text-muted-foreground">
@@ -963,7 +962,7 @@ export default function NewReviewPage(): JSX.Element {
                             control={form.control}
                             name="allow_insufficient_judgement"
                             render={({ field }) => (
-                              <FormItem className="flex items-start justify-between gap-4 rounded-[10px] border border-border/70 bg-card/70 px-4 py-4">
+                              <FormItem className="flex items-start justify-between gap-4 rounded-lg border border-border-faint bg-card px-4 py-4">
                                 <div className="space-y-1">
                                   <FormLabel>允许信息不足结论</FormLabel>
                                   <p className="text-sm leading-6 text-muted-foreground">
@@ -978,32 +977,32 @@ export default function NewReviewPage(): JSX.Element {
                           />
                         </div>
 
-                        <div className="rounded-[12px] border border-border/70 bg-muted/20 p-4">
+                        <div className="rounded-lg border border-border-faint bg-secondary p-4">
                           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                             <CheckCircle2 className="size-4 text-primary" />
                             提交前摘要
                           </div>
                           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <div className="rounded-[8px] border border-border/70 bg-background/80 px-3 py-2.5">
-                              <div className="text-[11px] text-muted-foreground">文档数量</div>
+                            <div className="rounded-md border border-border-faint bg-card px-3 py-2.5">
+                              <div className="text-badge text-muted-foreground">文档数量</div>
                               <div className="mt-1 text-sm font-medium text-foreground">{selectedFileNames.length} 份</div>
                             </div>
-                            <div className="rounded-[8px] border border-border/70 bg-background/80 px-3 py-2.5">
-                              <div className="text-[11px] text-muted-foreground">已选 Skill</div>
+                            <div className="rounded-md border border-border-faint bg-card px-3 py-2.5">
+                              <div className="text-badge text-muted-foreground">已选 Skill</div>
                               <div className="mt-1 text-sm font-medium text-foreground">
                                 {selectedSkillLabels.length > 0
                                   ? selectedSkillLabels.join("、")
                                   : "未选择"}
                               </div>
                             </div>
-                            <div className="rounded-[8px] border border-border/70 bg-background/80 px-3 py-2.5">
-                              <div className="text-[11px] text-muted-foreground">案例名称</div>
+                            <div className="rounded-md border border-border-faint bg-card px-3 py-2.5">
+                              <div className="text-badge text-muted-foreground">案例名称</div>
                               <div className="mt-1 text-sm font-medium text-foreground">
                                 {caseNameValue?.trim() || "提交时自动生成"}
                               </div>
                             </div>
-                            <div className="rounded-[8px] border border-border/70 bg-background/80 px-3 py-2.5">
-                              <div className="text-[11px] text-muted-foreground">案例标识</div>
+                            <div className="rounded-md border border-border-faint bg-card px-3 py-2.5">
+                              <div className="text-badge text-muted-foreground">案例标识</div>
                               <div className="mt-1 text-sm font-medium text-foreground">
                                 {patientIdValue?.trim() || "提交时自动生成"}
                               </div>
@@ -1013,7 +1012,7 @@ export default function NewReviewPage(): JSX.Element {
                       </>
                     ) : null}
 
-                    <div className="flex flex-col gap-3 border-t border-border/80 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 border-t border-border-faint pt-5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="text-sm leading-6 text-muted-foreground">
                         当前步骤完成后即可继续；如需暂存，草稿只保存表单值，不保存本地文件句柄。
                       </div>
@@ -1044,7 +1043,7 @@ export default function NewReviewPage(): JSX.Element {
 
             <div className="space-y-4">
               <Card className="gap-0">
-                <CardHeader className="border-b border-border/80">
+                <CardHeader className="border-b border-border-faint">
                   <CardTitle>当前进度</CardTitle>
                   <CardDescription>随时查看当前所处步骤，以及已选择的文档和 Skill 数量。</CardDescription>
                 </CardHeader>
@@ -1069,7 +1068,7 @@ export default function NewReviewPage(): JSX.Element {
               </Card>
 
               <Card className="gap-0">
-                <CardHeader className="border-b border-border/80">
+                <CardHeader className="border-b border-border-faint">
                   <CardTitle>配置摘要</CardTitle>
                   <CardDescription>这里显示当前表单值，方便在提交前再核对一遍。</CardDescription>
                 </CardHeader>
