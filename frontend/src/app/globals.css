@@ -63,15 +63,15 @@
   --chart-4: #F59E0B;
   --chart-5: #EC4899;
 
-  /* --- Sidebar --- */
-  --sidebar: #F1F5F9;
-  --sidebar-foreground: #475569;
-  --sidebar-primary: #0891B2;
+  /* --- Sidebar — deep navy --- */
+  --sidebar: #111827;
+  --sidebar-foreground: rgba(255, 255, 255, 0.65);
+  --sidebar-primary: #06B6D4;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(8, 145, 178, 0.08);
-  --sidebar-accent-foreground: #0F172A;
-  --sidebar-border: rgba(226, 232, 240, 0.6);
-  --sidebar-ring: #0891B2;
+  --sidebar-accent: rgba(255, 255, 255, 0.06);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-ring: #06B6D4;
 
   /* --- Extended palette --- */
   --content-bg: #F8FAFC;
