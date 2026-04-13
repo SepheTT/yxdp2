@@ -53,7 +53,7 @@ export default function PinnedSkillInputPanel({
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder="输入消息，按 Enter 发送..."
-        className="min-h-[140px] max-h-[280px] resize-none text-sm"
+        className="min-h-[140px] max-h-[280px] resize-none text-caption-light"
         disabled={running || disabled}
       />
       <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export default function PinnedSkillInputPanel({
         </Button>
       </div>
       {sendBlockedReason ? (
-        <p className="text-xs text-amber-700">{sendBlockedReason}</p>
+        <p className="text-badge text-muted-foreground">{sendBlockedReason}</p>
       ) : null}
     </div>
   );
