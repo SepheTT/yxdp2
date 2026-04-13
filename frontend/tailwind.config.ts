@@ -99,13 +99,37 @@ const config: Config = {
         loud: "var(--border-loud)",
       },
       borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-        "6": "6px",
+        lg: "var(--radius)",       // 12px
+        md: "var(--radius-md)",    // 8px
+        sm: "var(--radius-sm)",    // 4px
+        "6": "6px",                // backward compat during migration
+      },
+      fontSize: {
+        "page-title": ["48px", { lineHeight: "1", fontWeight: "700", letterSpacing: "-1.5px" }],
+        "section-heading": ["26px", { lineHeight: "1.23", fontWeight: "700", letterSpacing: "-0.625px" }],
+        "card-title": ["22px", { lineHeight: "1.27", fontWeight: "700", letterSpacing: "-0.25px" }],
+        "body-lg": ["20px", { lineHeight: "1.4", fontWeight: "600", letterSpacing: "-0.125px" }],
+        "body": ["16px", { lineHeight: "1.5", fontWeight: "400" }],
+        "body-medium": ["16px", { lineHeight: "1.5", fontWeight: "500" }],
+        "nav": ["15px", { lineHeight: "1.33", fontWeight: "600" }],
+        "caption": ["14px", { lineHeight: "1.43", fontWeight: "500" }],
+        "caption-light": ["14px", { lineHeight: "1.43", fontWeight: "400" }],
+        "badge": ["12px", { lineHeight: "1.33", fontWeight: "600", letterSpacing: "0.125px" }],
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "Noto Sans SC", "system-ui", "sans-serif"],
+        sans: [
+          "var(--font-inter)",
+          "Noto Sans SC",
+          "-apple-system",
+          "system-ui",
+          "Segoe UI",
+          "Helvetica",
+          "Apple Color Emoji",
+          "Arial",
+          "Segoe UI Emoji",
+          "Segoe UI Symbol",
+          "sans-serif",
+        ],
         mono: ["var(--font-geist-mono)", "SF Mono", "Fira Code", "monospace"],
       },
       transitionTimingFunction: {
