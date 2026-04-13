@@ -104,10 +104,11 @@ const config: Config = {
         loud: "var(--border-loud)",
       },
       borderRadius: {
-        lg: "var(--radius)",       // 12px
-        md: "var(--radius-md)",    // 8px
-        sm: "var(--radius-sm)",    // 4px
-        "6": "6px",                // backward compat during migration
+        lg: "var(--radius-lg)",    // 16px — large containers
+        md: "var(--radius-md)",    // 12px — cards
+        sm: "var(--radius-sm)",    // 8px — buttons, inputs
+        DEFAULT: "var(--radius)",  // 12px
+        "6": "6px",                // backward compat
       },
       fontSize: {
         "page-title": ["48px", { lineHeight: "1", fontWeight: "700", letterSpacing: "-1.5px" }],
@@ -123,7 +124,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "var(--font-inter)",
+          "var(--font-space-grotesk)",
           "Noto Sans SC",
           "-apple-system",
           "system-ui",

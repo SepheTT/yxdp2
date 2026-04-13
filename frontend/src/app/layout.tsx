@@ -1,13 +1,14 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { ClientLayout } from "./client-layout";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+const spaceGrotesk = localFont({
+  src: "../../public/fonts/SpaceGrotesk-Variable.woff2",
+  variable: "--font-space-grotesk",
   display: "swap",
+  weight: "300 700",
 });
 
 export const metadata: Metadata = {
@@ -17,11 +18,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN" suppressHydrationWarning className={`${inter.variable} ${GeistMono.variable}`}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      </head>
+    <html lang="zh-CN" suppressHydrationWarning className={`${spaceGrotesk.variable} ${GeistMono.variable}`}>
+      <head />
       <body>
         <ClientLayout>{children}</ClientLayout>
       </body>

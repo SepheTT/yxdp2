@@ -11,8 +11,8 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   MedAI OS — Design System (Notion-inspired)
-   Warm neutrals · Whisper borders · Blue accent
+   MedAI OS — Arctic Intelligence Design System
+   Cool transparency · Precision borders · Cyan accent
    ═══════════════════════════════════════════════════════════════════ */
 
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
@@ -20,109 +20,110 @@
 /* ─── Design Tokens ──────────────────────────────────────────────── */
 :root {
   /* --- Core surfaces --- */
-  --background: #ffffff;
-  --foreground: rgba(0, 0, 0, 0.95);
+  --background: #F8FAFC;
+  --foreground: #0F172A;
   --card: #ffffff;
-  --card-foreground: rgba(0, 0, 0, 0.95);
+  --card-foreground: #0F172A;
   --popover: #ffffff;
-  --popover-foreground: rgba(0, 0, 0, 0.95);
+  --popover-foreground: #0F172A;
 
-  /* --- Primary accent --- */
-  --primary: #0075de;
+  /* --- Primary accent — Arctic cyan --- */
+  --primary: #0891B2;
   --primary-foreground: #ffffff;
 
-  /* --- Secondary / muted / accent — all warm white --- */
-  --secondary: #f6f5f4;
-  --secondary-foreground: #31302e;
-  --muted: #f6f5f4;
-  --muted-foreground: #615d59;
-  --accent: #f6f5f4;
-  --accent-foreground: #31302e;
+  /* --- Secondary / muted / accent --- */
+  --secondary: #F1F5F9;
+  --secondary-foreground: #0F172A;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #F1F5F9;
+  --accent-foreground: #0F172A;
 
-  /* --- Destructive (unchanged) --- */
-  --destructive: #eb3424;
+  /* --- Destructive --- */
+  --destructive: #EF4444;
 
-  /* --- Borders — unified whisper system --- */
-  --border: rgba(0, 0, 0, 0.1);
-  --border-faint: rgba(0, 0, 0, 0.06);
-  --border-muted: rgba(0, 0, 0, 0.08);
-  --border-loud: rgba(0, 0, 0, 0.1);
-  --input: rgba(0, 0, 0, 0.1);
-  --ring: #097fe8;
+  /* --- Borders — cool slate --- */
+  --border: rgba(226, 232, 240, 0.8);
+  --border-faint: rgba(226, 232, 240, 0.5);
+  --border-muted: rgba(226, 232, 240, 0.8);
+  --border-loud: #CBD5E1;
+  --input: #E2E8F0;
+  --ring: #0891B2;
 
-  /* --- Border radius --- */
+  /* --- Border radius (adjusted for density) --- */
   --radius: 12px;
-  --radius-sm: 4px;
-  --radius-md: 8px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
   --radius-lg: 16px;
   --radius-pill: 9999px;
 
-  --chart-1: #f54900;
-  --chart-2: #009689;
-  --chart-3: #104e64;
-  --chart-4: #ffb900;
-  --chart-5: #fe9a00;
+  --chart-1: #0891B2;
+  --chart-2: #10B981;
+  --chart-3: #6366F1;
+  --chart-4: #F59E0B;
+  --chart-5: #EC4899;
 
   /* --- Sidebar --- */
-  --sidebar: #f6f5f4;
-  --sidebar-foreground: rgba(0, 0, 0, 0.65);
-  --sidebar-primary: #0075de;
+  --sidebar: #F1F5F9;
+  --sidebar-foreground: #475569;
+  --sidebar-primary: #0891B2;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(0, 0, 0, 0.06);
-  --sidebar-accent-foreground: rgba(0, 0, 0, 0.95);
-  --sidebar-border: rgba(0, 0, 0, 0.06);
-  --sidebar-ring: #097fe8;
+  --sidebar-accent: rgba(8, 145, 178, 0.08);
+  --sidebar-accent-foreground: #0F172A;
+  --sidebar-border: rgba(226, 232, 240, 0.6);
+  --sidebar-ring: #0891B2;
 
   /* --- Extended palette --- */
-  --content-bg: #ffffff;
+  --content-bg: #F8FAFC;
   --surface: #ffffff;
-  --surface-hover: rgba(0, 0, 0, 0.04);
+  --surface-hover: rgba(8, 145, 178, 0.04);
 
-  --text-primary: rgba(0, 0, 0, 0.95);
-  --text-secondary: #615d59;
-  --text-tertiary: #a39e98;
+  --text-primary: #0F172A;
+  --text-secondary: #64748B;
+  --text-tertiary: #94A3B8;
   --text-inverse: #ffffff;
 
-  --accent-color: #0075de;
-  --accent-bg: rgba(0, 117, 222, 0.04);
-  --accent-hover: #005bab;
-  --accent-light: #62aef0;
+  --accent-color: #0891B2;
+  --accent-bg: rgba(8, 145, 178, 0.06);
+  --accent-hover: #0E7490;
+  --accent-light: #06B6D4;
 
-  --success: #42c366;
-  --success-fg: #15803d;          /* green-700  ≈ 4.9:1 on white */
-  --success-bg: rgba(66, 195, 102, 0.08);
-  --success-border: rgba(66, 195, 102, 0.2);
-  --warning: #ecb730;
-  --warning-fg: #a16207;          /* yellow-700 ≈ 4.6:1 on white */
-  --warning-bg: rgba(236, 183, 48, 0.08);
-  --warning-border: rgba(236, 183, 48, 0.2);
-  --danger: #eb3424;
-  --danger-fg: #b91c1c;           /* red-700    ≈ 5.5:1 on white */
-  --danger-bg: rgba(235, 52, 36, 0.08);
-  --danger-border: rgba(235, 52, 36, 0.2);
-  --info: #2a6dfb;
-  --info-fg: #1d4ed8;             /* blue-700   ≈ 5.3:1 on white */
-  --info-bg: rgba(42, 109, 251, 0.08);
-  --info-border: rgba(42, 109, 251, 0.2);
+  /* --- Semantic colors --- */
+  --success: #10B981;
+  --success-fg: #059669;
+  --success-bg: rgba(16, 185, 129, 0.08);
+  --success-border: rgba(16, 185, 129, 0.2);
+  --warning: #F59E0B;
+  --warning-fg: #D97706;
+  --warning-bg: rgba(245, 158, 11, 0.08);
+  --warning-border: rgba(245, 158, 11, 0.2);
+  --danger: #EF4444;
+  --danger-fg: #DC2626;
+  --danger-bg: rgba(239, 68, 68, 0.08);
+  --danger-border: rgba(239, 68, 68, 0.2);
+  --info: #3B82F6;
+  --info-fg: #2563EB;
+  --info-bg: rgba(59, 130, 246, 0.08);
+  --info-border: rgba(59, 130, 246, 0.2);
 
-  --accent-purple: #7c3aed;
-  --accent-purple-fg: #6d28d9;    /* violet-700 ≈ 5.3:1 on white */
-  --accent-purple-bg: rgba(124, 58, 237, 0.08);
-  --accent-purple-border: rgba(124, 58, 237, 0.2);
+  --accent-purple: #8B5CF6;
+  --accent-purple-fg: #7C3AED;
+  --accent-purple-bg: rgba(139, 92, 246, 0.08);
+  --accent-purple-border: rgba(139, 92, 246, 0.2);
 
   /* Spacing */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Shadow — Notion-style layered */
-  --shadow-sm: rgba(0,0,0,0.01) 0px 0.175px 1.04px, rgba(0,0,0,0.02) 0px 0.8px 2.93px;
-  --shadow: rgba(0,0,0,0.04) 0px 4px 18px, rgba(0,0,0,0.027) 0px 2.025px 7.85px, rgba(0,0,0,0.02) 0px 0.8px 2.93px, rgba(0,0,0,0.01) 0px 0.175px 1.04px;
-  --shadow-lg: rgba(0,0,0,0.01) 0px 1px 3px, rgba(0,0,0,0.02) 0px 3px 7px, rgba(0,0,0,0.02) 0px 7px 15px, rgba(0,0,0,0.04) 0px 14px 28px, rgba(0,0,0,0.05) 0px 23px 52px;
+  /* Shadow — Arctic soft tech */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.02), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.04), 0 20px 50px rgba(0, 0, 0, 0.06);
 
   /* Font */
-  --font-sans: var(--font-inter), "Noto Sans SC", -apple-system, system-ui, "Segoe UI",
-    "Helvetica", "Arial", sans-serif;
-  --font-mono: var(--font-geist-mono), 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  --font-sans: var(--font-space-grotesk), "Noto Sans SC", -apple-system, system-ui,
+    "Segoe UI", "Helvetica", "Arial", sans-serif;
+  --font-mono: var(--font-geist-mono), 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 
   --border-color: var(--border);
 
@@ -288,6 +289,19 @@ input[type="file"]::file-selector-button:hover {
 .stagger-children > *:nth-child(6) { animation-delay: 250ms; }
 .stagger-children > *:nth-child(7) { animation-delay: 300ms; }
 .stagger-children > *:nth-child(8) { animation-delay: 350ms; }
+
+/* ─── Arctic Glass ──────────────────────────────────────────────── */
+.glass {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.glass-subtle {
+  background: rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
 
 /* ─── Scrollbar ──────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
