@@ -152,6 +152,8 @@ skill_versions = Table(
     Column("authoring_bundle_json", Text),
     Column("launch_contract_json", Text),
     Column("output_object_types_json", Text),
+    Column("snapshot_digest", String),
+    Column("snapshot_path", Text),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
     Index("idx_skill_versions_package_id", "package_id"),
@@ -1717,6 +1719,9 @@ def init_pg_tables() -> None:
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS compatibility_report_json TEXT",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS origin_listing_id VARCHAR",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS bundle_status VARCHAR",
+            # Phase B: skill version snapshots
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_digest VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_path TEXT",
         ]:
             conn.execute(text(col_sql))
 

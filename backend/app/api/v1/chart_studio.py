@@ -1226,6 +1226,75 @@ def import_checkpoints(
 
 
 # ---------------------------------------------------------------------------
+# Phase B: Skill version snapshots
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{skill_id}/snapshots")
+def list_snapshots(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    """List all snapshots for a skill."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_visibility(skill, current_user)
+    from app.services.skill_snapshot_service import list_version_snapshots
+    items = list_version_snapshots(conn, skill_id)
+    return ok({"items": items})
+
+
+@router.get("/{skill_id}/snapshots/diff")
+def diff_snapshots(
+    skill_id: str,
+    a: str,
+    b: str,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    """Diff two version snapshots with structural reasoning_schema comparison."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_visibility(skill, current_user)
+    from app.services.skill_snapshot_service import diff_version_snapshots
+    result = diff_version_snapshots(skill_id, a, b)
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail=result["error"])
+    return ok(result)
+
+
+@router.get("/{skill_id}/snapshots/{version_id}")
+def get_snapshot_detail(
+    skill_id: str,
+    version_id: str,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    """Get snapshot detail. Owner/admin gets full content; others get summary only."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_visibility(skill, current_user)
+    is_owner_or_admin = _is_owner_or_admin(skill, current_user)
+    from app.services.skill_snapshot_service import get_version_snapshot_detail
+    detail = get_version_snapshot_detail(skill_id, version_id, include_content=is_owner_or_admin)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return ok(detail)
+
+
+def _is_owner_or_admin(skill: dict, current_user) -> bool:
+    """Check if current user is skill owner or admin."""
+    if current_user.role == "admin":
+        return True
+    skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
+    return skill_owner == current_user.user_id
+
+
+# ---------------------------------------------------------------------------
 # Phase A.5: Unit dry-run
 # ---------------------------------------------------------------------------
 

@@ -35,6 +35,7 @@ import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
 import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 import { UnitDryRunPanel } from "./UnitDryRunPanel";
+import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
 
 type Props = {
   skillId: string;
@@ -488,6 +489,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 )}
               </CardContent>
             )}
+          </Card>
+
+          {/* ━━━ Section 4: 版本快照历史 ━━━ */}
+          <Card>
+            <CardHeader className="py-3 px-4">
+              <CardTitle className="text-base">版本快照</CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-4 pt-0">
+              <VersionHistoryPanel skillId={skillId} />
+            </CardContent>
           </Card>
         </div>
 
