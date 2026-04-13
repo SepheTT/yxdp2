@@ -107,8 +107,8 @@ export default function FolderNav({
           className={cn(
             "w-full flex items-center gap-1 px-2 py-1 text-xs rounded transition-colors text-left",
             isSelected
-              ? "bg-zinc-200/80 text-zinc-900 font-medium"
-              : "text-zinc-600 hover:bg-zinc-100",
+              ? "bg-secondary text-foreground font-medium"
+              : "text-foreground hover:bg-secondary",
           )}
           style={{ paddingLeft: depth * 12 + 8 }}
           onClick={() => {
@@ -122,13 +122,13 @@ export default function FolderNav({
             <span className="w-3 shrink-0" />
           )}
           {node.isScope ? null : isExpanded ? (
-            <FolderOpen className="h-3 w-3 shrink-0 text-zinc-400" />
+            <FolderOpen className="h-3 w-3 shrink-0 text-muted-foreground" />
           ) : (
-            <Folder className="h-3 w-3 shrink-0 text-zinc-400" />
+            <Folder className="h-3 w-3 shrink-0 text-muted-foreground" />
           )}
           <span className="truncate">{node.label}</span>
           {node.count != null && (
-            <span className="text-zinc-400 ml-auto shrink-0">({node.count})</span>
+            <span className="text-muted-foreground ml-auto shrink-0">({node.count})</span>
           )}
         </button>
         {hasChildren && isExpanded && (
@@ -143,7 +143,7 @@ export default function FolderNav({
   if (loading && folders.length === 0) {
     return (
       <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       </div>
     );
   }

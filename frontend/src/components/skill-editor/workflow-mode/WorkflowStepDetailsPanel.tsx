@@ -162,8 +162,8 @@ export function WorkflowStepDetailsPanel({
     >
       <div className="space-y-4 px-6 py-5">
         {steps.length === 0 && !conditionDraft ? (
-          <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-5 py-10 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-border/70 bg-background/80">
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-5 py-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-border-faint bg-background">
               <Boxes className="h-6 w-6 text-muted-foreground" />
             </div>
             <h3 className="mt-4 text-base font-semibold text-foreground">还没有步骤</h3>
@@ -204,7 +204,7 @@ export function WorkflowStepDetailsPanel({
             key={step.nodeId}
             data-workflow-node-id={step.nodeId}
             className={cn(
-              "scroll-mt-24 rounded-[28px] transition-all",
+              "scroll-mt-24 rounded-[12px] transition-all",
               selectedCanvasNodeId === step.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
             )}
             onClick={() => onSelectCanvasNode(step.nodeId)}
@@ -240,7 +240,7 @@ export function WorkflowStepDetailsPanel({
           <div
             data-workflow-node-id={conditionDraft.nodeId}
             className={cn(
-              "scroll-mt-24 rounded-[28px] transition-all",
+              "scroll-mt-24 rounded-[12px] transition-all",
               selectedCanvasNodeId === conditionDraft.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
             )}
             onClick={() => onSelectCanvasNode(conditionDraft.nodeId)}
@@ -300,14 +300,14 @@ export function WorkflowStepDetailsPanel({
                       />
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+                    <div className="rounded-lg border border-border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
                       会根据上一主流程节点的执行结果，在成功时进入 yes 分支，失败时进入 no 分支。
                     </div>
                   )}
                 </div>
 
                 {conditionIssues.length > 0 ? (
-                  <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+                  <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
                     {conditionIssues.map((message) => (
                       <p key={message}>{message}</p>
                     ))}
@@ -319,7 +319,7 @@ export function WorkflowStepDetailsPanel({
                     ["yes", "YES 分支", conditionDraft.yesSteps],
                     ["no", "NO 分支", conditionDraft.noSteps],
                   ] as const).map(([branchKey, branchLabel, branchSteps]) => (
-                    <div key={branchKey} className="space-y-3 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+                    <div key={branchKey} className="space-y-3 rounded-lg border border-border-faint bg-secondary px-4 py-4">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Badge variant={branchKey === "yes" ? "success" : "secondary"}>{branchLabel}</Badge>
@@ -370,7 +370,7 @@ export function WorkflowStepDetailsPanel({
                       </div>
 
                       {branchSteps.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-border/70 bg-background/70 px-4 py-6 text-center text-sm text-muted-foreground">
+                        <div className="rounded-lg border border-dashed border-border-faint bg-background px-4 py-6 text-center text-sm text-muted-foreground">
                           当前分支为空，命中后会直接流向 end。
                         </div>
                       ) : null}
@@ -380,7 +380,7 @@ export function WorkflowStepDetailsPanel({
                           key={step.nodeId}
                           data-workflow-node-id={step.nodeId}
                           className={cn(
-                            "scroll-mt-24 rounded-[28px] transition-all",
+                            "scroll-mt-24 rounded-[12px] transition-all",
                             selectedCanvasNodeId === step.nodeId ? "ring-2 ring-info/35 ring-offset-2 ring-offset-background" : "",
                           )}
                           onClick={() => onSelectCanvasNode(step.nodeId)}

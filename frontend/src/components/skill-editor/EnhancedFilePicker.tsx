@@ -207,7 +207,7 @@ export default function EnhancedFilePicker({
       return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-warning-bg text-warning-fg border-warning-border">处理中</Badge>;
     }
     if (file.index_status === "failed") {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-red-50 text-red-700 border-red-200">索引失败</Badge>;
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-danger-bg text-danger-fg border-danger-border">索引失败</Badge>;
     }
     return null;
   }
@@ -250,7 +250,7 @@ export default function EnhancedFilePicker({
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col p-0 gap-0">
         {/* Header */}
-        <DialogHeader className="px-4 py-3 border-b border-zinc-200 shrink-0">
+        <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
           <DialogTitle className="flex items-center justify-between">
             <span>选择资料文件</span>
             <Badge variant="outline" className="text-xs font-normal">
@@ -262,7 +262,7 @@ export default function EnhancedFilePicker({
         {/* Body: sidebar + main */}
         <div className="flex flex-1 min-h-0">
           {/* Left: folder nav */}
-          <div className="w-[180px] shrink-0 border-r border-zinc-200 overflow-y-auto py-1">
+          <div className="w-[180px] shrink-0 border-r border-border overflow-y-auto py-1">
             <FolderNav
               onSelect={handleFolderSelect}
               selectedFolderId={folderId}
@@ -274,11 +274,11 @@ export default function EnhancedFilePicker({
           {/* Right: file list */}
           <div className="flex-1 flex flex-col min-w-0">
             {/* Toolbar */}
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-100">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-border-faint">
               <div className="relative flex-1">
-                <Search className="absolute left-2.5 top-2 h-4 w-4 text-zinc-400" />
+                <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
                 <input
-                  className="w-full rounded-md border border-zinc-200 pl-8 pr-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
+                  className="w-full rounded-md border border-border pl-8 pr-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                   placeholder="搜索文件名..."
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -308,21 +308,21 @@ export default function EnhancedFilePicker({
             >
               {loading ? (
                 <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
               ) : loadError ? (
                 <div className="text-center py-12 space-y-2">
-                  <p className="text-sm text-red-500">{loadError}</p>
+                  <p className="text-sm text-danger-fg">{loadError}</p>
                   <Button size="sm" variant="outline" onClick={() => void loadFiles()}>
                     重试
                   </Button>
                 </div>
               ) : files.length === 0 ? (
-                <p className="text-center text-sm text-zinc-400 py-12">
+                <p className="text-center text-sm text-muted-foreground py-12">
                   {searchText ? "未找到匹配文件" : "暂无可用文件"}
                 </p>
               ) : (
-                <div className="divide-y divide-zinc-50">
+                <div className="divide-y divide-border-faint">
                   {files.map((file, idx) => {
                     const isExcluded = excludeFileIds.has(file.file_id);
                     const isSelected = selectedFiles.has(file.file_id);
@@ -337,9 +337,9 @@ export default function EnhancedFilePicker({
                           isExcluded
                             ? "opacity-40 cursor-not-allowed"
                             : isSelected
-                              ? "bg-blue-50/50"
+                              ? "bg-info-bg/50"
                               : canSelect
-                                ? "hover:bg-zinc-50 cursor-pointer"
+                                ? "hover:bg-secondary cursor-pointer"
                                 : "opacity-50 cursor-not-allowed"
                         } ${isFocused ? "ring-1 ring-inset ring-blue-400" : ""}`}
                         disabled={!canSelect}
@@ -348,8 +348,8 @@ export default function EnhancedFilePicker({
                         {/* Checkbox */}
                         <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
                           isSelected
-                            ? "bg-blue-600 border-blue-600 text-white"
-                            : "border-zinc-300"
+                            ? "bg-primary border-primary text-primary-foreground"
+                            : "border-border"
                         }`}>
                           {isSelected && <span className="text-[10px]">✓</span>}
                         </span>
@@ -379,7 +379,7 @@ export default function EnhancedFilePicker({
                           )}
                           {isSelected && (
                             <select
-                              className="text-[11px] h-5 px-1 rounded border border-blue-200 bg-blue-50 text-blue-700 focus:outline-none cursor-pointer"
+                              className="text-[11px] h-5 px-1 rounded border border-info-border bg-info-bg text-info-fg focus:outline-none cursor-pointer"
                               value={selectedFiles.get(file.file_id)?.role || "reference"}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => {
@@ -410,7 +410,7 @@ export default function EnhancedFilePicker({
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-between px-3 py-1.5 border-t border-zinc-100 text-xs text-zinc-500">
+              <div className="flex items-center justify-between px-3 py-1.5 border-t border-border-faint text-xs text-muted-foreground">
                 <span>共 {total} 个文件，第 {page}/{totalPages} 页</span>
                 <div className="flex gap-1">
                   <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
@@ -426,8 +426,8 @@ export default function EnhancedFilePicker({
         </div>
 
         {/* Footer: selection summary */}
-        <div className="px-4 py-2.5 border-t border-zinc-200 flex items-center gap-2 shrink-0 bg-zinc-50/50">
-          <span className="text-xs text-zinc-500 shrink-0">
+        <div className="px-4 py-2.5 border-t border-border flex items-center gap-2 shrink-0 bg-secondary">
+          <span className="text-xs text-muted-foreground shrink-0">
             已选 {selectedFiles.size} (总 {totalSelected}/{maxFiles}):
           </span>
           <div className="flex-1 flex flex-wrap gap-1 min-w-0 overflow-hidden">
@@ -436,9 +436,9 @@ export default function EnhancedFilePicker({
                 <TooltipTrigger asChild>
                   <Badge variant="secondary" className="text-xs gap-1 pr-1 max-w-[250px]">
                     <span className="truncate">{sel.file.original_name}</span>
-                    <span className="text-[10px] text-blue-600 shrink-0">{ROLE_LABELS[sel.role]}</span>
+                    <span className="text-[10px] text-info-fg shrink-0">{ROLE_LABELS[sel.role]}</span>
                     <button
-                      className="ml-0.5 rounded-full p-0.5 hover:bg-zinc-300/50"
+                      className="ml-0.5 rounded-full p-0.5 hover:bg-secondary"
                       onClick={() => removeSelected(sel.file.file_id)}
                     >
                       <X className="h-3 w-3" />

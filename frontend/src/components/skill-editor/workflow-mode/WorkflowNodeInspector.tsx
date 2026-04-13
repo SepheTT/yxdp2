@@ -180,7 +180,7 @@ export function WorkflowNodeInspector({
       ) : null}
     >
       <div className="space-y-4 px-6 py-5">
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/10 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-faint bg-secondary px-4 py-3">
           <Badge variant="outline">
             {selectedInspectableNode ? `当前选中：${selectedInspectableNode.label}` : "当前未选中节点"}
           </Badge>
@@ -254,7 +254,7 @@ export function WorkflowNodeInspector({
         </div>
 
         <Collapsible defaultOpen={false}>
-          <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+          <div className="rounded-lg border border-border-faint bg-background px-4 py-3">
             <CollapsibleTrigger asChild>
               <button type="button" className="flex w-full items-center gap-2 text-left">
                 <Badge variant="secondary">节点索引</Badge>
@@ -285,7 +285,7 @@ export function WorkflowNodeInspector({
 
         {selectedCanvasTarget ? (
           <Collapsible defaultOpen={false}>
-            <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-3">
+            <div className="rounded-lg border border-border-faint bg-background px-4 py-3">
               <CollapsibleTrigger asChild>
                 <button type="button" className="flex w-full items-center gap-2 text-left">
                   <Badge variant="outline">上下文路径</Badge>
@@ -330,7 +330,7 @@ export function WorkflowNodeInspector({
         ) : null}
 
         {selectedRunOverlayId && selectedCanvasTarget ? (
-          <div className="rounded-2xl border border-info-border bg-info-bg/25 px-4 py-4">
+          <div className="rounded-lg border border-info-border bg-info-bg/25 px-4 py-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="info">运行覆盖层</Badge>
               {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
@@ -349,7 +349,7 @@ export function WorkflowNodeInspector({
                 正在同步这个节点对应的运行结果...
               </div>
             ) : selectedRunOverlayError ? (
-              <div className="mt-3 rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+              <div className="mt-3 rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
                 {selectedRunOverlayError}
               </div>
             ) : selectedRuntimeStep ? (
@@ -373,7 +373,7 @@ export function WorkflowNodeInspector({
                   ) : null}
                 </div>
                 {clipWorkflowRuntimeText(selectedRuntimeStep.output) ? (
-                  <div className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3">
+                  <div className="rounded-lg border border-border-faint bg-background px-3 py-3">
                     <div className="text-xs font-medium text-muted-foreground">输出预览</div>
                     <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-foreground">
                       {clipWorkflowRuntimeText(selectedRuntimeStep.output)}
@@ -381,7 +381,7 @@ export function WorkflowNodeInspector({
                   </div>
                 ) : null}
                 {clipWorkflowRuntimeText(selectedRuntimeStep.error) ? (
-                  <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3">
+                  <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3">
                     <div className="text-xs font-medium text-danger-fg">错误信息</div>
                     <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-danger-fg">
                       {clipWorkflowRuntimeText(selectedRuntimeStep.error)}
@@ -402,13 +402,13 @@ export function WorkflowNodeInspector({
         ) : null}
 
         {!selectedCanvasTarget ? (
-          <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-8 text-sm text-muted-foreground">
             先在上面的画布里选中一个节点。选中后，这里会显示对应节点的可编辑配置和最常见的快捷动作。
           </div>
         ) : null}
 
         {selectedCanvasTarget?.kind === "start" ? (
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+          <div className="space-y-4 rounded-lg border border-border-faint bg-secondary px-4 py-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">Start</Badge>
@@ -444,7 +444,7 @@ export function WorkflowNodeInspector({
         ) : null}
 
         {selectedCanvasTarget?.kind === "end" ? (
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+          <div className="space-y-4 rounded-lg border border-border-faint bg-secondary px-4 py-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Badge variant="warning">End</Badge>
@@ -495,7 +495,7 @@ export function WorkflowNodeInspector({
         ) : null}
 
         {selectedCanvasTarget?.kind === "main-step" ? (
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+          <div className="space-y-4 rounded-lg border border-border-faint bg-secondary px-4 py-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">主流程 Step {selectedCanvasTarget.index + 1}</Badge>
@@ -580,7 +580,7 @@ export function WorkflowNodeInspector({
         ) : null}
 
         {selectedCanvasTarget?.kind === "branch-step" ? (
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/10 px-4 py-4">
+          <div className="space-y-4 rounded-lg border border-border-faint bg-secondary px-4 py-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={selectedCanvasTarget.branch === "yes" ? "success" : "secondary"}>

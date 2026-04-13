@@ -108,7 +108,7 @@ export function WorkflowNodePanel({
           </Tooltip>
 
           <div className="mt-4 flex flex-1 flex-col items-center gap-3 text-muted-foreground">
-            <div className="rounded-2xl border border-border/70 bg-muted/20 p-2">
+            <div className="rounded-lg border border-border-faint bg-secondary p-2">
               <Boxes className="h-4 w-4" />
             </div>
             <span className="[writing-mode:vertical-rl] text-[11px] font-medium tracking-[0.25em]">
@@ -167,7 +167,7 @@ export function WorkflowNodePanel({
           </div>
 
           {catalogScope === "user" ? (
-            <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/15 p-3">
+            <div className="space-y-3 rounded-lg border border-border-faint bg-secondary p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <p className="text-xs font-medium text-muted-foreground">目录筛选</p>
@@ -259,7 +259,7 @@ export function WorkflowNodePanel({
           ) : null}
 
           {!catalogLoading && filteredCatalog.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-8 text-center text-sm text-muted-foreground">
               当前范围内没有可编排的子 Skill。
             </div>
           ) : null}
@@ -275,7 +275,7 @@ export function WorkflowNodePanel({
                       onDragStart={(event) => beginCatalogDrag(event, item)}
                       onDragEnd={endCatalogDrag}
                     >
-                      <Card className="w-full cursor-grab gap-0 overflow-hidden rounded-2xl border-border/70 bg-background/90 py-0 transition-colors hover:border-info/40 active:cursor-grabbing">
+                      <Card className="w-full cursor-grab gap-0 overflow-hidden rounded-lg border-border-faint bg-background py-0 transition-colors hover:border-info/40 active:cursor-grabbing">
                         <CardHeader className="gap-2 px-4 pb-2 pt-3">
                           <div className="min-w-0 space-y-1.5">
                             <CardTitle className="truncate text-[13px] leading-5">{item.skill_name}</CardTitle>

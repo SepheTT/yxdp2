@@ -57,23 +57,23 @@ export function WorkflowDraftStatusPanel({
             </div>
 
             {selectedVersion?.validation_messages?.length ? (
-              <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+              <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
                 {selectedVersion.validation_messages.join("；")}
               </div>
             ) : null}
           </>
         ) : (
-          <div className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
             第一次保存会自动创建 Skill 和初始 workflow 版本，然后跳转到完整的版本编辑页。
           </div>
         )}
 
         {isMetaOnlySave ? (
-          <div className="rounded-2xl border border-info-border bg-info-bg px-3 py-3 text-sm text-info-fg">
+          <div className="rounded-lg border border-info-border bg-info-bg px-3 py-3 text-sm text-info-fg">
             当前只改了 workflow 名称。保存时会直接更新技能信息，不会新建 workflow 版本。
           </div>
         ) : draftValidationIssues.length > 0 ? (
-          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+          <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
             <p className="font-medium">当前草稿还不能保存，还需要补齐这些内容：</p>
             <div className="mt-2 space-y-1">
               {draftValidationIssues.slice(0, 6).map((message) => (
@@ -85,13 +85,13 @@ export function WorkflowDraftStatusPanel({
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-success-border bg-success-bg px-3 py-3 text-sm text-success-fg">
+          <div className="rounded-lg border border-success-border bg-success-bg px-3 py-3 text-sm text-success-fg">
             当前草稿结构完整，可以保存为新版本。
           </div>
         )}
 
         {draftWarnings.length > 0 ? (
-          <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+          <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
             <p className="font-medium">保存前建议再确认这些风险：</p>
             <div className="mt-2 space-y-1">
               {draftWarnings.slice(0, 4).map((message) => (
@@ -105,7 +105,7 @@ export function WorkflowDraftStatusPanel({
         ) : null}
 
         {error ? (
-          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+          <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
             {error}
           </div>
         ) : null}
@@ -118,7 +118,7 @@ export function WorkflowDraftStatusPanel({
         ) : null}
 
         {isEditMode && publishBlockedByUnsavedChanges ? (
-          <div className="rounded-2xl border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
+          <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
             当前编辑区还有未保存的 workflow 修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
           </div>
         ) : null}

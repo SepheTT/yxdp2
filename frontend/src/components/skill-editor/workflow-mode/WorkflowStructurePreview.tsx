@@ -42,10 +42,10 @@ function PreviewNode({
     ? "border-info/40 bg-info/5"
     : tone === "success"
       ? "border-success-border/60 bg-success-bg/60"
-      : "border-border/70 bg-background/90";
+      : "border-border-faint bg-background";
 
   return (
-    <div className={`min-w-[152px] rounded-2xl border px-4 py-3 shadow-sm ${toneClass}`}>
+    <div className={`min-w-[152px] rounded-lg border px-4 py-3 shadow-sm ${toneClass}`}>
       <div className="text-sm font-semibold text-foreground">{title}</div>
       {subtitle ? <div className="mt-1 text-xs leading-5 text-muted-foreground">{subtitle}</div> : null}
     </div>
@@ -66,7 +66,7 @@ function BranchLane({
   tone: PreviewTone;
 }) {
   return (
-    <div className="rounded-3xl border border-border/70 bg-muted/10 px-4 py-4">
+    <div className="rounded-xl border border-border-faint bg-secondary px-4 py-4">
       <div className="flex items-center gap-2">
         <Badge variant={label === "YES" ? "success" : "secondary"}>{label} 分支</Badge>
         <span className="text-xs text-muted-foreground">
@@ -109,7 +109,7 @@ export function WorkflowStructurePreview({
 
   if (!hasAnyContent) {
     return (
-      <div className="rounded-3xl border border-dashed border-border/80 bg-muted/10 px-5 py-8 text-center">
+      <div className="rounded-xl border border-dashed border-border-faint bg-secondary px-5 py-8 text-center">
         <div className="text-sm font-medium text-foreground">预览会随着编排实时更新</div>
         <div className="mt-2 text-sm leading-6 text-muted-foreground">
           先添加主流程步骤，后面就能在这里看到完整的 workflow 走向。
@@ -120,7 +120,7 @@ export function WorkflowStructurePreview({
 
   return (
     <div className="space-y-4">
-      <div className="overflow-x-auto rounded-3xl border border-border/70 bg-muted/10 px-4 py-4">
+      <div className="overflow-x-auto rounded-xl border border-border-faint bg-secondary px-4 py-4">
         <div className="flex min-w-max flex-wrap items-center gap-3">
           <PreviewNode title="Start" subtitle="用户输入从这里进入 workflow" />
           <FlowArrow />
@@ -153,7 +153,7 @@ export function WorkflowStructurePreview({
       </div>
 
       {condition ? (
-        <div className="rounded-3xl border border-info/30 bg-info/5 px-4 py-4">
+        <div className="rounded-xl border border-info/30 bg-info/5 px-4 py-4">
           <div className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
             <GitBranch className="h-4 w-4 text-info" />
             条件分支预览

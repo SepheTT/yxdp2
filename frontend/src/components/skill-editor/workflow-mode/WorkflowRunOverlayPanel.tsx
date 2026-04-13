@@ -64,13 +64,13 @@ export function WorkflowRunOverlayPanel({
     >
       <div className="space-y-4 px-6 py-5">
         {recentRunsError ? (
-          <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+          <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
             {recentRunsError}
           </div>
         ) : null}
 
         {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
-          <div className="space-y-3 rounded-2xl border border-info-border bg-info-bg/30 px-4 py-4">
+          <div className="space-y-3 rounded-lg border border-info-border bg-info-bg/30 px-4 py-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="info">当前覆盖层</Badge>
               <Badge variant={getWorkflowRunStatusVariant(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}>
@@ -90,19 +90,19 @@ export function WorkflowRunOverlayPanel({
                 正在加载这次 workflow 运行的详细轨迹...
               </div>
             ) : selectedRunOverlayError ? (
-              <div className="rounded-2xl border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
+              <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
                 {selectedRunOverlayError}
               </div>
             ) : selectedRunOverlayDetail?.workflow_trace?.length ? (
               <WorkflowTracePanel trace={selectedRunOverlayDetail.workflow_trace} mode="summary" />
             ) : (
-              <div className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-3 py-3 text-sm text-muted-foreground">
                 这次运行暂时没有可投到画布上的逐步轨迹；如果是刚发起的运行，等待一会儿后会自动刷新。
               </div>
             )}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
             还没有选中运行覆盖层。可以从下面最近运行里选一条，把执行状态投到画布节点上。
           </div>
         )}
@@ -115,7 +115,7 @@ export function WorkflowRunOverlayPanel({
         ) : null}
 
         {!recentRunsLoading && recentWorkflowRuns.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
             这个 workflow 还没有历史运行。发布并跑过一次后，就可以把运行轨迹覆盖到画布上。
           </div>
         ) : null}
@@ -132,10 +132,10 @@ export function WorkflowRunOverlayPanel({
                   key={run.run_id}
                   type="button"
                   className={cn(
-                    "flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition-colors",
+                    "flex w-full items-start gap-3 rounded-lg border px-3 py-3 text-left transition-colors",
                     selectedRunOverlayId === run.run_id
                       ? "border-info-border bg-info-bg/30"
-                      : "border-border/70 bg-background/70 hover:bg-muted/30",
+                      : "border-border-faint bg-background hover:bg-secondary",
                   )}
                   onClick={() => onSelectRun(run.run_id)}
                 >

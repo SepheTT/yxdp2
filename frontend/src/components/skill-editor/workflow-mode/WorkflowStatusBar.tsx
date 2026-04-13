@@ -30,7 +30,7 @@ function StatusItem({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2 rounded-2xl border border-border/70 bg-background/70 px-3 py-2">
+    <div className="flex items-center gap-2 rounded-lg border border-border-faint bg-background px-3 py-2">
       <span className="text-muted-foreground">{icon}</span>
       <span className="text-xs text-muted-foreground">{label}</span>
       <div className="flex items-center gap-2">{children}</div>
@@ -49,7 +49,7 @@ export function WorkflowStatusBar({
   className,
 }: WorkflowStatusBarProps) {
   return (
-    <div className={cn("shrink-0 rounded-[24px] border border-border/70 bg-card/90 px-4 py-3 shadow-sm", className)}>
+    <div className={cn("shrink-0 rounded-[12px] border border-border-faint bg-card px-4 py-3 shadow-sm", className)}>
       <div className="flex flex-wrap items-center gap-2">
         <StatusItem icon={<Layers3 className="h-4 w-4" />} label="步骤">
           <Badge variant="outline">{totalSteps}</Badge>
