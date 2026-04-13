@@ -22,6 +22,11 @@ from app.constants.medication_constants import (
 
 DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
+EXCLUSION_TEXT_PATTERN = re.compile(r"(?:可排除|已排除|排除|除外|不考虑|未见|阴性)")
+DIAGNOSIS_TOKEN_PATTERN = re.compile(
+    r"(?:脑梗|梗死|卒中|高血压|糖尿病|房颤|冠心病|狭窄|感染|肺炎|出血|肾病|缺血|栓塞|硬化|闭塞|损伤|异常|综合征|功能不全|衰竭|肿瘤|癌|炎|病)$",
+    re.IGNORECASE,
+)
 
 
 def _compact_text(value: Optional[str]) -> str:
@@ -103,9 +108,9 @@ def _extract_diagnoses(parsed_text: str, lines: list[str]) -> list[str]:
                 if len(value) >= 2:
                     if len(value) > 80:
                         continue
-                    if re.search(r"(病案信息|基本信息|项目|内容)", value):
-                        continue
                     if re.search(r"\bw:", value, flags=re.IGNORECASE):
+                        continue
+                    if not _is_likely_diagnosis_text(value):
                         continue
                     items.append(value[:80])
 
@@ -115,11 +120,24 @@ def _extract_diagnoses(parsed_text: str, lines: list[str]) -> list[str]:
                 compact = _compact_text(line)
                 if re.search(r"\bw:", compact, flags=re.IGNORECASE):
                     continue
-                if 2 <= len(compact) <= 80:
+                if 2 <= len(compact) <= 80 and _is_likely_diagnosis_text(compact):
                     items.append(compact[:80])
                 if len(items) >= 8:
                     break
     return _dedupe_items(items)[:12]
+
+
+def _is_likely_diagnosis_text(value: str) -> bool:
+    compact = _compact_text(value)
+    if not compact or len(compact) > 40:
+        return False
+    if EXCLUSION_TEXT_PATTERN.search(compact):
+        return False
+    if re.search(r"[:：]", compact):
+        return False
+    if re.search(r"(病案信息|基本信息|项目|内容|主诉|现病史|入院|出院|病程|查体)", compact):
+        return False
+    return bool(DIAGNOSIS_TOKEN_PATTERN.search(compact))
 
 
 def _extract_medication_lines(lines: list[str]) -> list[str]:

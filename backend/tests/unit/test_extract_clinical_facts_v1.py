@@ -96,6 +96,50 @@ class TestExtractClinicalFactsV1(unittest.TestCase):
         self.assertEqual(result["clinical_decision_facts"]["missing_critical_info"], [])
         self.assertTrue(any(item["node"] == "extract_clinical_facts_v1" for item in result["errors"]))
 
+    def test_extract_clinical_facts_v1_ignores_excluded_hemorrhagic_text(self) -> None:
+        state = {
+            "patient_facts": {
+                "chief_complaint": "右侧肢体无力",
+                "known_allergies": "",
+                "allergies": "",
+                "diagnoses": ["急性脑梗死", "脑出血：多有高血压病史，活动中发病，有头痛"],
+                "comorbidities": ["高血压"],
+                "medications": [{"name": "阿司匹林", "dose": "100mg", "frequency": "qd"}],
+                "lab_results": [],
+                "vitals": [],
+                "procedures": [],
+                "course_events": [
+                    {"time": "2024-12-01", "event": "MRI提示多发腔隙性脑梗死"},
+                    {
+                        "time": "2024-12-01",
+                        "event": "脑出血：多有高血压病史，活动中发病，有头痛、恶心、呕吐，意识障碍，本病人可排除",
+                    },
+                ],
+                "clinical_flags": {},
+                "document_profile": {
+                    "medication_names": ["阿司匹林"],
+                    "medication_lines": ["给予阿司匹林 100mg qd"],
+                    "lab_lines": [],
+                    "procedure_lines": [],
+                    "course_events": [
+                        "MRI提示多发腔隙性脑梗死",
+                        "脑出血：多有高血压病史，活动中发病，有头痛、恶心、呕吐，意识障碍，本病人可排除",
+                    ],
+                    "focus_terms": ["脑梗死"],
+                },
+            },
+            "errors": [],
+            "warnings": [],
+            "flags": {},
+        }
+
+        result = extract_clinical_facts_v1(state)
+        clinical_typing = result["clinical_decision_facts"]["clinical_typing"]
+
+        self.assertEqual(clinical_typing["stroke_type"], "ischemic")
+        self.assertIn("ischemic_stroke", clinical_typing["primary_problem_tags"])
+        self.assertNotIn("hemorrhagic_stroke", clinical_typing["primary_problem_tags"])
+
 
 class TestCaseStructuredFactsSnapshotService(unittest.TestCase):
     def test_ready_snapshot_upserts_and_clears_error(self) -> None:

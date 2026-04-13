@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.graph.state import GraphState
+
+EXCLUSION_TEXT_PATTERN = re.compile(r"(?:可排除|已排除|排除|除外|不考虑|未见|阴性)")
 
 
 def _normalize_list(values: list[str]) -> list[str]:
@@ -99,6 +102,35 @@ def _contains_any(text: str, keywords: list[str]) -> bool:
     return any(keyword.lower() in lowered for keyword in keywords)
 
 
+def _has_exclusion_marker(text: str) -> bool:
+    return bool(EXCLUSION_TEXT_PATTERN.search(str(text or "")))
+
+
+def _contains_any_positive(lines: list[str], keywords: list[str]) -> bool:
+    lowered_keywords = [keyword.lower() for keyword in keywords]
+    excluded_lines: list[str] = []
+
+    for line in lines:
+        lowered_line = str(line or "").lower()
+        if not lowered_line:
+            continue
+        if _has_exclusion_marker(lowered_line) and any(keyword in lowered_line for keyword in lowered_keywords):
+            excluded_lines.append(lowered_line)
+
+    for line in lines:
+        lowered_line = str(line or "").lower()
+        if not lowered_line:
+            continue
+        if not any(keyword in lowered_line for keyword in lowered_keywords):
+            continue
+        if _has_exclusion_marker(lowered_line):
+            continue
+        if any(lowered_line and lowered_line in excluded_line for excluded_line in excluded_lines):
+            continue
+        return True
+    return False
+
+
 def _medication_names(patient_facts: dict[str, Any]) -> list[str]:
     names: list[str] = []
     for item in (patient_facts.get("medications") or []):
@@ -131,13 +163,13 @@ def _build_clinical_typing(patient_facts: dict[str, Any]) -> dict[str, Any]:
     therapy_context: list[str] = []
 
     stroke_type = "unclear"
-    if _contains_any(full_text, ["脑出血", "出血性脑卒中", "脑实质出血", "脑内出血", "hemorrh"]):
+    if _contains_any_positive(full_text_lines, ["脑出血", "出血性脑卒中", "脑实质出血", "脑内出血", "hemorrh"]):
         stroke_type = "hemorrhagic"
         primary_problem_tags.append("hemorrhagic_stroke")
-    elif _contains_any(full_text, ["tia", "短暂性脑缺血", "短暂性脑缺血发作"]):
+    elif _contains_any_positive(full_text_lines, ["tia", "短暂性脑缺血", "短暂性脑缺血发作"]):
         stroke_type = "tia"
         primary_problem_tags.append("transient_ischemic_attack")
-    elif _contains_any(full_text, ["脑梗", "缺血性脑卒中", "急性缺血性卒中", "急性脑梗死", "ischemic"]):
+    elif _contains_any_positive(full_text_lines, ["脑梗", "缺血性脑卒中", "急性缺血性卒中", "急性脑梗死", "ischemic"]):
         stroke_type = "ischemic"
         primary_problem_tags.append("ischemic_stroke")
 

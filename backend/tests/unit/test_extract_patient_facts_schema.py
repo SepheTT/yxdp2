@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
@@ -31,6 +32,16 @@ REQUIRED_PATIENT_FACT_KEYS = {
 
 
 class TestExtractPatientFactsSchema(unittest.TestCase):
+    @staticmethod
+    def _mock_settings() -> SimpleNamespace:
+        return SimpleNamespace(
+            llm_enabled=False,
+            llm_mock_mode=True,
+            llm_api_key="",
+            llm_api_base="http://127.0.0.1:8000",
+            llm_task_model_overrides={},
+        )
+
     def _build_state(self, *, parsed_text: str, manual_notes: str = "") -> dict:
         return {
             "patient_context": {
@@ -68,6 +79,10 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         state = self._build_state(parsed_text=parsed_text, manual_notes="人工备注：入院后启动抗血小板治疗。")
 
         with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
             patch(
                 "app.graph.nodes.extract_patient_facts.search_chunks",
                 return_value=[{"chunk_id": "chunk-1", "text": state["chunks"][0]["text"]}],
@@ -117,7 +132,7 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
 
         patient_facts = result["patient_facts"]
         self.assertTrue(REQUIRED_PATIENT_FACT_KEYS.issubset(patient_facts.keys()))
-        self.assertEqual(patient_facts["schema_version"], "patient_facts_v1")
+        self.assertEqual(patient_facts["schema_version"], "patient_facts_v2")
         self.assertEqual(patient_facts["manual_notes_user"], "人工备注：入院后启动抗血小板治疗。")
         self.assertEqual(patient_facts["manual_notes"], "人工备注：入院后启动抗血小板治疗。")
         self.assertEqual(patient_facts["chief_complaint"], "头痛伴左侧乏力3天")
@@ -144,6 +159,10 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
 
         with (
             patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
                 "app.graph.nodes.extract_patient_facts.search_chunks",
                 return_value=[{"chunk_id": "chunk-2", "text": state["chunks"][1]["text"]}],
             ),
@@ -157,7 +176,7 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         patient_facts = result["patient_facts"]
         medication_names = [item["name"] for item in patient_facts["medications"]]
 
-        self.assertEqual(patient_facts["schema_version"], "patient_facts_v1")
+        self.assertEqual(patient_facts["schema_version"], "patient_facts_v2")
         self.assertIn("急性脑梗死", patient_facts["diagnoses"])
         self.assertIn("阿司匹林", medication_names)
         self.assertTrue(patient_facts["course_events"])
@@ -169,6 +188,32 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertIsInstance(patient_facts["missing_fields"], list)
         self.assertIsInstance(patient_facts["lab_results"], list)
         self.assertIsInstance(patient_facts["vitals"], list)
+
+    def test_extract_patient_facts_skips_exclusion_style_differential_text(self) -> None:
+        parsed_text = (
+            "主诉：右侧肢体乏力。\n"
+            "出院诊断：急性脑梗死；脑出血：多有高血压病史，活动中发病，有头痛，本病人可排除。\n"
+            "2024-12-01 入院，给予阿司匹林 100mg qd。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-2", "text": state["chunks"][1]["text"]}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        self.assertEqual(result["patient_facts"]["diagnoses"], ["急性脑梗死"])
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):
