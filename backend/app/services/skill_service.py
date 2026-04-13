@@ -2191,6 +2191,14 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
         if pf_status == "failed":
             preflight_error = pf_error
 
+    # Phase B: Create immutable snapshot on publish
+    try:
+        from app.services.skill_snapshot_service import create_version_snapshot
+        create_version_snapshot(conn, skill_id, version_id)
+    except Exception as exc:
+        logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
+        # Phase B burn-in: warn but don't block publish
+
     # Check KB bindings and return warnings
     warnings: list[str] = []
     binding_count = fetch_one(

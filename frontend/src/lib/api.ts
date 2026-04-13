@@ -4423,3 +4423,66 @@ export async function chartStudioDryRunUnit(
     body: JSON.stringify(payload),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase B: Skill version snapshots
+// ---------------------------------------------------------------------------
+
+export type SnapshotListItem = {
+  version_id: string;
+  version_label: string;
+  is_published: boolean;
+  published_at: string;
+  content_digest: string;
+  runtime_adapter: string;
+  source_file_count: number;
+  compiled_file_count: number;
+};
+
+export type SnapshotDetail = {
+  access_level: "full" | "summary_only";
+  manifest: {
+    snapshot_version: string;
+    content_digest: string;
+    source_files: Array<{ name: string; size: number; sha256: string }>;
+    compiled_files: Array<{ name: string; size: number; sha256: string }>;
+  };
+  source: Record<string, unknown> | null;
+  compiled: Record<string, unknown> | null;
+};
+
+export type SnapshotDiff = {
+  version_a: string;
+  version_b: string;
+  digest_a: string;
+  digest_b: string;
+  added_files: string[];
+  removed_files: string[];
+  changed_files: Array<{ name: string; diff_summary: string }>;
+  reasoning_schema_diff: {
+    units_added: string[];
+    units_removed: string[];
+    units_changed: Array<{ unit_id: string; changes: string[] }>;
+  } | null;
+};
+
+export async function chartStudioListSnapshots(
+  skillId: string,
+): Promise<{ items: SnapshotListItem[] }> {
+  return requestJson(`/chart-studio/${skillId}/snapshots`);
+}
+
+export async function chartStudioGetSnapshot(
+  skillId: string,
+  versionId: string,
+): Promise<SnapshotDetail> {
+  return requestJson(`/chart-studio/${skillId}/snapshots/${versionId}`);
+}
+
+export async function chartStudioDiffSnapshots(
+  skillId: string,
+  versionA: string,
+  versionB: string,
+): Promise<SnapshotDiff> {
+  return requestJson(`/chart-studio/${skillId}/snapshots/diff?a=${versionA}&b=${versionB}`);
+}

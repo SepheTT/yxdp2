@@ -1717,6 +1717,9 @@ def init_pg_tables() -> None:
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS compatibility_report_json TEXT",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS origin_listing_id VARCHAR",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS bundle_status VARCHAR",
+            # Phase B: skill version snapshots
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_digest VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_path TEXT",
         ]:
             conn.execute(text(col_sql))
 
