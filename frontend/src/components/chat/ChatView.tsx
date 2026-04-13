@@ -574,14 +574,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full bg-[radial-gradient(circle_at_top,rgba(15,118,110,0.08),transparent_26%),linear-gradient(180deg,rgba(15,23,42,0.02),transparent_24%)]">
+      <div className="flex h-full bg-white">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
             artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
           }`}
         >
           {activeRunProgress ? (
-            <div className="border-b border-border/70 bg-background/80 px-4 py-3 md:px-6">
+            <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
               <div className="mx-auto max-w-4xl">
                 <RunStatusStrip
                   title="技能执行进度"
@@ -590,7 +590,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               </div>
             </div>
           ) : null}
-          <div className="border-b border-border/70 bg-background/70 px-4 py-3 md:px-6">
+          <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
             <div className="mx-auto flex max-w-4xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -649,7 +649,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-4xl">
               {messages.length === 0 ? (
-                <div className="rounded-[18px] border border-dashed border-border/80 bg-card/60 px-6 py-12 text-center shadow-sm">
+                <div className="rounded-[12px] border border-dashed border-border bg-secondary px-6 py-12 text-center">
                   <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
                     <MessageSquare className="size-7" />
                   </div>
@@ -705,7 +705,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
               {(status === "submitted" || status === "streaming") &&
                 messages[messages.length - 1]?.role === "user" && (
-                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-4 py-2 text-sm text-muted-foreground shadow-sm">
+                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-white px-4 py-2 text-sm text-muted-foreground shadow-sm">
                     <span className="animate-pulse text-primary">●</span>
                     {status === "submitted" ? "正在思考..." : "正在生成回复..."}
                   </div>
@@ -717,7 +717,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   <Button
                     variant="outline"
                     size="sm"
-                    className="border-danger-border bg-background/80 text-danger-fg hover:bg-background"
+                    className="border-danger-border bg-white text-danger-fg hover:bg-white"
                     onClick={() => { setStreamError(null); reload(); }}
                   >
                     重试
@@ -728,7 +728,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           </div>
 
           {readOnly ? (
-            <div className="px-4 py-3 border-t border-border/70 bg-muted/30 text-sm text-muted-foreground text-center">
+            <div className="px-4 py-3 border-t border-border-faint bg-secondary text-sm text-muted-foreground text-center">
               {readOnlyNotice || "当前为只读模式"}
             </div>
           ) : (
@@ -765,7 +765,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         </div>
 
         {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[44%] border-l border-border/80 bg-card/80 overflow-hidden">
+          <div className="w-[44%] border-l border-border-faint bg-white overflow-hidden">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}
@@ -779,7 +779,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         )}
 
         {filesPanelOpen && !artifactOpen && isLargeScreen && (
-          <div className="w-[30%] min-w-[280px] border-l border-border/80 bg-card/80 overflow-hidden">
+          <div className="w-[30%] min-w-[280px] border-l border-border-faint bg-white overflow-hidden">
             <SessionFilesPanel
               sessionId={sessionId}
               onClose={() => setFilesPanelOpen(false)}
@@ -826,8 +826,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
-        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-muted/60")}>
-          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>
+        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-secondary")}>
+          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-secondary text-foreground")}>
             {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
           </AvatarFallback>
         </Avatar>
@@ -840,10 +840,10 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
           ) : null}
 
       <div
-            className={`overflow-hidden px-4 py-3 text-sm leading-7 shadow-sm ${
+            className={`overflow-hidden px-4 py-3 text-sm leading-7 ${
           isUser
-                ? "rounded-[18px] rounded-br-md bg-primary text-primary-foreground"
-                : "rounded-[18px] rounded-bl-md border border-border/80 bg-card/95 text-foreground"
+                ? "rounded-[12px] bg-secondary text-foreground"
+                : "rounded-[12px] border border-border-faint bg-white text-foreground"
         }`}
       >
         {message.parts && message.parts.length > 0
@@ -1098,10 +1098,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-3 overflow-hidden rounded-2xl border border-border/70 bg-background/70" data-tool-call-id={inv.toolCallId}>
-        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40">
+      <div className="mt-3 overflow-hidden rounded-[12px] border border-border bg-white" data-tool-call-id={inv.toolCallId}>
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary">
           {isComplete ? (
-            <span className="text-green-600">&#10003;</span>
+            <span className="text-success-fg">&#10003;</span>
           ) : (
             <span className="animate-spin">&#9696;</span>
           )}
@@ -1127,7 +1127,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </span>
         </CollapsibleTrigger>
         {showActionStrip ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border-faint px-3 py-2">
             {resultRunId && resultArtifacts.length > 0 ? (
               resultArtifacts.map((artifact, i) => (
                 <React.Fragment key={`${artifact.path || artifact.name}-${i}`}>
@@ -1184,7 +1184,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               <Button
                 variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs text-blue-600 hover:text-blue-800"
+                className="h-auto p-0 text-xs text-primary hover:text-primary/80"
                 onClick={() => onOpenArtifact(panelData)}
               >
                 在面板中打开
@@ -1205,7 +1205,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
                   </p>
                   {resultWarnings.length > 0 ? (
-                    <div className="text-[11px] text-amber-600">
+                    <div className="text-[11px] text-warning-fg">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
@@ -1223,7 +1223,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     <p className="text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
                   )}
                   {resultWarnings.length > 0 && (
-                    <div className="text-[11px] text-amber-600">
+                    <div className="text-[11px] text-warning-fg">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
@@ -1286,7 +1286,7 @@ function KBSearchResults({
       {results.map((r, i) => (
         <div
           key={i}
-          className="rounded-xl border border-border/70 bg-muted/30 p-2.5"
+          className="rounded-md border border-border bg-secondary p-2.5"
         >
           <div className="flex items-center gap-2 mb-1">
             <span className="font-medium text-foreground">
@@ -1329,7 +1329,7 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="sm"
-      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
       onClick={handleCopy}
       title="复制"
     >

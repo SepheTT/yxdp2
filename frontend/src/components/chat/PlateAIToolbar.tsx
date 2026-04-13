@@ -142,7 +142,7 @@ export function PlateAIToolbar({
               "AI 建议替换为："
             )}
           </div>
-          <div className="px-1 py-1.5 text-sm bg-muted/50 rounded max-h-40 overflow-auto whitespace-pre-wrap">
+          <div className="px-1 py-1.5 text-sm bg-secondary rounded-sm max-h-40 overflow-auto whitespace-pre-wrap">
             {result || "..."}
           </div>
           <div className="flex items-center gap-1 justify-end">

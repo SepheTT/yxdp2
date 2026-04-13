@@ -96,7 +96,7 @@ export default function ChatSessionPage() {
 
   if (loadError) {
     return (
-      <div className="flex items-center justify-center h-full text-red-600">
+      <div className="flex items-center justify-center h-full text-danger-fg">
         {loadError}
       </div>
     );

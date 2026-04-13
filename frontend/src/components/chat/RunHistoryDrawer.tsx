@@ -74,10 +74,10 @@ function getRunBadgeVariant(status: string): "success" | "destructive" | "second
 }
 
 const STATUS_CONFIG: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  success: { icon: CheckCircle2, color: "text-green-600", label: "成功" },
-  failed: { icon: XCircle, color: "text-red-500", label: "失败" },
-  error: { icon: XCircle, color: "text-red-500", label: "失败" },
-  running: { icon: Loader2, color: "text-blue-500", label: "执行中" },
+  success: { icon: CheckCircle2, color: "text-success-fg", label: "成功" },
+  failed: { icon: XCircle, color: "text-danger-fg", label: "失败" },
+  error: { icon: XCircle, color: "text-danger-fg", label: "失败" },
+  running: { icon: Loader2, color: "text-primary", label: "执行中" },
   queued: { icon: Loader2, color: "text-muted-foreground", label: "排队中" },
 };
 
@@ -181,9 +181,9 @@ export function RunHistoryDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-border bg-card shadow-xl flex flex-col">
+    <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-border-faint bg-white shadow-xl flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
         <h2 className="text-sm font-semibold">执行记录</h2>
         <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onClose}>
           <X className="h-4 w-4" />
@@ -204,7 +204,7 @@ export function RunHistoryDrawer({
             暂无执行记录
           </div>
         ) : (
-          <div className="divide-y divide-border/50">
+          <div className="divide-y divide-border-faint">
             {data.runs.map((run) => (
               <RunItem
                 key={run.run_id}
@@ -224,7 +224,7 @@ export function RunHistoryDrawer({
 
         {/* Truncation notice */}
         {data?.truncated && (
-          <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground bg-muted/30 border-t border-border/50">
+          <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground bg-secondary border-t border-border-faint">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             仅展示最近历史，更早的记录未加载
           </div>
@@ -306,7 +306,7 @@ function RunItem({
           ) : hasWorkflowDetail ? (
             <WorkflowTracePanel trace={workflowDetail!.trace!} mode="detail" defaultOpen />
           ) : workflowDetail?.error ? (
-            <div className="rounded-xl border border-danger-border/70 bg-danger-bg/40 px-3 py-3 text-xs text-danger-fg">
+            <div className="rounded-md border border-danger-border bg-danger-bg px-3 py-3 text-xs text-danger-fg">
               <div>{workflowDetail.error}</div>
               {onLoadWorkflowTrace ? (
                 <Button
@@ -321,7 +321,7 @@ function RunItem({
               ) : null}
             </div>
           ) : workflowDetail?.loaded ? (
-            <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+            <div className="rounded-md border border-border bg-secondary px-3 py-3 text-xs text-muted-foreground">
               当前没有可展示的完整工作流轨迹。
             </div>
           ) : onLoadWorkflowTrace ? (

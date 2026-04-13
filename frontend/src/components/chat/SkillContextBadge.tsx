@@ -84,8 +84,8 @@ export function SkillContextBadge({
           size="sm"
           disabled={saving}
           className={cn(
-            "h-8 max-w-full justify-start gap-2 rounded-full border-border/80 bg-background/85 px-3 text-xs",
-            isUnavailable && "border-amber-300 bg-amber-50/90 text-amber-800 hover:bg-amber-50",
+            "h-8 max-w-full justify-start gap-2 rounded-full border-border bg-white px-3 text-xs",
+            isUnavailable && "border-warning-border bg-warning-bg text-warning-fg hover:bg-warning-bg",
             className,
           )}
         >
@@ -155,7 +155,7 @@ export function SkillContextBadge({
         {isUnavailable ? (
           <>
             <DropdownMenuSeparator />
-            <div className="px-2 py-1.5 text-xs text-amber-700">
+            <div className="px-2 py-1.5 text-xs text-warning-fg">
               当前默认技能已不可用。你可以重新选择一个，或清除默认设置。
             </div>
           </>
