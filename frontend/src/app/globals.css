@@ -19,36 +19,36 @@
 
 /* ─── Design Tokens ──────────────────────────────────────────────── */
 :root {
-  /* --- Core surfaces --- */
-  --background: #ffffff;
-  --foreground: rgba(0, 0, 0, 0.95);
+  /* --- Core surfaces — warm paper tint --- */
+  --background: #faf9f7;
+  --foreground: #37352f;
   --card: #ffffff;
-  --card-foreground: rgba(0, 0, 0, 0.95);
+  --card-foreground: #37352f;
   --popover: #ffffff;
-  --popover-foreground: rgba(0, 0, 0, 0.95);
+  --popover-foreground: #37352f;
 
-  /* --- Primary accent --- */
-  --primary: #0075de;
+  /* --- Primary accent — desaturated warm blue --- */
+  --primary: #2383e2;
   --primary-foreground: #ffffff;
 
-  /* --- Secondary / muted / accent — all warm white --- */
-  --secondary: #f6f5f4;
-  --secondary-foreground: #31302e;
-  --muted: #f6f5f4;
-  --muted-foreground: #615d59;
-  --accent: #f6f5f4;
-  --accent-foreground: #31302e;
+  /* --- Secondary / muted / accent — Notion warm white --- */
+  --secondary: #f1f1ef;
+  --secondary-foreground: #37352f;
+  --muted: #f1f1ef;
+  --muted-foreground: #787774;
+  --accent: #f1f1ef;
+  --accent-foreground: #37352f;
 
   /* --- Destructive (unchanged) --- */
   --destructive: #eb3424;
 
-  /* --- Borders — unified whisper system --- */
-  --border: rgba(0, 0, 0, 0.1);
-  --border-faint: rgba(0, 0, 0, 0.06);
-  --border-muted: rgba(0, 0, 0, 0.08);
-  --border-loud: rgba(0, 0, 0, 0.1);
-  --input: rgba(0, 0, 0, 0.1);
-  --ring: #097fe8;
+  /* --- Borders — warm whisper system --- */
+  --border: rgba(55, 53, 47, 0.09);
+  --border-faint: rgba(55, 53, 47, 0.06);
+  --border-muted: rgba(55, 53, 47, 0.09);
+  --border-loud: rgba(55, 53, 47, 0.16);
+  --input: rgba(55, 53, 47, 0.16);
+  --ring: #2383e2;
 
   /* --- Border radius --- */
   --radius: 12px;
@@ -64,29 +64,29 @@
   --chart-5: #fe9a00;
 
   /* --- Sidebar --- */
-  --sidebar: #f6f5f4;
-  --sidebar-foreground: rgba(0, 0, 0, 0.65);
-  --sidebar-primary: #0075de;
+  --sidebar: #f7f6f3;
+  --sidebar-foreground: rgba(55, 53, 47, 0.65);
+  --sidebar-primary: #2383e2;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(0, 0, 0, 0.06);
-  --sidebar-accent-foreground: rgba(0, 0, 0, 0.95);
-  --sidebar-border: rgba(0, 0, 0, 0.06);
-  --sidebar-ring: #097fe8;
+  --sidebar-accent: rgba(55, 53, 47, 0.06);
+  --sidebar-accent-foreground: #37352f;
+  --sidebar-border: rgba(55, 53, 47, 0.06);
+  --sidebar-ring: #2383e2;
 
   /* --- Extended palette --- */
-  --content-bg: #ffffff;
+  --content-bg: #faf9f7;
   --surface: #ffffff;
-  --surface-hover: rgba(0, 0, 0, 0.04);
+  --surface-hover: rgba(55, 53, 47, 0.04);
 
-  --text-primary: rgba(0, 0, 0, 0.95);
-  --text-secondary: #615d59;
-  --text-tertiary: #a39e98;
+  --text-primary: #37352f;
+  --text-secondary: #787774;
+  --text-tertiary: #9b9a97;
   --text-inverse: #ffffff;
 
-  --accent-color: #0075de;
-  --accent-bg: rgba(0, 117, 222, 0.04);
-  --accent-hover: #005bab;
-  --accent-light: #62aef0;
+  --accent-color: #2383e2;
+  --accent-bg: rgba(35, 131, 226, 0.06);
+  --accent-hover: #1b6ec2;
+  --accent-light: #529cca;
 
   --success: #42c366;
   --success-fg: #15803d;          /* green-700  ≈ 4.9:1 on white */
