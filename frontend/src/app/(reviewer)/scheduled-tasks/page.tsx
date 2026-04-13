@@ -268,7 +268,7 @@ export default function ScheduledTasksPage() {
           </Button>
         </Header>
         <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
             <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
               <div className="space-y-3">
                 <div className="h-5 w-24 rounded bg-muted" />
@@ -346,7 +346,7 @@ export default function ScheduledTasksPage() {
         </Button>
       </Header>
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Scheduler Workspace</Badge>

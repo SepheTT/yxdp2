@@ -273,7 +273,7 @@ export default function ScheduledTaskDetailPage() {
           { label: "任务详情" },
         ]} />
         <Main className="space-y-6">
-          <section className="rounded-[28px] border border-border bg-[radial-gradient(circle_at_top_left,rgba(55,53,47,0.06),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
             <div className="h-6 w-28 rounded bg-muted" />
             <div className="mt-4 h-12 w-full max-w-xl rounded bg-muted" />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -342,7 +342,7 @@ export default function ScheduledTaskDetailPage() {
         { label: task.task_name },
       ]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border bg-[radial-gradient(circle_at_top_left,rgba(55,53,47,0.06),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">

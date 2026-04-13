@@ -23,10 +23,10 @@ export function EmptyState({
         className,
       )}
     >
-      {icon ? <div className="text-[#a39e98] [&_svg]:size-10">{icon}</div> : null}
-      <div className="space-y-1.5">
+      {icon ? <div className="text-[#94A3B8] [&_svg]:size-12">{icon}</div> : null}
+      <div className="space-y-1.5 text-center">
         <div className="text-body font-semibold text-foreground">{title}</div>
-        <p className="text-caption-light text-muted-foreground max-w-[36ch] text-center">
+        <p className="text-caption text-muted-foreground max-w-[36ch]">
           {description}
         </p>
       </div>

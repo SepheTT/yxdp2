@@ -20,7 +20,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
   return (
     <thead
       data-slot='table-header'
-      className={cn('[&_tr]:border-b [&_tr]:border-border', className)}
+      className={cn('bg-[rgba(241,245,249,0.8)] [&_tr]:border-b [&_tr]:border-border', className)}
       {...props}
     />
   )
@@ -54,7 +54,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
     <tr
       data-slot='table-row'
       className={cn(
-        'border-b border-border-faint transition-colors hover:bg-secondary data-[state=selected]:bg-secondary',
+        'border-b border-[rgba(241,245,249,1)] transition-colors hover:bg-[rgba(8,145,178,0.03)] data-[state=selected]:bg-secondary',
         className
       )}
       {...props}
@@ -67,7 +67,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
     <th
       data-slot='table-head'
       className={cn(
-        'h-[48px] px-[16px] text-left align-middle text-[13px] font-semibold text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        'h-[40px] px-[16px] text-left align-middle text-[11px] font-bold uppercase tracking-wider text-[#64748B] [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className
       )}
       {...props}
@@ -80,7 +80,7 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
     <td
       data-slot='table-cell'
       className={cn(
-        'h-[48px] px-[16px] py-[12px] align-middle text-body [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        'px-[16px] py-[12px] align-middle text-body [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className
       )}
       {...props}

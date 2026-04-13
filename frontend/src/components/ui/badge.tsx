@@ -11,21 +11,21 @@ const badgeVariants = cva(
         default:
           'border-transparent bg-[rgba(8,145,178,0.1)] text-[#0891B2]',
         secondary:
-          'border-border bg-secondary text-muted-foreground',
+          'border-transparent bg-slate-100 text-slate-600',
         destructive:
           'border-transparent bg-destructive text-white',
         outline:
           'border-border text-foreground',
         success:
-          'border-success-border bg-success-bg text-success-fg',
+          'border-emerald-100 bg-emerald-50 text-emerald-700',
         warning:
-          'border-warning-border bg-warning-bg text-warning-fg',
+          'border-amber-100 bg-amber-50 text-amber-700',
         danger:
-          'border-danger-border bg-danger-bg text-danger-fg',
+          'border-rose-100 bg-rose-50 text-rose-700',
         info:
-          'border-info-border bg-info-bg text-info-fg',
+          'border-blue-100 bg-blue-50 text-blue-700',
         accent:
-          'border-purple-border bg-purple-bg text-purple-fg',
+          'border-purple-100 bg-purple-50 text-purple-700',
       },
     },
     defaultVariants: {

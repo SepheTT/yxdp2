@@ -111,16 +111,16 @@ const config: Config = {
         "6": "6px",                // backward compat
       },
       fontSize: {
-        "page-title": ["48px", { lineHeight: "1", fontWeight: "700", letterSpacing: "-1.5px" }],
-        "section-heading": ["26px", { lineHeight: "1.23", fontWeight: "700", letterSpacing: "-0.625px" }],
-        "card-title": ["22px", { lineHeight: "1.27", fontWeight: "700", letterSpacing: "-0.25px" }],
-        "body-lg": ["20px", { lineHeight: "1.4", fontWeight: "600", letterSpacing: "-0.125px" }],
-        "body": ["16px", { lineHeight: "1.5", fontWeight: "400" }],
-        "body-medium": ["16px", { lineHeight: "1.5", fontWeight: "500" }],
-        "nav": ["15px", { lineHeight: "1.33", fontWeight: "600" }],
-        "caption": ["14px", { lineHeight: "1.43", fontWeight: "500" }],
-        "caption-light": ["14px", { lineHeight: "1.43", fontWeight: "400" }],
-        "badge": ["12px", { lineHeight: "1.33", fontWeight: "600", letterSpacing: "0.125px" }],
+        "page-title": ["24px", { lineHeight: "1.2", fontWeight: "700", letterSpacing: "-0.02em" }],
+        "section-heading": ["20px", { lineHeight: "1.3", fontWeight: "600", letterSpacing: "-0.01em" }],
+        "card-title": ["16px", { lineHeight: "1.4", fontWeight: "600" }],
+        "body": ["14px", { lineHeight: "1.5", fontWeight: "500" }],
+        "body-lg": ["16px", { lineHeight: "1.5", fontWeight: "500" }],
+        "body-medium": ["14px", { lineHeight: "1.5", fontWeight: "500" }],
+        "nav": ["14px", { lineHeight: "1.3", fontWeight: "500" }],
+        "caption": ["12px", { lineHeight: "1.4", fontWeight: "400", letterSpacing: "0.01em" }],
+        "caption-light": ["12px", { lineHeight: "1.4", fontWeight: "400", letterSpacing: "0.01em" }],
+        "badge": ["11px", { lineHeight: "1.3", fontWeight: "700", letterSpacing: "0.05em" }],
       },
       fontFamily: {
         sans: [

@@ -77,7 +77,7 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-[100dvh] grid-cols-1 bg-background lg:grid-cols-[1.05fr_0.95fr]">
       <section className="relative hidden overflow-hidden border-r border-border bg-[#111315] lg:flex">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(0,117,222,0.12),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(0,91,171,0.08),transparent_32%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.12),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(6,182,212,0.08),transparent_32%)]" />
         <div className="absolute left-10 top-10 size-48 rounded-full border border-white/10 bg-white/5 blur-3xl" />
         <div className="absolute bottom-[-72px] right-[-32px] size-72 rounded-full border border-primary/15 bg-primary/10 blur-3xl" />
 
