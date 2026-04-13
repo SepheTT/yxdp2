@@ -60,7 +60,7 @@ export function AppSidebar() {
           <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
             M
           </div>
-          <span className='text-nav text-white group-data-[collapsible=icon]:hidden'>
+          <span className='text-nav text-foreground group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
         </div>

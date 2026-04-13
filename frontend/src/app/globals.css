@@ -19,36 +19,36 @@
 
 /* ─── Design Tokens ──────────────────────────────────────────────── */
 :root {
-  /* --- Core surfaces — clean white content --- */
+  /* --- Core surfaces — pure white --- */
   --background: #ffffff;
-  --foreground: #1a1a1a;
+  --foreground: #111111;
   --card: #ffffff;
-  --card-foreground: #1a1a1a;
+  --card-foreground: #111111;
   --popover: #ffffff;
-  --popover-foreground: #1a1a1a;
+  --popover-foreground: #111111;
 
-  /* --- Primary accent --- */
-  --primary: #2383e2;
+  /* --- Primary accent — neutral dark --- */
+  --primary: #171717;
   --primary-foreground: #ffffff;
 
   /* --- Secondary / muted / accent --- */
-  --secondary: #f5f5f5;
-  --secondary-foreground: #1a1a1a;
-  --muted: #f5f5f5;
-  --muted-foreground: #6b6b6b;
-  --accent: #f5f5f5;
-  --accent-foreground: #1a1a1a;
+  --secondary: #f7f7f7;
+  --secondary-foreground: #111111;
+  --muted: #f7f7f7;
+  --muted-foreground: #737373;
+  --accent: #f7f7f7;
+  --accent-foreground: #111111;
 
   /* --- Destructive (unchanged) --- */
   --destructive: #eb3424;
 
-  /* --- Borders --- */
+  /* --- Borders — crisp neutral --- */
   --border: #e5e5e5;
-  --border-faint: #ebebeb;
+  --border-faint: #f0f0f0;
   --border-muted: #e5e5e5;
   --border-loud: #d4d4d4;
-  --input: #d4d4d4;
-  --ring: #2383e2;
+  --input: #e5e5e5;
+  --ring: #171717;
 
   /* --- Border radius --- */
   --radius: 12px;
@@ -63,30 +63,30 @@
   --chart-4: #ffb900;
   --chart-5: #fe9a00;
 
-  /* --- Sidebar — dark --- */
-  --sidebar: #191919;
-  --sidebar-foreground: rgba(255, 255, 255, 0.72);
-  --sidebar-primary: #2383e2;
+  /* --- Sidebar — light subtle --- */
+  --sidebar: #fafafa;
+  --sidebar-foreground: #525252;
+  --sidebar-primary: #171717;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(255, 255, 255, 0.08);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-ring: #2383e2;
+  --sidebar-accent: rgba(0, 0, 0, 0.04);
+  --sidebar-accent-foreground: #111111;
+  --sidebar-border: #f0f0f0;
+  --sidebar-ring: #171717;
 
   /* --- Extended palette --- */
   --content-bg: #ffffff;
   --surface: #ffffff;
   --surface-hover: rgba(0, 0, 0, 0.03);
 
-  --text-primary: #1a1a1a;
-  --text-secondary: #6b6b6b;
+  --text-primary: #111111;
+  --text-secondary: #737373;
   --text-tertiary: #a3a3a3;
   --text-inverse: #ffffff;
 
-  --accent-color: #2383e2;
-  --accent-bg: rgba(35, 131, 226, 0.06);
-  --accent-hover: #1b6ec2;
-  --accent-light: #529cca;
+  --accent-color: #171717;
+  --accent-bg: rgba(0, 0, 0, 0.04);
+  --accent-hover: #333333;
+  --accent-light: #525252;
 
   --success: #42c366;
   --success-fg: #15803d;          /* green-700  ≈ 4.9:1 on white */
