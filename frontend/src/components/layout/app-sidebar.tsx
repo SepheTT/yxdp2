@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { LogOut, Settings, User, ChevronsUpDown, Wrench } from 'lucide-react'
+import { LogOut, Settings, User, Wrench } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -16,7 +16,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Badge } from '@/components/ui/badge'
 import { NavGroup } from './nav-group'
 import { buildSidebarData } from './sidebar-data'
 import { getFeatureFlags } from '@/lib/api'
@@ -57,11 +56,11 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible='icon'>
       <SidebarHeader>
-        <div className='flex items-center gap-3 px-2 py-1.5'>
-          <div className='flex h-8 w-8 items-center justify-center rounded-[6px] bg-primary text-sm font-bold text-primary-foreground'>
+        <div className='flex items-center gap-2 px-2 py-1.5'>
+          <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
             M
           </div>
-          <span className='truncate text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden'>
+          <span className='text-nav text-foreground group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
         </div>
@@ -76,20 +75,14 @@ export function AppSidebar() {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-sidebar-accent transition-colors outline-none"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[rgba(0,0,0,0.04)] transition-colors outline-none"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-sm font-medium">
-                <User className="h-4 w-4" />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700">
+                <User className="size-4" />
               </div>
-              <div className="flex flex-1 flex-col text-sm leading-tight min-w-0 group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-medium">
-                  {user?.display_name || user?.username || '未登录'}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {ROLE_LABELS[user?.role || ''] || user?.role || ''}
-                </span>
-              </div>
-              <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50 group-data-[collapsible=icon]:hidden" />
+              <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">
+                {user?.display_name || user?.username || '未登录'}
+              </span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-56">
