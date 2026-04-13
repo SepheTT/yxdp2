@@ -24,6 +24,7 @@ from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
 )
+from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
 
@@ -46,6 +47,51 @@ def _normalize_skill_scope(skill: dict[str, Any] | None) -> str:
     if str((skill or {}).get("execution_profile") or "").strip() == "general_flexible":
         return "general"
     return "case"
+
+
+def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
+    row = fetch_one(
+        conn,
+        """
+        SELECT s.skill_id,
+               s.skill_scope,
+               s.capability_type,
+               s.execution_profile,
+               s.domain_engine,
+               latest.runtime_adapter,
+               latest.runtime_mode
+        FROM skills s
+        LEFT JOIN LATERAL (
+            SELECT runtime_adapter, runtime_mode
+            FROM skill_versions
+            WHERE skill_id = s.skill_id
+            ORDER BY
+                CASE WHEN is_published = 1 THEN 0 ELSE 1 END,
+                created_at DESC,
+                skill_version_id DESC
+            LIMIT 1
+        ) AS latest ON TRUE
+        WHERE s.skill_id = %s
+        """,
+        (skill_id,),
+    )
+    if not row:
+        return None
+
+    runtime_mode = str(row.get("runtime_mode") or "default")
+    try:
+        row["runtime_adapter"] = _normalize_runtime_adapter(
+            row.get("runtime_adapter"),
+            execution_profile=str(row.get("execution_profile") or ""),
+            runtime_mode=runtime_mode,
+        )
+    except ValueError:
+        row["runtime_adapter"] = _normalize_runtime_adapter(
+            None,
+            execution_profile=str(row.get("execution_profile") or ""),
+            runtime_mode=runtime_mode,
+        )
+    return row
 
 
 def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
@@ -484,16 +530,7 @@ async def create_skill_run_stream(
     is_admin: bool,
     role: str = "",
 ):
-    skill = fetch_one(
-        conn,
-        """
-        SELECT skill_id, skill_scope, capability_type, execution_profile,
-               domain_engine, runtime_adapter
-        FROM skills
-        WHERE skill_id = %s
-        """,
-        (payload.skill_id,),
-    )
+    skill = _load_skill_route_meta(conn, payload.skill_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
@@ -591,16 +628,7 @@ def create_skill_run(
     is_admin: bool,
     role: str = "",
 ) -> dict[str, Any]:
-    skill = fetch_one(
-        conn,
-        """
-        SELECT skill_id, skill_scope, capability_type, execution_profile,
-               domain_engine, runtime_adapter
-        FROM skills
-        WHERE skill_id = %s
-        """,
-        (payload.skill_id,),
-    )
+    skill = _load_skill_route_meta(conn, payload.skill_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
@@ -798,16 +826,7 @@ def get_skill_run_detail(
         detail = get_general_task(conn, run_id)
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
-        skill_meta = fetch_one(
-            conn,
-            """
-            SELECT skill_scope, capability_type, execution_profile,
-                   domain_engine, runtime_adapter
-            FROM skills
-            WHERE skill_id = %s
-            """,
-            (detail.get("skill_id"),),
-        )
+        skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
         return _normalize_general_run_detail(detail, skill_meta)
 
     review_row = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
@@ -830,16 +849,7 @@ def get_skill_run_detail(
     primary_skill_id = _extract_primary_skill_id(review_row)
     skill_meta = None
     if primary_skill_id:
-        skill_meta = fetch_one(
-            conn,
-            """
-            SELECT skill_scope, capability_type, execution_profile,
-                   domain_engine, runtime_adapter
-            FROM skills
-            WHERE skill_id = %s
-            """,
-            (primary_skill_id,),
-        )
+        skill_meta = _load_skill_route_meta(conn, primary_skill_id)
     progress = get_progress(run_id)
     audit_row = fetch_one(
         conn,
