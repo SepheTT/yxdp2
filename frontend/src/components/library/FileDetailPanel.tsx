@@ -199,73 +199,73 @@ export default function FileDetailPanel({
         </Button>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        <dt className="text-muted-foreground text-xs">文件大小</dt>
-        <dd className="text-[13px]">{formatBytes(file.file_size_bytes)}</dd>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-caption-light">
+        <dt className="text-muted-foreground text-badge">文件大小</dt>
+        <dd className="text-caption-light">{formatBytes(file.file_size_bytes)}</dd>
 
-        <dt className="text-muted-foreground text-xs">可见范围</dt>
+        <dt className="text-muted-foreground text-badge">可见范围</dt>
         <dd>
-          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-badge px-1.5 py-0 h-5">
             {file.visibility_scope === "system" ? "系统" : "个人"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">所有者</dt>
-        <dd className="text-[13px]">{file.owner_user_id}</dd>
+        <dt className="text-muted-foreground text-badge">所有者</dt>
+        <dd className="text-caption-light">{file.owner_user_id}</dd>
 
-        <dt className="text-muted-foreground text-xs">文件夹</dt>
-        <dd className="text-[13px]">{folderName}</dd>
+        <dt className="text-muted-foreground text-badge">文件夹</dt>
+        <dd className="text-caption-light">{folderName}</dd>
 
-        <dt className="text-muted-foreground text-xs">文档类型</dt>
+        <dt className="text-muted-foreground text-badge">文档类型</dt>
         <dd>
           {file.doc_type === "paper" ? (
-            <Badge variant="accent" className="text-xs px-1.5 py-0 h-5">医疗文献</Badge>
+            <Badge variant="accent" className="text-badge px-1.5 py-0 h-5">医疗文献</Badge>
           ) : file.doc_type ? (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">{file.doc_type}</Badge>
+            <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">{file.doc_type}</Badge>
           ) : (
-            <span className="text-[13px]">-</span>
+            <span className="text-caption-light">-</span>
           )}
         </dd>
 
-        <dt className="text-muted-foreground text-xs">生命周期</dt>
+        <dt className="text-muted-foreground text-badge">生命周期</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-badge px-1.5 py-0 h-5">
             {file.lifecycle_status}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">解析状态</dt>
+        <dt className="text-muted-foreground text-badge">解析状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
             {file.parse_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">索引状态</dt>
+        <dt className="text-muted-foreground text-badge">索引状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.index_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
             {file.index_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">可检索</dt>
+        <dt className="text-muted-foreground text-badge">可检索</dt>
         <dd>
           {file.is_searchable ? (
-            <Badge variant="success" className="text-xs px-1.5 py-0 h-5">是</Badge>
+            <Badge variant="success" className="text-badge px-1.5 py-0 h-5">是</Badge>
           ) : (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">否</Badge>
+            <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">否</Badge>
           )}
         </dd>
 
-        <dt className="text-muted-foreground text-xs">图谱状态</dt>
+        <dt className="text-muted-foreground text-badge">图谱状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.graph_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.graph_status)} className="text-badge px-1.5 py-0 h-5">
             {file.graph_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">创建时间</dt>
-        <dd className="text-[13px]">{file.created_at}</dd>
+        <dt className="text-muted-foreground text-badge">创建时间</dt>
+        <dd className="text-caption-light">{file.created_at}</dd>
       </dl>
 
       {/* References */}
@@ -274,13 +274,13 @@ export default function FileDetailPanel({
         {loadingRefs ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : refs ? (
-          <div className="flex gap-3 text-sm">
+          <div className="flex gap-3 text-caption-light">
             <span>技能: <strong>{refs.skill_count}</strong></span>
             <span>对话: <strong>{refs.chat_count}</strong></span>
             <span>分析: <strong>{refs.review_count}</strong></span>
           </div>
         ) : (
-          <span className="text-muted-foreground text-sm">加载失败</span>
+          <span className="text-muted-foreground text-caption-light">加载失败</span>
         )}
       </div>
 

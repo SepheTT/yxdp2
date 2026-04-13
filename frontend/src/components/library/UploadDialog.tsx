@@ -243,29 +243,29 @@ export default function UploadDialog({
         <div className="flex flex-col gap-4">
           {/* Target info */}
           <div>
-            <strong className="text-sm">上传目标：</strong>
+            <strong className="text-caption">上传目标：</strong>
             <Badge
               variant={targetScope === "system" ? "info" : "success"}
               className="ml-1"
             >
               {targetScope === "system" ? "系统文件" : "个人文件"}
             </Badge>
-            <span className="text-muted-foreground ml-2 text-sm">
+            <span className="text-muted-foreground ml-2 text-caption-light">
               {targetFolderLabel}
             </span>
           </div>
 
           {/* Doc type selector */}
           <div>
-            <strong className="text-sm">文件类型：</strong>
+            <strong className="text-caption">文件类型：</strong>
             <div className="inline-flex border rounded-lg overflow-hidden ml-2">
               <button
                 type="button"
                 className={cn(
-                  "px-3 py-1.5 text-sm transition-colors",
+                  "px-3 py-1.5 text-caption-light transition-colors",
                   docType === "other"
                     ? "bg-primary text-primary-foreground"
-                    : "bg-background hover:bg-muted"
+                    : "bg-background hover:bg-secondary"
                 )}
                 onClick={() => setDocType("other")}
                 disabled={uploading}
@@ -275,10 +275,10 @@ export default function UploadDialog({
               <button
                 type="button"
                 className={cn(
-                  "px-3 py-1.5 text-sm border-l transition-colors",
+                  "px-3 py-1.5 text-caption-light border-l transition-colors",
                   docType === "paper"
                     ? "bg-primary text-primary-foreground"
-                    : "bg-background hover:bg-muted"
+                    : "bg-background hover:bg-secondary"
                 )}
                 onClick={() => setDocType("paper")}
                 disabled={uploading}
@@ -330,11 +330,11 @@ export default function UploadDialog({
           {/* Upload progress */}
           {uploading && (
             <div>
-              <div className="flex justify-between text-sm text-muted-foreground mb-1">
+              <div className="flex justify-between text-caption-light text-muted-foreground mb-1">
                 <span>上传进度</span>
                 <span>{progress.done} / {progress.total}</span>
               </div>
-              <div className="h-2 bg-muted rounded-full overflow-hidden">
+              <div className="h-2 bg-secondary rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary transition-all"
                   style={{ width: `${progressPercent}%` }}
@@ -369,9 +369,9 @@ export default function UploadDialog({
 
               {allFilesRef.current.length > 0 && (
                 <div className="mb-2">
-                  <strong className="text-sm">成功文件：</strong>
+                  <strong className="text-caption">成功文件：</strong>
                   {allFilesRef.current.map((f, i) => (
-                    <div key={i} className="text-xs text-success-fg">
+                    <div key={i} className="text-badge text-success-fg">
                       {f._relative_path || f.original_name}
                     </div>
                   ))}
@@ -380,9 +380,9 @@ export default function UploadDialog({
 
               {result.skipped.length > 0 && (
                 <div className="mb-2">
-                  <strong className="text-sm">跳过文件：</strong>
+                  <strong className="text-caption">跳过文件：</strong>
                   {result.skipped.map((s, i) => (
-                    <div key={i} className="text-xs text-muted-foreground">
+                    <div key={i} className="text-badge text-muted-foreground">
                       {s.relative_path || s.original_name} — {s.reason === "skipped_duplicate" ? "重复" : s.reason === "skipped_unsupported" ? "不支持" : "空文件"}
                     </div>
                   ))}
@@ -391,9 +391,9 @@ export default function UploadDialog({
 
               {result.failed.length > 0 && (
                 <div>
-                  <strong className="text-sm">失败文件：</strong>
+                  <strong className="text-caption">失败文件：</strong>
                   {result.failed.map((f, i) => (
-                    <div key={i} className="text-xs text-danger-fg">
+                    <div key={i} className="text-badge text-danger-fg">
                       {f.relative_path || f.original_name} — {f.reason}
                     </div>
                   ))}

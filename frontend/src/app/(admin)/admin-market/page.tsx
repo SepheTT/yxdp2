@@ -74,12 +74,12 @@ function MetricCard({
         "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge font-medium tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -334,17 +334,17 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(22,163,74,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Admin Marketplace</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">Listing 管理</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   管理市场展示项、GitHub 候选版本和发布状态。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">Listing 总数 {listings.length}</Badge>
                 <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount}</Badge>
                 <Badge variant="secondary" className="bg-background/80">GitHub 来源 {githubCount}</Badge>
@@ -397,7 +397,7 @@ export default function AdminMarketPage(): JSX.Element {
                     <div className="font-medium">
                       最近一次刷新：{lastRefreshResult.listingName}
                     </div>
-                    <div className="flex flex-wrap gap-2 text-xs">
+                    <div className="flex flex-wrap gap-2 text-badge">
                       {lastRefreshResult.runtimeMode ? (
                         <Badge variant="secondary">{lastRefreshResult.runtimeMode}</Badge>
                       ) : null}
@@ -415,17 +415,17 @@ export default function AdminMarketPage(): JSX.Element {
                         </Badge>
                       ) : null}
                     </div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-badge text-muted-foreground">
                       {lastRefreshResult.postCommitError
                         ? `候选版本已落库，但 bundle/runtime 尚未就绪：${lastRefreshResult.postCommitError}`
                         : "候选版本已写入 latest_imported_version_id，发布候选后才会正式生效。"}
                     </div>
                     {lastRefreshResult.missingDependencies?.length ? (
-                      <div className="text-xs text-warning-fg">
+                      <div className="text-badge text-warning-fg">
                         沙箱缺失依赖：{lastRefreshResult.missingDependencies.join(", ")}
                       </div>
                     ) : null}
-                    <div className="flex flex-wrap gap-3 text-xs">
+                    <div className="flex flex-wrap gap-3 text-badge">
                       {lastRefreshResult.packageId ? (
                         <Link
                           href={`/skill-packages/${lastRefreshResult.packageId}`}
@@ -472,10 +472,10 @@ export default function AdminMarketPage(): JSX.Element {
                       <TableRow key={record.listing_id}>
                         <TableCell>
                           <div className="space-y-1">
-                            <div className="font-medium text-foreground">
+                            <div className="text-caption font-medium text-foreground">
                               {record.display_name || record.skill_name || record.skill_id}
                             </div>
-                            <div className="text-xs text-muted-foreground">{record.skill_id}</div>
+                            <div className="text-badge text-muted-foreground">{record.skill_id}</div>
                             {metadataBadges.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
                                 {metadataBadges.map((badge) => (
@@ -521,7 +521,7 @@ export default function AdminMarketPage(): JSX.Element {
                               ) : null}
                             </div>
                             {(record.source_repo || record.source_path) ? (
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 {[record.source_repo, record.source_path]
                                   .filter((value): value is string => Boolean(String(value ?? "").trim()))
                                   .join(" / ")}
@@ -530,7 +530,7 @@ export default function AdminMarketPage(): JSX.Element {
                             {record.package_id ? (
                               <Link
                                 href={`/skill-packages/${record.package_id}`}
-                                className="inline-flex text-xs text-info-fg hover:underline"
+                                className="inline-flex text-badge text-info-fg hover:underline"
                               >
                                 Package {record.package_id.slice(0, 8)}…
                               </Link>
@@ -597,7 +597,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </TableBody>
               </Table>
 
-                <div className="border-t border-border/80 px-3">
+                <div className="border-t border-faint px-3">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}
@@ -620,7 +620,7 @@ export default function AdminMarketPage(): JSX.Element {
             </DialogHeader>
             <form onSubmit={handleCreate} className="flex flex-col gap-4">
               <div>
-                <label className="mb-1.5 block text-sm font-medium">选择 Skill</label>
+                <label className="mb-1.5 block text-caption font-medium">选择 Skill</label>
                 <Select value={formSkillId} onValueChange={setFormSkillId}>
                   <SelectTrigger>
                     <SelectValue placeholder="选择一个 Skill" />
@@ -635,7 +635,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </Select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">展示名称</label>
+                <label className="mb-1.5 block text-caption font-medium">展示名称</label>
                 <Input
                   placeholder="留空则使用 Skill 名称"
                   value={formDisplayName}
@@ -643,11 +643,11 @@ export default function AdminMarketPage(): JSX.Element {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">描述</label>
+                <label className="mb-1.5 block text-caption font-medium">描述</label>
                 <Textarea rows={3} value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">信任级别</label>
+                <label className="mb-1.5 block text-caption font-medium">信任级别</label>
                 <Select value={formTrustLevel} onValueChange={setFormTrustLevel}>
                   <SelectTrigger>
                     <SelectValue />
@@ -660,7 +660,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </Select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">标签（逗号分隔）</label>
+                <label className="mb-1.5 block text-caption font-medium">标签（逗号分隔）</label>
                 <Input
                   placeholder="如：文本分析,数据处理"
                   value={formTags}

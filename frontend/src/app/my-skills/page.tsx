@@ -85,10 +85,10 @@ function SkillCard({
   allowRun?: boolean;
 }) {
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+    <Card className="gap-0 overflow-hidden rounded-[12px] border border-border shadow-sm transition-shadow hover:shadow">
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base font-semibold leading-snug truncate">{skill.skill_name}</CardTitle>
+          <CardTitle className="text-caption font-semibold leading-snug truncate">{skill.skill_name}</CardTitle>
           <Badge
             variant={STATUS_BADGE_VARIANT[skill.status] ?? "secondary"}
             className="shrink-0"
@@ -96,7 +96,7 @@ function SkillCard({
             {skill.status}
           </Badge>
         </div>
-        <p className="text-xs text-muted-foreground truncate">{skill.skill_code}</p>
+        <p className="text-badge text-muted-foreground truncate">{skill.skill_code}</p>
       </CardHeader>
       <CardContent className="space-y-3 pt-0">
         <div className="flex flex-wrap gap-1.5">
@@ -136,13 +136,13 @@ function SkillCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-badge text-muted-foreground">
           <Clock3 className="size-3 shrink-0" />
           <span>{formatTime(skill.updated_at)}</span>
         </div>
 
         {(showActions || (allowRun && skill.can_run)) && (
-          <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
+          <div className="flex justify-end gap-2 border-t border-faint pt-3">
             {allowRun && skill.can_run && (
               <SkillLaunchActions
                 skillId={skill.skill_id}
@@ -192,10 +192,10 @@ function SkillCard({
 
 function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+    <Card className="gap-0 overflow-hidden rounded-[12px] border border-border shadow-sm transition-shadow hover:shadow">
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base font-semibold leading-snug truncate">
+          <CardTitle className="text-caption font-semibold leading-snug truncate">
             {install.display_name || install.skill_name}
           </CardTitle>
           {install.skill_status === "archived" ? (
@@ -215,17 +215,17 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
             </Badge>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground truncate">
+        <p className="text-badge text-muted-foreground truncate">
           {install.skill_code || install.skill_name}
         </p>
       </CardHeader>
       <CardContent className="space-y-3 pt-0">
         {install.display_description ? (
-          <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
+          <p className="text-caption-light leading-relaxed text-muted-foreground line-clamp-2">
             {install.display_description}
           </p>
         ) : (
-          <p className="text-sm italic text-muted-foreground/60">暂无描述</p>
+          <p className="text-caption-light italic text-muted-foreground/60">暂无描述</p>
         )}
 
         {(install.tags ?? []).length > 0 && (
@@ -258,20 +258,20 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
         </div>
 
         {(install.package_source_repo || install.package_source_path) ? (
-          <div className="text-xs text-muted-foreground">
+          <div className="text-badge text-muted-foreground">
             {[install.package_source_repo, install.package_source_path]
               .filter((value): value is string => Boolean(String(value ?? "").trim()))
               .join(" / ")}
           </div>
         ) : null}
 
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-badge text-muted-foreground">
           <Clock3 className="size-3 shrink-0" />
           <span>安装于 {formatTime(install.installed_at)}</span>
         </div>
 
         {allowRun && (
-          <div className="flex justify-end border-t border-border/50 pt-3">
+          <div className="flex justify-end border-t border-faint pt-3">
             {install.skill_status === "archived" ? (
               <Button size="sm" disabled variant="outline">
                 <Play className="mr-1 h-3.5 w-3.5" />
@@ -294,9 +294,9 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
 
 function LoadingGrid() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[16px]">
       {Array.from({ length: 6 }).map((_, i) => (
-        <Skeleton key={i} className="h-40 w-full rounded-lg" />
+        <Skeleton key={i} className="h-40 w-full rounded-[12px]" />
       ))}
     </div>
   );
@@ -362,17 +362,17 @@ export default function MySkillsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "我的技能" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(236,72,153,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">My Skills</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">我的技能</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   统一查看自己创建的技能、市场安装项，以及系统和共享技能池。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">我创建的 {myCreated.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">已安装 {installs.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">系统技能 {systemSkills.length} 个</Badge>
@@ -381,20 +381,20 @@ export default function MySkillsPage(): JSX.Element {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">我的创建</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">我的创建</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{myCreated.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持编辑、分享和运行。</div>
+                <div className="mt-1 text-badge text-muted-foreground">支持编辑、分享和运行。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">已安装</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">来自市场的技能安装记录。</div>
+                <div className="mt-1 text-badge text-muted-foreground">来自市场的技能安装记录。</div>
               </div>
               <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">可运行</div>
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">可运行</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{canUsePublicRun ? "已开放" : "受限"}</div>
-                <div className="mt-1 text-xs text-muted-foreground">根据当前角色显示运行入口。</div>
+                <div className="mt-1 text-badge text-muted-foreground">根据当前角色显示运行入口。</div>
               </div>
             </div>
           </div>
@@ -437,7 +437,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="创建并发布第一个技能后，这里会展示你的私有与可分享资产。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {myCreated.map((skill) => (
                       <SkillCard
                         key={skill.skill_id}
@@ -461,7 +461,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="去技能市场挑选一个技能安装后，这里会自动同步安装记录。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {installs.map((install) => (
                       <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
                     ))}
@@ -479,7 +479,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="系统技能会在这里统一展示，方便直接运行或参考。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {systemSkills.map((skill) => (
                       <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                     ))}
@@ -497,7 +497,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="其他成员分享出来的技能会集中显示在这里。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {sharedSkills.map((skill) => (
                       <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                     ))}
