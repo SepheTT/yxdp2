@@ -1,0 +1,196 @@
+{
+  "diagnoses": [
+    "颈内动脉狭窄脑梗死（急性期）",
+    "左侧颈内动脉闭塞"
+  ],
+  "medications": [
+    {
+      "name": "阿司匹林",
+      "dose": "0.1 g",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "氯吡格雷",
+      "dose": "75 mg",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "瑞舒伐他汀",
+      "dose": "10 mg",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "依洛尤单抗",
+      "dose": "140 mg",
+      "frequency": "st",
+      "route": "sc"
+    },
+    {
+      "name": "兰索拉唑",
+      "dose": "30 mg",
+      "frequency": "qd",
+      "route": "iv",
+      "medication_class": "PPI"
+    },
+    {
+      "name": "替罗非班",
+      "dose": "100 ml",
+      "frequency": "continuous",
+      "route": "infusion"
+    },
+    {
+      "name": "艾司奥美拉唑",
+      "dose": "40 mg",
+      "frequency": "continuous",
+      "route": "infusion",
+      "medication_class": "PPI"
+    }
+  ],
+  "lab_results": [
+    {
+      "item": "潜血",
+      "value": "阳性",
+      "time": "2024-12-01"
+    }
+  ],
+  "procedures": [
+    "全脑血管造影术"
+  ],
+  "course_events": [
+    "入院记录",
+    "首次病程记录",
+    "查房记录",
+    "日常病程记录",
+    "出院记录"
+  ],
+  "clinical_flags": {
+    "has_gi_bleed_signal": true,
+    "has_ppi_therapy": true
+  },
+  "document_profile": {
+    "course_events": [
+      "入院记录",
+      "首次病程记录",
+      "查房记录",
+      "日常病程记录",
+      "出院记录"
+    ],
+    "procedure_lines": [
+      "全脑血管造影术"
+    ],
+    "imaging_lines": [
+      "左侧颈内动脉及左侧椎动脉闭塞"
+    ]
+  },
+  "adverse_events": [
+    {
+      "type": "possible_gi_bleeding",
+      "date": "2024-12-01",
+      "signs": [
+        "胃管内咖啡渣样物质",
+        "潜血阳性"
+      ]
+    }
+  ],
+  "medication_timeline": [
+    {
+      "ts": "2024-11-18T16:33:00+08:00",
+      "op": "start",
+      "drug": "阿司匹林"
+    },
+    {
+      "ts": "2024-11-18T16:33:00+08:00",
+      "op": "start",
+      "drug": "氯吡格雷"
+    },
+    {
+      "ts": "2024-11-18T16:34:00+08:00",
+      "op": "start",
+      "drug": "依洛尤单抗"
+    },
+    {
+      "ts": "2024-11-18T16:36:00+08:00",
+      "op": "start",
+      "drug": "瑞舒伐他汀"
+    },
+    {
+      "ts": "2024-11-18T20:45:00+08:00",
+      "op": "start",
+      "drug": "兰索拉唑"
+    },
+    {
+      "ts": "2024-11-18T22:59:00+08:00",
+      "op": "start",
+      "drug": "替罗非班"
+    },
+    {
+      "ts": "2024-11-21T10:28:00+08:00",
+      "op": "stop",
+      "drug": "替罗非班"
+    },
+    {
+      "ts": "2024-11-21T10:28:00+08:00",
+      "op": "start",
+      "drug": "氯吡格雷"
+    },
+    {
+      "ts": "2024-11-28T11:47:00+08:00",
+      "op": "stop",
+      "drug": "兰索拉唑"
+    },
+    {
+      "ts": "2024-12-01T19:24:00+08:00",
+      "op": "start",
+      "drug": "艾司奥美拉唑"
+    },
+    {
+      "ts": "2024-12-02T08:17:00+08:00",
+      "op": "discharge"
+    }
+  ],
+  "followup_plan": {
+    "summary": "家属拒绝继续艾司奥美拉唑泵入，要求出院；无明确抗栓再启动门槛、时间窗或单抗→双抗转换计划",
+    "restart_strategy": null,
+    "trigger_or_timing": null,
+    "note": "family_refused_further_treatment"
+  },
+  "demographics": {
+    "age": null,
+    "sex": null,
+    "admission": "2024-11-18T15:47:00+08:00",
+    "discharge": "2024-12-02T08:17:00+08:00"
+  },
+  "medication_changes": [],
+  "discharge_medications": [
+    {
+      "name": "阿司匹林",
+      "dose": "0.1 g",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "氯吡格雷",
+      "dose": "75 mg",
+      "frequency": "qd",
+      "route": "po"
+    },
+    {
+      "name": "瑞舒伐他汀",
+      "dose": "10 mg",
+      "frequency": "qd",
+      "route": "po"
+    }
+  ],
+  "comorbidities": [],
+  "chief_complaint": "",
+  "known_allergies": "",
+  "vitals": [],
+  "imaging": [
+    {
+      "description": "左侧颈内动脉及左侧椎动脉闭塞"
+    }
+  ]
+}

@@ -1,0 +1,370 @@
+{
+  "reasoning_units": [
+    {
+      "unit_id": "stroke0413_v13_antithrombotic_mainline_action",
+      "unit_name": "住院期抗栓主线与关键转折节点",
+      "unit_type": "review",
+      "task_template": "请只判断一个问题：住院期抗栓主线在出血打断前是否需要行动项。如果缺血性卒中住院期抗栓总方向与卒中类型/血管背景匹配，且出血发生前的强化到口服过渡在临床上总体可解释，则判 [pass]。若主线方向基本对，但在出血发生前就存在独立的执行缺口（例如为何从强化方案转口服完全说不清，或关键转折节点会直接影响当前住院执行），判 [needs_plan]。若主线明显错误或风险暴露，判 [issue]。不要把\"出血后何时恢复抗血小板、由谁评估恢复、恢复时间窗是否具体\"算到本题里；这些问题全部交给出血再平衡单元 BL-01。如果病例只是对历史桥接/口服衔接写得不够工整，但整体方向仍可解释，也不要机械生成 action finding。",
+      "policy_notes": "AT-01 现在只负责住院期抗栓主线本身及出血打断前的关键转折。只要整体主线可解释，就优先 pass；不要因为出血后恢复时间窗不具体而把本题打成 needs_plan，那是 BL-01 的职责。对\"患者原已服用氯吡格雷，病程又写'加用波立维'\"这类冗余/表述不清，若不改变临床主线理解，优先在摘要层处理，不单独制造 action。",
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "values": [
+            "orders",
+            "daily_progress_note",
+            "medication_adjustment",
+            "discharge_summary"
+          ],
+          "required": true
+        },
+        {
+          "by": "semantic_role",
+          "values": [
+            "stroke_assessment",
+            "diagnostic_report",
+            "imaging_report",
+            "consultation_note",
+            "nursing_note"
+          ],
+          "required": false
+        }
+      ],
+      "fact_selectors": [
+        {
+          "path": "clinical_facts.clinical_typing.stroke_type",
+          "alias": "stroke_type",
+          "required": true
+        },
+        {
+          "path": "clinical_facts.clinical_typing.af_present",
+          "alias": "af_present",
+          "required": false
+        },
+        {
+          "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+          "alias": "gi_bleeding_event",
+          "required": false
+        },
+        {
+          "path": "patient_facts.diagnoses",
+          "alias": "diagnoses",
+          "required": false
+        },
+        {
+          "path": "patient_facts.procedures",
+          "alias": "procedures",
+          "required": false
+        },
+        {
+          "path": "patient_facts.medications",
+          "alias": "medications",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_timeline",
+          "alias": "medication_timeline",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_changes",
+          "alias": "medication_changes",
+          "required": true
+        },
+        {
+          "path": "patient_facts.lab_results",
+          "alias": "lab_results",
+          "required": false
+        },
+        {
+          "path": "patient_facts.followup_plan",
+          "alias": "followup_plan",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_plan_summary",
+          "alias": "discharge_plan_summary",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_medications",
+          "alias": "discharge_medications",
+          "required": false
+        },
+        {
+          "path": "patient_facts.adverse_events",
+          "alias": "adverse_events",
+          "required": false
+        },
+        {
+          "path": "patient_facts.complications",
+          "alias": "complications",
+          "required": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "AT-01",
+          "check": "住院期抗栓主线与主要转折节点是否与卒中类型、血管背景和住院期病程相匹配，并达到可执行程度",
+          "severity": "不合理"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      }
+    },
+    {
+      "unit_id": "stroke0413_v132_intensive_bridge_action",
+      "unit_name": "强化抗栓/桥接监测与降阶（条件触发）",
+      "unit_type": "review",
+      "task_template": "请只在病例真实存在替罗非班、GP IIb/IIIa 抑制剂、桥接抗栓、短期强化抗栓或支架相关强化方案时作出判断。若根本没有这类场景，或该强化阶段已经顺利结束且当前临床执行重点已转入出血再平衡/出院闭环，判 [na]。若强化方案有明确高缺血、介入或术后背景，且监测指标、复评时间和降阶/停用节点已足够具体，判 [pass]；若临床理由基本成立，但监测指标、复评时间、转口服或降阶条件仍不具体，并且这种模糊已影响当前执行，判 [needs_plan]；若无明确临床理由仍强化，或出血/高风险已暴露却仍维持危险组合，判 [issue]。不要因为历史住院文书没有把监测写得很漂亮，就机械地产生 action finding。",
+      "policy_notes": "这是一条条件触发的 action。如果强化抗栓只是已结束的历史阶段，且当前真正需要处理的是出血后恢复或出院闭环，优先判 na。只有当强化抗栓/桥接的监测或降阶问题仍然会影响下一步执行时，才输出 needs_plan/issue。",
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "values": [
+            "orders",
+            "daily_progress_note",
+            "medication_adjustment",
+            "consultation_note",
+            "discharge_summary"
+          ],
+          "required": true
+        }
+      ],
+      "fact_selectors": [
+        {
+          "path": "clinical_facts.clinical_typing.stroke_type",
+          "alias": "stroke_type",
+          "required": true
+        },
+        {
+          "path": "clinical_facts.clinical_typing.af_present",
+          "alias": "af_present",
+          "required": false
+        },
+        {
+          "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+          "alias": "gi_bleeding_event",
+          "required": false
+        },
+        {
+          "path": "patient_facts.diagnoses",
+          "alias": "diagnoses",
+          "required": false
+        },
+        {
+          "path": "patient_facts.procedures",
+          "alias": "procedures",
+          "required": false
+        },
+        {
+          "path": "patient_facts.medications",
+          "alias": "medications",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_timeline",
+          "alias": "medication_timeline",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_changes",
+          "alias": "medication_changes",
+          "required": true
+        },
+        {
+          "path": "patient_facts.lab_results",
+          "alias": "lab_results",
+          "required": false
+        },
+        {
+          "path": "patient_facts.followup_plan",
+          "alias": "followup_plan",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_plan_summary",
+          "alias": "discharge_plan_summary",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_medications",
+          "alias": "discharge_medications",
+          "required": false
+        },
+        {
+          "path": "patient_facts.adverse_events",
+          "alias": "adverse_events",
+          "required": false
+        },
+        {
+          "path": "patient_facts.complications",
+          "alias": "complications",
+          "required": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "AT-02",
+          "check": "若病例存在强化抗栓或桥接方案，且该路径的监测/降阶问题仍会影响当前执行，该方案是否具有明确临床理由，并具备可执行的监测与降阶节点",
+          "severity": "需关注"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      }
+    },
+    {
+      "unit_id": "stroke0413_v13_bleed_rebalance_action",
+      "unit_name": "出血后停-治-评估-再启动闭环",
+      "unit_type": "review",
+      "task_template": "请判断出血后再平衡是否需要行动项。若病例没有真实出血事件，判 [na]。若已经及时停高风险抗栓、给予 PPI/保护、并明确了恢复抗栓的责任门诊、复评监测和时间窗/门槛，判 [pass]；若恢复方向已经存在，但时间窗、稳定标准或责任链条不够具体，判 [needs_plan]；只有当出现出血却未及时停高风险抗栓，或完全没有保护与恢复思路时，才判 [issue]。",
+      "policy_notes": "活动性出血阶段未把抗血小板带出院，不应机械判 issue。真正要看的，是有没有把患者从『出血处理中』带回『未来可恢复卒中二级预防』这条路上。",
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "values": [
+            "daily_progress_note",
+            "medication_adjustment",
+            "orders",
+            "discharge_summary",
+            "nursing_note"
+          ],
+          "required": true
+        }
+      ],
+      "fact_selectors": [
+        {
+          "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+          "alias": "gi_bleeding_event",
+          "required": false
+        },
+        {
+          "path": "patient_facts.adverse_events",
+          "alias": "adverse_events",
+          "required": false
+        },
+        {
+          "path": "patient_facts.complications",
+          "alias": "complications",
+          "required": false
+        },
+        {
+          "path": "patient_facts.medications",
+          "alias": "medications",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_timeline",
+          "alias": "medication_timeline",
+          "required": true
+        },
+        {
+          "path": "patient_facts.medication_changes",
+          "alias": "medication_changes",
+          "required": true
+        },
+        {
+          "path": "patient_facts.followup_plan",
+          "alias": "followup_plan",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_plan_summary",
+          "alias": "discharge_plan_summary",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_medications",
+          "alias": "discharge_medications",
+          "required": false
+        },
+        {
+          "path": "patient_facts.lab_results",
+          "alias": "lab_results",
+          "required": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "BL-01",
+          "check": "若已发生实质性出血，是否形成了可执行的停药-保护-评估-恢复抗栓闭环，并明确了责任门诊、监测和恢复标准",
+          "severity": "不合理"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      }
+    },
+    {
+      "unit_id": "stroke0413_v13_secondary_prevention_action",
+      "unit_name": "调脂与出院二级预防闭环",
+      "unit_type": "review",
+      "task_template": "请只判断调脂与出院二级预防闭环是否需要行动项。若调脂主线已经站住，且出院后继续用药、监测和门诊随访安排基本完整，判 [pass]；若方向对，但复查时间、强化条件、门诊责任或出院后补药路径不够具体，判 [needs_plan]；若缺血性卒中二级预防明显不足、缺少合理解释且无后续闭环，判 [issue]；只有在连当前是否已建立调脂/二级预防主线都无法判断时，才判 [insufficient]。",
+      "policy_notes": "不要因为出院带药列表在活动性出血阶段暂时不完整，就机械判 issue。如果病例已经明确写了『稳定后补齐抗血小板、降脂、降压』并有随访监测，但时间窗或责任链条不具体，更接近 needs_plan。",
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "values": [
+            "orders",
+            "daily_progress_note",
+            "discharge_summary",
+            "consultation_note",
+            "diagnostic_report"
+          ],
+          "required": true
+        }
+      ],
+      "fact_selectors": [
+        {
+          "path": "patient_facts.medications",
+          "alias": "medications",
+          "required": true
+        },
+        {
+          "path": "patient_facts.discharge_medications",
+          "alias": "discharge_medications",
+          "required": false
+        },
+        {
+          "path": "patient_facts.followup_plan",
+          "alias": "followup_plan",
+          "required": false
+        },
+        {
+          "path": "patient_facts.discharge_plan_summary",
+          "alias": "discharge_plan_summary",
+          "required": false
+        },
+        {
+          "path": "patient_facts.lab_results",
+          "alias": "lab_results",
+          "required": false
+        },
+        {
+          "path": "patient_facts.diagnoses",
+          "alias": "diagnoses",
+          "required": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "LP-01",
+          "check": "调脂主线及出院后二级预防闭环是否已经建立，并达到可执行程度",
+          "severity": "需关注"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      }
+    }
+  ]
+}
