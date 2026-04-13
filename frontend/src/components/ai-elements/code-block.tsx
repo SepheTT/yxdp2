@@ -262,7 +262,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-xl border border-border bg-card text-foreground",
+      "group relative w-full overflow-hidden rounded-md border border-border text-foreground",
       className
     )}
     data-language={language}
@@ -278,7 +278,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b border-border bg-muted px-3 py-2 text-muted-foreground text-xs",
+      "flex items-center justify-between border-b border-border-faint bg-secondary px-[16px] py-[8px] text-muted-foreground text-badge",
       className
     )}
     {...props}

@@ -113,7 +113,7 @@ export default function ChartSkillListPage() {
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold">临床技能工作台</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">
+            <p className="text-caption-light text-muted-foreground mt-0.5">
               创建和管理病例型与事件触发型临床技能
             </p>
           </div>
@@ -150,7 +150,7 @@ export default function ChartSkillListPage() {
                       事件触发型
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-badge text-muted-foreground">
                     {clinicalMode === "clinical_event"
                       ? "用于实验室结果、医嘱、出院等事件触发的临床技能。"
                       : "用于住院病历质控、病例点评等病例型临床技能。"}
@@ -199,7 +199,7 @@ export default function ChartSkillListPage() {
         ) : skills.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center text-center">
             <FileText className="h-10 w-10 text-muted-foreground/50 mb-3" />
-            <p className="text-sm text-muted-foreground">
+            <p className="text-caption-light text-muted-foreground">
               还没有病历类技能，点击"新建技能"开始
             </p>
           </div>
@@ -238,7 +238,7 @@ export default function ChartSkillListPage() {
                       </div>
                     </div>
                   </CardHeader>
-                  <CardContent className="text-xs text-muted-foreground space-y-1">
+                  <CardContent className="text-badge text-muted-foreground space-y-1">
                     <div>{skill.skill_code}</div>
                     <div>
                       {skill.published_version

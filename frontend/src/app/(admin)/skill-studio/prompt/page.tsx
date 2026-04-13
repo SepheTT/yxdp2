@@ -244,17 +244,17 @@ export default function PromptNewPage() {
         ]}
       />
       <Main fixed className="gap-6">
-        <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="shrink-0 rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="bg-background/70">
+                <Badge variant="outline">
                   Prompt Studio
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
+                <Badge variant="secondary">
                   {skillScope === "general" ? "通用技能" : "病例技能"}
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
+                <Badge variant="secondary">
                   新建草稿
                 </Badge>
               </div>
@@ -270,30 +270,30 @@ export default function PromptNewPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   技能名称
                 </div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
                   {skillName.trim() || "未命名"}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   顶部工具栏可直接改名。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   输入字段
                 </div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
                   {draft.input_schema.length}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   表单预览会同步读取当前 schema。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <Label htmlFor="new-skill-scope" className="text-xs font-medium tracking-wide text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <Label htmlFor="new-skill-scope" className="text-badge font-medium tracking-wide text-muted-foreground">
                   Skill Scope
                 </Label>
                 <div className="mt-2">
@@ -307,12 +307,12 @@ export default function PromptNewPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   控制运行入口是通用任务还是病例分析。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <Label htmlFor="new-capability-type" className="text-xs font-medium tracking-wide text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <Label htmlFor="new-capability-type" className="text-badge font-medium tracking-wide text-muted-foreground">
                   Capability Type
                 </Label>
                 <Input
@@ -328,7 +328,7 @@ export default function PromptNewPage() {
                     <option key={item} value={item} />
                   ))}
                 </datalist>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   用于标记能力类型。可自由输入，建议优先复用 `chart_qc`、`medication_analysis`、`directory_query`。
                 </div>
               </div>
@@ -336,7 +336,7 @@ export default function PromptNewPage() {
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
           <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={requestLeavePage}>
               <ArrowLeft className="h-4 w-4" />
@@ -349,20 +349,20 @@ export default function PromptNewPage() {
               placeholder="输入技能名称..."
             />
 
-            <Badge variant="secondary" className="shrink-0 text-xs">
+            <Badge variant="secondary" className="shrink-0 text-badge">
               {skillScope === "general" ? "通用" : "病例"}
             </Badge>
 
-            <Badge variant="outline" className="shrink-0 text-xs">
+            <Badge variant="outline" className="shrink-0 text-badge">
               新建
             </Badge>
 
-            <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="shrink-0 text-xs">
+            <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="shrink-0 text-badge">
               {hasUnsavedDraftChanges ? "有未保存修改" : "草稿未开始"}
             </Badge>
 
             <div className="ml-auto flex items-center gap-2">
-              {error ? <span className="text-xs text-red-500">{error}</span> : null}
+              {error ? <span className="text-badge text-red-500">{error}</span> : null}
               <Button
                 size="sm"
                 onClick={handleCreate}
@@ -394,7 +394,7 @@ export default function PromptNewPage() {
                   <TabsContent value="prompt" className="mt-4">
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-muted-foreground">
+                        <label className="text-badge font-medium text-muted-foreground">
                           用途说明
                         </label>
                         <Textarea
@@ -469,7 +469,7 @@ export default function PromptNewPage() {
                         </CardHeader>
                         <CardContent className="space-y-4">
                           <div className="space-y-1.5">
-                            <label className="text-xs font-medium text-muted-foreground">
+                            <label className="text-badge font-medium text-muted-foreground">
                               Runtime Mode
                             </label>
                             <Select
@@ -492,7 +492,7 @@ export default function PromptNewPage() {
                           </div>
                           {draft.runtime_mode === "deep_agent" && (
                             <div className="space-y-1.5">
-                              <label className="text-xs font-medium text-muted-foreground">
+                              <label className="text-badge font-medium text-muted-foreground">
                                 Agent Policy (JSON)
                               </label>
                               <Textarea
