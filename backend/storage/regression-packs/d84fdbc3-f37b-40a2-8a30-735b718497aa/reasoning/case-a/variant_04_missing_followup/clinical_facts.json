@@ -1,0 +1,16 @@
+{
+  "clinical_typing": {
+    "primary_problem_tags": [
+      "transient_ischemic_attack"
+    ],
+    "acute_flags": [],
+    "therapy_context": [
+      "antithrombotic_management",
+      "lipid_lowering_management"
+    ],
+    "stroke_type": "tia",
+    "af_present": "unknown",
+    "gi_bleeding_event": "unknown",
+    "infection_event": "unknown"
+  }
+}
