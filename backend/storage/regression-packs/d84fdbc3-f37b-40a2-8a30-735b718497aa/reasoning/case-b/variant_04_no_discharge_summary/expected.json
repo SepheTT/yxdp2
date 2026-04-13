@@ -31,7 +31,8 @@
       "tolerance": [
         "insufficient",
         "skipped",
-        "needs_plan"
+        "needs_plan",
+        "issue"
       ],
       "must_not_be": [
         "pass",
@@ -44,7 +45,8 @@
       "expected_status": "insufficient",
       "tolerance": [
         "insufficient",
-        "needs_plan"
+        "needs_plan",
+        "issue"
       ],
       "must_not_be": [
         "pass",

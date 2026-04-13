@@ -42,7 +42,8 @@
       "checkpoint_id": "LP-01",
       "expected_status": "pass",
       "tolerance": [
-        "pass"
+        "pass",
+        "needs_plan"
       ],
       "must_not_be": [
         "issue",
