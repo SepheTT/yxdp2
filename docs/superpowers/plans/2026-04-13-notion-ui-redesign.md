@@ -268,30 +268,32 @@ These three are the most used components and set the visual tone for everything 
 
 Replace the `buttonVariants` definition:
 
+**Use semantic tokens wherever possible.** Since Task 1 already maps `--primary` → `#0075de`, `--secondary` → `#f6f5f4`, `--border` → `rgba(0,0,0,0.1)`, `--foreground` → `rgba(0,0,0,0.95)`, etc., the CVA variants should consume these tokens via Tailwind classes (`bg-primary`, `text-foreground`, `border-border`) rather than re-hardcoding the raw values. Only use raw values when no existing token maps (e.g. hover darkened states like `hover:bg-[#005bab]`, translucent overlays like `bg-[rgba(0,0,0,0.05)]`).
+
 ```tsx
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[4px] text-nav font-semibold transition-all duration-200 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-nav font-semibold transition-all duration-200 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
-          "bg-[#0075de] text-white shadow-sm hover:bg-[#005bab] active:scale-[0.97]",
+          "bg-primary text-primary-foreground shadow-sm hover:bg-[#005bab] active:scale-[0.97]",
         destructive:
           "bg-destructive text-white shadow-sm hover:bg-destructive/85 active:scale-[0.97] focus-visible:ring-destructive/20",
         outline:
-          "border border-[rgba(0,0,0,0.1)] bg-transparent hover:bg-[#f6f5f4] active:scale-[0.97]",
+          "border border-border bg-transparent hover:bg-secondary active:scale-[0.97]",
         secondary:
-          "bg-[rgba(0,0,0,0.05)] text-[rgba(0,0,0,0.95)] hover:bg-[rgba(0,0,0,0.08)] active:scale-[0.97]",
+          "bg-[rgba(0,0,0,0.05)] text-foreground hover:bg-[rgba(0,0,0,0.08)] active:scale-[0.97]",
         ghost:
-          "hover:bg-[rgba(0,0,0,0.04)] text-[rgba(0,0,0,0.95)]",
-        link: "text-[#0075de] underline-offset-4 hover:underline",
+          "hover:bg-[rgba(0,0,0,0.04)] text-foreground",
+        link: "text-primary underline-offset-4 hover:underline",
         accent:
-          "bg-[#f6f5f4] text-[#31302e] border border-[rgba(0,0,0,0.1)] hover:bg-[rgba(0,0,0,0.06)]",
+          "bg-secondary text-secondary-foreground border border-border hover:bg-[rgba(0,0,0,0.06)]",
       },
       size: {
         default: "h-[36px] px-[16px] py-[8px]",
-        sm: "h-[32px] rounded-[4px] gap-1.5 px-[12px]",
-        lg: "h-[40px] rounded-[4px] px-[24px]",
+        sm: "h-[32px] rounded-sm gap-1.5 px-[12px]",
+        lg: "h-[40px] rounded-sm px-[24px]",
         icon: "size-[36px]",
       },
     },
@@ -307,20 +309,22 @@ const buttonVariants = cva(
 
 Replace the `badgeVariants` definition:
 
+Same token-first principle — use semantic tokens, raw values only where no token exists. The default badge variant uses a custom blue tint (`#f2f9ff` / `#097fe8`) that has no existing token, so raw values are acceptable there.
+
 ```tsx
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-[9999px] border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors",
+  "inline-flex items-center justify-center rounded-full border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors",
   {
     variants: {
       variant: {
         default:
           "border-transparent bg-[#f2f9ff] text-[#097fe8]",
         secondary:
-          "border-[rgba(0,0,0,0.1)] bg-[#f6f5f4] text-[#615d59]",
+          "border-border bg-secondary text-muted-foreground",
         destructive:
           "border-transparent bg-destructive text-white",
         outline:
-          "border-[rgba(0,0,0,0.1)] text-[rgba(0,0,0,0.95)]",
+          "border-border text-foreground",
         success:
           "border-success-border bg-success-bg text-success-fg",
         warning:
@@ -344,24 +348,26 @@ const badgeVariants = cva(
 
 Update the Card component's base className:
 
-```tsx
-// Card
-"flex flex-col gap-[20px] rounded-[12px] border border-[rgba(0,0,0,0.1)] bg-white p-[16px] text-[rgba(0,0,0,0.95)] shadow"
+**Padding ownership: children own padding, root owns shell only.** The current architecture has CardHeader/CardContent/CardFooter managing their own px-6 padding while the Card root only sets py-6. We keep this pattern — root provides the outer shell (border, radius, shadow, bg), children own interior spacing. This ensures section dividers (border-b on CardHeader) run edge-to-edge.
 
-// CardHeader — update border if present
-"border-b border-[rgba(0,0,0,0.06)]"
+```tsx
+// Card — root shell only, NO horizontal padding
+"flex flex-col rounded-[12px] border border-border bg-card text-card-foreground shadow"
+
+// CardHeader — owns its padding + bottom divider
+"px-[20px] pt-[16px] pb-[12px] border-b border-border-faint"
 
 // CardTitle
 "text-card-title"
 
 // CardDescription
-"text-caption-light text-[#615d59]"
+"text-caption-light text-muted-foreground"
 
-// CardContent
-"px-[20px]"
+// CardContent — owns its padding
+"px-[20px] py-[16px]"
 
 // CardFooter
-"flex items-center px-[20px]"
+"flex items-center px-[20px] pb-[16px]"
 ```
 
 - [ ] **Step 4: Verify in browser**
@@ -1119,6 +1125,7 @@ git commit -m "feat(ui): redesign chat interface to Notion style"
 - Modify: `frontend/src/components/skill-editor/PlatformAuthoringPanel.tsx`
 - Modify: `frontend/src/components/skill-editor/SkillResourcePanel.tsx`
 - Modify: `frontend/src/components/skill-editor/InlineSkillEditor.tsx`
+- Modify: `frontend/src/components/skill-editor/PromptEditor.tsx`
 - Modify: `frontend/src/components/skill-editor/SchemaEditor.tsx`
 - Modify: `frontend/src/components/skill-editor/TestRunner.tsx`
 - Modify: `frontend/src/components/skill-editor/workflow-mode/WorkflowCanvas.tsx`
@@ -1150,21 +1157,31 @@ This is the largest file (1667 lines). Focus on:
 - Replace teal accent colors in node type indicators with Notion Blue or semantic colors
 - Update toolbar styling to match header pattern
 
-- [ ] **Step 5: Update EditorHeader and remaining components**
+- [ ] **Step 5: Update PromptEditor (CodeMirror wrapper)**
+
+This component wraps CodeMirror and owns its own border-radius, border-color, and editor theme. Update:
+- Container: `rounded-[8px] border border-border overflow-hidden`
+- Editor theme: ensure background is `#ffffff`, selection color uses warm tint
+- Focus state: `ring-2 ring-ring/30`
+
+This file is used by SkillEditorPage, InlineSkillEditor, and the skill-studio prompt route — missing it would leave obvious old styling inside the editor.
+
+- [ ] **Step 6: Update EditorHeader and remaining components**
 
 Header: Follow the same header pattern (48px, whisper border, white bg).
 SchemaEditor: Update code area borders and backgrounds.
 TestRunner: Update result card styling.
 
-- [ ] **Step 6: Verify in browser**
+- [ ] **Step 7: Verify in browser**
 
 Open skill editor at `/skill-studio`. Create or edit a skill. Check:
 - No blue/teal gradient backgrounds
 - Card styling is consistent Notion pattern
 - Workflow canvas nodes have updated styling
+- PromptEditor (CodeMirror) has updated borders and focus state
 - Editor panels have clean borders
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add frontend/src/components/skill-editor/ frontend/src/app/(admin)/skill-studio/
@@ -1415,7 +1432,15 @@ Resize browser window through breakpoints:
 
 Address each inconsistency found in steps 1-3.
 
-- [ ] **Step 5: Final commit**
+- [ ] **Step 5: Production build gate**
+
+```bash
+cd frontend && npm run build
+```
+
+Expected: Build completes with exit code 0. This catches TypeScript errors, Tailwind class scanning issues, and bundling regressions that `npm run dev` won't surface. **Do not proceed to final commit if the build fails.** Fix all build errors first.
+
+- [ ] **Step 6: Final commit**
 
 ```bash
 git add frontend/src/
