@@ -94,6 +94,11 @@ const config: Config = {
           bg: "var(--content-bg)",
         },
       },
+      boxShadow: {
+        sm: "var(--shadow-sm)",
+        DEFAULT: "var(--shadow)",
+        lg: "var(--shadow-lg)",
+      },
       borderColor: {
         faint: "var(--border-faint)",
         loud: "var(--border-loud)",
