@@ -60,7 +60,7 @@ export function AppSidebar() {
           <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
             M
           </div>
-          <span className='text-nav text-foreground group-data-[collapsible=icon]:hidden'>
+          <span className='text-nav text-white group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
         </div>
@@ -75,9 +75,9 @@ export function AppSidebar() {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[rgba(0,0,0,0.04)] transition-colors outline-none"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent transition-colors outline-none"
             >
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-200">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-foreground">
                 <User className="size-4" />
               </div>
               <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">
