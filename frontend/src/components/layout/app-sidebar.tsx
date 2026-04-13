@@ -71,14 +71,14 @@ export function AppSidebar() {
           <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
             M
           </div>
-          <span className='text-nav text-white font-semibold group-data-[collapsible=icon]:hidden'>
+          <span className='text-nav text-foreground font-semibold group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
           <Button
             type='button'
             variant='ghost'
             size='icon'
-            className='ml-auto size-7 text-sidebar-foreground hover:text-white hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden'
+            className='ml-auto size-7 text-muted-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden'
             onClick={handleSidebarModeToggle}
             title='精简侧边栏'
             aria-label='精简侧边栏'
@@ -91,7 +91,7 @@ export function AppSidebar() {
             type='button'
             variant='ghost'
             size='icon'
-            className='size-7 text-sidebar-foreground hover:text-white hover:bg-sidebar-accent'
+            className='size-7 text-muted-foreground hover:bg-sidebar-accent'
             onClick={handleSidebarModeToggle}
             title='展开侧边栏'
             aria-label='展开侧边栏'
