@@ -76,7 +76,12 @@ Remove `--shadow-xs` (merge into `--shadow-sm`).
 --font-mono: "Geist Mono", "SF Mono", "Fira Code", "Consolas", monospace; /* unchanged */
 ```
 
-Replace Geist Sans with Inter via Google Fonts import. Keep Noto Sans SC for Chinese. Keep Geist Mono for code.
+**Migration path** (all three must change together):
+1. `layout.tsx`: Replace `GeistSans` import with `import { Inter } from 'next/font/google'`, configure `Inter({ subsets: ['latin'], variable: '--font-inter' })`. Keep Noto Sans SC via Google Fonts `@import` for Chinese.
+2. `layout.tsx`: Apply `inter.variable` to `<html>` className (replacing `GeistSans.variable`). Keep `GeistMono.variable` for code.
+3. `tailwind.config.ts`: Change `fontFamily.sans` from `var(--font-geist-sans)` to `var(--font-inter)`, keep Noto Sans SC and system fallbacks.
+
+This ensures all `font-sans` usages automatically resolve to Inter without a dual font-loading path.
 
 ### Typography Scale
 
@@ -93,7 +98,7 @@ Replace Geist Sans with Inter via Google Fonts import. Keep Noto Sans SC for Chi
 | Caption light | 14px | 400 | 1.43 | normal |
 | Badge / Micro | 12px | 600 | 1.33 | 0.125px |
 
-Base font size: 14px → **16px** on `<html>`.
+**Root font size: keep 14px.** The codebase uses rem-based Tailwind utilities extensively (sidebar widths, header heights, button/input sizing). Changing the root to 16px would rescale all geometry before any component work begins. Instead, introduce explicit Tailwind utility classes for the typography scale above (e.g. `text-page-title`, `text-section-heading`, `text-card-title`, `text-body-lg`) that use fixed `px` values. Body text at 16px is achieved via these classes, not root font-size change.
 
 ### Text Hierarchy
 
@@ -266,11 +271,11 @@ Base font size: 14px → **16px** on `<html>`.
 
 ## Implementation Order
 
-1. **Token layer**: `globals.css` CSS variables + `tailwind.config.ts` + font import (Inter)
-2. **Base components**: `components/ui/` — button, badge, card, input, table, dialog, dropdown, tabs, empty state, skeleton
+1. **Token layer**: `globals.css` CSS variables + `tailwind.config.ts` + font migration (Inter via `next/font/google` + layout.tsx + tailwind config) + typography utility classes
+2. **Base components (full inventory)**: `components/ui/` — button, badge, card, input, textarea, select, table, dialog, sheet, dropdown-menu, popover, tabs, tooltip, alert, alert-dialog, checkbox, radio-group, switch, scroll-area, separator, skeleton, empty-state, command (cmdk), sonner/toast, form, label, data-table-pagination
 3. **Layout shell**: sidebar-layout, app-sidebar, header, main, nav-group
-4. **Dashboard page**: Remove hero gradient, redesign welcome + quick links + recent tasks
-5. **List/table pages**: reviews, skills, KB, users — filter toolbar + table + pagination
-6. **Detail pages**: review detail, skill editor, chat, settings
-7. **Hardcoded value sweep**: Grep for `bg-[`, `border-[`, `text-[`, `rounded-[` and align to tokens
-8. **Polish**: Verify visual consistency across all routes
+4. **Dashboard page**: Remove hero gradient, redesign welcome + quick links + recent tasks. **Includes inline hardcoded value cleanup for this route.**
+5. **List/table pages**: reviews, skills, KB, users — filter toolbar + table + pagination. **Includes inline hardcoded value cleanup per route.**
+6. **Complex surfaces**: Skill editor (CodeMirror, PromptEditor, SchemaEditor), Chat (ChatView, ChatInputArea, MarkdownRenderer, ArtifactCard), Workflow canvas (ReactFlow), Plate editor. These have extensive bespoke styling that won't inherit from tokens — each requires dedicated visual pass.
+7. **Remaining pages + final hardcoded sweep**: settings, login, market, scheduled-tasks, admin pages. Grep for `bg-[`, `border-[`, `text-[`, `rounded-[`, `shadow-[` across entire `src/` and align remaining mismatches.
+8. **Polish**: Verify visual consistency across all routes, cross-check against DESIGN.md spec
