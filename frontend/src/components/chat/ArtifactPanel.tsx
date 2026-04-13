@@ -531,6 +531,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           />
         ) : data.type === "html" ? (
           <iframe
+            key={displayCode.length}
             ref={panelIframeRef}
             srcDoc={data.interactive
               ? wrapHtmlArtifact(displayCode)
