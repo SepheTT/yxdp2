@@ -2443,8 +2443,9 @@ def _call_llm_with_tools(
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
     if tools:
@@ -3558,9 +3559,9 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        # Keep raw-call behavior aligned with global LLM settings.
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
 
@@ -3654,8 +3655,9 @@ def _call_llm_raw_messages(
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
 

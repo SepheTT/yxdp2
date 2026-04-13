@@ -471,7 +471,7 @@ class TestCallLlmRawUrlConstruction(unittest.TestCase):
 
         post_kwargs = mock_client.post.call_args.kwargs
         self.assertEqual(post_kwargs["json"]["top_p"], 0.8)
-        self.assertEqual(post_kwargs["json"]["enable_thinking"], False)
+        self.assertNotIn("enable_thinking", post_kwargs["json"])
         self.assertEqual(post_kwargs["json"]["extra_body"], {"reasoning_split": True})
 
 
