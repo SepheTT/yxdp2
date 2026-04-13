@@ -41,7 +41,7 @@ export function NavGroup({ title, items }: NavGroupProps) {
   const pathname = usePathname()
   return (
     <SidebarGroup>
-      <SidebarGroupLabel className="text-badge uppercase tracking-[0.5px] text-sidebar-foreground/50">{title}</SidebarGroupLabel>
+      <SidebarGroupLabel>{title}</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => {
           const key = `${item.title}-${item.url}`

@@ -105,7 +105,7 @@ export function AppSidebar() {
           <NavGroup key={props.title} {...props} />
         ))}
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border p-2">
+      <SidebarFooter className="border-t border-[rgba(226,232,240,0.5)] p-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
