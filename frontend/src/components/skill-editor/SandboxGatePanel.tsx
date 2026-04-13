@@ -160,7 +160,7 @@ export function SandboxGatePanel({
         </p>
 
         {latestRun && (
-          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-secondary p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted-foreground">
                 最近一次运行：{new Date(latestRun.created_at).toLocaleString("zh-CN")}

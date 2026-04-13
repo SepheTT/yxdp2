@@ -289,7 +289,7 @@ function carryForwardBorderClass(state: string): string {
   if (["继承当前版本", "默认/继承", "保持清空"].includes(state)) return "border-l-4 border-l-muted-foreground/30";
   if (["覆盖当前版本", "新增覆盖", "覆盖 null"].includes(state)) return "border-l-4 border-l-blue-500";
   if (state === "显式清空") return "border-l-4 border-l-amber-500";
-  if (state === "与当前版本一致") return "border-l-4 border-l-emerald-500";
+  if (state === "与当前版本一致") return "border-l-4 border-l-success";
   return "";
 }
 
@@ -767,7 +767,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
       {items.map((item, index) => {
         const isExpanded = expandedIndex === index;
         return (
-          <div key={index} className="rounded-lg border border-border/70 bg-muted/20" data-testid={`structured-list-item-${index}`}>
+          <div key={index} className="rounded-lg border border-border-faint bg-secondary" data-testid={`structured-list-item-${index}`}>
             <div
               className="flex cursor-pointer items-center gap-2 px-3 py-2"
               onClick={() => setExpandedIndex(isExpanded ? null : index)}
@@ -778,8 +778,8 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
               </span>
               {(() => {
                 const diffStatus = getItemDiffStatus(item);
-                if (diffStatus === "new") return <Badge variant="default" className="shrink-0 text-[9px] bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">新增</Badge>;
-                if (diffStatus === "modified") return <Badge variant="default" className="shrink-0 text-[9px] bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">已修改</Badge>;
+                if (diffStatus === "new") return <Badge variant="default" className="shrink-0 text-[9px] bg-info-bg text-info-fg">新增</Badge>;
+                if (diffStatus === "modified") return <Badge variant="default" className="shrink-0 text-[9px] bg-warning-bg text-warning-fg">已修改</Badge>;
                 if (diffStatus === "unchanged") return <Badge variant="secondary" className="shrink-0 text-[9px] opacity-50">未变</Badge>;
                 return null;
               })()}
@@ -796,7 +796,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
               </div>
             </div>
             {isExpanded && (
-              <div className="space-y-2 border-t border-border/50 px-3 py-2">
+              <div className="space-y-2 border-t border-border-faint px-3 py-2">
                 {fieldDefs.map((fd) => {
                   const rawVal = item[fd.key];
                   const strVal = typeof rawVal === "string" ? rawVal : (rawVal != null ? String(rawVal) : "");
@@ -1157,12 +1157,12 @@ export function PlatformAuthoringPanel({
           {summaryItems.map((item, index) => (
             <div
               key={item.label}
-              className="rounded-xl border border-border/70 bg-muted/30 px-3 py-3"
+              className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
             >
               <div className="text-xs font-medium text-muted-foreground">{item.label}</div>
               <div className="mt-1 text-sm font-medium text-foreground">{item.value}</div>
               {inheritedSummaryItems[index]?.value !== item.value && (
-                <div className="mt-0.5 text-[10px] text-blue-600 dark:text-blue-400">
+                <div className="mt-0.5 text-[10px] text-info-fg">
                   已加载版本: {inheritedSummaryItems[index]?.value ?? "未配置"}
                 </div>
               )}
@@ -1204,7 +1204,7 @@ export function PlatformAuthoringPanel({
             {validationCards.map((item) => (
               <div
                 key={item.label}
-                className="rounded-xl border border-border/70 bg-muted/30 px-3 py-3"
+                className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-sm font-medium text-foreground">{item.label}</div>
@@ -1300,7 +1300,7 @@ export function PlatformAuthoringPanel({
             {(inheritedPresetRefs.section_schema_id !== authoringMetaPresetRefs.section_schema_id ||
               inheritedPresetRefs.facts_contract_id !== authoringMetaPresetRefs.facts_contract_id ||
               inheritedPresetRefs.report_template_id !== authoringMetaPresetRefs.report_template_id) && (
-              <p className="text-[10px] text-blue-600 dark:text-blue-400">
+              <p className="text-[10px] text-info-fg">
                 Preset refs 与已加载版本不同
               </p>
             )}
@@ -1315,7 +1315,7 @@ export function PlatformAuthoringPanel({
             {carryForwardCards.map((item) => (
               <div
                 key={item.label}
-                className={`rounded-xl border border-border/70 bg-muted/30 px-3 py-3 ${carryForwardBorderClass(item.state)}`}
+                className={`rounded-xl border border-border-faint bg-secondary px-3 py-3 ${carryForwardBorderClass(item.state)}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-sm font-medium text-foreground">{item.label}</div>
@@ -1577,7 +1577,7 @@ export function PlatformAuthoringPanel({
               />
               <p className="text-[11px] leading-5 text-muted-foreground">每行一个 checkpoint，会写回 `authoring_meta.checkpoints`。</p>
               {inheritedCheckpoints.length > 0 && authoringCheckpoints !== inheritedCheckpoints.join("\n") && (
-                <p className="text-[10px] text-blue-600 dark:text-blue-400">已加载版本: {inheritedCheckpoints.length} 项</p>
+                <p className="text-[10px] text-info-fg">已加载版本: {inheritedCheckpoints.length} 项</p>
               )}
             </div>
           </CardContent>
@@ -1589,7 +1589,7 @@ export function PlatformAuthoringPanel({
             <CardTitle className="text-sm">结果契约预览</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border/70 bg-muted/30 p-3 font-mono text-xs leading-6 text-foreground">
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
               {factsContractPreview}
             </pre>
           </CardContent>
@@ -1600,14 +1600,14 @@ export function PlatformAuthoringPanel({
             <CardTitle className="text-sm">报告模板预览</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border/70 bg-muted/30 p-3 font-mono text-xs leading-6 text-foreground">
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
               {reportTemplatePreview}
             </pre>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="border-dashed border-blue-200 dark:border-blue-800 bg-blue-50/30 dark:bg-blue-950/20">
+      <Card className="border-dashed border-info-border bg-info-bg/30">
         <CardHeader className="py-3">
           <CardTitle className="text-sm">保存前检查</CardTitle>
         </CardHeader>
@@ -1615,14 +1615,14 @@ export function PlatformAuthoringPanel({
           {preSaveWarnings.length > 0 ? (
             <div className="space-y-1">
               {preSaveWarnings.map((w, i) => (
-                <div key={i} className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+                <div key={i} className="flex items-start gap-1.5 text-warning-fg">
                   <span className="shrink-0">&#x26A0;</span>
                   <span>{w}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-emerald-600 dark:text-emerald-400">所有检查通过，可以保存。</p>
+            <p className="text-success-fg">所有检查通过，可以保存。</p>
           )}
           <div className="space-y-0.5 text-muted-foreground">
             {changeSummaryLines.map((line, i) => (

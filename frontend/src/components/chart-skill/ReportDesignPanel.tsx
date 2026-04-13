@@ -175,7 +175,7 @@ export function ReportDesignPanel({ authoring, resolvedSources, onReportTemplate
               return (
                 <div key={section.key || idx} className="rounded-md border">
                   <div
-                    className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50"
+                    className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-secondary"
                     onClick={() => setExpandedSection(isExpanded ? null : idx)}
                   >
                     {isExpanded ? (
@@ -193,7 +193,7 @@ export function ReportDesignPanel({ authoring, resolvedSources, onReportTemplate
                   </div>
 
                   {isExpanded && (
-                    <div className="border-t px-3 py-3 space-y-3 bg-muted/20">
+                    <div className="border-t px-3 py-3 space-y-3 bg-secondary">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className="text-[10px] text-muted-foreground">章节标题</label>

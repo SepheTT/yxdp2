@@ -89,7 +89,7 @@ export function WorkflowRuntimeSheet({
       >
         <div className="flex h-full flex-col">
           <div
-            className="flex h-6 cursor-row-resize items-center justify-center border-b border-border/60 bg-muted/25"
+            className="flex h-6 cursor-row-resize items-center justify-center border-b border-border-faint bg-secondary"
             role="presentation"
             onMouseDown={(event) => beginResize(event.clientY)}
             onTouchStart={(event) => {
@@ -101,7 +101,7 @@ export function WorkflowRuntimeSheet({
           >
             <div className="h-1.5 w-14 rounded-full bg-muted-foreground/35" />
           </div>
-          <SheetHeader className="shrink-0 border-b border-border/80 px-6 py-5">
+          <SheetHeader className="shrink-0 border-b border-border-faint px-6 py-5">
             <SheetTitle>运行调试</SheetTitle>
             <SheetDescription>
               这里专门回看当前选中版本的历史运行，把轨迹覆盖到画布上；关闭后会回到纯编辑态。

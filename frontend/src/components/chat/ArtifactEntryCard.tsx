@@ -62,9 +62,9 @@ export function ArtifactEntryCard({ meta, subtitle, onOpen }: ArtifactEntryCardP
     <button
       type="button"
       onClick={handleClick}
-      className="group flex items-center gap-3 w-full rounded-lg border border-border bg-card px-3 py-2.5 text-left hover:border-foreground/40 hover:bg-muted/40 transition"
+      className="group flex items-center gap-3 w-full rounded-[12px] border border-border bg-white px-3 py-2.5 text-left hover:bg-secondary transition"
     >
-      <div className="flex h-9 w-9 items-center justify-center rounded-md bg-muted text-muted-foreground group-hover:text-foreground">
+      <div className="flex h-9 w-9 items-center justify-center rounded-md bg-secondary text-muted-foreground group-hover:text-foreground">
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0 flex-1">

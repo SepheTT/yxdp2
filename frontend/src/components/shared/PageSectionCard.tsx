@@ -30,7 +30,7 @@ export function PageSectionCard({
 }: PageSectionCardProps) {
   return (
     <Card className={cn("gap-0 overflow-hidden", className)}>
-      <CardHeader className={cn("border-b border-border/80", headerClassName)}>
+      <CardHeader className={cn("border-b border-border-faint", headerClassName)}>
         <div className="space-y-1">
           <CardTitle>{title}</CardTitle>
           {description ? <CardDescription>{description}</CardDescription> : null}

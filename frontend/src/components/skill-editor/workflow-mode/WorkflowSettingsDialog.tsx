@@ -49,7 +49,7 @@ export function WorkflowSettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[88vh] overflow-hidden p-0 sm:max-w-4xl" data-testid="workflow-settings-dialog">
         <div className="flex max-h-[88vh] flex-col">
-          <DialogHeader className="border-b border-border/80 px-6 py-5">
+          <DialogHeader className="border-b border-border-faint px-6 py-5">
             <DialogTitle>Workflow 设置</DialogTitle>
             <DialogDescription>
               这里集中放用途说明、当前可见范围，以及底层 DSL 预览，避免常驻占用右侧编辑空间。
@@ -58,7 +58,7 @@ export function WorkflowSettingsDialog({
 
           <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[280px_minmax(0,1fr)]">
             <div className="space-y-4">
-              <div className="rounded-2xl border border-border/70 bg-muted/15 px-4 py-4">
+              <div className="rounded-lg border border-border-faint bg-secondary px-4 py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{isEditMode ? "编辑态" : "新建态"}</Badge>
                   <Badge variant="secondary">{isEditMode ? visibilityLabel : createScope === "system" ? "系统" : "个人"}</Badge>
@@ -95,7 +95,7 @@ export function WorkflowSettingsDialog({
                   <div className="text-sm font-medium text-foreground">结构预览</div>
                   <p className="text-xs text-muted-foreground">先看可读的流程走向，再对照 DSL，方便核对主流程与条件分支。</p>
                 </div>
-                <div className="rounded-2xl border border-border/70 bg-background/70 px-4 py-4">
+                <div className="rounded-lg border border-border-faint bg-background px-4 py-4">
                   <WorkflowStructurePreview steps={steps} condition={conditionDraft} />
                 </div>
               </div>

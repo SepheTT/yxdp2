@@ -94,7 +94,7 @@ function EvidenceBar({ rate }: { rate: number | null | undefined }) {
   const color = pct >= 80 ? "bg-success" : pct >= 50 ? "bg-warning" : "bg-danger";
   return (
     <div className="flex items-center gap-2">
-      <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
+      <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
       <span className="text-xs tabular-nums">{pct}%</span>
@@ -117,14 +117,14 @@ function Pagination({
   if (totalPages <= 1) return null;
   return (
     <div className="flex items-center justify-between mt-4">
-      <span className="text-xs text-muted-foreground">
+      <span className="text-badge text-muted-foreground">
         共 {total} 条
       </span>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
           上一页
         </Button>
-        <span className="text-sm text-muted-foreground">
+        <span className="text-caption-light text-muted-foreground">
           {page} / {totalPages}
         </span>
         <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
@@ -180,7 +180,7 @@ function ReviewAuditTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-end">
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">状态</label>
+          <label className="text-badge text-muted-foreground mb-1 block">状态</label>
           <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? "" : v)}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -192,7 +192,7 @@ function ReviewAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">Skill</label>
+          <label className="text-badge text-muted-foreground mb-1 block">Skill</label>
           <Select value={skillId || ALL} onValueChange={(v) => setSkillId(v === ALL ? "" : v)}>
             <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -204,11 +204,11 @@ function ReviewAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">开始日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
           <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">结束日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
           <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         </div>
         <Button size="sm" disabled={loading} onClick={() => void load(1)}>
@@ -244,7 +244,7 @@ function ReviewAuditTab() {
               ) : items.map((row) => (
                 <Collapsible key={row.run_id} asChild open={expandedId === row.run_id} onOpenChange={(open) => setExpandedId(open ? row.run_id : null)}>
                   <>
-                    <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => setExpandedId(expandedId === row.run_id ? null : row.run_id)}>
+                    <TableRow className="cursor-pointer hover:bg-secondary" onClick={() => setExpandedId(expandedId === row.run_id ? null : row.run_id)}>
                       <TableCell>
                         <CollapsibleTrigger asChild>
                           <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === row.run_id ? "rotate-90" : ""}`} />
@@ -264,9 +264,9 @@ function ReviewAuditTab() {
                       </TableCell>
                     </TableRow>
                     <CollapsibleContent asChild>
-                      <TableRow className="bg-muted/40">
+                      <TableRow className="bg-secondary">
                         <TableCell colSpan={9}>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-xs">
+                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-badge">
                             <div><span className="text-muted-foreground">病例 ID：</span><span className="font-mono" title={row.case_id}>{shortId(row.case_id, 12)}</span></div>
                             <div><span className="text-muted-foreground">技能版本：</span>{Array.isArray(row.skill_version) ? row.skill_version.join(", ") : "-"}</div>
                             <div><span className="text-muted-foreground">知识库快照：</span><span className="font-mono">{shortId(row.kb_snapshot_id, 12)}</span></div>
@@ -332,7 +332,7 @@ function McpAuditTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-end">
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">状态</label>
+          <label className="text-badge text-muted-foreground mb-1 block">状态</label>
           <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? "" : v)}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -344,15 +344,15 @@ function McpAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">工具名</label>
+          <label className="text-badge text-muted-foreground mb-1 block">工具名</label>
           <Input placeholder="如 create_review" className="w-44" value={toolName} onChange={(e) => setToolName(e.target.value)} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">开始日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
           <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">结束日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
           <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         </div>
         <Button size="sm" disabled={loading} onClick={() => void load(1)}>
@@ -496,7 +496,7 @@ function GeneralTaskAuditTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-end">
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">状态</label>
+          <label className="text-badge text-muted-foreground mb-1 block">状态</label>
           <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? "" : v)}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -508,11 +508,11 @@ function GeneralTaskAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">开始日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
           <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">结束日期</label>
+          <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
           <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         </div>
         <Button size="sm" disabled={loading} onClick={() => void load(1)}>
@@ -556,7 +556,7 @@ function GeneralTaskAuditTab() {
                   >
                     <>
                       <TableRow
-                        className="cursor-pointer hover:bg-muted/50"
+                        className="cursor-pointer hover:bg-secondary"
                         onClick={() => {
                           const nextOpen = expandedId !== row.run_id;
                           setExpandedId(nextOpen ? row.run_id : null);
@@ -579,7 +579,7 @@ function GeneralTaskAuditTab() {
                         <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
                       </TableRow>
                       <CollapsibleContent asChild>
-                        <TableRow className="bg-muted/40">
+                        <TableRow className="bg-secondary">
                           <TableCell colSpan={8}>
                             <GeneralTaskAuditDetail detailState={details[row.run_id]} runId={row.run_id} />
                           </TableCell>
@@ -638,7 +638,7 @@ function GeneralTaskAuditDetail({
 
   return (
     <div className="space-y-4 py-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-badge text-muted-foreground">
         <Badge variant="outline">Run ID {runId}</Badge>
         {detail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
         {detail.runtime_mode === "deep_agent" ? <Badge variant="outline">Deep Agent</Badge> : null}
@@ -649,7 +649,7 @@ function GeneralTaskAuditDetail({
 
       {detail.output ? (
         <div>
-          <div className="text-xs font-medium text-muted-foreground">输出</div>
+          <div className="text-badge text-muted-foreground">输出</div>
           <pre className="mt-2 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
             {detail.output}
           </pre>
@@ -669,7 +669,7 @@ function GeneralTaskAuditDetail({
 
       {detail.artifacts.length > 0 ? (
         <div>
-          <div className="text-xs font-medium text-muted-foreground">产出文件</div>
+          <div className="text-badge text-muted-foreground">产出文件</div>
           <div className="mt-2 flex flex-wrap gap-2">
             {detail.artifacts.map((artifact) => (
               <Badge key={`${artifact.name}-${artifact.path}`} variant="secondary">
@@ -696,37 +696,37 @@ export default function AuditsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Audit Center</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">运行审计</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <h1 className="text-section-heading text-foreground">运行审计</h1>
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   集中查看技能分析、通用任务和 MCP 调用的运行记录。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">技能分析 / 通用任务 / MCP 三类日志统一查看</Badge>
                 <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能和工具名筛选</Badge>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">技能分析</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge tracking-wide text-muted-foreground">技能分析</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Evidence Audit</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持证据链接率、发现数和展开元数据。</div>
+                <div className="mt-1 text-badge text-muted-foreground">支持证据链接率、发现数和展开元数据。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">通用任务</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge tracking-wide text-muted-foreground">通用任务</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Task Trace</div>
-                <div className="mt-1 text-xs text-muted-foreground">查看运行模式、耗时和错误摘要。</div>
+                <div className="mt-1 text-badge text-muted-foreground">查看运行模式、耗时和错误摘要。</div>
               </div>
               <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">MCP 调用</div>
+                <div className="text-badge tracking-wide text-muted-foreground">MCP 调用</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Tool Access</div>
-                <div className="mt-1 text-xs text-muted-foreground">观察工具调用状态、来源技能和平台信息。</div>
+                <div className="mt-1 text-badge text-muted-foreground">观察工具调用状态、来源技能和平台信息。</div>
               </div>
             </div>
           </div>

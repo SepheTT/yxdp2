@@ -166,9 +166,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
   );
 
   return (
-    <div className="border-t border-border/80 bg-[linear-gradient(180deg,rgba(15,23,42,0.02),rgba(15,118,110,0.05))] px-4 py-4 md:px-6">
+    <div className="border-t border-border-faint bg-white px-4 py-4 md:px-6">
       <div className="mx-auto max-w-4xl">
-        <div className="rounded-[16px] border border-border/80 bg-background/95 p-3 shadow-sm backdrop-blur md:p-4">
+        <div className="rounded-[12px] border border-border bg-white p-3 shadow-sm md:p-4">
           <div className="flex flex-wrap items-center gap-2">
           {/* File attach button */}
           <Tooltip>
@@ -177,7 +177,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={status === "submitted" || status === "streaming"}
               >
@@ -204,7 +204,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                 onClick={onOpenReferencePicker}
                 disabled={status === "submitted" || status === "streaming"}
               >
@@ -230,7 +230,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
+                  className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                 >
                   <BrainIcon className="h-3.5 w-3.5 mr-1" />
                   {currentModel || "选择模型"}
@@ -242,8 +242,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     key={m.id}
                     className={`w-full text-left px-3 py-2 text-sm rounded-md transition-colors ${
                       m.id === currentModel
-                        ? "bg-muted font-medium"
-                        : "hover:bg-muted"
+                        ? "bg-secondary font-medium"
+                        : "hover:bg-secondary"
                     }`}
                     onClick={() => handleModelSelect(m.id)}
                   >
@@ -269,7 +269,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
+                    className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                   >
                     <SkillIcon className="h-3.5 w-3.5 mr-1" />
                     技能
@@ -294,7 +294,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                       <Tooltip key={s.skill_id} delayDuration={300}>
                         <TooltipTrigger asChild>
                           <button
-                            className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-muted transition-colors overflow-hidden"
+                            className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-secondary transition-colors overflow-hidden"
                             onClick={() => handleSkillClick(s)}
                           >
                             <div className="flex items-center gap-1.5">
@@ -364,7 +364,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 rounded-full border-border/80 px-3 text-xs text-muted-foreground"
+                className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                 onClick={onClearContext}
                 disabled={status === "submitted" || status === "streaming" || messagesLength === 0}
               >
@@ -390,7 +390,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   className={`flex min-w-[180px] max-w-full items-center gap-2 rounded-2xl border px-3 py-2 text-xs ${
                     af.error
                       ? "border-danger-border bg-danger-bg text-danger-fg"
-                      : "border-border/80 bg-muted/30 text-foreground"
+                      : "border-border bg-secondary text-foreground"
                   }`}
                 >
                   <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
@@ -441,7 +441,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
         </div>
 
         {/* Input + send */}
-          <form onSubmit={onSubmit} className="mt-3 rounded-[14px] border border-border/80 bg-card/70 p-3 shadow-inner">
+          <form onSubmit={onSubmit} className="mt-3 rounded-[12px] border border-border bg-secondary p-3">
             <Textarea
               value={input}
               onChange={onInputChange}
@@ -451,7 +451,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
             />
 
-            <div className="mt-3 flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-3 flex flex-col gap-3 border-t border-border-faint pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
                 {attachedFiles.length > 0 ? (
                   <Badge variant="secondary">{attachedFiles.length} 个附件</Badge>

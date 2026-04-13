@@ -84,12 +84,12 @@ function MetricCard({
         "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -234,17 +234,17 @@ export default function UsersPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Users</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">用户管理</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <h1 className="text-section-heading text-foreground">用户管理</h1>
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   统一查看账号角色、启停状态和创建时间，继续沿用当前创建用户、编辑和重置密码弹窗流程。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">当前页用户 {items.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">管理员 {adminCount} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">已启用 {activeCount} 个</Badge>
@@ -269,7 +269,7 @@ export default function UsersPage(): JSX.Element {
             </Button>
           )}
         >
-          <div className="flex flex-wrap gap-3 border-b border-border/70 px-6 py-4">
+          <div className="flex flex-wrap gap-3 border-b border-border-faint px-6 py-4">
             <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -385,7 +385,7 @@ export default function UsersPage(): JSX.Element {
               </div>
 
               {totalPages > 1 ? (
-                <div className="flex items-center justify-end gap-2 border-t border-border/70 px-6 py-4">
+                <div className="flex items-center justify-end gap-2 border-t border-border-faint px-6 py-4">
                   <Button
                     variant="outline"
                     size="sm"
@@ -394,7 +394,7 @@ export default function UsersPage(): JSX.Element {
                   >
                     上一页
                   </Button>
-                  <span className="text-sm text-muted-foreground">
+                  <span className="text-caption-light text-muted-foreground">
                     {page} / {totalPages} (共 {total} 条)
                   </span>
                   <Button

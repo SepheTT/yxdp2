@@ -61,15 +61,15 @@ function TreeNode({
     <div>
       <div
         className={cn(
-          "flex items-center gap-1 px-2 py-1 rounded cursor-pointer text-[13px] hover:bg-muted",
-          isSelected && "bg-primary/10 text-primary font-medium"
+          "flex items-center gap-1 px-2 py-1 rounded cursor-pointer text-[13px] hover:bg-secondary",
+          isSelected && "bg-secondary text-primary font-medium border-l-2 border-primary"
         )}
         style={{ paddingLeft: `${level * 16 + 8}px` }}
         onClick={() => onSelect(node.key)}
       >
         {hasChildren ? (
           <button
-            className="p-0.5 hover:bg-muted rounded"
+            className="p-0.5 hover:bg-secondary rounded"
             aria-label={expanded ? "折叠" : "展开"}
             onClick={(e) => {
               e.stopPropagation();
@@ -255,7 +255,7 @@ export default function FolderTree({
               } : undefined}
             >
               <span>{f.folder_name}</span>
-              <span className="text-muted-foreground text-xs ml-1">
+              <span className="text-muted-foreground text-badge ml-1">
                 ({f.file_count})
               </span>
               {isWritable && (

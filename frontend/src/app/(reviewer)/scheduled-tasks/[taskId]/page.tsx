@@ -131,7 +131,7 @@ function StatCard({
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "danger"
             ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border/70 bg-background/80",
+            : "border-border bg-background/80",
       ].join(" ")}
     >
       <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
@@ -273,12 +273,12 @@ export default function ScheduledTaskDetailPage() {
           { label: "任务详情" },
         ]} />
         <Main className="space-y-6">
-          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <section className="rounded-[28px] border border-border bg-[radial-gradient(circle_at_top_left,rgba(55,53,47,0.06),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
             <div className="h-6 w-28 rounded bg-muted" />
             <div className="mt-4 h-12 w-full max-w-xl rounded bg-muted" />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+                <div key={index} className="h-24 rounded-2xl border border-border bg-background/80" />
               ))}
             </div>
           </section>
@@ -342,7 +342,7 @@ export default function ScheduledTaskDetailPage() {
         { label: task.task_name },
       ]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[28px] border border-border bg-[radial-gradient(circle_at_top_left,rgba(55,53,47,0.06),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">
@@ -453,7 +453,7 @@ export default function ScheduledTaskDetailPage() {
                 task.recent_runs.map((run) => {
                   const detail = runDetails[run.run_id];
                   return (
-                    <Collapsible key={run.run_id} className="rounded-2xl border border-border/70 bg-muted/20">
+                    <Collapsible key={run.run_id} className="rounded-2xl border border-border bg-secondary">
                       <div className="flex flex-col gap-4 px-4 py-4 md:flex-row md:items-start md:justify-between">
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-center gap-2">
@@ -504,7 +504,7 @@ export default function ScheduledTaskDetailPage() {
                         </CollapsibleTrigger>
                       </div>
                       <CollapsibleContent>
-                        <div className="border-t border-border/70 px-4 py-4">
+                        <div className="border-t border-border px-4 py-4">
                           {detail?.loading ? (
                             <div className="flex items-center gap-2 text-sm text-muted-foreground">
                               <Loader2 className="h-4 w-4 animate-spin" />
@@ -597,7 +597,7 @@ export default function ScheduledTaskDetailPage() {
                 </div>
                 <div className="space-y-2">
                   <div className="text-xs font-medium text-muted-foreground">输入内容</div>
-                  <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3 text-sm leading-6 text-foreground">
+                  <div className="rounded-xl border border-border bg-secondary px-4 py-3 text-sm leading-6 text-foreground">
                     {task.input_text?.trim() || "当前没有附加输入内容。"}
                   </div>
                 </div>
@@ -609,7 +609,7 @@ export default function ScheduledTaskDetailPage() {
               description="帮助快速判断这个任务是稳定执行、暂时暂停，还是需要配置修复。"
             >
               <div className="space-y-4 px-6 py-5 text-sm">
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
                   <div className="text-xs font-medium text-muted-foreground">最近一次执行</div>
                   <div className="mt-2 font-medium text-foreground">
                     {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "尚未执行"}
@@ -620,7 +620,7 @@ export default function ScheduledTaskDetailPage() {
                     </Badge>
                   ) : null}
                 </div>
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
                   <div className="text-xs font-medium text-muted-foreground">运行可见性</div>
                   <div className="mt-2 font-medium text-foreground">
                     {task.is_active ? "任务已启用" : "任务当前暂停"}

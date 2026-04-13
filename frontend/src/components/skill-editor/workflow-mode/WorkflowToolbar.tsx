@@ -154,8 +154,8 @@ export function WorkflowToolbar({
   const selectedPackageRef = shortSourceRef(selectedVersion?.package_source_ref);
 
   return (
-    <div className="shrink-0 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
-      <div className="flex flex-wrap items-center gap-3 px-4 py-4">
+    <div className="shrink-0 overflow-hidden rounded-[12px] border border-border-faint bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="返回创作中心" onClick={onBackClick}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
@@ -314,8 +314,8 @@ export function WorkflowToolbar({
       </div>
 
       {!isEditMode && metaOpen ? (
-        <div className="grid gap-3 border-t border-border/80 bg-muted/10 px-4 py-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
+        <div className="grid gap-3 border-t border-border-faint bg-secondary px-4 py-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <div className="rounded-lg border border-border-faint bg-background px-4 py-4">
             <div className="text-xs font-medium tracking-wide text-muted-foreground">
               {isEditMode ? "当前 Skill" : "当前起草范围"}
             </div>

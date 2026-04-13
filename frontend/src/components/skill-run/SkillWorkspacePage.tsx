@@ -85,8 +85,8 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
         <Header fixed />
         <Main>
           <div className="space-y-4">
-            <Skeleton className="h-28 w-full rounded-[28px]" />
-            <Skeleton className="h-[680px] w-full rounded-[28px]" />
+            <Skeleton className="h-28 w-full rounded-[12px]" />
+            <Skeleton className="h-[680px] w-full rounded-[12px]" />
           </div>
         </Main>
       </>
@@ -119,7 +119,7 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
         ]}
       />
       <Main className="gap-5">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +130,7 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
               </div>
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="mt-1 text-caption-light text-muted-foreground">
                   基于 pinned session 保留连续上下文，并使用 ChatView + ArtifactPanel 承载可编辑产物。
                 </p>
               </div>
@@ -160,7 +160,7 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
           ) : null}
         </section>
 
-        <div className="overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+        <div className="overflow-hidden rounded-[12px] border border-border-faint bg-card">
           <ChatView
             ref={chatViewRef}
             key={session.session_id}

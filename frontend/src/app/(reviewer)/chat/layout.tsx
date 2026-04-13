@@ -128,10 +128,10 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   // Shared session list content (reused in desktop sidebar and mobile sheet)
   const sessionListContent = (
     <>
-      <div className="border-b border-border/80 bg-[linear-gradient(180deg,rgba(15,118,110,0.07),rgba(15,23,42,0.01))] px-4 py-4">
+      <div className="border-b border-border-faint bg-secondary px-4 py-4">
         <div className="space-y-4">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background/80 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-3 py-1 text-[11px] font-medium text-muted-foreground">
               <MessageSquare className="size-3.5 text-primary" />
               AI 对话
             </div>
@@ -155,7 +155,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                 placeholder="搜索会话标题..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 rounded-xl border-border/80 bg-background/80 pl-9 text-[13px]"
+                className="h-9 rounded-md border-border bg-white pl-9 text-[13px]"
               />
             </div>
           )}
@@ -176,7 +176,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
               {Array.from({ length: 6 }).map((_, index) => (
                 <div
                   key={index}
-                  className="h-[74px] animate-pulse rounded-[12px] border border-border/70 bg-muted/40"
+                  className="h-[74px] animate-pulse rounded-[12px] border border-border-faint bg-secondary"
                 />
               ))}
             </div>
@@ -219,19 +219,19 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
                 href={`/chat/${s.session_id}`}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
-                  "group block rounded-[12px] border p-3 no-underline shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/20 hover:bg-card hover:shadow-md",
+                  "group relative block rounded-[12px] border p-3 no-underline transition-all hover:bg-secondary",
                   isActive
-                    ? "border-primary/30 bg-primary/5 shadow-[0_10px_30px_rgba(15,118,110,0.08)]"
-                    : "border-border/70 bg-card/70",
+                    ? "border-border bg-[rgba(0,0,0,0.06)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
+                    : "border-border-faint bg-white",
                 )}
               >
                 <div className="flex items-start gap-3">
                   <div
                     className={cn(
-                      "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl border text-muted-foreground",
+                      "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[12px] border text-muted-foreground",
                       s.session_type === "scheduled_notify"
-                        ? "border-amber-300 bg-amber-50 text-amber-600"
-                        : "border-border bg-muted/60",
+                        ? "border-warning-border bg-warning-bg text-warning-fg"
+                        : "border-border bg-secondary",
                     )}
                   >
                     {s.session_type === "scheduled_notify" ? (
@@ -287,7 +287,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         </div>
       </ScrollArea>
 
-      <div className="border-t border-border/80 px-4 py-3 text-xs leading-5 text-muted-foreground">
+      <div className="border-t border-border-faint px-4 py-3 text-xs leading-5 text-muted-foreground">
         会话保留附件上传、资料引用、模型切换和技能提示词插入能力。
       </div>
     </>
@@ -301,7 +301,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="flex h-full overflow-hidden bg-background">
-      <div className="hidden md:flex w-[320px] min-w-[320px] flex-col border-r border-border/80 bg-card/80 backdrop-blur">
+      <div className="hidden md:flex w-[320px] min-w-[320px] flex-col border-r border-border-faint bg-secondary">
         {contentShell}
       </div>
 
@@ -309,7 +309,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         <div className="md:hidden absolute top-3 left-3 z-20 flex items-center gap-2">
           <SidebarTrigger className="h-8 w-8" />
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-background/90 shadow-sm">
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-white shadow-sm">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Menu className="h-5 w-5" />}
             </Button>
           </SheetTrigger>

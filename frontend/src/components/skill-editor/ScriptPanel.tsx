@@ -128,30 +128,30 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
             </Button>
           </div>
         </div>
-        <p className="text-xs text-zinc-500 mt-1">
+        <p className="text-xs text-muted-foreground mt-1">
           上传 .py / .sh / .js 脚本，运行时挂载到 /skill/scripts/ 目录（只读）
         </p>
       </CardHeader>
       <CardContent>
         {error && (
-          <div className="text-xs text-red-500 mb-2 px-1">{error}</div>
+          <div className="text-xs text-danger-fg mb-2 px-1">{error}</div>
         )}
 
         {loading ? (
           <div className="flex justify-center py-6">
-            <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           </div>
         ) : scripts.length === 0 ? (
           <div className="text-center py-6">
-            <Upload className="h-8 w-8 text-zinc-300 mx-auto mb-2" />
-            <p className="text-xs text-zinc-400">暂无脚本，点击上方按钮上传</p>
+            <Upload className="h-8 w-8 text-muted-foreground/50 mx-auto mb-2" />
+            <p className="text-xs text-muted-foreground">暂无脚本，点击上方按钮上传</p>
           </div>
         ) : (
           <div className="space-y-1.5">
             {scripts.map((script) => (
               <div
                 key={script.filename}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-zinc-100 hover:bg-zinc-50 transition-colors group"
+                className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-border-faint hover:bg-secondary transition-colors group"
               >
                 <span className="text-sm font-medium truncate flex-1">
                   {script.filename}
@@ -159,7 +159,7 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
                 <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
                   {EXT_LABELS[script.extension] || script.extension}
                 </Badge>
-                <span className="text-[10px] text-zinc-400 shrink-0">
+                <span className="text-[10px] text-muted-foreground shrink-0">
                   {formatSize(script.size_bytes)}
                 </span>
                 <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
@@ -195,7 +195,7 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 w-6 p-0 text-zinc-400 hover:text-red-500"
+                      className="h-6 w-6 p-0 text-muted-foreground hover:text-danger-fg"
                       onClick={() => setConfirmDelete(script.filename)}
                       title="删除"
                     >
@@ -215,7 +215,7 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
           <DialogHeader>
             <DialogTitle className="text-sm">{viewContent?.filename}</DialogTitle>
           </DialogHeader>
-          <pre className="flex-1 overflow-auto bg-zinc-950 text-zinc-100 text-xs p-4 rounded-md font-mono whitespace-pre-wrap">
+          <pre className="flex-1 overflow-auto bg-foreground text-foreground text-xs p-4 rounded-md font-mono whitespace-pre-wrap">
             {viewContent?.content}
           </pre>
         </DialogContent>

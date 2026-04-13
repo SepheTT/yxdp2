@@ -1,9 +1,7 @@
 "use client"
 
 import { cn } from '@/lib/utils'
-import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 type BreadcrumbItem = {
   label: string
@@ -19,7 +17,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
   return (
     <header
       className={cn(
-        'flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12',
+        'flex h-[48px] shrink-0 items-center gap-2 border-b border-border-faint bg-white transition-[width,height] ease-linear',
         fixed && 'sticky top-0 z-50',
         className
       )}
@@ -27,7 +25,6 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
     >
       <div className='flex w-full items-center gap-2 px-4'>
         <SidebarTrigger className='-ml-1' />
-        <Separator orientation='vertical' className='mr-2 h-4' />
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav className='flex items-center gap-1.5 text-sm'>
             {breadcrumbs.map((item, i) => (
@@ -45,7 +42,6 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
           </nav>
         )}
         {children}
-        <ThemeSwitch />
       </div>
     </header>
   )

@@ -165,8 +165,7 @@ export default function SettingsPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "个人设置" }]} />
       <Main>
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
-          <section className="relative overflow-hidden rounded-[10px] border border-border bg-card">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.15),transparent_34%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))]" />
+          <section className="relative overflow-hidden rounded-lg border border-border bg-card">
             <div className="relative flex flex-col gap-5 px-6 py-7 sm:px-8">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">Settings</Badge>
@@ -215,13 +214,13 @@ export default function SettingsPage(): JSX.Element {
                             id="profile-username"
                             value={profile?.username || ""}
                             disabled
-                            className="bg-muted/60"
+                            className="bg-secondary"
                           />
                         </div>
 
                         <div className="space-y-2">
                           <Label>角色</Label>
-                          <div className="flex h-10 items-center rounded-md border border-border bg-muted/20 px-3">
+                          <div className="flex h-10 items-center rounded-md border border-border bg-secondary px-3">
                             <Badge variant={roleBadgeVariant(profile?.role || "member")}>
                               {ROLE_LABEL[profile?.role || "member"] ?? profile?.role}
                             </Badge>
@@ -251,27 +250,27 @@ export default function SettingsPage(): JSX.Element {
                       </div>
 
                       <div className="grid gap-3 md:grid-cols-3">
-                        <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                          <div className="text-[11px] text-muted-foreground">部门</div>
+                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                          <div className="text-badge text-muted-foreground">部门</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {profile?.department || "未设置"}
                           </div>
                         </div>
-                        <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                          <div className="text-[11px] text-muted-foreground">账号创建时间</div>
+                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                          <div className="text-badge text-muted-foreground">账号创建时间</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {formatDateTime(profile?.created_at)}
                           </div>
                         </div>
-                        <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                          <div className="text-[11px] text-muted-foreground">当前展示身份</div>
+                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                          <div className="text-badge text-muted-foreground">当前展示身份</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {displayName || profile?.username || "-"}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-4">
                         <p className="text-sm leading-6 text-muted-foreground">
                           只会更新当前用户的显示名和邮箱，不影响权限、部门或用户名。
                         </p>
@@ -344,23 +343,23 @@ export default function SettingsPage(): JSX.Element {
                     </div>
 
                     <div className="grid gap-3 md:grid-cols-3">
-                      <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                        <div className="text-[11px] text-muted-foreground">当前状态</div>
+                      <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-badge text-muted-foreground">当前状态</div>
                         <div className="mt-1 text-sm font-medium text-foreground">{passwordStatus.text}</div>
                       </div>
-                      <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                        <div className="text-[11px] text-muted-foreground">最小长度</div>
+                      <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-badge text-muted-foreground">最小长度</div>
                         <div className="mt-1 text-sm font-medium text-foreground">6 个字符</div>
                       </div>
-                      <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                        <div className="text-[11px] text-muted-foreground">提交前检查</div>
+                      <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-badge text-muted-foreground">提交前检查</div>
                         <div className="mt-1 text-sm font-medium text-foreground">
                           {passwordReady ? "已满足条件" : "请完成填写"}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-4">
                       <p className="text-sm leading-6 text-muted-foreground">
                         建议避免与旧密码重复，并在多个系统中复用相同密码。
                       </p>
@@ -376,12 +375,12 @@ export default function SettingsPage(): JSX.Element {
 
             <div className="space-y-4">
               <Card className="gap-0">
-                <CardHeader className="border-b border-border/80">
+                <CardHeader className="border-b border-border-faint">
                   <CardTitle>账户概览</CardTitle>
                   <CardDescription>右侧显示当前账户的核心状态，方便在保存前快速核对。</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 px-6 py-4">
-                  <div className="flex items-center gap-3 rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
+                  <div className="flex items-center gap-3 rounded-lg border border-border-faint bg-secondary px-4 py-3">
                     <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                       <UserRound className="size-4.5" />
                     </div>
@@ -425,23 +424,23 @@ export default function SettingsPage(): JSX.Element {
               </Card>
 
               <Card className="gap-0">
-                <CardHeader className="border-b border-border/80">
+                <CardHeader className="border-b border-border-faint">
                   <CardTitle>关于系统</CardTitle>
                   <CardDescription>这里汇总账号身份、角色信息和常用说明。</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 px-6 py-4">
-                  <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                    <div className="text-[11px] text-muted-foreground">系统</div>
+                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="text-badge text-muted-foreground">系统</div>
                     <div className="mt-1 text-sm font-medium text-foreground">MedAI OS</div>
                   </div>
-                  <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                    <div className="text-[11px] text-muted-foreground">描述</div>
+                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="text-badge text-muted-foreground">描述</div>
                     <div className="mt-1 text-sm leading-6 text-foreground">
                       AI 技能编排、知识增强、任务协同一体化平台
                     </div>
                   </div>
-                  <div className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3">
-                    <div className="text-[11px] text-muted-foreground">当前用户</div>
+                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="text-badge text-muted-foreground">当前用户</div>
                     <div className="mt-1 text-sm font-medium text-foreground">
                       {displayName || authUser?.display_name || authUser?.username || "-"}
                     </div>

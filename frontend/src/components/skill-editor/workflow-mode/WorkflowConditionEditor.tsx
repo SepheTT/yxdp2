@@ -50,7 +50,7 @@ export function WorkflowConditionEditor({
   onRequestRemoveCondition,
 }: WorkflowConditionEditorProps) {
   return (
-    <div className="space-y-4 rounded-2xl border border-info/30 bg-info-bg/30 px-4 py-4">
+    <div className="space-y-4 rounded-lg border border-info/30 bg-info-bg/30 px-4 py-4">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="info">条件节点</Badge>
         <Badge variant="outline">{condition.conditionType}</Badge>

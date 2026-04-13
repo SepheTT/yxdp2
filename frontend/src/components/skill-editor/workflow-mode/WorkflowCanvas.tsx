@@ -843,7 +843,7 @@ function buildVisualSignature(graph: PositionedGraph): string {
 
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
   start: "border-success-border bg-success-bg text-success-fg",
-  skill: "border-border/80 bg-background text-foreground",
+  skill: "border-border-faint bg-background text-foreground",
   condition: "border-info-border bg-info-bg text-info-fg",
   end: "border-warning-border bg-warning-bg text-warning-fg",
 };
@@ -866,9 +866,9 @@ const FlowNodeCard = memo(function FlowNodeCard({
       aria-label={data.label}
       data-testid={`workflow-node-${id}`}
       className={cn(
-        "relative min-w-[170px] rounded-2xl border px-4 py-3 shadow-sm transition-all duration-150",
+        "relative min-w-[170px] rounded-lg border px-4 py-3 shadow-sm transition-all duration-150",
         toneClasses[data.tone],
-        data.emphasis === "muted" ? "opacity-40 saturate-50" : "hover:shadow-md hover:border-border/80",
+        data.emphasis === "muted" ? "opacity-40 saturate-50" : "hover:shadow-md hover:border-border-faint",
         selected && hasWarning
           ? "ring-[3px] ring-amber-500/60 shadow-lg"
           : selected
@@ -886,7 +886,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
       {hasWarning ? (
         <div
           data-testid={`workflow-node-warning-${id}`}
-          className="absolute -top-1.5 -right-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-white shadow-sm"
+          className="absolute -top-1.5 -right-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-warning text-warning-foreground shadow-sm"
           title={data.issueCount ? `待补齐 ${data.issueCount}` : `提醒 ${data.warningCount}`}
         >
           <AlertTriangle className="h-3 w-3" />
@@ -997,7 +997,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
 
       {data.tone !== "end" && data.onInsertAfter ? (
         <div
-          className="mt-3 flex items-center justify-center border-t border-border/60 pt-2"
+          className="mt-3 flex items-center justify-center border-t border-border-faint pt-2"
           onDragOver={(event) => {
             if (!data.dragCatalogSkill || !data.onDropCatalogSkill) return;
             event.preventDefault();
@@ -1013,7 +1013,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
           <button
             type="button"
             aria-label={data.label ? `${data.label} 后插入步骤` : "后插入步骤"}
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border/70 text-muted-foreground transition-colors hover:border-info hover:bg-info-bg/40 hover:text-info-fg"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border-faint text-muted-foreground transition-colors hover:border-info hover:bg-info-bg/40 hover:text-info-fg"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -1045,7 +1045,7 @@ const FlowActionNode = memo(function FlowActionNode({
       className={cn(
         "flex items-center justify-center rounded-full border border-dashed transition-all duration-150",
         dragOver ? "h-10 w-10 border-2 border-info bg-info-bg/50 shadow-lg scale-110" : "h-8 w-8",
-        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border/60 bg-background/80" : "border-border/70 bg-background/95 shadow-sm hover:border-info/50 hover:bg-info-bg/20 hover:shadow",
+        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border-faint bg-background" : "border-border-faint bg-background shadow-sm hover:border-info/50 hover:bg-info-bg/20 hover:shadow",
         !dragOver && canDropCatalogSkill ? "border-info-border/70 animate-pulse" : "",
       )}
       onDragOver={(event) => {
@@ -1445,7 +1445,7 @@ export function WorkflowCanvas({
           </Button>
         </div>
       </div>
-      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/20 px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2">
         <span className="text-xs font-medium text-muted-foreground">路径聚焦</span>
         {focusControls.map((control) => (
           <Button
@@ -1469,7 +1469,7 @@ export function WorkflowCanvas({
         </span>
       </div>
       {focusPathLanes.length > 0 ? (
-        <div className="space-y-2 rounded-2xl border border-border/70 bg-background/80 px-3 py-3">
+        <div className="space-y-2 rounded-lg border border-border-faint bg-background px-3 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground">当前焦点路径</span>
             <span className="text-xs text-muted-foreground">点击任意节点可直接切换检查器目标</span>
@@ -1502,7 +1502,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-hidden rounded-[24px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.08),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.92),rgba(245,245,245,0.88))]">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-white">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1547,7 +1547,7 @@ export function WorkflowCanvas({
           <MiniMap
             pannable
             zoomable
-            className="!rounded-2xl !border !border-border/70 !bg-background/95"
+            className="!rounded-lg !border !border-border-faint !bg-background"
             nodeColor={(node) => {
               if (node.type === "start") return "var(--success)";
               if (node.type === "condition") return "var(--info)";
@@ -1555,7 +1555,7 @@ export function WorkflowCanvas({
               return "var(--foreground)";
             }}
           />
-          <Controls className="!rounded-2xl !border !border-border/70 !bg-background/95 !shadow-sm" showInteractive={false} />
+          <Controls className="!rounded-lg !border !border-border-faint !bg-background !shadow-sm" showInteractive={false} />
           <Background gap={18} size={1} color="rgba(38,38,38,0.08)" />
         </ReactFlow>
       </div>

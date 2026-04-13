@@ -55,10 +55,10 @@ function MetricCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4 shadow-sm backdrop-blur",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          ? "border-success-border bg-success-bg"
+          : "border-border-faint bg-card",
       ].join(" ")}
     >
       <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
@@ -173,10 +173,10 @@ export default function ReleasesPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "发布中心" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Release Center</Badge>
+              <Badge variant="outline" className="bg-card">Release Center</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">发布中心</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -184,9 +184,9 @@ export default function ReleasesPage(): JSX.Element {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">Skill 数量 {skills.length}</Badge>
-                <Badge variant="secondary" className="bg-background/80">当前版本数 {versions.length}</Badge>
-                <Badge variant="secondary" className="bg-background/80">已发布版本 {publishedVersionCount}</Badge>
+                <Badge variant="secondary" className="bg-card">Skill 数量 {skills.length}</Badge>
+                <Badge variant="secondary" className="bg-card">当前版本数 {versions.length}</Badge>
+                <Badge variant="secondary" className="bg-card">已发布版本 {publishedVersionCount}</Badge>
               </div>
             </div>
 
@@ -271,7 +271,7 @@ export default function ReleasesPage(): JSX.Element {
 
         <div className="grid gap-6 xl:grid-cols-2">
           <Card className="gap-0 overflow-hidden">
-            <CardHeader className="border-b border-border/70 bg-muted/20">
+            <CardHeader className="border-b border-border-faint bg-secondary">
               <CardTitle className="flex items-center gap-2">
                 <Rocket className="h-4 w-4" />
                 发布版本
@@ -338,7 +338,7 @@ export default function ReleasesPage(): JSX.Element {
           </Card>
 
           <Card className="gap-0 overflow-hidden">
-            <CardHeader className="border-b border-border/70 bg-muted/20">
+            <CardHeader className="border-b border-border-faint bg-secondary">
               <CardTitle className="flex items-center gap-2">
                 <ArchiveRestore className="h-4 w-4" />
                 回滚版本

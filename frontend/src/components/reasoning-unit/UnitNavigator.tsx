@@ -28,7 +28,7 @@ export function UnitNavigator({ units, activeUnitId, issues, onSelect }: Props) 
   }
 
   return (
-    <div className="flex gap-1.5 overflow-x-auto py-2 px-4 border-b bg-muted/30">
+    <div className="flex gap-1.5 overflow-x-auto py-2 px-4 border-b bg-secondary">
       {units.map((unit, idx) => {
         const isActive = unit.unit_id === activeUnitId;
         const issueCount = issuesByUnit.get(unit.unit_id) || 0;
@@ -39,7 +39,7 @@ export function UnitNavigator({ units, activeUnitId, issues, onSelect }: Props) 
             className={`shrink-0 flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
               isActive
                 ? "border-primary bg-primary/10 text-primary font-medium"
-                : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                : "border-border bg-background text-muted-foreground hover:bg-secondary"
             }`}
           >
             <span className="text-[10px] text-muted-foreground">{idx + 1}</span>

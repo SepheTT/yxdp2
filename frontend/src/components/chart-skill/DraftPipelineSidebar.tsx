@@ -39,7 +39,7 @@ export function DraftPipelineSidebar({
   const sources = authoring.resolved_sources;
 
   return (
-    <aside className="w-72 shrink-0 border-l bg-muted/30 overflow-y-auto">
+    <aside className="w-72 shrink-0 border-l bg-secondary overflow-y-auto">
       <div className="p-4 space-y-4">
         {/* Version summary */}
         <Card>
@@ -81,10 +81,10 @@ export function DraftPipelineSidebar({
                   <span
                     className={
                       value === "stored"
-                        ? "text-green-600 dark:text-green-400"
+                        ? "text-green-600"
                         : value === "preset"
-                          ? "text-blue-600 dark:text-blue-400"
-                          : "text-amber-600 dark:text-amber-400"
+                          ? "text-blue-600"
+                          : "text-amber-600"
                     }
                   >
                     {value === "stored" ? "已保存" : value === "preset" ? "预设" : "缺失"}
@@ -110,8 +110,8 @@ export function DraftPipelineSidebar({
               <span
                 className={
                   kbBindingCount > 0
-                    ? "text-green-600 dark:text-green-400"
-                    : "text-amber-600 dark:text-amber-400"
+                    ? "text-green-600"
+                    : "text-amber-600"
                 }
               >
                 {kbBindingCount} 篇

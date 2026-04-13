@@ -41,15 +41,15 @@ function MetricCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          ? "border-success-border bg-success-bg"
+          : "border-border bg-card",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-caption-light text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -146,10 +146,10 @@ export default function BatchReviewPage() {
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(79,70,229,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Batch Review</Badge>
+              <Badge variant="outline">Batch Review</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">批量分析工作台</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -157,9 +157,9 @@ export default function BatchReviewPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">已选文件 {files.length} / 20</Badge>
-                <Badge variant="secondary" className="bg-background/80">已选 Skill {selectedSkillIds.length} 个</Badge>
-                {result ? <Badge variant="success" className="bg-background/80">最近提交 {result.total} 个任务</Badge> : null}
+                <Badge variant="secondary" className="">已选文件 {files.length} / 20</Badge>
+                <Badge variant="secondary" className="">已选 Skill {selectedSkillIds.length} 个</Badge>
+                {result ? <Badge variant="success" className="">最近提交 {result.total} 个任务</Badge> : null}
               </div>
             </div>
 
@@ -180,7 +180,7 @@ export default function BatchReviewPage() {
               role="button"
               tabIndex={0}
               aria-label="点击或拖拽上传 PDF 文件"
-              className="rounded-[24px] border border-dashed border-border/80 bg-muted/20 px-6 py-10 text-center transition-colors hover:border-primary/40"
+              className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center transition-colors hover:border-primary/40"
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {

@@ -40,20 +40,20 @@ function formatTime(value?: string | null): string {
 }
 
 function DescriptionText({ text }: { text?: string | null }) {
-  if (!text) return <p className="text-sm italic text-muted-foreground/60">暂无描述</p>;
+  if (!text) return <p className="text-caption-light italic text-muted-foreground/60">暂无描述</p>;
   if (text.length <= DESC_TRUNCATE_LEN) {
-    return <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>;
+    return <p className="text-caption-light leading-relaxed text-muted-foreground">{text}</p>;
   }
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <p className="text-sm leading-relaxed text-muted-foreground cursor-default">
+        <p className="text-caption-light leading-relaxed text-muted-foreground cursor-default">
           {text.slice(0, DESC_TRUNCATE_LEN)}…
         </p>
       </TooltipTrigger>
       <TooltipContent
         side="top"
-        className="max-w-sm whitespace-pre-wrap bg-popover text-popover-foreground border border-border shadow-lg text-sm leading-relaxed px-4 py-3"
+        className="max-w-sm whitespace-pre-wrap bg-popover text-popover-foreground border border-border shadow-lg text-caption-light leading-relaxed px-4 py-3"
       >
         {text}
       </TooltipContent>
@@ -167,10 +167,10 @@ export default function MarketPage(): JSX.Element {
     const installId = installMap.get(item.listing_id);
     const metadataBadges = canonicalBadges(item);
     return (
-      <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+      <Card key={item.listing_id} className="gap-0 overflow-hidden rounded-[12px] border border-border shadow-sm transition-shadow hover:shadow">
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
-            <CardTitle className="text-base font-semibold leading-snug truncate">
+            <CardTitle className="text-caption font-semibold leading-snug truncate">
               {item.display_name || item.skill_name}
             </CardTitle>
             <Badge
@@ -181,7 +181,7 @@ export default function MarketPage(): JSX.Element {
             </Badge>
           </div>
           {item.skill_code && (
-            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
+            <p className="text-badge text-muted-foreground truncate">{item.skill_code}</p>
           )}
         </CardHeader>
         <CardContent className="space-y-3 pt-0">
@@ -207,7 +207,7 @@ export default function MarketPage(): JSX.Element {
           ) : null}
 
           {(item.package_source_repo || item.package_source_path) ? (
-            <div className="text-xs text-muted-foreground">
+            <div className="text-badge text-muted-foreground">
               {[item.package_source_repo, item.package_source_path]
                 .filter((value): value is string => Boolean(String(value ?? "").trim()))
                 .join(" / ")}
@@ -225,7 +225,7 @@ export default function MarketPage(): JSX.Element {
             </div>
           )}
 
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <div className="flex items-center gap-3 text-badge text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <Download className="size-3" />
               {item.install_count ?? 0} 次安装
@@ -238,7 +238,7 @@ export default function MarketPage(): JSX.Element {
             )}
           </div>
 
-          <div className="flex justify-end border-t border-border/50 pt-3">
+          <div className="flex justify-end border-t border-faint pt-3">
             {installed ? (
               <Button
                 variant="destructive"
@@ -264,10 +264,10 @@ export default function MarketPage(): JSX.Element {
   function renderInstallCard(item: SkillInstall) {
     const metadataBadges = canonicalBadges(item);
     return (
-      <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
+      <Card key={item.install_id} className="gap-0 overflow-hidden rounded-[12px] border border-border shadow-sm transition-shadow hover:shadow">
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
-            <CardTitle className="text-base font-semibold leading-snug truncate">
+            <CardTitle className="text-caption font-semibold leading-snug truncate">
               {item.display_name || item.skill_name}
             </CardTitle>
             <Badge
@@ -278,7 +278,7 @@ export default function MarketPage(): JSX.Element {
             </Badge>
           </div>
           {item.skill_code && (
-            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
+            <p className="text-badge text-muted-foreground truncate">{item.skill_code}</p>
           )}
         </CardHeader>
         <CardContent className="space-y-3 pt-0">
@@ -308,12 +308,12 @@ export default function MarketPage(): JSX.Element {
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-badge text-muted-foreground">
             <Clock3 className="size-3 shrink-0" />
             <span>安装于 {formatTime(item.installed_at)}</span>
           </div>
 
-          <div className="flex justify-end border-t border-border/50 pt-3">
+          <div className="flex justify-end border-t border-faint pt-3">
             <Button
               variant="destructive"
               size="sm"
@@ -331,17 +331,17 @@ export default function MarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "技能市场" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(34,197,94,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   继续使用现有安装、卸载和列表接口，集中改善浏览体验、筛选布局和已安装视图的层级。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">市场技能 {listings.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">我的安装 {installs.length} 个</Badge>
                 {tag ? <Badge variant="warning" className="bg-background/80">标签筛选: {tag}</Badge> : null}
@@ -349,20 +349,20 @@ export default function MarketPage(): JSX.Element {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">市场浏览</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">市场浏览</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{listings.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">当前筛选结果数量。</div>
+                <div className="mt-1 text-badge text-muted-foreground">当前筛选结果数量。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
+              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">已安装</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">可在“我的已安装”页管理。</div>
+                <div className="mt-1 text-badge text-muted-foreground">可在“我的已安装”页管理。</div>
               </div>
               <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">操作方式</div>
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">操作方式</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">一键安装</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持安装、卸载和查看当前技能来源。</div>
+                <div className="mt-1 text-badge text-muted-foreground">支持安装、卸载和查看当前技能来源。</div>
               </div>
             </div>
           </div>
@@ -381,7 +381,7 @@ export default function MarketPage(): JSX.Element {
 
               <TabsContent value="browse" className="space-y-5">
                 <ListToolbar
-                  className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4"
+                  className="rounded-2xl border border-border-faint bg-secondary px-4 py-4"
                   actions={(
                     <Button variant="outline" disabled={loading} onClick={() => void loadListings()}>
                       {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
@@ -390,7 +390,7 @@ export default function MarketPage(): JSX.Element {
                   )}
                 >
                   <div className="min-w-[220px] flex-1 space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">关键词</div>
+                    <div className="text-badge font-medium text-muted-foreground">关键词</div>
                     <Input
                       placeholder="搜索技能..."
                       value={keyword}
@@ -399,7 +399,7 @@ export default function MarketPage(): JSX.Element {
                     />
                   </div>
                   <div className="min-w-[180px] space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">标签</div>
+                    <div className="text-badge font-medium text-muted-foreground">标签</div>
                     <Input
                       placeholder="标签过滤"
                       value={tag}
@@ -410,13 +410,13 @@ export default function MarketPage(): JSX.Element {
                 </ListToolbar>
 
                 {loading ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {Array.from({ length: 6 }).map((_, index) => (
-                      <div key={index} className="h-52 rounded-2xl border border-border/70 bg-muted/20" />
+                      <div key={index} className="h-52 rounded-[12px] border border-border-faint bg-secondary" />
                     ))}
                   </div>
                 ) : listings.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {listings.map(renderListingCard)}
                   </div>
                 ) : (
@@ -430,7 +430,7 @@ export default function MarketPage(): JSX.Element {
 
               <TabsContent value="installed">
                 {installs.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3">
                     {installs.map(renderInstallCard)}
                   </div>
                 ) : (

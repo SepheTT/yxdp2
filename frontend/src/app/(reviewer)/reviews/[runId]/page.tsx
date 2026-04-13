@@ -362,10 +362,10 @@ function findingAlertProps(colorToken: string): { variant?: "destructive"; class
     case "warning":
       return { className: "border-warning-border bg-warning-bg text-warning-fg", icon: <AlertTriangle className="h-4 w-4" /> };
     case "success":
-      return { className: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200", icon: <CheckCircle2 className="h-4 w-4" /> };
+      return { className: "border-success-border bg-success-bg text-success-fg", icon: <CheckCircle2 className="h-4 w-4" /> };
     case "info":
     default:
-      return { className: "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200", icon: <Info className="h-4 w-4" /> };
+      return { className: "border-info-border bg-info-bg text-info-fg", icon: <Info className="h-4 w-4" /> };
   }
 }
 
@@ -396,10 +396,10 @@ function SummaryMetric({
   helper?: string;
 }) {
   return (
-    <div className="rounded-[10px] border border-border/80 bg-background/80 px-4 py-3">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
+    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
+      <div className="text-badge text-muted-foreground">{label}</div>
       <div className="mt-1 text-sm font-medium text-foreground">{value}</div>
-      {helper ? <div className="mt-1 text-[11px] text-muted-foreground">{helper}</div> : null}
+      {helper ? <div className="mt-1 text-badge text-muted-foreground">{helper}</div> : null}
     </div>
   );
 }
@@ -410,9 +410,9 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
       {items.map((item) => (
         <div
           key={item.label}
-          className="rounded-[10px] border border-border/80 bg-muted/15 px-4 py-3"
+          className="rounded-lg border border-border-faint bg-secondary px-4 py-3"
         >
-          <div className="text-[11px] text-muted-foreground">{item.label}</div>
+          <div className="text-badge text-muted-foreground">{item.label}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{item.value}</div>
         </div>
       ))}
@@ -426,7 +426,7 @@ function EvidenceTableBlock({
   evidence: FindingItem["evidence"];
 }) {
   return (
-    <div className="overflow-x-auto rounded-[10px] border border-border/80">
+    <div className="overflow-x-auto rounded-lg border border-border-faint">
       <Table className="text-xs">
         <TableHeader>
           <TableRow>
@@ -477,7 +477,7 @@ function DetailBulletList({
   items: string[];
 }) {
   return (
-    <div className="rounded-[10px] border border-border/80 bg-background/80 px-4 py-3">
+    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
       <div className="text-sm font-medium text-foreground">{title}</div>
       <div className="mt-2 space-y-2 text-sm leading-6 text-muted-foreground">
         {items.length > 0 ? (
@@ -502,12 +502,12 @@ function DoctorReportIssueCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="overflow-hidden rounded-[12px] border border-border/80 bg-card/90 shadow-sm">
+      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
         <CollapsibleTrigger
           className="w-full"
           aria-label={`${open ? "收起" : "展开"}问题项 ${index + 1}${item.problem ? `：${item.problem}` : ""}`}
         >
-          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-muted/20 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-secondary sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={statusBadgeVariant(FINDING_RESULT_COLOR[item.finding_type] ?? "warning")}>
@@ -599,12 +599,12 @@ function StructuredFindingCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="overflow-hidden rounded-[12px] border border-border/80 bg-card/90 shadow-sm">
+      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
         <CollapsibleTrigger
           className="w-full"
           aria-label={`${open ? "收起" : "展开"}结论 ${index + 1}${finding.medication_name ? `：${finding.medication_name}` : ""}`}
         >
-          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-muted/20 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-secondary sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={statusBadgeVariant(alertColorToken)}>
@@ -846,8 +846,7 @@ export default function ReviewDetailPage(): JSX.Element {
             </Card>
           ) : (
             <>
-              <section className="relative overflow-hidden rounded-[10px] border border-border bg-card">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_32%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))]" />
+              <section className="relative overflow-hidden rounded-lg border border-border bg-card">
                 <div className="relative flex flex-col gap-6 px-6 py-7 sm:px-8">
                   <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
                     <div className="space-y-4">
@@ -989,7 +988,7 @@ export default function ReviewDetailPage(): JSX.Element {
               <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-6">
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border/80">
+                    <CardHeader className="border-b border-border-faint">
                       <CardTitle>任务概览</CardTitle>
                       <CardDescription>汇总案例、模型、技能版本、知识库快照和运行时间等关键信息。</CardDescription>
                     </CardHeader>
@@ -1005,7 +1004,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   {/* v7: Platform document outputs (summary/education) */}
                   {detail.platform_document_outputs && detail.platform_document_outputs.length > 0 && (
                     <Card className="gap-0">
-                      <CardHeader className="border-b border-border/80">
+                      <CardHeader className="border-b border-border-faint">
                         <CardTitle className="text-base">文档输出</CardTitle>
                         <CardDescription>
                           审查过程中生成的总结和宣教文档
@@ -1086,7 +1085,7 @@ export default function ReviewDetailPage(): JSX.Element {
 
                   {detail.doctor_report ? (
                     <Card className="gap-0">
-                      <CardHeader className="border-b border-border/80">
+                      <CardHeader className="border-b border-border-faint">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                           <div className="space-y-2">
                             <CardTitle className="text-base">完整分析报告</CardTitle>
@@ -1101,7 +1100,7 @@ export default function ReviewDetailPage(): JSX.Element {
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-5 px-6 py-5">
-                        <Alert className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
+                        <Alert className="border-info-border bg-info-bg text-info-fg">
                           <Info className="h-4 w-4" />
                           <AlertTitle>{detail.doctor_report.headline || "完整报告已生成。"}</AlertTitle>
                         </Alert>
@@ -1119,7 +1118,7 @@ export default function ReviewDetailPage(): JSX.Element {
                         </div>
 
                         {issueItems.length === 0 ? (
-                          <div className="rounded-[10px] border border-dashed border-border bg-muted/20 px-6 py-10 text-center text-muted-foreground">
+                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
                             未识别到明确不合理项
                           </div>
                         ) : (
@@ -1141,7 +1140,7 @@ export default function ReviewDetailPage(): JSX.Element {
                         </div>
 
                         {otherDoctorItems.length === 0 ? (
-                          <div className="rounded-[10px] border border-dashed border-border bg-muted/20 px-6 py-8 text-center text-muted-foreground">
+                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-8 text-center text-muted-foreground">
                             无
                           </div>
                         ) : (
@@ -1160,7 +1159,7 @@ export default function ReviewDetailPage(): JSX.Element {
                                   <span className="whitespace-nowrap text-xs text-muted-foreground">以下检查点因病历信息不足，暂无法给出确定性结论</span>
                                   <Separator className="flex-1" />
                                 </div>
-                                <div className="rounded-[10px] border border-border/80 divide-y">
+                                <div className="rounded-lg border border-border-faint divide-y">
                                   {otherDoctorItems.filter(item => ["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
                                     <div key={item.finding_id || `doctor-insuf-${idx}`} className="px-4 py-2.5">
                                       <div className="flex items-center gap-2">
@@ -1179,7 +1178,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   ) : null}
 
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border/80">
+                    <CardHeader className="border-b border-border-faint">
                       <CardTitle className="text-base">结构化 Findings</CardTitle>
                       <CardDescription>
                         默认折叠为摘要行，展开后查看触发条件、推理链路、建议与证据表。
@@ -1187,13 +1186,13 @@ export default function ReviewDetailPage(): JSX.Element {
                     </CardHeader>
                     <CardContent className="space-y-5 px-6 py-5">
                       {detail.status === "blocked" ? (
-                        <Alert className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
+                        <Alert className="border-info-border bg-info-bg text-info-fg">
                           <Info className="h-4 w-4" />
                           <AlertTitle>任务已阻断，结构化 findings 已隐藏</AlertTitle>
                           <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起分析。</AlertDescription>
                         </Alert>
                       ) : findings.length === 0 ? (
-                        <div className="rounded-[10px] border border-dashed border-border bg-muted/20 px-6 py-10 text-center text-muted-foreground">
+                        <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
                           无 findings
                         </div>
                       ) : (
@@ -1213,7 +1212,7 @@ export default function ReviewDetailPage(): JSX.Element {
 
                 <div className="space-y-4">
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border/80">
+                    <CardHeader className="border-b border-border-faint">
                       <CardTitle>运行快照</CardTitle>
                       <CardDescription>右侧汇总本次运行的核心数量与导出状态。</CardDescription>
                     </CardHeader>
@@ -1227,7 +1226,7 @@ export default function ReviewDetailPage(): JSX.Element {
                   </Card>
 
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border/80">
+                    <CardHeader className="border-b border-border-faint">
                       <CardTitle>证据与来源</CardTitle>
                       <CardDescription>帮助快速判断本次输出是否具备足够证据支撑。</CardDescription>
                     </CardHeader>

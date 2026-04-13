@@ -76,7 +76,7 @@ export function ReasoningCheckpointTab({ unit, severityOptions, onChange }: Prop
             return (
               <div key={cp.id} className="rounded-md border">
                 {isEditing ? (
-                  <div className="p-2 space-y-2 bg-muted/20">
+                  <div className="p-2 space-y-2 bg-secondary">
                     <div className="grid grid-cols-3 gap-2">
                       <div>
                         <label className="text-[10px] text-muted-foreground">编号</label>
@@ -113,7 +113,7 @@ export function ReasoningCheckpointTab({ unit, severityOptions, onChange }: Prop
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-muted/30 group"
+                  <div className="flex items-start gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-secondary group"
                     onClick={() => setEditingIdx(idx)}>
                     <span className="text-muted-foreground font-mono shrink-0 w-12">{cp.id}</span>
                     <div className="flex-1 space-y-0.5">

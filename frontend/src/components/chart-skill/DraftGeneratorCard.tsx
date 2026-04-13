@@ -229,7 +229,7 @@ export function DraftGeneratorCard({ skillId, clinicalIntent, skillDescription, 
 
                   {/* Expanded items with individual checkboxes */}
                   {isExpanded && (
-                    <div className="border-t bg-muted/20 px-3 py-2">
+                    <div className="border-t bg-secondary px-3 py-2">
                       {cat.description && (
                         <p className="text-xs text-muted-foreground mb-2">{cat.description}</p>
                       )}

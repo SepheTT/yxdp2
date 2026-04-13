@@ -108,14 +108,14 @@ export default function FileBindingsPanel({
         <CardContent>
           {loading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : bindings.length === 0 ? (
             <div className="text-center py-8 space-y-2">
-              <p className="text-sm text-zinc-400">
+              <p className="text-sm text-muted-foreground">
                 尚未绑定任何资料文件
               </p>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-muted-foreground">
                 点击"添加文件"从资料库中选择文件绑定到此 Skill
               </p>
             </div>
@@ -124,7 +124,7 @@ export default function FileBindingsPanel({
               {bindings.map((binding) => (
                 <div
                   key={binding.binding_id}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-zinc-100 bg-zinc-50/50 group"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-border-faint bg-secondary group"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-sm truncate">
@@ -171,7 +171,7 @@ export default function FileBindingsPanel({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-400 hover:text-red-500"
+                      className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-danger-fg"
                       disabled={actionLoading === binding.binding_id}
                       onClick={() => requestUnbind(binding.binding_id)}
                       title="解绑"

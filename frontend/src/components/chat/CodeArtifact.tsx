@@ -140,16 +140,16 @@ function PlainCodeBlock({
 
   return (
     <div
-      className="relative w-full overflow-hidden rounded-xl border border-border bg-card"
+      className="relative w-full overflow-hidden rounded-md border border-border bg-white"
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px" }}
     >
-      <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between border-b border-border bg-secondary px-3 py-2 text-xs text-muted-foreground">
         <span className="font-mono">{title || language}</span>
         <div className="-my-1 -mr-1 flex items-center gap-1">
           {showOpenInPanel && onOpenInPanel && (
             <button
               onClick={onOpen}
-              className="inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              className="inline-flex items-center justify-center h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               title="在面板中打开"
             >
               <Maximize2 className="h-3.5 w-3.5" />

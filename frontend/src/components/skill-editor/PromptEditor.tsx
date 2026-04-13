@@ -64,7 +64,7 @@ const lightEditorTheme = EditorView.theme({
   "&": {
     fontSize: "14px",
     border: "1px solid var(--border)",
-    borderRadius: "6px",
+    borderRadius: "8px",
     minHeight: "320px",
   },
   "&.cm-focused": {
@@ -95,7 +95,7 @@ const darkEditorTheme = EditorView.theme(
     "&": {
       fontSize: "14px",
       border: "1px solid var(--border)",
-      borderRadius: "6px",
+      borderRadius: "8px",
       minHeight: "320px",
     },
     "&.cm-focused": {
@@ -228,7 +228,7 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
       {/* Variable tag bar */}
       {variables.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          <span className="text-xs text-zinc-500 leading-6">可用变量:</span>
+          <span className="text-xs text-muted-foreground leading-6">可用变量:</span>
           {variables.map((v) => (
             <Badge
               key={v.key}
@@ -238,7 +238,7 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
             >
               {`{{${v.key}}}`}
               {v.label && (
-                <span className="ml-1 text-zinc-400 font-normal">
+                <span className="ml-1 text-muted-foreground/70 font-normal">
                   {v.label}
                 </span>
               )}

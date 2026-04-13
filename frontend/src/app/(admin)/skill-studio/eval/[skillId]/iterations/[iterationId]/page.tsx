@@ -51,21 +51,21 @@ function IterationStatCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "danger"
             ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border/70 bg-background/80",
+            : "border-border-faint bg-background",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">
+      <div className="text-badge font-medium tracking-wide text-muted-foreground">
         {label}
       </div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
         {value}
       </div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">
         {hint}
       </div>
     </div>
@@ -254,19 +254,19 @@ export default function IterationDetailPage() {
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
+                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
                   onClick={() => router.push(evalWorkbenchHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
-                <Badge variant="outline" className="bg-background/70">
+                <Badge variant="outline">
                   Iteration Review
                 </Badge>
                 <Badge variant={statusBadgeVariant(iteration.status)}>
@@ -284,9 +284,9 @@ export default function IterationDetailPage() {
               </div>
             </div>
 
-            <div className="rounded-3xl border border-border/70 bg-background/85 p-4 shadow-sm">
+            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
               <div className="space-y-3">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   评审动作
                 </div>
                 {iteration.status === "review" ? (
@@ -532,12 +532,12 @@ function RunCard({ title, run }: { title: string; run?: EvalRun }) {
         {run.error_text ? (
           <p className="text-sm text-danger-fg">{run.error_text}</p>
         ) : (
-          <div className="text-sm whitespace-pre-wrap max-h-64 overflow-y-auto bg-muted/30 rounded p-3">
+          <div className="text-sm whitespace-pre-wrap max-h-64 overflow-y-auto bg-secondary rounded-md p-3">
             {run.output_text || "无输出"}
           </div>
         )}
         {run.duration_ms != null && (
-          <p className="text-xs text-muted-foreground mt-2">
+          <p className="text-badge text-muted-foreground mt-2">
             耗时: {(run.duration_ms / 1000).toFixed(1)}s
           </p>
         )}
@@ -566,7 +566,7 @@ function GradingComparison({
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-[1fr_80px_80px] gap-2 text-xs font-medium text-muted-foreground">
+      <div className="grid grid-cols-[1fr_80px_80px] gap-2 text-badge font-medium text-muted-foreground">
         <span>断言</span>
         <span className="text-center">With Skill</span>
         <span className="text-center">Baseline</span>

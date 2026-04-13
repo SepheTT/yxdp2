@@ -77,7 +77,7 @@ export default function ModelConfigPanel({
       <div className="space-y-2">
         <Label className="text-sm font-medium">模型</Label>
         {loading ? (
-          <div className="h-9 rounded-md border border-zinc-200 flex items-center px-3 text-sm text-zinc-400">
+          <div className="h-9 rounded-md border border-border flex items-center px-3 text-sm text-muted-foreground">
             加载模型列表...
           </div>
         ) : models.length > 0 ? (
@@ -131,7 +131,7 @@ export default function ModelConfigPanel({
           step={0.1}
           onValueChange={([val]) => update({ temperature: val })}
         />
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-muted-foreground">
           越低越确定性，越高越有创造力。推荐 0.3-0.7
         </p>
       </div>
@@ -162,7 +162,7 @@ export default function ModelConfigPanel({
             }
           }}
         />
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-muted-foreground">
           范围 256 - 16384，建议 2048 - 8192
         </p>
       </div>

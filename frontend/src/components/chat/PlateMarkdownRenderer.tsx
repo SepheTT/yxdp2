@@ -59,7 +59,7 @@ export function PlateMarkdownRenderer({
     <div ref={containerRef}>
       <Plate editor={editor} readOnly={readOnly} onChange={handleChange}>
         <PlateContent
-          className="outline-none prose prose-sm max-w-none dark:prose-invert
+          className="outline-none prose prose-sm max-w-none
             prose-headings:font-semibold prose-headings:text-foreground
             prose-p:text-foreground prose-p:leading-relaxed
             prose-strong:text-foreground

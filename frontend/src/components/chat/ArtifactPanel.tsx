@@ -487,13 +487,13 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       </ArtifactHeader>
       <ArtifactContent className="p-0 flex-1 flex flex-col overflow-hidden">
         {isStoredLoading && !!displayCode && (
-          <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-muted-foreground">
+          <div className="border-b border-border-faint bg-secondary px-4 py-2 text-xs text-muted-foreground">
             正在重新加载 artifact 内容...
           </div>
         )}
         {storedLoadError && !!displayCode && (
-          <div className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2">
-            <p className="text-xs text-amber-700">{storedLoadError}</p>
+          <div className="flex items-center justify-between gap-3 border-b border-warning-border bg-warning-bg px-4 py-2">
+            <p className="text-xs text-warning-fg">{storedLoadError}</p>
             <Button
               size="sm"
               variant="outline"
@@ -544,11 +544,11 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         ) : data.type === "markdown" ? (
           usePlateEdit && isEditing ? (
             <div className="overflow-auto h-full">
-              <div className="flex items-center gap-2 px-4 py-1.5 bg-blue-50 border-b border-blue-200 text-xs text-blue-700">
+              <div className="flex items-center gap-2 px-4 py-1.5 bg-info-bg border-b border-info-border text-xs text-info-fg">
                 <Pencil className="h-3 w-3" />
                 WYSIWYG 编辑模式 — 直接点击内容即可编辑，选中文字可触发 AI 编辑
               </div>
-              <div className="p-4 ring-1 ring-inset ring-blue-200 rounded-b-md min-h-[400px]">
+              <div className="p-4 ring-1 ring-inset ring-info-border rounded-b-md min-h-[400px]">
                 <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} enableAI />
               </div>
             </div>

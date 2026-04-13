@@ -152,7 +152,7 @@ function ToolbarField({
 }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="text-badge text-muted-foreground">{label}</div>
       {children}
     </div>
   );
@@ -174,12 +174,12 @@ function SortHeaderButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground",
+        "inline-flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground transition-colors hover:text-foreground",
         active && "text-foreground",
       )}
     >
       <span>{label}</span>
-      <ArrowUpDown className="size-3.5" />
+      <ArrowUpDown className={cn("size-3.5", active ? "text-foreground" : "text-[#a39e98]")} />
       {active ? <span className="text-[10px]">{direction === "asc" ? "↑" : "↓"}</span> : null}
     </button>
   );
@@ -407,7 +407,7 @@ export default function ReviewListPage(): JSX.Element {
             {loading && items.length === 0 ? (
               <SectionSkeleton variant="table" />
             ) : visibleItems.length === 0 ? (
-              <div className="px-6 py-6">
+              <div className="px-[20px] py-[24px]">
                 <EmptyState
                   icon={<FileSearch className="size-12" />}
                   title={activeFilterCount > 0 ? "没有匹配的分析任务" : "尚无分析任务"}
@@ -431,8 +431,8 @@ export default function ReviewListPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <div className="border-b border-border/80 px-6 py-3">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <div className="border-b border-border-faint px-[20px] py-[12px]">
+                  <div className="flex flex-wrap items-center gap-2 text-caption-light text-muted-foreground">
                     <span>当前页 {visibleItems.length} 条</span>
                     {sortKey ? (
                       <Badge variant="outline">
@@ -451,8 +451,8 @@ export default function ReviewListPage(): JSX.Element {
 
                 <div className="overflow-x-auto">
                   <Table className="min-w-[1180px]">
-                    <TableHeader className="bg-muted/25">
-                      <TableRow className="hover:bg-muted/25">
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
                         <TableHead className="w-[240px]">Run ID</TableHead>
                         <TableHead className="w-[280px]">
                           <SortHeaderButton
@@ -494,10 +494,10 @@ export default function ReviewListPage(): JSX.Element {
                         <TableRow key={record.run_id} className="group">
                           <TableCell className="align-top">
                             <div className="space-y-1">
-                              <div className="font-mono text-xs text-foreground">
+                              <div className="font-mono text-badge text-foreground">
                                 {record.run_id}
                               </div>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 操作人: {record.operator}
                               </div>
                             </div>
@@ -506,22 +506,22 @@ export default function ReviewListPage(): JSX.Element {
                             <div className="space-y-1.5">
                               <Link
                                 href={`/reviews/${record.run_id}`}
-                                className="line-clamp-2 text-sm font-medium text-foreground transition-colors hover:text-primary"
+                                className="line-clamp-2 text-caption font-medium text-foreground transition-colors hover:text-primary"
                               >
                                 {record.case_name}
                               </Link>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 点击案例名称查看详情与报告
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell className="align-top text-sm text-muted-foreground">
+                          <TableCell className="align-top text-caption-light text-muted-foreground">
                             {record.patient_id_masked}
                           </TableCell>
                           <TableCell className="align-top">
                             <div className="flex flex-wrap gap-1">
                               {record.review_types.map((type) => (
-                                <Badge key={type} variant="outline" className="text-xs">
+                                <Badge key={type} variant="outline">
                                   {reviewTypeLabel(type)}
                                 </Badge>
                               ))}
@@ -536,16 +536,16 @@ export default function ReviewListPage(): JSX.Element {
                             {outcomeMeta ? (
                               <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
                             ) : (
-                              <span className="text-sm text-muted-foreground">-</span>
+                              <span className="text-caption-light text-muted-foreground">-</span>
                             )}
                           </TableCell>
                           <TableCell className="align-top">
-                            <div className="space-y-1 text-sm">
-                              <div className="tabular-nums text-foreground">
+                            <div className="space-y-1">
+                              <div className="tabular-nums text-caption-light text-foreground">
                                 {formatDateTime(record.created_at)}
                               </div>
                               {record.duration_ms ? (
-                                <div className="text-xs text-muted-foreground">
+                                <div className="text-badge text-muted-foreground">
                                   耗时 {(record.duration_ms / 1000).toFixed(1)}s
                                 </div>
                               ) : null}
@@ -559,9 +559,9 @@ export default function ReviewListPage(): JSX.Element {
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button
-                                    variant="outline"
+                                    variant="ghost"
                                     size="icon"
-                                    className="size-8 opacity-70 transition-opacity group-hover:opacity-100"
+                                    className="size-8 text-muted-foreground opacity-0 transition-all hover:bg-secondary hover:text-foreground group-hover:opacity-100"
                                   >
                                     <MoreHorizontal className="size-4" />
                                   </Button>
@@ -599,7 +599,7 @@ export default function ReviewListPage(): JSX.Element {
                   </Table>
                 </div>
 
-                <div className="border-t border-border/80 px-3">
+                <div className="border-t border-border-faint px-[12px]">
                   <DataTablePagination
                     page={query.page ?? 1}
                     pageSize={query.page_size ?? 10}

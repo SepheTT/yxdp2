@@ -799,7 +799,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }, [activeRunId]);
 
   const ruleScopeCard = supportsRuleScope ? (
-    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+    <div className="space-y-2 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium">规则范围选择</div>
@@ -833,7 +833,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               <label
                 key={collection.collection_id}
                 htmlFor={id}
-                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-faint bg-background px-3 py-3"
               >
                 <Checkbox
                   id={id}
@@ -880,7 +880,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   ) : null;
 
   const kbScopeCard = supportsKbScope ? (
-    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+    <div className="space-y-2 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium">知识库范围</div>
@@ -918,7 +918,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     <label
                       key={collection.collectionId}
                       htmlFor={id}
-                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-faint bg-background px-3 py-3"
                     >
                       <Checkbox
                         id={id}
@@ -957,7 +957,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <label
                     key={binding.binding_id}
                     htmlFor={id}
-                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-faint bg-background px-3 py-3"
                   >
                     <Checkbox
                       id={id}
@@ -995,7 +995,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   ) : null;
 
   const dataSourceCard = supportsDataSourceScope ? (
-    <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+    <div className="space-y-2 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium">数据表范围</div>
@@ -1028,7 +1028,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               <label
                 key={table.table_id}
                 htmlFor={id}
-                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
+                className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-faint bg-background px-3 py-3"
               >
                 <Checkbox
                   id={id}
@@ -1066,10 +1066,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         <Header fixed />
         <Main>
           <div className="space-y-6">
-            <Skeleton className="h-28 w-full rounded-[28px]" />
+            <Skeleton className="h-28 w-full rounded-[12px]" />
             <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-              <Skeleton className="h-[420px] w-full rounded-[28px]" />
-              <Skeleton className="h-[420px] w-full rounded-[28px]" />
+              <Skeleton className="h-[420px] w-full rounded-[12px]" />
+              <Skeleton className="h-[420px] w-full rounded-[12px]" />
             </div>
           </div>
         </Main>
@@ -1137,7 +1137,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       <Header fixed />
       <Main>
         <div className="space-y-6" data-testid="unified-skill-run-page">
-          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1171,17 +1171,17 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   这页先做 `V1.5` 的最小前端闭环：按新真源读取运行配置，用统一入口创建 run，并在页内轮询状态与结果。
                 </p>
                 {runPrefersWorkspace ? (
-                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-300/50 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950">
+                  <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-caption text-muted-foreground">
                     <span>当前 Skill 的正式入口是 Workspace，统一运行页保留为调试/兼容入口。</span>
                     <Link href={`/skills/${skillId}/workspace`}>
-                      <Button size="sm" variant="outline" className="border-emerald-300/70 bg-white">
+                      <Button size="sm" variant="outline">
                         打开 Workspace
                       </Button>
                     </Link>
                   </div>
                 ) : null}
               </div>
-              <div className="min-w-[240px] rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+              <div className="min-w-[240px] rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
                 <div className="text-sm font-medium">运行契约摘要</div>
                 <div className="mt-3 space-y-2 text-sm text-muted-foreground">
                   <div className="flex items-center justify-between gap-3">
@@ -1218,7 +1218,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           </section>
 
           <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-            <Card className="rounded-[28px] border-border/70 shadow-sm">
+            <Card className="rounded-[12px] border-border-faint">
               <CardHeader>
                 <CardTitle>资源与配置</CardTitle>
                 <CardDescription>
@@ -1241,7 +1241,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
                 </div>
 
-                <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/15 p-4">
+                <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <Label className="m-0">来源 Package</Label>
                     {config.package_id ? (
@@ -1278,14 +1278,14 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
                 <div className="space-y-2">
                   <Label>输出 Schema</Label>
-                  <pre className="max-h-[260px] overflow-auto rounded-2xl border border-border/70 bg-muted/20 p-4 text-xs leading-6 text-muted-foreground">
+                  <pre className="max-h-[260px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
                     {formatJson(config.output_schema_json) || "{}"}
                   </pre>
                 </div>
               </CardContent>
             </Card>
 
-            <Card className="rounded-[28px] border-border/70 shadow-sm">
+            <Card className="rounded-[12px] border-border-faint">
               <CardHeader>
                 <CardTitle>发起运行</CardTitle>
                 <CardDescription>
@@ -1332,7 +1332,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                                 </SelectContent>
                               </Select>
                             ) : field.type === "switch" ? (
-                              <div className="flex min-h-10 items-center rounded-xl border border-border/70 px-3">
+                              <div className="flex min-h-10 items-center rounded-xl border border-border-faint px-3">
                                 <Switch
                                   checked={Boolean(generalInputs[field.key])}
                                   onCheckedChange={(checked) => updateGeneralInput(field, checked)}
@@ -1384,7 +1384,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     {kbScopeCard}
                     {dataSourceCard}
 
-                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                    <div className="flex items-center justify-between rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 text-sm font-medium">
                           <Shield className="h-4 w-4" />
@@ -1545,7 +1545,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           </div>
 
           {activeRunId ? (
-            <Card className="rounded-[28px] border-border/70 shadow-sm" data-testid="skill-run-status-card">
+            <Card className="rounded-[12px] border-border-faint" data-testid="skill-run-status-card">
               <CardHeader>
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div className="space-y-2">
@@ -1575,19 +1575,19 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid gap-4 md:grid-cols-4">
-                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                  <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-xs text-muted-foreground">创建时间</div>
                     <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.created_at)}</div>
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                  <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-xs text-muted-foreground">开始时间</div>
                     <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.started_at)}</div>
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                  <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-xs text-muted-foreground">结束时间</div>
                     <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.ended_at)}</div>
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                  <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-xs text-muted-foreground">耗时</div>
                     <div className="mt-1 text-sm font-medium">{formatDuration(runDetail?.duration_ms)}</div>
                   </div>
@@ -1606,7 +1606,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <div className="space-y-3">
                     <Label>病例结论总览</Label>
                     <div className="grid gap-4 md:grid-cols-3">
-                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                         <div className="text-xs text-muted-foreground">最终结论</div>
                         <div className="mt-2">
                           <Badge variant={outcomeBadgeVariant(caseFinalOutcome)}>
@@ -1614,7 +1614,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           </Badge>
                         </div>
                       </div>
-                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
                         <div className="text-xs text-muted-foreground">总体风险</div>
                         <div className="mt-2">
                           <Badge variant={riskBadgeVariant(caseOverallRisk)}>
@@ -1622,13 +1622,13 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           </Badge>
                         </div>
                       </div>
-                      <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3 md:col-span-1">
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3 md:col-span-1">
                         <div className="text-xs text-muted-foreground">平台文档输出</div>
                         <div className="mt-1 text-sm font-medium">{platformDocumentOutputs.length} 个</div>
                       </div>
                     </div>
                     {caseOverallSummary ? (
-                      <div className="rounded-2xl border border-border/70 bg-background px-4 py-4 text-sm leading-6 text-muted-foreground">
+                      <div className="rounded-[12px] border border-border-faint bg-background px-4 py-4 text-sm leading-6 text-muted-foreground">
                         {caseOverallSummary}
                       </div>
                     ) : null}
@@ -1638,7 +1638,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {runDetail?.runner_scope === "general" && generalOutput ? (
                   <div className="space-y-2">
                     <Label>输出结果</Label>
-                    <pre className="max-h-[360px] overflow-auto rounded-2xl border border-border/70 bg-muted/20 p-4 text-sm leading-6">
+                    <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-sm leading-6">
                       {formatJson(generalOutput)}
                     </pre>
                   </div>
@@ -1651,7 +1651,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       {generalArtifacts.map((artifact, index) => (
                         <div
                           key={`${artifact.name || "artifact"}-${index}`}
-                          className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3 text-sm"
+                          className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-sm"
                         >
                           <div className="font-medium">{String(artifact.name || "artifact")}</div>
                           <div className="mt-1 text-xs text-muted-foreground">
@@ -1683,7 +1683,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {runTrace ? (
                   <div className="space-y-3">
                     <Label>统一 Trace / Observability</Label>
-                    <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
+                    <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-4 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline">{traceVersion || "trace"}</Badge>
                         {typeof runTrace.run_type === "string" ? (
@@ -1717,7 +1717,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           ))}
                         </div>
                       ) : null}
-                      <pre className="mt-3 max-h-[320px] overflow-auto rounded-2xl border border-border/70 bg-background/80 p-4 text-xs leading-6 text-muted-foreground">
+                      <pre className="mt-3 max-h-[320px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
                         {formatJson(runTrace)}
                       </pre>
                     </div>
@@ -1739,7 +1739,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         return (
                           <div
                             key={`platform-doc-${index}`}
-                            className="rounded-2xl border border-border/70 bg-background px-4 py-4 shadow-sm"
+                            className="rounded-[12px] border border-border-faint bg-background px-4 py-4"
                           >
                             <div className="flex flex-wrap items-center gap-2">
                               <div className="text-sm font-medium">
@@ -1752,12 +1752,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                               <p className="mt-2 text-sm text-muted-foreground">{output.title}</p>
                             ) : null}
                             {typeof output.summary === "string" && output.summary ? (
-                              <div className="mt-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                              <div className="mt-3 rounded-xl border border-border-faint bg-secondary px-3 py-3 text-sm leading-6 text-muted-foreground">
                                 {output.summary}
                               </div>
                             ) : null}
                             {typeof output.body === "string" && output.body ? (
-                              <div className="mt-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                              <div className="mt-3 rounded-xl border border-border-faint bg-secondary px-3 py-3 text-sm leading-6 text-muted-foreground">
                                 {output.body}
                               </div>
                             ) : null}
@@ -1766,7 +1766,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                                 {sections.map((section, sectionIndex) => (
                                   <div
                                     key={`platform-doc-${index}-section-${sectionIndex}`}
-                                    className="rounded-xl border border-border/60 bg-muted/20 px-3 py-3"
+                                    className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
                                   >
                                     <div className="text-sm font-medium">
                                       {String(section.heading || `章节 ${sectionIndex + 1}`)}
@@ -1775,7 +1775,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                                       <p className="mt-2 text-sm leading-6 text-muted-foreground">{section.content}</p>
                                     ) : null}
                                     {typeof section.evidence_quote === "string" && section.evidence_quote ? (
-                                      <div className="mt-2 rounded-lg border border-emerald-200/60 bg-emerald-50/60 px-3 py-2 text-xs leading-5 text-emerald-900">
+                                      <div className="mt-2 rounded-lg border border-border-faint bg-secondary px-3 py-2 text-badge leading-5 text-muted-foreground">
                                         病历原文：{section.evidence_quote}
                                       </div>
                                     ) : null}
@@ -1790,7 +1790,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                                   {keyPoints.map((point, pointIndex) => (
                                     <div
                                       key={`platform-doc-${index}-point-${pointIndex}`}
-                                      className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-sm leading-6 text-muted-foreground"
+                                      className="rounded-xl border border-border-faint bg-secondary px-3 py-2 text-sm leading-6 text-muted-foreground"
                                     >
                                       {point}
                                     </div>
@@ -1817,7 +1817,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                                   {sourceQuotes.map((quote, quoteIndex) => (
                                     <div
                                       key={`platform-doc-${index}-quote-${quoteIndex}`}
-                                      className="rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-3 py-2 text-xs leading-5 text-emerald-900"
+                                      className="rounded-xl border border-border-faint bg-secondary px-3 py-2 text-badge leading-5 text-muted-foreground"
                                     >
                                       {quote}
                                     </div>
@@ -1878,7 +1878,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {runDetail?.runner_scope === "case" && runDetail.analysis_result ? (
                   <div className="space-y-2">
                     <Label>分析结果快照</Label>
-                    <pre className="max-h-[360px] overflow-auto rounded-2xl border border-border/70 bg-muted/20 p-4 text-xs leading-6 text-muted-foreground">
+                    <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
                       {formatJson(runDetail.analysis_result)}
                     </pre>
                   </div>
@@ -1893,7 +1893,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         {runDetail.derived_views_status || "skipped"}
                       </Badge>
                     </div>
-                    <pre className="max-h-[300px] overflow-auto rounded-2xl border border-border/70 bg-muted/20 p-4 text-xs leading-6 text-muted-foreground">
+                    <pre className="max-h-[300px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
                       {formatJson(runDetail.derived_views)}
                     </pre>
                   </div>
@@ -1913,7 +1913,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       {runEvents.map((event) => (
                         <div
                           key={event.event_id}
-                          className="rounded-2xl border border-border/70 bg-background px-4 py-3 shadow-sm"
+                          className="rounded-[12px] border border-border-faint bg-background px-4 py-3"
                         >
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant={statusBadgeVariant(event.status)}>{event.status}</Badge>
@@ -1930,7 +1930,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-dashed border-border/70 px-4 py-6 text-sm text-muted-foreground">
+                    <div className="rounded-[12px] border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">
                       暂无事件；如果任务仍在运行，可以点击“刷新”继续查看。
                     </div>
                   )}

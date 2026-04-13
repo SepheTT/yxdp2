@@ -38,7 +38,7 @@ export default function PlatformConfigPage() {
             const Icon = item.icon;
             return (
               <Link key={item.url} href={item.url}>
-                <Card className="h-full transition-colors hover:bg-muted/50 cursor-pointer">
+                <Card className="h-full transition-colors hover:bg-secondary cursor-pointer">
                   <CardHeader>
                     <div className="flex items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

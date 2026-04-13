@@ -20,7 +20,7 @@ export type ArtifactProps = HTMLAttributes<HTMLDivElement>;
 export const Artifact = ({ className, ...props }: ArtifactProps) => (
   <div
     className={cn(
-      "flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm",
+      "flex h-full flex-col overflow-hidden rounded-[12px] border border-border bg-card shadow-sm",
       className
     )}
     {...props}
@@ -31,7 +31,7 @@ export type ArtifactHeaderProps = HTMLAttributes<HTMLDivElement>;
 export const ArtifactHeader = ({ className, ...props }: ArtifactHeaderProps) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b border-border bg-muted px-4 py-3",
+      "flex items-center justify-between border-b border-border-faint bg-secondary px-4 py-3",
       className
     )}
     {...props}

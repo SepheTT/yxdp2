@@ -116,7 +116,7 @@ export default function FileTable({
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
-          className="h-8 w-[180px] text-sm"
+          className="h-8 w-[180px] text-caption-light"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
@@ -124,7 +124,7 @@ export default function FileTable({
           value={lifecycleFilter ?? "__all__"}
           onValueChange={(v) => setLifecycleFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="生命周期" />
           </SelectTrigger>
           <SelectContent>
@@ -138,7 +138,7 @@ export default function FileTable({
           value={indexFilter ?? "__all__"}
           onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="索引状态" />
           </SelectTrigger>
           <SelectContent>
@@ -152,7 +152,7 @@ export default function FileTable({
           value={docTypeFilter ?? "__all__"}
           onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="文档类型" />
           </SelectTrigger>
           <SelectContent>
@@ -171,13 +171,13 @@ export default function FileTable({
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
       ) : files.length === 0 ? (
-        <div className="flex justify-center py-12 text-sm text-muted-foreground">
+        <div className="flex justify-center py-12 text-caption-light text-muted-foreground">
           暂无文件
         </div>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table className="text-sm min-w-[500px]">
+            <Table className="text-caption-light min-w-[500px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>文件名</TableHead>
@@ -192,8 +192,8 @@ export default function FileTable({
                   <TableRow
                     key={file.file_id}
                     className={cn(
-                      "cursor-pointer",
-                      file.file_id === selectedFileId && "bg-primary/5"
+                      "cursor-pointer hover:bg-secondary",
+                      file.file_id === selectedFileId && "bg-secondary"
                     )}
                     onClick={() => onSelectFile(file)}
                   >

@@ -20,10 +20,10 @@ function RunProgressStatusIcon({ runProgress }: { runProgress: RunProgressState 
   const latest = getLatestRunProgressEvent(runProgress);
   const status = runProgress.status || latest?.status || "";
   if (status === "error" || status === "failed") {
-    return <AlertTriangle className="size-4 text-amber-600" />;
+    return <AlertTriangle className="size-4 text-warning-fg" />;
   }
   if (status === "done" || status === "success") {
-    return <CheckCircle2 className="size-4 text-green-600" />;
+    return <CheckCircle2 className="size-4 text-success-fg" />;
   }
   return <Loader2 className="size-4 animate-spin text-primary" />;
 }
@@ -32,12 +32,12 @@ function RunProgressStatusLabel({ runProgress }: { runProgress: RunProgressState
   const latest = getLatestRunProgressEvent(runProgress);
   const status = runProgress.status || latest?.status || "";
   if (status === "error" || status === "failed") {
-    return <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">失败</Badge>;
+    return <Badge variant="outline" className="border-warning-border bg-warning-bg text-warning-fg">失败</Badge>;
   }
   if (status === "done" || status === "success") {
-    return <Badge variant="outline" className="border-green-300 bg-green-50 text-green-700">完成</Badge>;
+    return <Badge variant="outline" className="border-success-border bg-success-bg text-success-fg">完成</Badge>;
   }
-  return <Badge variant="outline" className="border-blue-300 bg-blue-50 text-blue-700">进行中</Badge>;
+  return <Badge variant="outline" className="border-info-border bg-info-bg text-info-fg">进行中</Badge>;
 }
 
 export function RunProgressList({
@@ -48,7 +48,7 @@ export function RunProgressList({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-md border border-border/70 bg-muted/30 p-2 text-[11px] text-muted-foreground", className)}>
+    <div className={cn("rounded-md border border-border bg-secondary p-2 text-[11px] text-muted-foreground", className)}>
       {events.map((event) => (
         <div key={event.seq}>
           {event.status === "error" ? "!" : event.status === "done" ? "✓" : "·"} {event.label || event.event_type}
@@ -84,7 +84,7 @@ export function RunStatusStrip({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className={cn("rounded-2xl border border-border/70 bg-card/90 shadow-sm", className)}>
+      <div className={cn("rounded-[12px] border border-border bg-white shadow-sm", className)}>
         <div className="flex items-start gap-3 px-4 py-3">
           <div className="mt-0.5">
             <RunProgressStatusIcon runProgress={runProgress} />
@@ -110,7 +110,7 @@ export function RunStatusStrip({
           </CollapsibleTrigger>
         </div>
         <CollapsibleContent>
-          <div className="border-t border-border/70 px-4 py-3">
+          <div className="border-t border-border-faint px-4 py-3">
             <RunProgressList events={runProgress.events} />
           </div>
         </CollapsibleContent>

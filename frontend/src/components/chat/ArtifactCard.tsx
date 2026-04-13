@@ -114,10 +114,10 @@ export default function ArtifactCard({
   const isEmpty = !segment.content.trim();
 
   return (
-    <div className="my-3 rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+    <div className="my-3 rounded-[12px] border border-border bg-white overflow-hidden shadow-sm">
       {/* Header */}
       <div
-        className="flex items-center justify-between px-3 py-2 bg-muted border-b border-border cursor-pointer select-none"
+        className="flex items-center justify-between px-3 py-2 bg-secondary border-b border-border cursor-pointer select-none"
         onClick={() => setIsExpanded(!isExpanded)}
       >
         <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -168,17 +168,17 @@ export default function ArtifactCard({
           ) : renderError ? (
             <div className="p-4 space-y-2">
               <p className="text-sm text-warning-fg">{renderError}</p>
-              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
+              <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
                 {segment.content}
               </pre>
             </div>
           ) : hasExternal ? (
             <div className="p-4 space-y-2">
-              <div className="flex items-center gap-2 text-sm text-yellow-700 dark:text-yellow-400">
+              <div className="flex items-center gap-2 text-sm text-warning-fg">
                 <AlertTriangle className="h-4 w-4 flex-shrink-0" />
                 <span>此内容引用了外部资源，无法交互预览</span>
               </div>
-              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+              <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
                 {segment.content}
               </pre>
             </div>
@@ -193,7 +193,7 @@ export default function ArtifactCard({
               onLoad={handleIframeLoad}
             />
           ) : (
-            <pre className="text-xs bg-muted p-3 overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+            <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
               {segment.content}
             </pre>
           )}

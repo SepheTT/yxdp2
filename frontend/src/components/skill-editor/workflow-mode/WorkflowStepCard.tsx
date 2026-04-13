@@ -170,7 +170,7 @@ export function WorkflowStepCard({
     ? "border-danger-border bg-danger-bg/20 shadow-sm"
     : hasWarnings
       ? "border-warning-border bg-warning-bg/20 shadow-sm"
-      : "border-border/70 shadow-sm";
+      : "border-border-faint shadow-sm";
 
   const defaultOverflowItems: WorkflowCardActionItem[] = [
     { key: "reset", label: "清空配置", onClick: onReset },
@@ -261,7 +261,7 @@ export function WorkflowStepCard({
             {skillOption?.clinical_intent ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/70 bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted/50">
+                  <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-faint bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-secondary">
                     <Info className="h-3 w-3" />
                     详情
                   </button>
@@ -314,7 +314,7 @@ export function WorkflowStepCard({
           </p>
           {step.outputKey.trim() && outputKeyConsumers.length > 0 ? (
             <div className="rounded-xl border border-info-border bg-info-bg/25 px-3 py-2 text-xs leading-5 text-info-fg">
-              变量 <code className="rounded bg-background/70 px-1 py-0.5 text-[11px]">{step.outputKey.trim()}</code>
+              变量 <code className="rounded bg-background px-1 py-0.5 text-[11px]">{step.outputKey.trim()}</code>
               {" "}已被 {outputKeyConsumers.length} 处引用：{outputKeyReferenceSummary}
             </div>
           ) : null}
@@ -368,7 +368,7 @@ export function WorkflowStepCard({
         {step.inputMode === "template" && detailLevel === "quick" ? (
           <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">输入模板摘要</label>
-            <div className="rounded-xl border border-border/70 bg-muted/15 px-3 py-2">
+            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">模板模式</Badge>
                 {advancedReferenceCount > 0 ? (

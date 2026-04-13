@@ -340,7 +340,7 @@ export function InputAssetsPanel({ skillId, kbBindings, onBindingsChanged }: Pro
                         {docs.map((doc) => (
                           <div key={doc.doc_id}
                             className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${
-                              doc.already_bound ? "opacity-60 bg-muted/30" : ""
+                              doc.already_bound ? "opacity-60 bg-secondary" : ""
                             }`}>
                             {doc.already_bound ? (
                               <Check className="h-3.5 w-3.5 text-green-500 shrink-0" />

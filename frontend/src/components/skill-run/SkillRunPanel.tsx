@@ -113,16 +113,16 @@ export default function SkillRunPanel({
       </div>
 
       {/* Output area */}
-      <div className="rounded-lg border border-border overflow-hidden flex-1 min-h-0">
+      <div className="rounded-[12px] border border-border-faint overflow-hidden flex-1 min-h-0">
         {/* Tab bar for preview/source toggle */}
         {!running && hasOutput && !displayError && isRichMarkdown && (
-          <div className="flex items-center gap-1 px-3 py-1.5 bg-muted border-b border-border" role="tablist">
+          <div className="flex items-center gap-1 px-3 py-1.5 bg-secondary border-b border-border-faint" role="tablist">
             <button
               role="tab"
               aria-selected={showRendered}
-              className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
+              className={`text-badge px-3 py-1 rounded-md font-medium transition-colors ${
                 showRendered
-                  ? "bg-card text-foreground shadow-sm border border-border"
+                  ? "bg-card text-foreground shadow-sm border border-border-faint"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(true)}
@@ -132,9 +132,9 @@ export default function SkillRunPanel({
             <button
               role="tab"
               aria-selected={!showRendered}
-              className={`text-xs px-3 py-1 rounded-md font-medium transition-colors ${
+              className={`text-badge px-3 py-1 rounded-md font-medium transition-colors ${
                 !showRendered
-                  ? "bg-card text-foreground shadow-sm border border-border"
+                  ? "bg-card text-foreground shadow-sm border border-border-faint"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(false)}
@@ -146,12 +146,12 @@ export default function SkillRunPanel({
 
         <div className="min-h-[200px] max-h-[600px] overflow-auto bg-card">
           {displayError ? (
-            <div className="p-4 text-sm text-danger-fg" role="alert">
+            <div className="p-4 text-caption-light text-danger-fg" role="alert">
               {displayError}
             </div>
           ) : hasOutput ? (
             running ? (
-              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
+              <pre className="p-4 text-caption-light whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
                 {output}
               </pre>
             ) : showRendered && isRichMarkdown ? (
@@ -159,12 +159,12 @@ export default function SkillRunPanel({
                 <MarkdownRenderer content={output} />
               </div>
             ) : (
-              <pre className="p-4 text-sm whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
+              <pre className="p-4 text-caption-light whitespace-pre-wrap break-words font-mono leading-relaxed text-foreground">
                 {output}
               </pre>
             )
           ) : (
-            <div className="p-4 text-sm text-muted-foreground flex items-center justify-center h-[200px]">
+            <div className="p-4 text-caption-light text-muted-foreground flex items-center justify-center h-[200px]">
               {busy ? "正在执行..." : "点击「运行」执行该技能"}
             </div>
           )}

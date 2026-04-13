@@ -209,7 +209,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
             <div key={catIdx} className="rounded-md border">
               {/* Category header */}
               <div
-                className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50"
+                className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-secondary"
                 onClick={() => setExpandedCategory(isExpanded ? null : categoryKey)}
               >
                 {isExpanded ? (
@@ -226,7 +226,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
 
               {/* Expanded items */}
               {isExpanded && (
-                <div className="border-t bg-muted/20">
+                <div className="border-t bg-secondary">
                   {/* Description */}
                   {output.checklist?.description && (
                     <div className="px-3 py-1.5 text-xs text-muted-foreground border-b">
@@ -242,7 +242,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
                     <div className="divide-y">
                       {Array.from(groups.entries()).map(([groupName, groupItems]) => (
                         <div key={groupName}>
-                          <div className="px-3 py-1.5 text-[11px] font-medium text-muted-foreground bg-muted/40">
+                          <div className="px-3 py-1.5 text-[11px] font-medium text-muted-foreground bg-secondary">
                             {groupName}
                           </div>
                           {groupItems.map(({ item, globalIdx }) => {
@@ -250,7 +250,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
                             return (
                               <div
                                 key={item.id}
-                                className="px-3 py-1.5 hover:bg-muted/30 group"
+                                className="px-3 py-1.5 hover:bg-secondary group"
                               >
                                 {isEditing ? (
                                   /* ── Edit mode ── */
