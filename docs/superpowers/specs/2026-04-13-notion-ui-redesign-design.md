@@ -183,7 +183,7 @@ Common reference at 14px root: `1rem=14px`, `px-4=14px`, `px-6=21px`, `py-5=17.5
 - **Filter toolbar** → Compact, inputs with whisper border + 4px radius
 - **Table header** → Transparent bg, bottom whisper border only, 13px/600 `#615d59`
 - **Table rows** → 48px height, `rgba(0,0,0,0.06)` dividers, hover `#f6f5f4`
-- **Cell padding** → px-4 py-3
+- **Cell padding** → **16px horizontal, 12px vertical**
 - **Empty state** → No dashed border, no bg — centered icon + text + button
 
 ---
