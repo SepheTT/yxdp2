@@ -305,16 +305,21 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
                 return unit_findings, None, checkpoint_outcomes, unit_llm_events
             else:
+                # Summary/education units — compute section/fact data locally
+                _sec_texts, _sec_ids = _select_sections(unit, section_files, role_map)
+                _fact_data, _, _ = _select_facts(unit, patient_facts, clinical_facts)
+                _fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
+                unit_llm_events_local: list[dict] = []
                 prompt = _assemble_prompt(
                     unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
-                    section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+                    section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
                 )
                 llm_response, llm_event = _call_llm(prompt, unit, settings)
-                unit_llm_events.append(llm_event)
+                unit_llm_events_local.append(llm_event)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
-                return [], doc_output, [], unit_llm_events
+                return [], doc_output, [], unit_llm_events_local
 
         # Execute all units in parallel (max 4 concurrent)
         from concurrent.futures import ThreadPoolExecutor, as_completed
