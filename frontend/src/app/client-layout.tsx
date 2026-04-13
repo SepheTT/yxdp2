@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/Toast";
 import { Toaster } from "@/components/ui/sonner";
 import { QueryProvider } from "@/components/query-provider";
 import { SidebarLayout } from "@/components/layout/sidebar-layout";
+import { GlobalSearchCommand } from "@/components/search/GlobalSearchCommand";
 import { AppThemeProvider } from "@/context/theme-provider";
 import { AuthProvider, AuthGuard } from "@/lib/auth-context";
 
@@ -36,6 +37,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
                     <AuthGuard>
                         <ToastProvider>
                             <SidebarLayout>{children}</SidebarLayout>
+                            <GlobalSearchCommand />
                             <Toaster richColors position="top-center" />
                         </ToastProvider>
                     </AuthGuard>

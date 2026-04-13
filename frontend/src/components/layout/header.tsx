@@ -1,7 +1,11 @@
 "use client"
 
+import { useEffect, useState } from 'react'
+import { Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Button } from '@/components/ui/button'
+import { dispatchOpenGlobalSearch } from '@/components/search/global-search-events'
 
 type BreadcrumbItem = {
   label: string
@@ -14,6 +18,18 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
 }
 
 export function Header({ className, fixed, breadcrumbs, children, ...props }: HeaderProps) {
+  const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined') {
+      return
+    }
+    const platform = navigator.platform.toLowerCase()
+    const ua = navigator.userAgent.toLowerCase()
+    const isApple = platform.includes('mac') || platform.includes('iphone') || platform.includes('ipad') || ua.includes('mac os')
+    setShortcutLabel(isApple ? '⌘K' : 'Ctrl K')
+  }, [])
+
   return (
     <header
       className={cn(
@@ -41,7 +57,21 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
             ))}
           </nav>
         )}
-        {children}
+        <div className='ml-auto flex items-center gap-2'>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='h-8 rounded-md px-2.5 text-muted-foreground'
+            onClick={dispatchOpenGlobalSearch}
+            aria-label='打开全局搜索'
+          >
+            <Search className='size-4' />
+            <span className='hidden sm:inline'>搜索</span>
+            <span className='hidden md:inline text-[11px] text-muted-foreground/80'>{shortcutLabel}</span>
+          </Button>
+          {children}
+        </div>
       </div>
     </header>
   )

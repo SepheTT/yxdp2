@@ -1,0 +1,247 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  FolderOpen,
+  MessageSquare,
+  Search,
+  Sparkles,
+} from "lucide-react";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command";
+import {
+  getFileHref,
+  getSearchPageHref,
+  getSkillHref,
+  useUnifiedSearch,
+} from "@/components/search/useUnifiedSearch";
+import { OPEN_GLOBAL_SEARCH_EVENT } from "@/components/search/global-search-events";
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tagName = target.tagName.toLowerCase();
+  return (
+    tagName === "input"
+    || tagName === "textarea"
+    || tagName === "select"
+    || target.isContentEditable
+  );
+}
+
+export function GlobalSearchCommand() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const {
+    chatBucket,
+    fileBucket,
+    skillBucket,
+    totalResults,
+    hasLoading,
+    hasError,
+  } = useUnifiedSearch(query, { enabled: open });
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "k") {
+        return;
+      }
+      if (isEditableElement(event.target) || open) {
+        event.preventDefault();
+        setOpen((prev) => !prev);
+        return;
+      }
+      event.preventDefault();
+      setOpen(true);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  useEffect(() => {
+    function handleOpenEvent() {
+      setOpen(true);
+    }
+
+    window.addEventListener(OPEN_GLOBAL_SEARCH_EVENT, handleOpenEvent);
+    return () => window.removeEventListener(OPEN_GLOBAL_SEARCH_EVENT, handleOpenEvent);
+  }, []);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+    }
+  }, [open]);
+
+  function navigateTo(href: string) {
+    setOpen(false);
+    router.push(href);
+  }
+
+  const fullSearchHref = getSearchPageHref(query);
+  const hasTypedQuery = query.trim().length > 0;
+  const hasAnyResult = totalResults > 0;
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="全局搜索"
+      description="搜索对话、文件和 Skills"
+      className="max-w-2xl p-0"
+    >
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder="搜索对话标题、文件名、Skill 名称或 code"
+      />
+      <CommandList className="max-h-[420px]">
+        {!hasTypedQuery ? (
+          <>
+            <CommandGroup heading="快捷入口">
+              <CommandItem value="open-full-search" onSelect={() => navigateTo("/search")}>
+                <Search className="size-4" />
+                打开完整搜索页
+                <CommandShortcut>Enter</CommandShortcut>
+              </CommandItem>
+              <CommandItem value="go-chat" onSelect={() => navigateTo("/chat")}>
+                <MessageSquare className="size-4" />
+                打开 AI 对话
+              </CommandItem>
+              <CommandItem value="go-library" onSelect={() => navigateTo("/library")}>
+                <FolderOpen className="size-4" />
+                打开资料库
+              </CommandItem>
+              <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills")}>
+                <Sparkles className="size-4" />
+                打开我的 Skills
+              </CommandItem>
+            </CommandGroup>
+          </>
+        ) : (
+          <>
+            <CommandEmpty>没有找到匹配结果</CommandEmpty>
+
+            {hasLoading ? (
+              <CommandGroup heading="搜索中">
+                <CommandItem disabled value="search-loading">
+                  <Search className="size-4" />
+                  正在搜索对话、文件和 Skills...
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+
+            {chatBucket.items.length > 0 ? (
+              <CommandGroup heading="对话">
+                {chatBucket.items.map((session) => (
+                  <CommandItem
+                    key={session.session_id}
+                    value={`${session.title} ${session.message_count}`}
+                    onSelect={() => navigateTo(`/chat/${session.session_id}`)}
+                  >
+                    <MessageSquare className="size-4" />
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">{session.title}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {session.message_count} 条消息
+                        </div>
+                      </div>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+
+            {fileBucket.items.length > 0 ? (
+              <CommandGroup heading="资料库文件">
+                {fileBucket.items.map((file) => (
+                  <CommandItem
+                    key={file.file_id}
+                    value={`${file.original_name} ${file.visibility_scope} ${file.doc_type ?? ""}`}
+                    onSelect={() => navigateTo(getFileHref(file))}
+                  >
+                    <FolderOpen className="size-4" />
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">{file.original_name}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {file.visibility_scope === "system" ? "系统" : "个人"} · {file.doc_type || "文件"}
+                        </div>
+                      </div>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+
+            {skillBucket.items.length > 0 ? (
+              <CommandGroup heading="Skills">
+                {skillBucket.items.map((skill) => (
+                  <CommandItem
+                    key={skill.skill_id}
+                    value={`${skill.skill_name} ${skill.skill_code} ${skill.status ?? ""}`}
+                    onSelect={() => navigateTo(getSkillHref(skill))}
+                  >
+                    <Sparkles className="size-4" />
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">{skill.skill_name}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {skill.skill_code}
+                          {skill.current_version ? ` · v${skill.current_version}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+
+            {hasError && !hasAnyResult ? (
+              <CommandGroup heading="提示">
+                <CommandItem disabled value="search-error">
+                  <Search className="size-4" />
+                  部分结果加载失败，可以打开完整搜索页继续查看
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+
+            <CommandSeparator />
+
+            <CommandGroup heading="操作">
+              <CommandItem value={`open-search-page ${query}`} onSelect={() => navigateTo(fullSearchHref)}>
+                <Search className="size-4" />
+                打开完整搜索页
+                <CommandShortcut>↵</CommandShortcut>
+              </CommandItem>
+            </CommandGroup>
+          </>
+        )}
+      </CommandList>
+    </CommandDialog>
+  );
+}
