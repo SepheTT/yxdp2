@@ -334,7 +334,7 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Admin Marketplace</Badge>

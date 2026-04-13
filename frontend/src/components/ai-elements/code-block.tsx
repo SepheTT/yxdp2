@@ -128,7 +128,7 @@ const getHighlighter = (
 
   const highlighterPromise = createHighlighter({
     langs: [language as BundledLanguage],
-    themes: ["github-light"],
+    themes: ["github-dark-default"],
   });
 
   highlighterCache.set(language, highlighterPromise);
@@ -170,7 +170,7 @@ export const highlightCode = (
 
       const result = highlighter.codeToTokens(code, {
         lang: langToUse,
-        themes: { light: "github-light" },
+        themes: { light: "github-dark-default" },
       });
 
       const tokenized: TokenizedCode = {
@@ -271,7 +271,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-md border border-border text-foreground",
+      "group relative w-full overflow-hidden rounded-md border border-slate-800 bg-[#020617] text-slate-200",
       className
     )}
     data-language={language}
@@ -287,7 +287,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b border-border-faint bg-secondary px-[16px] py-[8px] text-muted-foreground text-badge",
+      "flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2 text-[11px] text-slate-400",
       className
     )}
     {...props}
@@ -418,7 +418,7 @@ export const CodeBlockCopyButton = ({
   const Icon = isCopied ? CheckIcon : CopyIcon;
   return (
     <Button
-      className={cn("shrink-0 h-7 w-7 p-0 text-muted-foreground hover:text-foreground", className)}
+      className={cn("shrink-0 h-7 w-7 p-0 text-slate-400 hover:text-slate-200", className)}
       onClick={copyToClipboard}
       size="icon"
       variant="ghost"

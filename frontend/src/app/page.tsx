@@ -176,7 +176,7 @@ export default function HomePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-[16px]">
           {visibleQuickLinks.map((item) => (
             <Link key={item.href} href={item.href}>
-              <div className="group rounded-[12px] border border-border bg-white p-[16px] shadow-sm hover:shadow transition-shadow min-h-[120px] flex flex-col justify-between">
+              <div className="group rounded-[12px] border border-border bg-white p-[16px] shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all min-h-[120px] flex flex-col justify-between">
                 <div className="flex size-[40px] items-center justify-center rounded-md bg-secondary text-muted-foreground">
                   <item.icon className="size-5" />
                 </div>

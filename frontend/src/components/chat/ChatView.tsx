@@ -843,7 +843,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
             className={`overflow-hidden px-4 py-3 text-sm leading-7 ${
           isUser
                 ? "rounded-[12px] bg-secondary text-foreground"
-                : "rounded-[12px] border border-border-faint bg-white text-foreground"
+                : "rounded-[12px] border border-border bg-white text-foreground shadow-sm"
         }`}
       >
         {message.parts && message.parts.length > 0

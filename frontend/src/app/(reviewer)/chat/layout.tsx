@@ -288,7 +288,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
             const cardClassName = cn(
               "group relative block rounded-[12px] border px-2.5 py-2 no-underline transition-all hover:bg-secondary",
               isActive
-                ? "border-border bg-[rgba(0,0,0,0.06)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
+                ? "border-border bg-secondary before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
                 : "border-border-faint bg-white",
             );
             const cardContent = (

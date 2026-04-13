@@ -179,7 +179,7 @@ function SortHeaderButton({
       )}
     >
       <span>{label}</span>
-      <ArrowUpDown className={cn("size-3.5", active ? "text-foreground" : "text-[#a39e98]")} />
+      <ArrowUpDown className={cn("size-3.5", active ? "text-foreground" : "text-muted-foreground")} />
       {active ? <span className="text-[10px]">{direction === "asc" ? "↑" : "↓"}</span> : null}
     </button>
   );
