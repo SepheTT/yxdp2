@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.schemas.reviews import CreateReviewRequest, RuntimeOptions
+from app.services.review_service import _build_workflow_state, create_review, create_review_async
+
+
+class ReviewServiceWorkflowStateTests(unittest.TestCase):
+    @patch("app.services.review_service.fetch_all")
+    @patch("app.services.review_service.fetch_one")
+    def test_build_workflow_state_falls_back_to_owner_user_id(self, mock_fetch_one, mock_fetch_all) -> None:
+        mock_fetch_one.side_effect = [
+            {
+                "run_id": "run-1",
+                "case_id": "case-1",
+                "review_types_json": "[]",
+                "runtime_options_json": "{}",
+                "case_snapshot_version": 1,
+                "owner_user_id": "user-123",
+            },
+            {
+                "case_id": "case-1",
+                "case_version": 1,
+                "patient_context_json": "{}",
+            },
+        ]
+        mock_fetch_all.return_value = []
+
+        state = _build_workflow_state(MagicMock(), "run-1")
+
+        self.assertEqual(state["user_id"], "user-123")
+
+
+class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
+    def _payload(self) -> CreateReviewRequest:
+        return CreateReviewRequest(
+            case_name="test case",
+            patient_id_masked="masked",
+            file_ids=[],
+            review_types=["stroke_medication_review"],
+            runtime_options=RuntimeOptions(),
+        )
+
+    @patch("app.services.review_service.run_engine_workflow", return_value={"status": "success"})
+    @patch("app.services.review_service._build_workflow_state", return_value={"status": "queued"})
+    @patch("app.services.review_service.execute")
+    @patch("app.services.review_service._ensure_review_case", return_value=("case-1", 1))
+    @patch("app.services.review_service._resolve_review_approval_and_dept", return_value=("none", None))
+    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.auth_service.get_user_by_id", return_value={"role": "admin"})
+    @patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-a", "doc-b"])
+    @patch("app.services.review_service._sanitize_debug_override_runtime", side_effect=lambda opts: opts)
+    @patch("app.services.review_service._load_files", return_value=[])
+    @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
+    @patch("app.services.review_service._resolve_review_input", return_value=(["stroke_medication_review"], ["skill-1"]))
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="opendataloader")
+    def test_create_review_injects_user_and_accessible_kb_ids(
+        self,
+        _mock_parse_strategy,
+        _mock_resolve_input,
+        _mock_apply_engine,
+        _mock_load_files,
+        _mock_sanitize,
+        mock_accessible,
+        _mock_get_user,
+        _mock_assert_bindings,
+        _mock_approval,
+        _mock_ensure_case,
+        mock_execute,
+        _mock_build_state,
+        _mock_run_engine,
+    ) -> None:
+        conn = MagicMock()
+
+        run_id, status = create_review(conn, self._payload(), user_id="user-1")
+
+        self.assertEqual(status, "success")
+        self.assertTrue(run_id)
+        insert_params = mock_execute.call_args_list[0].args[2]
+        runtime_options = json.loads(insert_params[8])
+        self.assertEqual(runtime_options["_user_id"], "user-1")
+        self.assertEqual(runtime_options["_accessible_kb_doc_ids"], ["doc-a", "doc-b"])
+        mock_accessible.assert_called_once()
+
+    @patch("app.services.review_service.run_engine_workflow", return_value={"status": "success"})
+    @patch("app.services.review_service._build_workflow_state", return_value={"status": "queued"})
+    @patch("app.services.review_service.execute")
+    @patch("app.services.review_service._ensure_review_case", return_value=("case-1", 1))
+    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.auth_service.get_user_by_id", return_value={"role": "admin"})
+    @patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-a", "doc-b"])
+    @patch("app.services.review_service._sanitize_debug_override_runtime", side_effect=lambda opts: opts)
+    @patch("app.services.review_service._load_files", return_value=[])
+    @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
+    @patch("app.services.review_service._resolve_review_input", return_value=(["stroke_medication_review"], ["skill-1"]))
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="opendataloader")
+    def test_create_review_async_injects_user_and_accessible_kb_ids(
+        self,
+        _mock_parse_strategy,
+        _mock_resolve_input,
+        _mock_apply_engine,
+        _mock_load_files,
+        _mock_sanitize,
+        mock_accessible,
+        _mock_get_user,
+        _mock_assert_bindings,
+        _mock_ensure_case,
+        mock_execute,
+        _mock_build_state,
+        _mock_run_engine,
+    ) -> None:
+        conn = MagicMock()
+
+        run_id, status = create_review_async(conn, self._payload(), user_id="user-1")
+
+        self.assertEqual(status, "queued")
+        self.assertTrue(run_id)
+        insert_params = mock_execute.call_args_list[0].args[2]
+        runtime_options = json.loads(insert_params[8])
+        self.assertEqual(runtime_options["_user_id"], "user-1")
+        self.assertEqual(runtime_options["_accessible_kb_doc_ids"], ["doc-a", "doc-b"])
+        mock_accessible.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

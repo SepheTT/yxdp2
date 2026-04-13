@@ -1291,7 +1291,23 @@ def create_review(
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
 
     # Freeze PDF parse strategy (consistent with create_review_with_progress)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps
@@ -1553,7 +1569,23 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
 
     # Freeze PDF parse strategy (consistent with create_review / create_review_with_progress)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps2
@@ -1696,11 +1728,16 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
 
     rt_opts = loads_json(run["runtime_options_json"], {})
     case_version = _normalize_case_version(run.get("case_snapshot_version") or case.get("case_version"))
+    effective_user_id = (
+        str(rt_opts.get("_user_id") or "").strip()
+        or str(run.get("owner_user_id") or "").strip()
+        or "system"
+    )
     return GraphState(
         run_id=run_id,
         case_id=run["case_id"],
         case_version=case_version,
-        user_id=rt_opts.get("_user_id", "system"),
+        user_id=effective_user_id,
         review_types=loads_json(run["review_types_json"], []),
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
