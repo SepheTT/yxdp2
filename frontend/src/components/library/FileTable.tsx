@@ -33,6 +33,7 @@ type FileTableProps = {
   scope: string | null;
   selectedFileId: string | null;
   onSelectFile: (file: LibraryFile) => void;
+  initialSearchText?: string;
   refreshKey: number;
 };
 
@@ -54,6 +55,7 @@ export default function FileTable({
   scope,
   selectedFileId,
   onSelectFile,
+  initialSearchText,
   refreshKey,
 }: FileTableProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
@@ -61,10 +63,14 @@ export default function FileTable({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
+  const [searchText, setSearchText] = useState(initialSearchText ?? "");
   const [lifecycleFilter, setLifecycleFilter] = useState<string | undefined>(undefined);
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    setSearchText(initialSearchText ?? "");
+  }, [initialSearchText]);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FileStack, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -23,15 +24,41 @@ import { useAuth } from "@/lib/auth-context";
 import "./library.css";
 
 export default function LibraryPage() {
+  const searchParams = useSearchParams();
+  const searchParamString = searchParams.toString();
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "member";
-  const [activeCategory, setActiveCategory] = useState<LibraryFileCategory>("my_files");
+  const initialCategory = searchParams.get("category");
+  const initialScope = searchParams.get("scope");
+  const initialQuery = searchParams.get("q") ?? "";
+  const [activeCategory, setActiveCategory] = useState<LibraryFileCategory>(
+    initialCategory === "chat_attachments" || initialCategory === "ai_generated"
+      ? initialCategory
+      : "my_files",
+  );
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [selectedScope, setSelectedScope] = useState<string | null>("user");
+  const [selectedScope, setSelectedScope] = useState<string | null>(
+    initialScope === "system" ? "system" : "user",
+  );
   const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
   const [selectedFile, setSelectedFile] = useState<LibraryFile | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParamString);
+    const nextCategory = params.get("category");
+    const nextScope = params.get("scope");
+    setActiveCategory(
+      nextCategory === "chat_attachments" || nextCategory === "ai_generated"
+        ? nextCategory
+        : "my_files",
+    );
+    setSelectedScope(nextScope === "system" ? "system" : "user");
+    setSelectedFolderId(null);
+    setSelectedFolderOwner(undefined);
+    setSelectedFile(null);
+  }, [searchParamString]);
 
   // Mobile breakpoint detection via proper effect + listener
   const [isMobile, setIsMobile] = useState(false);
@@ -199,6 +226,7 @@ export default function LibraryPage() {
               scope={isMyFilesTab ? selectedScope : null}
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
+              initialSearchText={initialQuery}
               refreshKey={refreshKey}
             />
           </main>
