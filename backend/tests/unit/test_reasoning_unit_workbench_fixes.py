@@ -11,6 +11,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
+    def test_guardrails_do_not_zero_out_high_risk_platform_findings_with_default_confidence(self) -> None:
+        from app.llm.guardrails import apply_output_guardrails
+
+        findings = [
+            {
+                "finding_id": "f-platform-1",
+                "finding_type": "needs_plan",
+                "risk_level": "high",
+                "confidence_score": 0.72,
+                "reasoning_path": "结论：[needs_plan] 消化道出血后恢复抗血小板的时间点仍需明确",
+                "recommendation": "建议在出院小结中明确门诊复评时点与恢复方案。",
+                "_source_unit": "出血后抗栓再平衡",
+            }
+        ]
+
+        guarded = apply_output_guardrails(findings, {})
+        self.assertEqual(guarded[0]["finding_type"], "needs_plan")
+        self.assertNotIn("_guardrail_warnings", guarded[0])
+
     def test_validate_completion_adds_missing_checkpoint_finding(self) -> None:
         from app.graph.nodes.run_reasoning_units import _validate_completion
 
@@ -459,6 +478,91 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         self.assertIn("platform_document_outputs", report)
         self.assertEqual(len(report["platform_document_outputs"]), 1)
         self.assertIn("平台文档输出", report["overall_summary"])
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_generate_report_falls_back_when_llm_summary_counts_conflict(
+        self,
+        mock_llm_generate_report,
+    ) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        mock_llm_generate_report.return_value = (
+            {
+                "overall_summary": "已生成 1 条结论：合理 0 条，不合理 0 条，待核验 0 条。",
+                "overall_risk_level": "low",
+            },
+            {"task": "generate_report"},
+        )
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f-1",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "target_medication": "阿司匹林",
+                    "evidence": [{"source_scope": "case"}],
+                }
+            ],
+            "flags": {"blocked": False, "insufficient_info": False},
+            "review_types": ["stroke_medication_review"],
+            "llm_events": [],
+        }
+
+        out = generate_report(state)
+        report = out["report"]
+
+        self.assertEqual(
+            report["overall_summary"],
+            "已生成 1 条结构化结论：合理 0 条，问题 0 条，待完善 1 条。重点复核用药：阿司匹林。",
+        )
+
+    @patch("app.graph.nodes.run_reasoning_units._parse_review_response", side_effect=RuntimeError("boom"))
+    @patch("app.graph.nodes.run_reasoning_units._call_llm", return_value='{"results":[]}')
+    def test_run_reasoning_units_surfaces_unit_failures_as_insufficient(
+        self,
+        _mock_call_llm,
+        _mock_parse,
+    ) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        state = {
+            "review_types": ["stroke_medication_review"],
+            "skill_meta_bundle": {
+                "stroke_medication_review": {
+                    "reasoning_mode": "platform_prompt",
+                    "clinical_intent": "卒中用药点评",
+                    "logic_notes": "",
+                    "reasoning_schema": {
+                        "reasoning_units": [
+                            {
+                                "unit_id": "u1",
+                                "unit_name": "出血后抗栓再平衡",
+                                "unit_type": "review",
+                                "task_template": "检查出血后处理",
+                                "checkpoints": [
+                                    {"id": "BL-01", "check": "处理链条是否完整", "severity": "严重不合理"}
+                                ],
+                            }
+                        ]
+                    },
+                }
+            },
+            "skill_authoring_bundle": {"stroke_medication_review": {"section_schema": {"sections": []}}},
+            "document_sections_bundle": {"stroke_medication_review": {"section_files": []}},
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+            "warnings": [],
+            "flags": {"blocked": False, "insufficient_info": False},
+        }
+
+        out = run_reasoning_units(state)
+
+        findings = out.get("findings") or []
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
+        self.assertIn("推理单元执行失败", findings[0]["reasoning_path"])
+        self.assertTrue(any("execution failed" in str(item.get("message") or "") for item in out.get("warnings") or []))
 
 
 if __name__ == "__main__":

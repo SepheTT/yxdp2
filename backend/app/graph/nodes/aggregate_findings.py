@@ -12,7 +12,7 @@ import logging
 from typing import Any
 
 from app.graph.evidence_utils import has_valid_case_and_kb, is_valid_evidence_item
-from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording
+from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording, sync_finding_surface_with_type
 from app.graph.state import GraphState
 from app.schemas.reviews import AggregatedFindingItem
 
@@ -581,6 +581,10 @@ def aggregate_findings(state: GraphState) -> GraphState:
     sections["needs_plan"] = sections["needs_plan"][:7]
     sections["insufficient"] = sections["insufficient"][:8]
     # ok: no cap needed (only counted)
+
+    for bucket_name in ("issue", "needs_plan", "insufficient", "ok"):
+        for finding in sections[bucket_name]:
+            sync_finding_surface_with_type(finding)
 
     state["report_sections"] = sections
     state["aggregator_version"] = AGGREGATOR_VERSION

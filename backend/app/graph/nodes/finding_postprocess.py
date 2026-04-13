@@ -77,6 +77,24 @@ _NEEDS_PLAN_KEYWORDS = re.compile(
     r"出院.*未.*明确|疗程.*未.*明确|转换.*未.*明确|停药.*未.*明确)",
 )
 
+# Some clinical units already reason correctly in free text ("this should be
+# needs_plan because the direction exists but the timing/threshold is vague"),
+# but upstream parsing can still surface them as insufficient. Recover only
+# these narrow plan-exists-but-not-concrete cases.
+_EXPLICIT_NEEDS_PLAN_RECOVERY = re.compile(
+    r"(应判\s*needs_plan|应判\s*\[?\s*needs_plan\s*\]?|应归为\s*needs_plan)",
+    re.IGNORECASE,
+)
+_PLAN_DIRECTION_EXISTS = re.compile(
+    r"(闭环方向已存在|计划已存在|已给出.*基本方向|已给出.*恢复意向|"
+    r"有随访安排|有恢复意向|择期加用|待.*稳定后)",
+)
+_PLAN_SPECIFICITY_GAP = re.compile(
+    r"(时间窗口不具体|不够具体|缺少具体.*(?:时间|门槛|节点)|"
+    r"未明确具体.*(?:时间|门槛|节点)|缺乏具体.*(?:时间|门槛|节点)|"
+    r"信息不够充分但非完全缺失|非完全缺失|需进一步明确)",
+)
+
 
 def normalize_finding_type(finding_type: str) -> str:
     """Map legacy finding_type values to the new 4-value system.
@@ -95,6 +113,93 @@ def normalize_finding_type(finding_type: str) -> str:
         "insufficient_info": "insufficient",
     }
     return mapping.get(finding_type, finding_type)
+
+
+_VISIBLE_LABEL_BY_TYPE = {
+    "issue": "issue",
+    "needs_plan": "needs_plan",
+    "ok": "pass",
+    "insufficient": "insufficient",
+}
+
+_INLINE_LABEL_PATTERN = re.compile(
+    r"(结论[：:]\s*\[)(issue|needs_plan|pass|insufficient|na)(\])",
+    re.IGNORECASE,
+)
+_CONCLUSION_LABEL_PATTERN = re.compile(
+    r"^\s*\[(issue|needs_plan|pass|insufficient|na)\]\s*",
+    re.IGNORECASE,
+)
+_INSUFFICIENT_REASON_PATTERN = re.compile(r"缺失关键信息[：:]\s*([^\n]+)")
+
+
+def _replace_visible_label(text: str, expected_label: str) -> str:
+    value = str(text or "")
+    if not value:
+        return value
+    value = _INLINE_LABEL_PATTERN.sub(
+        lambda match: f"{match.group(1)}{expected_label}{match.group(3)}",
+        value,
+        count=1,
+    )
+    value = _CONCLUSION_LABEL_PATTERN.sub(f"[{expected_label}] ", value, count=1)
+    return value
+
+
+def _derive_insufficient_reason(finding: dict[str, Any]) -> str:
+    for candidate in (
+        finding.get("missing_fact"),
+        finding.get("conclusion"),
+        finding.get("reasoning_path"),
+        finding.get("recommendation"),
+    ):
+        text = str(candidate or "").strip()
+        if not text:
+            continue
+        match = _INSUFFICIENT_REASON_PATTERN.search(text)
+        if match:
+            return match.group(1).strip()
+        cleaned = _INLINE_LABEL_PATTERN.sub("", text, count=1)
+        cleaned = _CONCLUSION_LABEL_PATTERN.sub("", cleaned, count=1).strip()
+        if cleaned and cleaned != "请补充完整病历关键信息后重新运行分析。":
+            return cleaned[:80]
+    return "关键信息缺失，暂无法形成可靠判定"
+
+
+def sync_finding_surface_with_type(finding: dict[str, Any]) -> None:
+    """Keep visible text aligned with the final post-gate finding_type.
+
+    The platform may reclassify a finding after LLM generation (for example
+    issue -> needs_plan or needs_plan -> insufficient). When that happens we
+    must also rewrite the user-visible conclusion/summary text; otherwise the
+    UI can show contradictory signals such as a needs_plan badge with an
+    inline `[issue]` conclusion.
+    """
+    finding_type = normalize_finding_type(str(finding.get("finding_type") or "insufficient"))
+    finding["finding_type"] = finding_type
+    expected_label = _VISIBLE_LABEL_BY_TYPE.get(finding_type)
+    if not expected_label:
+        return
+
+    if finding_type == "insufficient":
+        reason = _derive_insufficient_reason(finding)
+        summary = f"缺失关键信息：{reason[:80]}"
+        original = str(finding.get("raw_reasoning_path") or "").strip()
+        current = str(finding.get("reasoning_path") or "").strip()
+
+        if not original and current and "结论：[insufficient]" not in current:
+            original = current
+            finding["raw_reasoning_path"] = current
+
+        finding["conclusion"] = f"[insufficient] {summary}"[:80]
+        finding["reasoning_path"] = f"结论：[insufficient] {summary}"
+        return
+
+    for field in ("conclusion", "reasoning_path"):
+        text = str(finding.get(field) or "")
+        if not text:
+            continue
+        finding[field] = _replace_visible_label(text, expected_label)
 
 
 # ── Template / boilerplate detection ──────────────────────────────────
@@ -143,6 +248,7 @@ def _apply_insufficient_template(finding: dict[str, Any], reason: str, *, cause:
     finding["insufficient_cause"] = cause
     if original_type and original_type != "insufficient":
         finding["degraded_from"] = original_type
+    sync_finding_surface_with_type(finding)
 
 
 # Clinical fact keywords — if reasoning contains NONE of these, it's likely a template
@@ -251,6 +357,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
 
         # Step 8: Populate conclusion if empty
         _populate_conclusion(finding)
+        sync_finding_surface_with_type(finding)
 
     # ── Step 9: Structural validation (FindingSpec §6) ──
     accepted: list[dict[str, Any]] = []
@@ -320,6 +427,64 @@ def _sanitize_strong_issue_wording(finding: dict[str, Any]) -> None:
         finding[field] = text
 
 
+def _recover_needs_plan_from_reasoning(finding: dict[str, Any]) -> None:
+    """Recover needs_plan from overly harsh insufficient classifications.
+
+    This is intentionally narrow: only fire when the preserved raw reasoning
+    explicitly says the care direction exists and the missing part is the
+    specificity/timing threshold, which is clinically "needs_plan" rather than
+    "no information at all".
+    """
+    if finding.get("finding_type") != "insufficient":
+        return
+
+    raw_reasoning = str(finding.get("raw_reasoning_path") or "")
+    raw_recommendation = str(finding.get("raw_recommendation") or "")
+    reasoning = str(finding.get("reasoning_path") or "")
+    recommendation = str(finding.get("recommendation") or "")
+    conclusion = str(finding.get("conclusion") or "")
+    combined_text = " ".join(
+        part for part in (
+            raw_reasoning,
+            raw_recommendation,
+            reasoning,
+            recommendation,
+            conclusion,
+        ) if part
+    )
+    if not combined_text.strip():
+        return
+
+    explicit_recovery = bool(_EXPLICIT_NEEDS_PLAN_RECOVERY.search(combined_text))
+    implicit_recovery = bool(_PLAN_DIRECTION_EXISTS.search(combined_text)) and bool(
+        _PLAN_SPECIFICITY_GAP.search(combined_text)
+    )
+    has_actionable_plan_text = bool((raw_recommendation or recommendation).strip())
+
+    if not has_actionable_plan_text:
+        return
+    if not (explicit_recovery or implicit_recovery):
+        return
+
+    finding["finding_type"] = "needs_plan"
+    finding["_reclassified_from"] = "insufficient"
+    finding.pop("insufficient_cause", None)
+    finding["missing_fact"] = None
+    if not finding.get("action_item"):
+        action_item = (raw_recommendation or recommendation).strip()
+        if action_item:
+            finding["action_item"] = action_item[:120]
+    if not finding.get("conclusion") and raw_reasoning:
+        first_line = raw_reasoning.splitlines()[0].strip()
+        if first_line:
+            finding["conclusion"] = first_line[:80]
+    if str(finding.get("risk_level") or "").lower() == "low":
+        finding["risk_level"] = "medium"
+    confidence = float(finding.get("confidence_score") or 0.0)
+    if confidence < 0.45:
+        finding["confidence_score"] = 0.45
+
+
 def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     """Detect and correct cases where reasoning says compliant but label says otherwise."""
     ft = finding.get("finding_type", "")
@@ -372,6 +537,8 @@ def _correct_label_mismatch(finding: dict[str, Any]) -> None:
             finding["_reclassified_from"] = "issue"
             if finding.get("risk_level") == "high":
                 finding["risk_level"] = "medium"
+
+    _recover_needs_plan_from_reasoning(finding)
 
 
 def _enforce_mutual_exclusivity(finding: dict[str, Any]) -> None:

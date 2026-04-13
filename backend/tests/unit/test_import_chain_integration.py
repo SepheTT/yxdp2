@@ -295,6 +295,37 @@ class TestFindingSourcePropagation(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["risk_level"], "medium")  # "不合理" → medium
 
+    def test_parse_review_response_supports_needs_plan_inline_label(self):
+        """A platform conclusion labeled [needs_plan] must stay needs_plan."""
+        from app.graph.nodes.run_reasoning_units import _parse_review_response
+
+        unit = {
+            "unit_name": "出血后抗栓处理",
+            "checkpoints": [
+                {"id": "BL-02", "check": "恢复二级预防计划是否具体", "severity": "不合理"},
+            ],
+        }
+        raw = json.dumps(
+            {
+                "results": [
+                    {
+                        "id": "BL-02",
+                        "reasoning": "结论：[needs_plan] 出血管理期已使用PPI保护，但恢复二级预防的计划不够具体",
+                        "recommendation": "建议明确恢复二级预防的时间点或门诊复评安排",
+                        "severity": "不合理",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+        parsed = _parse_review_response(raw, unit, "stroke_medication_review", 0, checkpoints=unit["checkpoints"])
+        findings = parsed["findings"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(parsed["results"][0]["result"], "needs_plan")
+        self.assertEqual(findings[0]["finding_type"], "needs_plan")
+        self.assertGreater(findings[0]["confidence_score"], 0.6)
+
     def test_make_completion_finding_propagates_imported_fields(self):
         """Missing checkpoint finding still carries imported fields."""
         from app.graph.nodes.run_reasoning_units import _make_completion_finding

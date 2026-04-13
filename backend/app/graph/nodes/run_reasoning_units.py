@@ -168,7 +168,11 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         # Execute all units in parallel (max 4 concurrent)
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        max_parallel = min(2, len(units))
+        # Clinical workbench units are doctor-facing and currently rely on
+        # remote structured LLM calls. Favor determinism over latency here:
+        # concurrent unit execution has proven much more likely to produce
+        # backend/provider instability than meaningful wall-clock savings.
+        max_parallel = 1
         if max_parallel > 1:
             logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
             with ThreadPoolExecutor(max_workers=max_parallel) as executor:
@@ -185,6 +189,12 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                             report_sections.append(doc_output)
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
+                        unit = units[idx] if idx < len(units) else {}
+                        all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc)))
+                        state.setdefault("warnings", []).append({
+                            "node": "run_reasoning_units",
+                            "message": f"unit {unit.get('unit_name', idx)} execution failed: {exc}",
+                        })
         else:
             for idx, unit in enumerate(units):
                 try:
@@ -194,6 +204,11 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         report_sections.append(doc_output)
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
+                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc)))
+                    state.setdefault("warnings", []).append({
+                        "node": "run_reasoning_units",
+                        "message": f"unit {unit.get('unit_name', idx)} execution failed: {exc}",
+                    })
 
     duration_ms = int((time.monotonic() - t0) * 1000)
     logger.info("Platform reasoning completed: %d findings, %d report sections in %dms",
@@ -324,13 +339,23 @@ def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> str:
 
 
 def _extract_label_from_reasoning(reasoning: str) -> str:
-    """Extract inline label from reasoning: 结论：[issue] xxx → 'fail'"""
+    """Extract inline label from reasoning.
+
+    Supports the platform's 5-value label set:
+    issue / needs_plan / pass / insufficient / na
+    """
     import re
-    match = re.search(r"结论[：:]\s*\[(issue|pass|insufficient|na)\]", reasoning, re.IGNORECASE)
+    match = re.search(
+        r"结论[：:]\s*\[(issue|needs_plan|pass|insufficient|na)\]",
+        reasoning,
+        re.IGNORECASE,
+    )
     if match:
         label = match.group(1).lower()
         if label == "issue":
             return "fail"
+        if label == "needs_plan":
+            return "needs_plan"
         if label == "insufficient":
             return "insufficient_info"
         return label  # pass or na
@@ -721,9 +746,14 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         cp_rule_ref = str(cp_info.get("rule_ref") or "")
         cp_reference = str(cp_info.get("reference") or "")
         cp_source = str(cp_info.get("source") or "inline")
+        finding_type = {
+            "fail": "issue",
+            "needs_plan": "needs_plan",
+        }.get(result, "insufficient_info")
         findings.append({
-            "finding_type": "issue" if result == "fail" else "insufficient_info",
+            "finding_type": finding_type,
             "risk_level": _severity_to_risk(cp_severity),
+            "confidence_score": _default_platform_confidence(result, cp_severity),
             "title": f"[{unit_name}] {cp_id}: {title_text}",
             "reasoning_path": reasoning,
             "recommendation": recommendation,
@@ -749,6 +779,28 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         "results": normalized_results,
         "findings": findings,
     }
+
+
+def _default_platform_confidence(result: str, severity: str) -> float:
+    """Provide a conservative confidence floor for platform-authored findings.
+
+    Reasoning-unit findings intentionally skip the generic second-pass LLM
+    assessor because the judgment already comes from a clinician-authored
+    structured prompt. Without a baseline confidence, the generic guardrail
+    layer treats every high-risk platform finding as 0%-confidence noise and
+    incorrectly degrades it to `insufficient`.
+    """
+    risk_level = _severity_to_risk(severity)
+    result_key = str(result or "").strip().lower()
+    if result_key == "pass":
+        return 0.82 if risk_level == "high" else 0.86
+    if result_key == "needs_plan":
+        return 0.72 if risk_level == "high" else 0.76
+    if result_key == "fail":
+        return 0.66 if risk_level == "high" else 0.72
+    if result_key in {"na", "insufficient_info"}:
+        return 0.45
+    return 0.65
 
 
 def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any] | None:
@@ -1063,6 +1115,53 @@ def _make_completion_finding(
         "_checkpoint_severity": severity,
         "_checkpoint_evidence": "",
     }
+
+
+def _make_unit_failure_findings(
+    unit: dict[str, Any],
+    review_type: str,
+    unit_idx: int,
+    error_text: str,
+) -> list[dict[str, Any]]:
+    """Convert a unit execution failure into explicit insufficient findings.
+
+    Without this, provider/runtime exceptions can be silently misread as
+    "the skill produced no findings", which is far more misleading for
+    clinician-facing authoring and debugging.
+    """
+    unit_name = str(unit.get("unit_name") or f"unit_{unit_idx}")
+    checkpoints = list(unit.get("checkpoints") or [])
+    if checkpoints:
+        findings: list[dict[str, Any]] = []
+        for cp in checkpoints:
+            findings.append(
+                _make_completion_finding(
+                    unit_name=unit_name,
+                    review_type=review_type,
+                    unit_idx=unit_idx,
+                    checkpoint_id=str(cp.get("id") or "unit_error"),
+                    checkpoint_text=str(cp.get("check") or ""),
+                    severity=str(cp.get("severity") or ""),
+                    finding_type="insufficient_info",
+                    reasoning_path=f"推理单元执行失败：{error_text[:200]}",
+                    rule_ref=str(cp.get("rule_ref") or ""),
+                    reference=str(cp.get("reference") or ""),
+                    source=str(cp.get("source") or "inline"),
+                )
+            )
+        return findings
+
+    return [
+        {
+            "finding_type": "insufficient_info",
+            "risk_level": "low",
+            "title": f"[{unit_name}] 推理单元执行失败",
+            "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
+            "review_type": review_type,
+            "_source_unit": unit_name,
+            "_source_unit_idx": unit_idx,
+        }
+    ]
 
 
 def _severity_to_risk(severity: str) -> str:

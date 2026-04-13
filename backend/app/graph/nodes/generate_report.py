@@ -77,6 +77,47 @@ def _fallback_summary(findings: list[dict]) -> str:
     )
 
 
+def _summary_count_signature(summary: str) -> dict[str, int]:
+    """Extract bucket counts from an LLM summary when present.
+
+    The report prompt usually uses one of these phrasings:
+    - 合理 X 条，不合理 Y 条，待核验 Z 条
+    - 合理 X 条，问题 Y 条，待完善 Z 条
+    """
+    text = str(summary or "")
+    result: dict[str, int] = {}
+
+    patterns = {
+        "ok": [r"(?<!不)合理\s*(\d+)\s*条"],
+        "issue": [r"不合理\s*(\d+)\s*条", r"问题\s*(\d+)\s*条"],
+        "needs_plan": [r"待核验\s*(\d+)\s*条", r"待完善\s*(\d+)\s*条"],
+        "insufficient": [r"信息不足\s*(\d+)\s*条"],
+    }
+    for key, regexes in patterns.items():
+        for pattern in regexes:
+            match = re.search(pattern, text)
+            if match:
+                result[key] = int(match.group(1))
+                break
+    return result
+
+
+def _summary_conflicts_with_findings(summary: str, findings: list[dict]) -> bool:
+    parsed = _summary_count_signature(summary)
+    if not parsed:
+        return False
+
+    actual = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
+    for item in findings:
+        key = _FINDING_TYPE_CANONICAL.get(str(item.get("finding_type") or ""), "insufficient")
+        actual[key] += 1
+
+    for key, value in parsed.items():
+        if actual.get(key, 0) != value:
+            return True
+    return False
+
+
 def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
     if blocked:
         return "high"
@@ -164,6 +205,8 @@ def generate_report(state: GraphState) -> GraphState:
             summary = f"已生成 {len(platform_document_outputs)} 个平台文档输出。"
         else:
             summary = _fallback_summary(findings)
+    elif findings and _summary_conflicts_with_findings(summary, findings):
+        summary = _fallback_summary(findings)
     risk_level = str(llm_result.get("overall_risk_level") or "").lower()
     max_finding_risk = _fallback_overall_risk(findings, blocked)
     if risk_level not in {"high", "medium", "low"}:
