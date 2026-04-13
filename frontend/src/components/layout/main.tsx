@@ -10,7 +10,7 @@ export function Main({ fixed, className, ...props }: MainProps) {
   return (
     <main
       className={cn(
-        'px-4 py-6',
+        'px-[24px] py-[20px]',
         fixed && 'flex grow flex-col overflow-hidden',
         !fixed && 'overflow-auto',
         className
