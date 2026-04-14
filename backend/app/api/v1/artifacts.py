@@ -49,6 +49,8 @@ def api_get_latest_content(
 ):
     with get_conn() as conn:
         artifact = _require_artifact(conn, artifact_id, current_user)
+        if not sas.is_artifact_previewable(artifact):
+            raise HTTPException(status_code=415, detail="该 artifact 不支持预览")
         version_number = int(artifact.get("current_version") or 1)
         version_row = sas.get_version_row(conn, artifact_id, version_number)
         if not version_row:
@@ -85,6 +87,8 @@ def api_get_version(
 ):
     with get_conn() as conn:
         artifact = _require_artifact(conn, artifact_id, current_user)
+        if not sas.is_artifact_previewable(artifact):
+            raise HTTPException(status_code=415, detail="该 artifact 不支持预览")
         version_row = sas.get_version_row(conn, artifact_id, version_number)
         if not version_row:
             raise HTTPException(status_code=404, detail="version not found")

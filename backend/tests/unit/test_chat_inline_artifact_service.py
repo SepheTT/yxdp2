@@ -156,6 +156,39 @@ class TestChatInlineArtifactService(unittest.TestCase):
         self.assertEqual(result["output"], "执行中\n\n执行完成")
         self.assertNotIn("functions.ReadFile", result["output"])
 
+    def test_bridge_run_artifacts_to_session_marks_pptx_as_download_only(self):
+        from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
+
+        created_row = {
+            "artifact_id": "art_1",
+            "title": "deck.pptx",
+            "content_type": "code",
+            "current_version": 1,
+            "editable": False,
+            "previewable": False,
+            "source_artifact_path": "deck.pptx",
+        }
+        with patch("app.services.session_artifact_service.create_artifact", return_value=created_row) as mock_create, \
+             patch("app.services.chat_artifact_metrics.emit_artifact_metric"), \
+             patch("app.services.session_artifact_service.append_artifact_id_to_message"):
+            metas = bridge_run_artifacts_to_session(
+                MagicMock(),
+                session_id="sess-1",
+                user_id="user-1",
+                run_id="run-1",
+                skill_name="PPTX Skill",
+                tool_result_payload={
+                    "artifacts": [
+                        {"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 123},
+                    ],
+                },
+            )
+
+        self.assertEqual(len(metas), 1)
+        self.assertFalse(metas[0]["editable"])
+        self.assertFalse(mock_create.call_args.kwargs["previewable"])
+        self.assertFalse(mock_create.call_args.kwargs["editable"])
+
 
 class TestChatArtifactDownloadEndpoint(unittest.TestCase):
     def _make_user(self, user_id: str, role: str = "member") -> CurrentUser:
@@ -191,6 +224,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
                  patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "slides.html"), \
                  patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 
@@ -212,6 +246,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
                  patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "nested" / "slides.html"), \
                  patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 

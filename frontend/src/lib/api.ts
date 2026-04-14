@@ -2561,6 +2561,8 @@ export type SessionArtifactSummary = {
   size_bytes: number | null;
   created_at: string;
   updated_at: string;
+  download_run_id: string | null;
+  download_filename: string | null;
 };
 
 export type SessionUploadSummary = {

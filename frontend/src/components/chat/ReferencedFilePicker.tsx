@@ -1,237 +1,393 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { Loader2, Search } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { listLibraryFilesForChat } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import { listLibraryFiles } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
+import FolderNav from "@/components/skill-editor/FolderNav";
 
 type ReferencedFilePickerProps = {
   open: boolean;
   onClose: () => void;
-  onSelect: (file: LibraryFile) => void;
-  /** file_ids already referenced — shown as disabled */
+  onConfirm: (files: LibraryFile[]) => void;
   alreadyReferencedIds: Set<string>;
 };
+
+const PAGE_SIZE = 24;
 
 export function ReferencedFilePicker({
   open,
   onClose,
-  onSelect,
+  onConfirm,
   alreadyReferencedIds,
 }: ReferencedFilePickerProps) {
+  const [selectedFiles, setSelectedFiles] = useState<Map<string, LibraryFile>>(new Map());
+  const [scope, setScope] = useState<string | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [searchInput, setSearchInput] = useState("");
 
-  const loadFiles = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await listLibraryFilesForChat({
-        q: search || undefined,
-        page,
-        page_size: 20,
-      });
-      setFiles(res.items);
-      setTotal(res.total);
-    } catch (err) {
-      setFiles([]);
-      setTotal(0);
-      setLoadError(err instanceof Error ? err.message : "加载文件列表失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [search, page]);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   useEffect(() => {
-    if (open) {
-      void loadFiles();
-    }
-  }, [open, loadFiles]);
-
-  // Reset on open
-  useEffect(() => {
-    if (open) {
-      setPage(1);
-      setSearch("");
-      setSearchInput("");
-    }
+    if (!open) return;
+    setSelectedFiles(new Map());
+    setScope(null);
+    setFolderId(null);
+    setSearchText("");
+    setSearchInput("");
+    setPage(1);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    let cancelled = false;
+
+    async function run() {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const res = await listLibraryFiles({
+          scope: scope as "system" | "user" | undefined,
+          folder_id: folderId ?? undefined,
+          q: searchText || undefined,
+          lifecycle_status: "active",
+          page,
+          page_size: PAGE_SIZE,
+        });
+        if (cancelled) return;
+        setFiles(res.items);
+        setTotal(res.total);
+      } catch (err) {
+        if (cancelled) return;
+        setFiles([]);
+        setTotal(0);
+        setLoadError(err instanceof Error ? err.message : "加载资料库文件失败");
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, scope, folderId, searchText, page, reloadKey]);
+
+  function handleFolderSelect(nextFolderId: string | null, nextScope: string | null) {
+    setFolderId(nextFolderId);
+    setScope(nextScope);
+    setPage(1);
+  }
 
   function handleSearch() {
     setPage(1);
-    setSearch(searchInput);
+    setSearchText(searchInput.trim());
   }
 
-  const totalPages = Math.ceil(total / 20);
+  function handleToggleFile(file: LibraryFile) {
+    if (alreadyReferencedIds.has(file.file_id)) return;
+    setSelectedFiles((prev) => {
+      const next = new Map(prev);
+      if (next.has(file.file_id)) {
+        next.delete(file.file_id);
+      } else {
+        next.set(file.file_id, file);
+      }
+      return next;
+    });
+  }
+
+  function handleConfirm() {
+    onConfirm(Array.from(selectedFiles.values()));
+  }
+
+  function handleRemoveSelected(fileId: string) {
+    setSelectedFiles((prev) => {
+      const next = new Map(prev);
+      next.delete(fileId);
+      return next;
+    });
+  }
+
+  function renderStatus(file: LibraryFile) {
+    if (file.is_searchable) {
+      return (
+        <Badge
+          variant="outline"
+          className="border-success-border bg-success-bg px-1.5 py-0 text-[10px] text-success-fg"
+        >
+          可检索
+        </Badge>
+      );
+    }
+    if (file.index_status === "pending" || file.index_status === "running") {
+      return (
+        <Badge
+          variant="outline"
+          className="border-warning-border bg-warning-bg px-1.5 py-0 text-[10px] text-warning-fg"
+        >
+          处理中
+        </Badge>
+      );
+    }
+    return (
+      <Badge
+        variant="outline"
+        className="border-warning-border bg-warning-bg px-1.5 py-0 text-[10px] text-warning-fg"
+      >
+        临时回退
+      </Badge>
+    );
+  }
+
+  const selectedValues = Array.from(selectedFiles.values());
+  const locationLabel = folderId
+    ? "当前目录"
+    : scope === "system"
+      ? "系统文件"
+      : scope === "user"
+        ? "个人文件"
+        : "全部资料库";
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-xl max-h-[80vh] flex flex-col">
-        <DialogHeader>
-          <DialogTitle>引用资料文件</DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="h-[min(86vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1120px]">
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left sm:pr-16">
+          <div className="flex items-start justify-between gap-4 pr-2">
+            <div className="min-w-0">
+              <DialogTitle>引用资料</DialogTitle>
+              <DialogDescription className="mt-1">
+                当前弹窗会直接读取资料库文件。你可以按目录浏览、搜索并一次勾选多个文件后统一引用。
+              </DialogDescription>
+            </div>
+            <Badge variant="outline" className="shrink-0 text-xs">
+              已选 {selectedFiles.size}
+            </Badge>
+          </div>
         </DialogHeader>
 
-        {/* Search */}
-        <div className="flex gap-2 mt-1">
-          <div className="relative flex-1">
-            <svg
-              className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              aria-label="搜索文件"
-              className="w-full rounded-md border border-border pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-              placeholder="搜索文件名..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-            />
+        <div className="flex min-h-0 flex-1">
+          <aside className="flex w-[250px] shrink-0 flex-col border-r border-border bg-muted/20">
+            <div className="border-b border-border px-4 py-3">
+              <div className="text-sm font-semibold text-foreground">资料库目录</div>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                按系统文件、个人文件和文件夹层级浏览。
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+              <FolderNav
+                onSelect={handleFolderSelect}
+                selectedFolderId={folderId}
+                selectedScope={scope}
+              />
+            </div>
+          </aside>
+
+          <section className="flex min-w-0 flex-1 flex-col">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+              <div className="relative min-w-[240px] flex-1">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  aria-label="搜索资料库文件"
+                  className="pl-8"
+                  placeholder="搜索文件名..."
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      handleSearch();
+                    }
+                  }}
+                />
+              </div>
+              <Button size="sm" variant="outline" onClick={handleSearch}>
+                搜索
+              </Button>
+              {searchText ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSearchInput("");
+                    setSearchText("");
+                    setPage(1);
+                  }}
+                >
+                  清空
+                </Button>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2 text-xs text-muted-foreground">
+              <span>
+                {locationLabel} · 共 {total} 个文件
+              </span>
+              <span>已引用的文件会保留禁用状态</span>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {loading ? (
+                <div className="flex items-center justify-center py-16">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : loadError ? (
+                <div className="space-y-3 px-6 py-16 text-center">
+                  <p className="text-sm text-danger-fg">{loadError}</p>
+                  <Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>
+                    重试
+                  </Button>
+                </div>
+              ) : files.length === 0 ? (
+                <div className="px-6 py-16 text-center text-sm text-muted-foreground">
+                  {searchText ? "当前筛选下没有匹配文件" : "当前目录下暂无可引用文件"}
+                </div>
+              ) : (
+                <div className="divide-y divide-border">
+                  {files.map((file) => {
+                    const isSelected = selectedFiles.has(file.file_id);
+                    const isAlreadyReferenced = alreadyReferencedIds.has(file.file_id);
+                    const disabled = isAlreadyReferenced;
+
+                    return (
+                      <button
+                        key={file.file_id}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleToggleFile(file)}
+                        className={`w-full px-4 py-3 text-left transition-colors ${
+                          disabled
+                            ? "cursor-not-allowed bg-muted/40 opacity-60"
+                            : isSelected
+                              ? "bg-info-bg/40 hover:bg-info-bg/50"
+                              : "hover:bg-muted/40"
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <span
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
+                              isSelected
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-transparent"
+                            }`}
+                          >
+                            ✓
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-medium text-foreground">
+                                  {file.original_name}
+                                </div>
+                                {!file.is_searchable && !disabled ? (
+                                  <p className="mt-1 text-xs text-warning-fg">
+                                    文件尚未完成索引，引用后会以临时上下文方式参与对话。
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                                <Badge variant={file.visibility_scope === "system" ? "secondary" : "outline"} className="px-1.5 py-0 text-[10px]">
+                                  {file.visibility_scope === "system" ? "系统" : "个人"}
+                                </Badge>
+                                {renderStatus(file)}
+                                {isAlreadyReferenced ? (
+                                  <Badge variant="outline" className="border-info-border px-1.5 py-0 text-[10px] text-info-fg">
+                                    已引用
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {totalPages > 1 ? (
+              <div className="flex shrink-0 items-center justify-between border-t border-border px-4 py-2 text-xs text-muted-foreground">
+                <span>
+                  第 {page}/{totalPages} 页
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={page <= 1}
+                    onClick={() => setPage((value) => value - 1)}
+                  >
+                    上一页
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((value) => value + 1)}
+                  >
+                    下一页
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3 border-t border-border bg-muted/20 px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs text-muted-foreground">
+              已选择 {selectedFiles.size} 个文件
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {selectedValues.length > 0 ? (
+                selectedValues.map((file) => (
+                  <Badge key={file.file_id} variant="secondary" className="max-w-[220px] gap-1 pr-1 text-xs">
+                    <span className="truncate">{file.original_name}</span>
+                    <button
+                      type="button"
+                      className="ml-0.5 rounded-full px-1 text-[11px] hover:bg-background"
+                      onClick={() => handleRemoveSelected(file.file_id)}
+                      aria-label={`移除 ${file.original_name}`}
+                    >
+                      ×
+                    </button>
+                  </Badge>
+                ))
+              ) : (
+                <span className="text-xs text-muted-foreground">还没有勾选文件</span>
+              )}
+            </div>
           </div>
-          <Button size="sm" variant="outline" onClick={handleSearch}>
-            搜索
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button disabled={selectedFiles.size === 0} onClick={handleConfirm}>
+            确认引用
           </Button>
         </div>
-
-        {/* File list */}
-        <div className="flex-1 overflow-y-auto mt-2 -mx-1">
-          {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <span className="animate-spin text-muted-foreground">⏳</span>
-            </div>
-          ) : loadError ? (
-            <div className="text-center py-12 space-y-2" role="alert">
-              <p className="text-sm text-danger-fg">{loadError}</p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void loadFiles()}
-              >
-                重试
-              </Button>
-            </div>
-          ) : files.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground py-12">
-              {search ? "未找到匹配文件" : "暂无可用文件"}
-            </p>
-          ) : (
-            <div className="space-y-1 px-1">
-              {files.map((file) => {
-                const alreadyRef = alreadyReferencedIds.has(file.file_id);
-
-                return (
-                  <button
-                    key={file.file_id}
-                    className={`w-full text-left px-3 py-2.5 rounded-md text-sm transition-colors ${
-                      alreadyRef
-                        ? "opacity-50 cursor-not-allowed bg-muted"
-                        : "hover:bg-muted cursor-pointer"
-                    }`}
-                    disabled={alreadyRef}
-                    onClick={() => onSelect(file)}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">
-                        {file.original_name}
-                      </span>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {file.visibility_scope === "system" ? (
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] px-1.5 py-0"
-                          >
-                            系统
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0"
-                          >
-                            个人
-                          </Badge>
-                        )}
-                        {file.is_searchable ? (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-success-fg border-success-border"
-                          >
-                            可检索
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-warning-fg border-warning-border"
-                          >
-                            临时回退
-                          </Badge>
-                        )}
-                        {alreadyRef && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 text-info-fg border-info-border"
-                          >
-                            已引用
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    {!file.is_searchable && !alreadyRef && (
-                      <p className="text-[11px] text-warning-fg mt-0.5">
-                        文件尚未完成索引，将以临时方式注入上下文
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted-foreground">
-            <span>
-              共 {total} 个文件，第 {page}/{totalPages} 页
-            </span>
-            <div className="flex gap-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                上一页
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   );

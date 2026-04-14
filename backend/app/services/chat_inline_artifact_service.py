@@ -158,6 +158,8 @@ def bridge_run_artifacts_to_session(
     from app.services.session_artifact_service import (
         append_artifact_id_to_message,
         create_artifact,
+        derive_artifact_capabilities,
+        is_artifact_editable,
         OUTPUT_PSEUDO_PATH,
     )
     from app.services.chat_artifact_metrics import emit_artifact_metric
@@ -176,6 +178,7 @@ def bridge_run_artifacts_to_session(
         size_bytes: Optional[int],
         language: Optional[str] = None,
     ) -> None:
+        previewable, editable = derive_artifact_capabilities(content_type, path)
         try:
             row = create_artifact(
                 conn,
@@ -188,8 +191,8 @@ def bridge_run_artifacts_to_session(
                 content_type=content_type,
                 language=language,
                 size_bytes=size_bytes,
-                editable=True,
-                previewable=True,
+                editable=editable,
+                previewable=previewable,
             )
         except Exception:
             logger.exception(
@@ -217,7 +220,7 @@ def bridge_run_artifacts_to_session(
             "title": row.get("title") or title,
             "content_type": row.get("content_type") or content_type,
             "current_version": int(row.get("current_version") or 1),
-            "editable": bool(row.get("editable")),
+            "editable": is_artifact_editable(row),
             "source_type": "job_run",
         })
 

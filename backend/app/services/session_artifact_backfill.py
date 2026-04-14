@@ -248,6 +248,11 @@ def backfill_run_batch(
                 if dry_run:
                     report.created_counts["from_run_file"] += 1
                     continue
+                content_type = guess_run_file_content_type(relative_path)
+                previewable, editable = sas.derive_artifact_capabilities(
+                    content_type,
+                    relative_path,
+                )
                 created = sas.create_artifact(
                     conn,
                     session_id=session_id,
@@ -256,10 +261,10 @@ def backfill_run_batch(
                     source_run_id=run_id,
                     source_artifact_path=relative_path,
                     title=str(item.get("name") or relative_path),
-                    content_type=guess_run_file_content_type(relative_path),
+                    content_type=content_type,
                     size_bytes=int(item["size_bytes"]) if isinstance(item.get("size_bytes"), (int, float)) else None,
-                    editable=True,
-                    previewable=True,
+                    editable=editable,
+                    previewable=previewable,
                     backfill_batch_id=batch_id,
                 )
                 if not created or not created.get("artifact_id"):

@@ -227,6 +227,26 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
         self.assertEqual(normalize_content_type("python"), "code")
         self.assertEqual(normalize_content_type(None), "code")
 
+    def test_derive_artifact_capabilities_marks_pptx_as_download_only(self):
+        from app.services.session_artifact_service import derive_artifact_capabilities
+
+        self.assertEqual(
+            derive_artifact_capabilities("code", "deck.pptx"),
+            (False, False),
+        )
+
+    def test_derive_artifact_capabilities_keeps_text_like_files_previewable(self):
+        from app.services.session_artifact_service import derive_artifact_capabilities
+
+        self.assertEqual(
+            derive_artifact_capabilities("code", "report.json"),
+            (True, True),
+        )
+        self.assertEqual(
+            derive_artifact_capabilities("markdown", "report.md"),
+            (True, True),
+        )
+
     def test_create_artifact_normalizes_output_pseudo_path_for_job_run(self):
         from app.services.session_artifact_service import (
             OUTPUT_PSEUDO_PATH,
@@ -320,7 +340,14 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
     def test_save_user_edit_conflict_raises(self):
         from app.services.session_artifact_service import ArtifactConflictError, save_user_edit
 
-        with patch("app.services.session_artifact_service.fetch_one", return_value={"artifact_id": "art-1", "current_version": 2}):
+        with patch("app.services.session_artifact_service.fetch_one", return_value={
+            "artifact_id": "art-1",
+            "current_version": 2,
+            "editable": True,
+            "previewable": True,
+            "content_type": "markdown",
+            "source_artifact_path": "__output__",
+        }):
             with self.assertRaises(ArtifactConflictError):
                 save_user_edit(
                     MagicMock(),
@@ -341,6 +368,26 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
                 base_version_number=1,
                 user_id="u1",
             )
+
+    def test_save_user_edit_rejects_binary_artifact(self):
+        from app.services.session_artifact_service import ArtifactValidationError, save_user_edit
+
+        with patch("app.services.session_artifact_service.fetch_one", return_value={
+            "artifact_id": "art-1",
+            "current_version": 1,
+            "editable": True,
+            "previewable": True,
+            "content_type": "code",
+            "source_artifact_path": "slides.pptx",
+        }):
+            with self.assertRaises(ArtifactValidationError):
+                save_user_edit(
+                    MagicMock(),
+                    artifact_id="art-1",
+                    content_text="updated",
+                    base_version_number=1,
+                    user_id="u1",
+                )
 
 
 class TestBuildSessionUiMessagesArtifactsDisabled(unittest.TestCase):

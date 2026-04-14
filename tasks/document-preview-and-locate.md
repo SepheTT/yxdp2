@@ -1,5 +1,7 @@
 # 文档预览与证据定位功能
 
+> 本文档已被 `tasks/document-preview-and-evidence-locate-unified-spec.md` 取代。后续如与统一 spec 冲突，以统一 spec 为准；本文仅保留作早期需求草案记录。
+
 ## Context
 审查结果页面的证据引用目前只显示截取的文本片段，无法跳转到原文档定位到具体段落。用户需要点击证据摘要即可打开原文档并定位到对应位置。
 

@@ -1,5 +1,7 @@
 # KB 文档预览功能 Plan (v3)
 
+> 本文档已被 `tasks/document-preview-and-evidence-locate-unified-spec.md` 取代。后续如与统一 spec 冲突，以统一 spec 为准；本文仅保留作历史方案记录。
+
 > v3 修复：错误契约前端可消费、HTML 渲染单一方案、状态机覆盖完整 worker 状态流、中文文件名编码。
 
 ## 背景

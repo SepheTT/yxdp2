@@ -523,16 +523,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     return () => clearInterval(interval);
   }, [attachedFiles]);
 
-  const handleAddReference = useCallback((file: LibraryFile) => {
+  const handleAddReferences = useCallback((files: LibraryFile[]) => {
     setRefPickerOpen(false);
     setReferencedFiles((prev) => {
-      if (prev.some((f) => f.file_id === file.file_id)) return prev;
-      return [...prev, {
-        file_id: file.file_id,
-        original_name: file.original_name,
-        is_searchable: file.is_searchable,
-        visibility_scope: file.visibility_scope,
-      }];
+      const seen = new Set(prev.map((file) => file.file_id));
+      const next = [...prev];
+      for (const file of files) {
+        if (seen.has(file.file_id)) continue;
+        seen.add(file.file_id);
+        next.push({
+          file_id: file.file_id,
+          original_name: file.original_name,
+          is_searchable: file.is_searchable,
+          visibility_scope: file.visibility_scope,
+        });
+      }
+      return next;
     });
   }, []);
 
@@ -811,7 +817,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       <ReferencedFilePicker
         open={refPickerOpen}
         onClose={() => setRefPickerOpen(false)}
-        onSelect={handleAddReference}
+        onConfirm={handleAddReferences}
         alreadyReferencedIds={referencedFileIds}
       />
     </TooltipProvider>

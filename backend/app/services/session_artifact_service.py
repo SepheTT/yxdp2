@@ -26,6 +26,36 @@ logger = logging.getLogger(__name__)
 _MAX_USER_EDIT_CHARS = 500 * 1024  # 500 KB cap for user-edit content
 # Reserved pseudo-path that marks "the run's primary text output" instead of a file.
 OUTPUT_PSEUDO_PATH = "__output__"
+_TEXT_LIKE_CODE_EXTENSIONS = {
+    ".c",
+    ".cc",
+    ".conf",
+    ".cpp",
+    ".css",
+    ".csv",
+    ".go",
+    ".h",
+    ".hpp",
+    ".ini",
+    ".java",
+    ".js",
+    ".json",
+    ".jsx",
+    ".log",
+    ".py",
+    ".rb",
+    ".rs",
+    ".scss",
+    ".sh",
+    ".sql",
+    ".svg",
+    ".toml",
+    ".ts",
+    ".tsx",
+    ".xml",
+    ".yaml",
+    ".yml",
+}
 
 
 class ArtifactConflictError(Exception):
@@ -53,6 +83,43 @@ def normalize_content_type(value: Optional[str]) -> str:
     if value and value.lower() in _VALID_CONTENT_TYPES:
         return value.lower()
     return "code"
+
+
+def derive_artifact_capabilities(
+    content_type: Optional[str],
+    source_artifact_path: Optional[str],
+) -> tuple[bool, bool]:
+    """Return (previewable, editable) for an artifact's effective capabilities."""
+    normalized = normalize_content_type(content_type)
+    source_path = str(source_artifact_path or "").strip()
+
+    if not source_path or source_path == OUTPUT_PSEUDO_PATH:
+        return True, True
+
+    if normalized in {"html", "markdown", "text"}:
+        return True, True
+
+    suffix = Path(source_path).suffix.lower()
+    if normalized == "code" and (not suffix or suffix in _TEXT_LIKE_CODE_EXTENSIONS):
+        return True, True
+
+    return False, False
+
+
+def is_artifact_previewable(row: dict[str, Any]) -> bool:
+    previewable, _ = derive_artifact_capabilities(
+        row.get("content_type"),
+        row.get("source_artifact_path"),
+    )
+    return bool(row.get("previewable")) and previewable
+
+
+def is_artifact_editable(row: dict[str, Any]) -> bool:
+    _, editable = derive_artifact_capabilities(
+        row.get("content_type"),
+        row.get("source_artifact_path"),
+    )
+    return bool(row.get("editable")) and editable
 
 
 def _extension_for(content_type: str, language: Optional[str]) -> str:
@@ -281,7 +348,7 @@ def _artifact_row_to_meta(row: dict[str, Any]) -> dict[str, Any]:
         "title": row.get("title") or "",
         "content_type": row.get("content_type") or "code",
         "current_version": int(row.get("current_version") or 1),
-        "editable": bool(row.get("editable")),
+        "editable": is_artifact_editable(row),
         "source_type": row.get("source_type") or "ai_generated",
     }
 
@@ -357,22 +424,36 @@ def list_session_artifacts_payload(
 ) -> dict[str, Any]:
     """Return {artifacts: [...], uploads: [...]} for GET /sessions/{id}/artifacts."""
     artifact_rows = list_session_artifact_rows(conn, session_id)
-    artifacts = [
-        {
-            "artifact_id": r["artifact_id"],
-            "title": r.get("title") or "",
-            "content_type": r.get("content_type") or "code",
-            "source_type": r.get("source_type") or "ai_generated",
-            "current_version": int(r.get("current_version") or 1),
-            "has_user_edits": bool(r.get("has_user_edits")),
-            "editable": bool(r.get("editable")),
-            "previewable": bool(r.get("previewable")),
-            "size_bytes": r.get("size_bytes"),
-            "created_at": r.get("created_at"),
-            "updated_at": r.get("updated_at"),
-        }
-        for r in artifact_rows
-    ]
+    artifacts = []
+    for r in artifact_rows:
+        source_path = str(r.get("source_artifact_path") or "").strip()
+        download_run_id = None
+        download_filename = None
+        if (
+            (r.get("source_type") or "") == "job_run"
+            and source_path
+            and source_path != OUTPUT_PSEUDO_PATH
+        ):
+            download_run_id = r.get("source_run_id")
+            download_filename = source_path
+
+        artifacts.append(
+            {
+                "artifact_id": r["artifact_id"],
+                "title": r.get("title") or "",
+                "content_type": r.get("content_type") or "code",
+                "source_type": r.get("source_type") or "ai_generated",
+                "current_version": int(r.get("current_version") or 1),
+                "has_user_edits": bool(r.get("has_user_edits")),
+                "editable": is_artifact_editable(r),
+                "previewable": is_artifact_previewable(r),
+                "size_bytes": r.get("size_bytes"),
+                "created_at": r.get("created_at"),
+                "updated_at": r.get("updated_at"),
+                "download_run_id": download_run_id,
+                "download_filename": download_filename,
+            }
+        )
 
     # Uploads: aggregate from chat_messages JOIN files (attachment_ids_json is TEXT/JSON-string,
     # parse in Python to avoid DB-specific JSON array operators)
@@ -604,6 +685,8 @@ def save_user_edit(
     )
     if row is None:
         raise ArtifactNotFoundError(artifact_id)
+    if not is_artifact_editable(row):
+        raise ArtifactValidationError("该 artifact 不支持编辑")
     current_version = int(row.get("current_version") or 1)
     if base_version_number != current_version:
         raise ArtifactConflictError(

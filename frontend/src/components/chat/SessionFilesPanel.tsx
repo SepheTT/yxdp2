@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
   ApiRequestError,
+  downloadChatArtifact,
   downloadSessionUpload,
   fetchArtifactContent,
   fetchSessionArtifacts,
@@ -40,6 +41,14 @@ function _formatBytes(n: number | null): string {
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${n} B`;
+}
+
+function _artifactSubtitle(artifact: SessionArtifactSummary): string {
+  const parts = [`v${artifact.current_version}`];
+  const size = _formatBytes(artifact.size_bytes);
+  if (size) parts.push(size);
+  if (!artifact.previewable) parts.push("仅下载");
+  return parts.join(" · ");
 }
 
 export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: SessionFilesPanelProps) {
@@ -114,12 +123,37 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
       } catch (err) {
         if (err instanceof ApiRequestError && err.status === 403) {
           toast.error("无权访问此 artifact");
+        } else if (err instanceof ApiRequestError && err.status === 415) {
+          toast.error("该 artifact 不支持预览，请直接下载");
         } else {
           toast.error(err instanceof Error ? err.message : "加载 artifact 失败");
         }
       }
     },
     [onOpenArtifact],
+  );
+
+  const handleDownloadArtifact = useCallback(
+    async (artifact: SessionArtifactSummary) => {
+      if (!artifact.download_run_id || !artifact.download_filename) {
+        toast.error("该 artifact 暂不支持下载");
+        return;
+      }
+      try {
+        await downloadChatArtifact(
+          artifact.download_run_id,
+          artifact.download_filename,
+          artifact.title || artifact.download_filename,
+        );
+      } catch (err) {
+        if (err instanceof ApiRequestError && (err.status === 403 || err.status === 404)) {
+          toast.error("该 artifact 无法下载或不存在");
+        } else {
+          toast.error(err instanceof Error ? err.message : "下载失败");
+        }
+      }
+    },
+    [],
   );
 
   return (
@@ -152,8 +186,10 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                     <ArtifactEntryCard
                       key={a.artifact_id}
                       meta={_summaryToMeta(a)}
-                      subtitle={`v${a.current_version} · ${_formatBytes(a.size_bytes)}`}
-                      onOpen={() => handleOpenArtifact(_summaryToMeta(a))}
+                      subtitle={_artifactSubtitle(a)}
+                      previewable={a.previewable}
+                      onOpen={a.previewable ? () => handleOpenArtifact(_summaryToMeta(a)) : undefined}
+                      onDownload={a.download_run_id && a.download_filename ? () => handleDownloadArtifact(a) : undefined}
                     />
                   ))}
                 </div>
