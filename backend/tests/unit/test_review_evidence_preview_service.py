@@ -204,6 +204,7 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
             evidence_id="ev-1",
             client_ip="127.0.0.1",
             user_agent="pytest",
+            requested_page_no=12,
         )
 
         sql = mock_execute.call_args.args[1]
@@ -214,7 +215,24 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(params[6], "kb")
         self.assertEqual(params[7], "doc-kb-1")
         self.assertEqual(params[8], "kb-chunk-1")
+        self.assertEqual(params[9], 12)
         self.assertEqual(params[10], "kb_chunk")
+
+    @patch("app.services.review_evidence_preview_service.logger")
+    @patch("app.services.review_evidence_preview_service.execute", side_effect=RuntimeError("db unavailable"))
+    def test_record_review_document_access_swallows_write_errors(self, _mock_execute, mock_logger) -> None:
+        from app.services.review_evidence_preview_service import record_review_document_access
+
+        record_review_document_access(
+            MagicMock(),
+            run_id="run-1",
+            user_id="viewer-1",
+            source_kind="case",
+            source_id="file-case-1",
+            access_type="download",
+        )
+
+        mock_logger.warning.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -215,12 +215,23 @@ function evidenceActionCopy(
 ): { label: string; helper: string; disabled: boolean } {
   const sourceKind = stableEvidenceSourceKind(evidence);
   const canOpenKbChunk = sourceKind === "kb" && !!evidence.source_id && !!evidence.source_chunk_id;
+  const canOpenKbSource = sourceKind === "kb" && !!evidence.source_id;
   const canOpenCaseSource = sourceKind === "case" && !!evidence.source_id;
 
   if (canOpenKbChunk) {
     return {
       label: "查看证据片段",
       helper: evidence.page_no ? `可继续查看原始 PDF，第 ${evidence.page_no} 页起。` : "可继续查看原始 PDF。",
+      disabled: false,
+    };
+  }
+
+  if (canOpenKbSource) {
+    return {
+      label: "打开原始 PDF",
+      helper: evidence.page_no
+        ? `历史记录未保留稳定片段定位，将直接打开原始 PDF，第 ${evidence.page_no} 页起。`
+        : "历史记录未保留稳定片段定位，将直接打开原始 PDF。",
       disabled: false,
     };
   }
@@ -502,7 +513,8 @@ function EvidenceTableBlock({
     evidenceId: string;
     docTitle?: string | null;
   } | null>(null);
-  const [selectedCaseSource, setSelectedCaseSource] = useState<{
+  const [selectedSourcePreview, setSelectedSourcePreview] = useState<{
+    sourceKind: "kb" | "case";
     sourceId: string;
     initialPage?: number | null;
     docTitle?: string | null;
@@ -519,7 +531,7 @@ function EvidenceTableBlock({
           evidence.map((ev) => {
             const sourceKind = stableEvidenceSourceKind(ev);
             const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-            const canOpenCaseSource = sourceKind === "case" && !!ev.source_id;
+            const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
             const action = evidenceActionCopy(ev);
 
             return (
@@ -561,14 +573,15 @@ function EvidenceTableBlock({
                     </Button>
                   ) : null}
 
-                  {!canOpenKbChunk && canOpenCaseSource ? (
+                  {!canOpenKbChunk && canOpenSourcePreview ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       className="w-full justify-center"
                       data-testid={`review-evidence-action-${ev.evidence_id}`}
-                      onClick={() => setSelectedCaseSource({
+                      onClick={() => setSelectedSourcePreview({
+                        sourceKind: sourceKind || "case",
                         sourceId: ev.source_id || "",
                         initialPage: ev.page_no ?? null,
                         docTitle: ev.doc_title,
@@ -621,7 +634,7 @@ function EvidenceTableBlock({
               evidence.map((ev) => {
                 const sourceKind = stableEvidenceSourceKind(ev);
                 const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-                const canOpenCaseSource = sourceKind === "case" && !!ev.source_id;
+                const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
                 const action = evidenceActionCopy(ev);
 
                 return (
@@ -663,14 +676,15 @@ function EvidenceTableBlock({
                             {action.label}
                           </Button>
                         ) : null}
-                        {!canOpenKbChunk && canOpenCaseSource ? (
+                        {!canOpenKbChunk && canOpenSourcePreview ? (
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             className="w-full justify-center"
                             data-testid={`review-evidence-action-${ev.evidence_id}`}
-                            onClick={() => setSelectedCaseSource({
+                            onClick={() => setSelectedSourcePreview({
+                              sourceKind: sourceKind || "case",
                               sourceId: ev.source_id || "",
                               initialPage: ev.page_no ?? null,
                               docTitle: ev.doc_title,
@@ -706,17 +720,17 @@ function EvidenceTableBlock({
       />
 
       <DocumentSourcePreviewDialog
-        open={selectedCaseSource !== null}
+        open={selectedSourcePreview !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
-            setSelectedCaseSource(null);
+            setSelectedSourcePreview(null);
           }
         }}
         runId={runId}
-        sourceKind="case"
-        sourceId={selectedCaseSource?.sourceId ?? null}
-        initialPage={selectedCaseSource?.initialPage ?? null}
-        docTitle={selectedCaseSource?.docTitle}
+        sourceKind={selectedSourcePreview?.sourceKind ?? null}
+        sourceId={selectedSourcePreview?.sourceId ?? null}
+        initialPage={selectedSourcePreview?.initialPage ?? null}
+        docTitle={selectedSourcePreview?.docTitle}
       />
     </>
   );

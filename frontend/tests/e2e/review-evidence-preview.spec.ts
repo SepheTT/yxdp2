@@ -256,10 +256,10 @@ test.describe("review evidence preview", () => {
     await page.route(`${env.apiBaseUrl}/reviews/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`, async (route) => {
       await fulfillJson(route, 200, envelope(chunkPreview));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/meta`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
       await fulfillJson(route, 200, envelope(meta));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/download`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -328,10 +328,23 @@ test.describe("review evidence preview", () => {
     await mockApiCors(page);
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta`, async (route) => {
-      await fulfillJson(route, 200, envelope(meta));
+    let metaCallCount = 0;
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
+      metaCallCount += 1;
+      if (metaCallCount === 1) {
+        await fulfillJson(route, 200, envelope(meta));
+        return;
+      }
+      await route.fulfill({
+        status: 304,
+        headers: {
+          ...corsHeaders,
+          ETag: "\"case-file-1-pdf\"",
+          "Cache-Control": "private, no-cache",
+        },
+      });
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/download`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -355,6 +368,14 @@ test.describe("review evidence preview", () => {
     await expect(page.getByText("病例原文预览")).toBeVisible();
     await expect(page.getByText("缺少稳定页码，默认从第 1 页开始。")).toBeVisible();
     await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("document-source-preview-dialog")).not.toBeVisible();
+
+    await page.getByTestId(`review-evidence-action-${evidenceId}`).last().click();
+    await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
+    await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+    expect(metaCallCount).toBeGreaterThanOrEqual(2);
   });
 
   test("shows disabled helper for historical evidence without stable source fields", async ({ page }) => {
@@ -386,6 +407,66 @@ test.describe("review evidence preview", () => {
     await expect(page.getByTestId(`review-evidence-action-disabled-${evidenceId}`)).toContainText("历史记录未保留可预览定位信息。");
   });
 
+  test("falls back to original PDF for KB evidence without chunk id", async ({ page }) => {
+    const runId = "review-preview-kb-fallback";
+    const evidenceId = "ev-kb-fallback";
+    const sourceId = "kb-doc-fallback";
+    const detail = buildReviewDetail(runId, [
+      {
+        evidence_id: evidenceId,
+        doc_title: "旧版围手术期指南.pdf",
+        doc_version: "legacy",
+        page_no: 6,
+        paragraph_id: "legacy-kb-6",
+        quote_text: "历史数据缺少稳定 chunk_id，但仍保留了 doc_id。",
+        source_scope: "kb",
+        source_kind: "kb",
+        source_id: sourceId,
+        source_chunk_id: null,
+        retrieval_score: 0.77,
+      },
+    ]);
+    const meta: ReviewDocumentSourceMetaFixture = {
+      source_kind: "kb",
+      source_id: sourceId,
+      original_name: "旧版围手术期指南.pdf",
+      content_type: "application/pdf",
+      preview_supported: "pdf",
+      etag: "\"kb-doc-fallback-pdf\"",
+      content_length: validPdfBuffer.byteLength,
+    };
+
+    await mockApiCors(page);
+    await mockAuthMe(page);
+    await mockReviewDetail(page, runId, detail);
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
+      await fulfillJson(route, 200, envelope(meta));
+    });
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": "attachment; filename*=UTF-8''%E6%97%A7%E7%89%88%E5%9B%B4%E6%89%8B%E6%9C%AF%E6%9C%9F%E6%8C%87%E5%8D%97.pdf",
+          "Cache-Control": "private, no-cache",
+          ETag: "\"kb-doc-fallback-pdf\"",
+        },
+        body: validPdfBuffer,
+      });
+    });
+
+    await page.goto(`/reviews/${runId}`);
+    await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
+    await page.getByRole("button", { name: /展开结论 1/ }).click();
+    await expect(page.getByTestId(`review-evidence-action-${evidenceId}`).last()).toHaveText("打开原始 PDF");
+
+    await page.getByTestId(`review-evidence-action-${evidenceId}`).last().click();
+    await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
+    await expect(page.getByText("知识文档原文预览")).toBeVisible();
+    await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+  });
+
   test("shows not-found fallback when source file is unavailable", async ({ page }) => {
     const runId = "review-preview-missing";
     const evidenceId = "ev-case-missing";
@@ -409,7 +490,7 @@ test.describe("review evidence preview", () => {
     await mockApiCors(page);
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
       await fulfillJson(route, 404, {
         detail: "原文已不可用",
       });

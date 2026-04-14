@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
 import uuid
 from pathlib import Path
@@ -9,6 +10,8 @@ from typing import Any, Literal, Optional
 from app.core.config import normalize_stored_path
 from app.core.database import execute, fetch_one, utc_now_iso
 from app.services.review_access_policy import check_review_read_access
+
+logger = logging.getLogger(__name__)
 
 
 class ReviewEvidencePreviewError(Exception):
@@ -352,27 +355,42 @@ def record_review_document_access(
     source_chunk_id: Optional[str] = None,
     requested_page_no: Optional[int] = None,
 ) -> None:
-    execute(
-        conn,
-        """
-        INSERT INTO review_document_access_log(
-          access_id, run_id, user_id, client_ip, user_agent, evidence_id,
-          source_kind, source_id, source_chunk_id, requested_page_no,
-          access_type, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            str(uuid.uuid4()),
-            run_id,
-            user_id,
-            client_ip,
-            user_agent,
-            evidence_id,
-            source_kind,
-            source_id,
-            source_chunk_id,
-            requested_page_no,
-            access_type,
-            utc_now_iso(),
-        ),
-    )
+    try:
+        execute(
+            conn,
+            """
+            INSERT INTO review_document_access_log(
+              access_id, run_id, user_id, client_ip, user_agent, evidence_id,
+              source_kind, source_id, source_chunk_id, requested_page_no,
+              access_type, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                str(uuid.uuid4()),
+                run_id,
+                user_id,
+                client_ip,
+                user_agent,
+                evidence_id,
+                source_kind,
+                source_id,
+                source_chunk_id,
+                requested_page_no,
+                access_type,
+                utc_now_iso(),
+            ),
+        )
+    except Exception:
+        logger.warning(
+            "review_document_access_audit_failed",
+            extra={
+                "run_id": run_id,
+                "user_id": user_id,
+                "source_kind": source_kind,
+                "source_id": source_id,
+                "source_chunk_id": source_chunk_id,
+                "requested_page_no": requested_page_no,
+                "access_type": access_type,
+            },
+            exc_info=True,
+        )

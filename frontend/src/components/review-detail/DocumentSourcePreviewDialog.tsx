@@ -76,15 +76,14 @@ export function DocumentSourcePreviewDialog({
   const [pageNumber, setPageNumber] = useState(Math.max(1, initialPage ?? 1));
   const [pageInput, setPageInput] = useState(String(Math.max(1, initialPage ?? 1)));
   const [numPages, setNumPages] = useState<number | null>(null);
-  const [pdfObjectUrl, setPdfObjectUrl] = useState<string | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [pageWidth, setPageWidth] = useState<number>(720);
   const preferredPage = Math.max(1, initialPage ?? 1);
 
   const downloadUrl = useMemo(() => {
     if (!sourceKind || !sourceId) return "";
-    return getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId);
-  }, [runId, sourceKind, sourceId]);
+    return getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId, preferredPage);
+  }, [preferredPage, runId, sourceKind, sourceId]);
   const documentHeaders = useMemo(() => userHeaders(), []);
 
   useEffect(() => {
@@ -102,12 +101,6 @@ export function DocumentSourcePreviewDialog({
       setState("idle");
       setErrorText(null);
       setNumPages(null);
-      setPdfObjectUrl((current) => {
-        if (current) {
-          URL.revokeObjectURL(current);
-        }
-        return null;
-      });
       return;
     }
 
@@ -116,7 +109,7 @@ export function DocumentSourcePreviewDialog({
     setErrorText(null);
     setNumPages(null);
 
-    void getReviewDocumentSourceMeta(runId, sourceKind, sourceId)
+    void getReviewDocumentSourceMeta(runId, sourceKind, sourceId, preferredPage)
       .then((result) => {
         if (cancelled) return;
         setMeta(result);
@@ -137,55 +130,7 @@ export function DocumentSourcePreviewDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, runId, sourceKind, sourceId]);
-
-  useEffect(() => {
-    if (!(open && state === "ready" && meta?.preview_supported === "pdf" && sourceKind && sourceId)) {
-      return;
-    }
-
-    let cancelled = false;
-
-    setPdfObjectUrl((current) => {
-      if (current) {
-        URL.revokeObjectURL(current);
-      }
-      return null;
-    });
-
-    void fetch(downloadUrl, { headers: userHeaders() })
-      .then(async (response) => {
-        if (!response.ok) {
-          if (response.status === 404) {
-            throw new ApiRequestError(404, "原文已不可用");
-          }
-          throw new ApiRequestError(response.status, "加载原文失败");
-        }
-        const blob = await response.blob();
-        if (cancelled) {
-          return;
-        }
-        const nextUrl = URL.createObjectURL(blob);
-        setPdfObjectUrl(nextUrl);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        setPdfObjectUrl(null);
-        if (error instanceof ApiRequestError && error.status === 404) {
-          setState("not_found");
-          setErrorText("原文已不可用");
-          return;
-        }
-        setState("render_error");
-        setErrorText(error instanceof Error ? error.message : "该原文无法正常显示");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [downloadUrl, meta?.preview_supported, open, runId, sourceId, sourceKind, state]);
+  }, [open, preferredPage, runId, sourceKind, sourceId]);
 
   useEffect(() => {
     if (!open || !viewportRef.current) return;
@@ -204,12 +149,24 @@ export function DocumentSourcePreviewDialog({
     if (!sourceKind || !sourceId) return;
     setDownloading(true);
     try {
-      await downloadReviewDocumentSource(runId, sourceKind, sourceId);
+      await downloadReviewDocumentSource(runId, sourceKind, sourceId, pageNumber);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "下载失败");
     } finally {
       setDownloading(false);
     }
+  }
+
+  function handlePdfLoadSuccess(nextNumPages: number) {
+    setNumPages(nextNumPages);
+    setState("ready");
+    setErrorText(null);
+    setPageNumber((currentPage) => Math.min(Math.max(currentPage, 1), nextNumPages));
+  }
+
+  function handlePdfLoadError(error: Error) {
+    setState("render_error");
+    setErrorText(error.message || "该原文无法正常显示");
   }
 
   function handleJumpToPage() {
@@ -364,15 +321,16 @@ export function DocumentSourcePreviewDialog({
             {state === "ready" && meta?.preview_supported === "pdf" ? (
               <ScrollArea className="h-[calc(88vh-180px)] rounded-lg border border-border-faint bg-secondary/30">
                 <div className="flex justify-center px-3 py-4">
-                  {pdfObjectUrl ? (
-                    <PdfPageViewer
-                      objectUrl={pdfObjectUrl}
-                      pageNumber={pageNumber}
-                      title={meta?.original_name || docTitle || "PDF 原文预览"}
-                    />
-                  ) : (
-                    <Skeleton className="h-[520px] w-full rounded-lg" />
-                  )}
+                  <PdfPageViewer
+                    key={`${downloadUrl}-${meta?.etag ?? "preview"}`}
+                    url={downloadUrl}
+                    headers={documentHeaders}
+                    pageNumber={pageNumber}
+                    pageWidth={pageWidth}
+                    title={meta?.original_name || docTitle || "PDF 原文预览"}
+                    onDocumentLoadSuccess={handlePdfLoadSuccess}
+                    onDocumentLoadError={handlePdfLoadError}
+                  />
                 </div>
               </ScrollArea>
             ) : null}

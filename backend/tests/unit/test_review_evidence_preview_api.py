@@ -55,6 +55,7 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         self.assertTrue(body["success"])
         self.assertEqual(body["data"]["source_chunk_id"], "kb-chunk-1")
         mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["requested_page_no"], 12)
 
     @patch("app.api.v1.reviews.resolve_review_kb_evidence_chunk")
     def test_kb_chunk_preview_not_found(self, mock_resolve) -> None:
@@ -89,7 +90,7 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         }
 
         resp = client.get(
-            "/reviews/run-1/document-sources/kb/doc-kb-1/meta",
+            "/reviews/run-1/document-sources/kb/doc-kb-1/meta?page_no=7",
             headers={"If-None-Match": "\"kb-doc-kb-1-abcdef123456\""},
         )
 
@@ -97,6 +98,7 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         self.assertEqual(resp.headers.get("ETag"), "\"kb-doc-kb-1-abcdef123456\"")
         self.assertEqual(resp.headers.get("Cache-Control"), "private, no-cache")
         mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["requested_page_no"], 7)
 
     @patch("app.api.v1.reviews.record_review_document_access")
     @patch("app.api.v1.reviews.resolve_review_document_source")
@@ -119,7 +121,7 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         }
 
         resp = client.get(
-            "/reviews/run-1/document-sources/case/file-case-1/download",
+            "/reviews/run-1/document-sources/case/file-case-1/download?page_no=3",
             headers={"If-None-Match": "\"case-file-case-1-abcdef123456\""},
         )
 
@@ -127,6 +129,7 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         self.assertEqual(resp.headers.get("ETag"), "\"case-file-case-1-abcdef123456\"")
         self.assertEqual(resp.headers.get("Cache-Control"), "private, no-cache")
         mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["requested_page_no"], 3)
 
     @patch("app.api.v1.reviews.record_review_document_access")
     @patch("app.api.v1.reviews.resolve_review_document_source")

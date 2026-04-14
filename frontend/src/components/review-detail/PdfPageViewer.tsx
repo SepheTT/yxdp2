@@ -1,23 +1,64 @@
 "use client";
 
+import { useMemo } from "react";
+import { Document, Page, pdfjs } from "react-pdf";
+
+pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
+
 type PdfPageViewerProps = {
-  objectUrl: string;
+  url: string;
+  headers: Record<string, string>;
   pageNumber: number;
+  pageWidth: number;
   title: string;
+  onDocumentLoadSuccess: (numPages: number) => void;
+  onDocumentLoadError: (error: Error) => void;
 };
 
 export function PdfPageViewer({
-  objectUrl,
+  url,
+  headers,
   pageNumber,
+  pageWidth,
   title,
+  onDocumentLoadSuccess,
+  onDocumentLoadError,
 }: PdfPageViewerProps) {
+  const file = useMemo(() => ({ url }), [url]);
+  const options = useMemo(() => ({ httpHeaders: headers }), [headers]);
+
   return (
-    <iframe
-      key={`${objectUrl}-${pageNumber}`}
+    <div
       data-testid="document-source-pdf-frame"
-      title={title}
-      src={`${objectUrl}#page=${pageNumber}`}
-      className="h-[calc(88vh-220px)] min-h-[520px] w-full rounded-lg border-0 bg-white"
-    />
+      className="flex min-h-[520px] w-full justify-center rounded-lg bg-white p-3"
+    >
+      <Document
+        file={file}
+        options={options}
+        onLoadSuccess={(pdf) => onDocumentLoadSuccess(pdf.numPages)}
+        onLoadError={onDocumentLoadError}
+        onSourceError={onDocumentLoadError}
+        loading={
+          <div className="flex h-[520px] w-full items-center justify-center text-sm text-muted-foreground">
+            正在加载 PDF…
+          </div>
+        }
+        error={null}
+      >
+        <Page
+          pageNumber={pageNumber}
+          width={pageWidth}
+          renderAnnotationLayer={false}
+          renderTextLayer={false}
+          loading={
+            <div className="flex h-[520px] w-full items-center justify-center text-sm text-muted-foreground">
+              正在渲染页面…
+            </div>
+          }
+          onLoadError={onDocumentLoadError}
+          onRenderError={onDocumentLoadError}
+        />
+      </Document>
+    </div>
   );
 }

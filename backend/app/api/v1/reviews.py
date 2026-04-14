@@ -248,6 +248,7 @@ def get_review_kb_evidence_chunk_preview(
         source_kind="kb",
         source_id=str(data["source_id"]),
         source_chunk_id=str(data["source_chunk_id"]),
+        requested_page_no=data.get("page_no"),
         access_type="kb_chunk",
     )
     return ok(data)
@@ -260,6 +261,7 @@ def get_review_document_source_meta(
     source_id: str,
     request: Request,
     if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    page_no: Optional[int] = Query(default=None, ge=1),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -289,6 +291,7 @@ def get_review_document_source_meta(
         user_agent=request.headers.get("User-Agent"),
         source_kind=source_kind,
         source_id=source_id,
+        requested_page_no=page_no,
         access_type="meta",
     )
     if etag_matches(if_none_match, str(resolved["etag"])):
@@ -313,6 +316,7 @@ def download_review_document_source(
     source_id: str,
     request: Request,
     if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    page_no: Optional[int] = Query(default=None, ge=1),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -343,6 +347,7 @@ def download_review_document_source(
         user_agent=request.headers.get("User-Agent"),
         source_kind=source_kind,
         source_id=source_id,
+        requested_page_no=page_no,
         access_type="download",
     )
     if etag_matches(if_none_match, str(resolved["etag"])):

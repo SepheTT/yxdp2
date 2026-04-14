@@ -252,15 +252,17 @@ export function KbEvidenceChunkPreviewDialog({
         </DialogContent>
       </Dialog>
 
-      <DocumentSourcePreviewDialog
-        open={sourceDialogOpen}
-        onOpenChange={setSourceDialogOpen}
-        runId={runId}
-        sourceKind="kb"
-        sourceId={preview?.source_id ?? null}
-        initialPage={preview?.page_no ?? 1}
-        docTitle={preview?.doc_title ?? docTitle}
-      />
+      {sourceDialogOpen ? (
+        <DocumentSourcePreviewDialog
+          open={sourceDialogOpen}
+          onOpenChange={setSourceDialogOpen}
+          runId={runId}
+          sourceKind="kb"
+          sourceId={preview?.source_id ?? null}
+          initialPage={preview?.page_no ?? null}
+          docTitle={preview?.doc_title ?? docTitle}
+        />
+      ) : null}
     </>
   );
 }

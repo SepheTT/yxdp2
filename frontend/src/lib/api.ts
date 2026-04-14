@@ -1198,32 +1198,105 @@ export async function getReviewKbEvidenceChunkPreview(
   );
 }
 
+const reviewDocumentSourceMetaCache = new Map<string, ReviewDocumentSourceMeta>();
+
+function buildReviewDocumentSourceMetaPath(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+  pageNo?: number | null,
+): string {
+  return withQuery(
+    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+    pageNo ? { page_no: pageNo } : {},
+  );
+}
+
 export async function getReviewDocumentSourceMeta(
   runId: string,
   sourceKind: "kb" | "case",
   sourceId: string,
+  pageNo?: number | null,
 ): Promise<ReviewDocumentSourceMeta> {
-  return requestJson<ReviewDocumentSourceMeta>(
-    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
-  );
+  const path = buildReviewDocumentSourceMetaPath(runId, sourceKind, sourceId, pageNo);
+  const cached = reviewDocumentSourceMetaCache.get(path);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...userHeaders(),
+  };
+  if (cached?.etag) {
+    headers["If-None-Match"] = cached.etag;
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers,
+    cache: "no-cache",
+  });
+
+  if (response.status === 304 && cached) {
+    return cached;
+  }
+
+  if (response.status === 304) {
+    const retryResponse = await fetch(`${API_BASE}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...userHeaders(),
+      },
+      cache: "reload",
+    });
+    if (!retryResponse.ok) {
+      throw await buildApiError(retryResponse);
+    }
+    const retryPayload = (await retryResponse.json()) as ApiEnvelope<ReviewDocumentSourceMeta>;
+    if (!retryPayload.success || !retryPayload.data) {
+      const fallback = retryResponse.statusText || "request failed";
+      const raw = getApiErrorInfo(retryPayload);
+      const message = retryPayload.error?.message || raw.detail || fallback;
+      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
+    }
+    reviewDocumentSourceMetaCache.set(path, retryPayload.data);
+    return retryPayload.data;
+  }
+
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+
+  const payload = (await response.json()) as ApiEnvelope<ReviewDocumentSourceMeta>;
+  if (!payload.success || !payload.data) {
+    const fallback = response.statusText || "request failed";
+    const raw = getApiErrorInfo(payload);
+    const message = payload.error?.message || raw.detail || fallback;
+    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+  }
+
+  reviewDocumentSourceMetaCache.set(path, payload.data);
+  return payload.data;
 }
 
 export function getReviewDocumentSourceDownloadUrl(
   runId: string,
   sourceKind: "kb" | "case",
   sourceId: string,
+  pageNo?: number | null,
 ): string {
-  return `${API_BASE}/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/download`;
+  return `${API_BASE}${withQuery(
+    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
+    pageNo ? { page_no: pageNo } : {},
+  )}`;
 }
 
 export async function downloadReviewDocumentSource(
   runId: string,
   sourceKind: "kb" | "case",
   sourceId: string,
+  pageNo?: number | null,
 ): Promise<void> {
   const response = await fetch(
-    getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId),
-    { headers: userHeaders() },
+    getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId, pageNo),
+    { headers: userHeaders(), cache: "no-store" },
   );
   if (!response.ok) {
     let detail = "下载失败";
