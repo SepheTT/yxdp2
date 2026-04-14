@@ -47,8 +47,10 @@ from app.services.ingest_service import (
     store_inline_context,
 )
 from app.services.library_file_service import (
+    archive_duplicate_file_groups,
     get_file_or_raise,
     get_file_references,
+    list_duplicate_file_groups,
     list_library_files,
     patch_library_file,
     reprocess_file,
@@ -432,6 +434,33 @@ def list_files(
         doc_type=doc_type,
         page=page,
         page_size=page_size,
+    )
+    return ok(result)
+
+
+class DuplicateCleanupBody(BaseModel):
+    file_sha256: Optional[str] = None
+
+
+@router.get("/duplicates")
+def get_duplicate_groups(
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    result = list_duplicate_file_groups(conn, user_id=current_user.user_id)
+    return ok(result)
+
+
+@router.post("/duplicates/archive")
+def archive_duplicates(
+    body: DuplicateCleanupBody = Body(default=DuplicateCleanupBody()),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    result = archive_duplicate_file_groups(
+        conn,
+        user_id=current_user.user_id,
+        file_sha256=body.file_sha256,
     )
     return ok(result)
 

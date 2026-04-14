@@ -5,9 +5,13 @@ Phase 2: visibility enforced via object_access_policy (department-aware).
 from __future__ import annotations
 
 from typing import Any, Optional
+from pathlib import Path
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.services.object_access_policy import build_object_read_where, _lookup_user_department
+
+
+_PERSONAL_LIBRARY_SOURCE_SQL = "('library_upload', 'kb_submission', 'legacy', 'kb_upload')"
 
 
 # ─── Visibility SQL builder ─────────────────────────────────────────
@@ -89,12 +93,14 @@ def list_library_files(
         where_clauses.append("f.original_name ILIKE %s")
         params.append(f"%{q}%")
 
-    if lifecycle_status:
+    if lifecycle_status == "all":
+        pass
+    elif lifecycle_status:
         where_clauses.append("f.lifecycle_status = %s")
         params.append(lifecycle_status)
     else:
-        # Default: exclude deleted files
-        where_clauses.append("f.lifecycle_status != 'deleted'")
+        # Default: show active files only. Archived/deleted are opt-in filters.
+        where_clauses.append("f.lifecycle_status = 'active'")
 
     if index_status:
         where_clauses.append("kd.index_status = %s")
@@ -174,6 +180,219 @@ def list_library_files(
         "total": total,
         "page": page,
         "page_size": page_size,
+    }
+
+
+def _stored_file_exists(stored_path: Optional[str]) -> bool:
+    """Best-effort check whether the stored file still exists on disk."""
+    if not stored_path:
+        return False
+    from app.core.config import normalize_stored_path
+
+    try:
+        return Path(normalize_stored_path(stored_path)).is_file()
+    except Exception:
+        return False
+
+
+def _score_duplicate_candidate(row: dict[str, Any]) -> tuple:
+    """Rank duplicate candidates from best keeper to worst.
+
+    Preference order:
+    1. searchable KB document
+    2. stored file still exists on disk
+    3. higher existing reference count
+    4. newest created_at
+    5. deterministic file_id tie-break
+    """
+    total_refs = int(row.get("skill_count", 0) or 0) + int(row.get("chat_count", 0) or 0) + int(row.get("review_count", 0) or 0)
+    return (
+        1 if row.get("is_searchable") else 0,
+        1 if _stored_file_exists(row.get("stored_path")) else 0,
+        total_refs,
+        str(row.get("created_at") or ""),
+        str(row.get("file_id") or ""),
+    )
+
+
+def _list_duplicate_file_rows(
+    conn,
+    *,
+    user_id: str,
+    file_sha256: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Load active personal-library duplicate rows for a user."""
+    sha_sql = ""
+    if file_sha256:
+        sha_sql = "AND f.file_sha256 = %s"
+
+    sql = f"""
+        SELECT
+            f.file_sha256,
+            f.file_id,
+            f.original_name,
+            f.file_size_bytes,
+            f.created_at,
+            f.source_channel,
+            f.visibility_scope,
+            f.owner_user_id,
+            f.folder_id,
+            f.stored_path,
+            COALESCE(lf.folder_name, '根目录') AS folder_name,
+            kd.doc_id,
+            kd.index_status,
+            COALESCE(kd.is_searchable, FALSE) AS is_searchable,
+            (
+                SELECT COUNT(DISTINCT skb.skill_id)
+                FROM skill_kb_bindings skb
+                JOIN kb_documents kd2 ON kd2.doc_id = skb.doc_id
+                WHERE kd2.source_file_id = f.file_id
+                  AND skb.enabled = TRUE
+            ) AS skill_count,
+            (
+                SELECT COUNT(1)
+                FROM chat_messages cm
+                WHERE cm.attachment_ids_json IS NOT NULL
+                  AND cm.attachment_ids_json LIKE ('%%' || f.file_id || '%%')
+            ) AS chat_count,
+            (
+                SELECT COUNT(1)
+                FROM review_case_files rcf
+                WHERE rcf.file_id = f.file_id
+            ) AS review_count
+        FROM files f
+        LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+        LEFT JOIN library_folders lf ON lf.folder_id = f.folder_id
+        WHERE f.visibility_scope = 'user'
+          AND f.owner_user_id = %s
+          AND f.lifecycle_status = 'active'
+          AND f.source_channel IN {_PERSONAL_LIBRARY_SOURCE_SQL}
+          {sha_sql}
+          AND f.file_sha256 IN (
+              SELECT file_sha256
+              FROM files
+              WHERE visibility_scope = 'user'
+                AND owner_user_id = %s
+                AND lifecycle_status = 'active'
+                AND source_channel IN {_PERSONAL_LIBRARY_SOURCE_SQL}
+                {sha_sql.replace("f.", "")}
+              GROUP BY file_sha256
+              HAVING COUNT(1) > 1
+          )
+        ORDER BY f.file_sha256, COALESCE(kd.is_searchable, FALSE) DESC, f.created_at DESC, f.file_id DESC
+    """
+    # params order follows SQL placeholders above
+    query_params: list[Any] = [user_id]
+    if file_sha256:
+        query_params.append(file_sha256)
+    query_params.append(user_id)
+    if file_sha256:
+        query_params.append(file_sha256)
+    return [dict(row) for row in fetch_all(conn, sql, tuple(query_params))]
+
+
+def list_duplicate_file_groups(
+    conn,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    """List active duplicate personal-library files grouped by SHA256."""
+    rows = _list_duplicate_file_rows(conn, user_id=user_id)
+    groups_by_sha: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups_by_sha.setdefault(str(row.get("file_sha256") or ""), []).append(row)
+
+    groups: list[dict[str, Any]] = []
+    duplicate_file_count = 0
+    for sha256, items in groups_by_sha.items():
+        ranked = sorted(items, key=_score_duplicate_candidate, reverse=True)
+        keeper_id = str(ranked[0]["file_id"])
+        files: list[dict[str, Any]] = []
+        for item in ranked:
+            skill_count = int(item.get("skill_count", 0) or 0)
+            chat_count = int(item.get("chat_count", 0) or 0)
+            review_count = int(item.get("review_count", 0) or 0)
+            total_refs = skill_count + chat_count + review_count
+            files.append({
+                "file_id": item["file_id"],
+                "original_name": item["original_name"],
+                "file_size_bytes": item["file_size_bytes"],
+                "created_at": item["created_at"],
+                "source_channel": item["source_channel"],
+                "folder_id": item.get("folder_id"),
+                "folder_name": item.get("folder_name") or "根目录",
+                "doc_id": item.get("doc_id"),
+                "index_status": item.get("index_status"),
+                "is_searchable": bool(item.get("is_searchable")),
+                "skill_count": skill_count,
+                "chat_count": chat_count,
+                "review_count": review_count,
+                "reference_count": total_refs,
+                "recommended_keep": item["file_id"] == keeper_id,
+                "stored_file_exists": _stored_file_exists(item.get("stored_path")),
+            })
+        groups.append({
+            "file_sha256": sha256,
+            "sha_preview": sha256[:12],
+            "duplicate_count": len(files),
+            "duplicate_extra_count": max(0, len(files) - 1),
+            "keeper_file_id": keeper_id,
+            "display_name": files[0]["original_name"],
+            "latest_created_at": files[0]["created_at"],
+            "files": files,
+        })
+        duplicate_file_count += len(files)
+
+    groups.sort(key=lambda item: str(item.get("latest_created_at") or ""), reverse=True)
+    return {
+        "groups": groups,
+        "total_groups": len(groups),
+        "total_files": duplicate_file_count,
+        "total_duplicate_extras": sum(int(group["duplicate_extra_count"]) for group in groups),
+    }
+
+
+def archive_duplicate_file_groups(
+    conn,
+    *,
+    user_id: str,
+    file_sha256: Optional[str] = None,
+) -> dict[str, Any]:
+    """Archive duplicate personal-library files, keeping the best candidate in each group."""
+    rows = _list_duplicate_file_rows(conn, user_id=user_id, file_sha256=file_sha256)
+    groups_by_sha: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups_by_sha.setdefault(str(row.get("file_sha256") or ""), []).append(row)
+
+    archived_files: list[dict[str, Any]] = []
+    processed_groups = 0
+    for sha256, items in groups_by_sha.items():
+        ranked = sorted(items, key=_score_duplicate_candidate, reverse=True)
+        keeper = ranked[0]
+        to_archive = ranked[1:]
+        if not to_archive:
+            continue
+        processed_groups += 1
+        for item in to_archive:
+            execute(
+                conn,
+                "UPDATE files SET lifecycle_status = 'archived' WHERE file_id = %s AND lifecycle_status = 'active'",
+                (item["file_id"],),
+            )
+            archived_files.append({
+                "file_id": item["file_id"],
+                "original_name": item["original_name"],
+                "file_sha256": sha256,
+                "kept_file_id": keeper["file_id"],
+            })
+
+    if archived_files:
+        conn.commit()
+
+    return {
+        "group_count": processed_groups,
+        "archived_count": len(archived_files),
+        "archived_files": archived_files,
     }
 
 

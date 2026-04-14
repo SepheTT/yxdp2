@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { FileStack, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
+import { FileStack, Files, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import FolderTree from "@/components/library/FolderTree";
+import DuplicateFileManagerDialog from "@/components/library/DuplicateFileManagerDialog";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
 import UploadDialog from "@/components/library/UploadDialog";
@@ -44,6 +45,7 @@ export default function LibraryPage() {
   const [selectedFile, setSelectedFile] = useState<LibraryFile | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -128,11 +130,11 @@ export default function LibraryPage() {
   return (
     <>
       <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '文件库' }]} />
-      <Main fixed className="gap-6">
+      <Main fixed className="max-w-none gap-5 px-6 py-5 xl:px-8 [&>*+*]:mt-5">
         <section className="library-hero">
           <div className="library-hero-copy">
             <Badge variant="outline" className="library-hero-badge">Library Workspace</Badge>
-            <div className="space-y-2">
+            <div className="space-y-1">
               <h1 className="library-hero-title">文件库</h1>
               <p className="library-hero-description">
                 以个人文件工作区的方式管理资料库上传、对话附件和 AI 生成产物。
@@ -149,7 +151,7 @@ export default function LibraryPage() {
               }}
               className="w-full"
             >
-              <TabsList className="w-full justify-start">
+              <TabsList className="h-9 w-full justify-start">
                 <TabsTrigger value="my_files">我的文件</TabsTrigger>
                 <TabsTrigger value="chat_attachments">对话附件</TabsTrigger>
                 <TabsTrigger value="ai_generated">AI 生成</TabsTrigger>
@@ -173,6 +175,17 @@ export default function LibraryPage() {
           <div className="library-hero-actions">
             {canManage ? (
               <Button
+                variant="outline"
+                className="h-10 px-4"
+                onClick={() => setDuplicateManagerOpen(true)}
+              >
+                <Files className="mr-2 h-4 w-4" />
+                重复文件管理
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button
+                className="h-10 px-4"
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 title={canUpload ? "上传文件" : "请先选择个人文件夹"}
@@ -184,7 +197,7 @@ export default function LibraryPage() {
           </div>
         </section>
 
-        <div className="library-page">
+        <div className={`library-page ${isMyFilesTab ? "" : "library-page--flat"}`.trim()}>
           {isMyFilesTab ? (
             <aside className="library-sidebar">
               <div className="library-pane-header">
@@ -262,15 +275,22 @@ export default function LibraryPage() {
         </div>
 
         {canManage ? (
-          <UploadDialog
-            open={uploadOpen}
-            onClose={() => setUploadOpen(false)}
-            onUploadComplete={() => {
-              setRefreshKey((k) => k + 1);
-            }}
-            targetScope={uploadScope}
-            targetFolderId={selectedFolderId}
-          />
+          <>
+            <UploadDialog
+              open={uploadOpen}
+              onClose={() => setUploadOpen(false)}
+              onUploadComplete={() => {
+                setRefreshKey((k) => k + 1);
+              }}
+              targetScope={uploadScope}
+              targetFolderId={selectedFolderId}
+            />
+            <DuplicateFileManagerDialog
+              open={duplicateManagerOpen}
+              onOpenChange={setDuplicateManagerOpen}
+              onFilesArchived={handleFileChanged}
+            />
+          </>
         ) : null}
       </Main>
     </>

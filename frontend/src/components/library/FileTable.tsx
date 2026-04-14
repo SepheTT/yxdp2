@@ -64,7 +64,7 @@ export default function FileTable({
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState(initialSearchText ?? "");
-  const [lifecycleFilter, setLifecycleFilter] = useState<string | undefined>(undefined);
+  const [lifecycleFilter, setLifecycleFilter] = useState<string>("active");
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
 
@@ -127,15 +127,15 @@ export default function FileTable({
           onChange={(e) => setSearchText(e.target.value)}
         />
         <Select
-          value={lifecycleFilter ?? "__all__"}
-          onValueChange={(v) => setLifecycleFilter(v === "__all__" ? undefined : v)}
+          value={lifecycleFilter}
+          onValueChange={setLifecycleFilter}
         >
           <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="生命周期" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">全部</SelectItem>
             <SelectItem value="active">活跃</SelectItem>
+            <SelectItem value="all">全部</SelectItem>
             <SelectItem value="archived">已归档</SelectItem>
             <SelectItem value="deleted">已删除</SelectItem>
           </SelectContent>

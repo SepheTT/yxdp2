@@ -47,6 +47,20 @@ def _mock_batch_result(records: list[dict]):
     return UploadBatchResult(uploaded=records, skipped=[], failed=[])
 
 
+def _mock_skipped_duplicate(existing_file_id: str, original_name: str = "dup.pdf"):
+    from app.services.upload_service import UploadBatchResult
+    return UploadBatchResult(
+        uploaded=[],
+        skipped=[{
+            "original_name": original_name,
+            "relative_path": None,
+            "reason": "skipped_duplicate",
+            "existing_file_id": existing_file_id,
+        }],
+        failed=[],
+    )
+
+
 class TestSaveUploadedFiles(unittest.TestCase):
     """Test upload_service.save_uploaded_files."""
 
@@ -584,6 +598,70 @@ class TestLegacyFilesEndpoint(unittest.TestCase):
 
         call_kwargs = self.mock_save.call_args
         self.assertEqual(call_kwargs.kwargs.get("source_channel") or call_kwargs[1].get("source_channel"), "legacy")
+        self.assertTrue(call_kwargs.kwargs.get("skip_dedup") or call_kwargs[1].get("skip_dedup"))
+
+    def test_duplicate_upload_reuses_existing_file_id(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.side_effect = [_mock_skipped_duplicate("f-existing-1", "test.pdf")]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/files",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data"]["file_ids"], ["f-existing-1"])
+
+    def test_mixed_uploads_preserve_input_order(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.side_effect = [
+            _mock_batch_result([
+                {"file_id": "f-new-1", "original_name": "a.pdf",
+                 "stored_path": "/tmp/uploads/f-new-1.pdf",
+                 "visibility_scope": "user", "source_channel": "legacy"},
+            ]),
+            _mock_skipped_duplicate("f-existing-2", "b.pdf"),
+        ]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/files",
+            files=[
+                ("files", ("a.pdf", b"a-content", "application/pdf")),
+                ("files", ("b.pdf", b"b-content", "application/pdf")),
+            ],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data"]["file_ids"], ["f-new-1", "f-existing-2"])
+        self.assertEqual(self.mock_save.call_count, 2)
 
 
 class TestKbDocumentsEndpoint(unittest.TestCase):

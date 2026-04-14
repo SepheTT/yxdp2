@@ -31,7 +31,9 @@ if not hasattr(_arq_consts, "health_check_key_suffix"):
 from app.services.library_file_service import (
     _visibility_where,
     _check_write_permission,
+    archive_duplicate_file_groups,
     list_library_files,
+    list_duplicate_file_groups,
     get_file_or_raise,
     patch_library_file,
     soft_delete_file,
@@ -116,14 +118,14 @@ class TestVisibilityWhere(unittest.TestCase):
 class TestListLibraryFiles(unittest.TestCase):
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_default_excludes_deleted(self, mock_one, mock_all):
+    def test_default_shows_active_only(self, mock_one, mock_all):
         conn = _mock_conn()
         mock_one.return_value = {"total": 0}
         mock_all.return_value = []
 
         result = list_library_files(conn, user_id="u1")
         sql_call = mock_one.call_args[0][1]
-        self.assertIn("lifecycle_status != 'deleted'", sql_call)
+        self.assertIn("f.lifecycle_status = 'active'", sql_call)
         self.assertEqual(result["total"], 0)
         self.assertEqual(result["items"], [])
 
@@ -186,7 +188,19 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", lifecycle_status="archived")
         sql = mock_one.call_args[0][1]
         self.assertIn("f.lifecycle_status = %s", sql)
-        self.assertNotIn("lifecycle_status != 'deleted'", sql)
+        self.assertNotIn("f.lifecycle_status = 'active'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_lifecycle_status_all_disables_default_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", lifecycle_status="all")
+        sql = mock_one.call_args[0][1]
+        self.assertNotIn("f.lifecycle_status = 'active'", sql)
+        self.assertNotIn("f.lifecycle_status = %s", sql)
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
@@ -267,6 +281,124 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", category="ai_generated")
         sql = mock_one.call_args[0][1]
         self.assertIn("f.source_channel = 'chat_artifact'", sql)
+
+
+class TestDuplicateFileGroups(unittest.TestCase):
+    @patch(f"{_FILE_SVC}._stored_file_exists")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    def test_list_duplicate_groups_recommends_best_keeper(self, mock_all, mock_exists):
+        conn = _mock_conn()
+        mock_all.return_value = [
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-searchable",
+                "original_name": "病例A.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T10:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/a.pdf",
+                "doc_id": "d1",
+                "index_status": "success",
+                "is_searchable": True,
+                "skill_count": 1,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-older",
+                "original_name": "病例A（旧）.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T09:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/b.pdf",
+                "doc_id": None,
+                "index_status": "pending",
+                "is_searchable": False,
+                "skill_count": 0,
+                "chat_count": 1,
+                "review_count": 0,
+            },
+        ]
+        mock_exists.side_effect = lambda path: path == "/uploads/a.pdf"
+
+        result = list_duplicate_file_groups(conn, user_id="u1")
+
+        self.assertEqual(result["total_groups"], 1)
+        self.assertEqual(result["total_duplicate_extras"], 1)
+        group = result["groups"][0]
+        self.assertEqual(group["keeper_file_id"], "f-searchable")
+        self.assertEqual(group["files"][0]["file_id"], "f-searchable")
+        self.assertTrue(group["files"][0]["recommended_keep"])
+        sql = mock_all.call_args[0][1]
+        self.assertIn("f.lifecycle_status = 'active'", sql)
+        self.assertIn("HAVING COUNT(1) > 1", sql)
+
+    @patch(f"{_FILE_SVC}._stored_file_exists", return_value=True)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    def test_archive_duplicate_groups_archives_non_keeper(self, mock_all, mock_execute, _mock_exists):
+        conn = _mock_conn()
+        mock_all.return_value = [
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-keep",
+                "original_name": "病例A.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T10:00:00Z",
+                "source_channel": "library_upload",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/a.pdf",
+                "doc_id": "d1",
+                "index_status": "success",
+                "is_searchable": True,
+                "skill_count": 0,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-archive",
+                "original_name": "病例A-重复.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T09:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/b.pdf",
+                "doc_id": None,
+                "index_status": "pending",
+                "is_searchable": False,
+                "skill_count": 0,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+        ]
+
+        result = archive_duplicate_file_groups(conn, user_id="u1")
+
+        self.assertEqual(result["group_count"], 1)
+        self.assertEqual(result["archived_count"], 1)
+        self.assertEqual(result["archived_files"][0]["file_id"], "f-archive")
+        mock_execute.assert_called_once_with(
+            conn,
+            "UPDATE files SET lifecycle_status = 'archived' WHERE file_id = %s AND lifecycle_status = 'active'",
+            ("f-archive",),
+        )
+        conn.commit.assert_called_once()
 
 
 # ─── Get file ────────────────────────────────────────────────────────

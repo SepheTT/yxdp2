@@ -2901,7 +2901,7 @@ export type LibraryFileQuery = {
   scope?: "system" | "user";
   folder_id?: string;
   q?: string;
-  lifecycle_status?: string;
+  lifecycle_status?: "active" | "archived" | "deleted" | "all" | string;
   linked_skill_id?: string;
   index_status?: string;
   doc_type?: string;
@@ -2926,6 +2926,54 @@ export type FileReferences = {
   skill_count: number;
   chat_count: number;
   review_count: number;
+};
+
+export type LibraryDuplicateFile = {
+  file_id: string;
+  original_name: string;
+  file_size_bytes: number;
+  created_at: string;
+  source_channel: string;
+  folder_id: string | null;
+  folder_name: string;
+  doc_id: string | null;
+  index_status: string | null;
+  is_searchable: boolean;
+  skill_count: number;
+  chat_count: number;
+  review_count: number;
+  reference_count: number;
+  recommended_keep: boolean;
+  stored_file_exists: boolean;
+};
+
+export type LibraryDuplicateGroup = {
+  file_sha256: string;
+  sha_preview: string;
+  duplicate_count: number;
+  duplicate_extra_count: number;
+  keeper_file_id: string;
+  display_name: string;
+  latest_created_at: string;
+  files: LibraryDuplicateFile[];
+};
+
+export type LibraryDuplicateGroupsResponse = {
+  groups: LibraryDuplicateGroup[];
+  total_groups: number;
+  total_files: number;
+  total_duplicate_extras: number;
+};
+
+export type LibraryDuplicateCleanupResponse = {
+  group_count: number;
+  archived_count: number;
+  archived_files: Array<{
+    file_id: string;
+    original_name: string;
+    file_sha256: string;
+    kept_file_id: string;
+  }>;
 };
 
 export async function listLibraryFiles(
@@ -2996,6 +3044,22 @@ export async function deleteLibraryFile(
 export async function getFileReferences(fileId: string): Promise<FileReferences> {
   return requestJson<FileReferences>(`/library/files/${fileId}/references`, {
     headers: libraryHeaders(),
+  });
+}
+
+export async function listLibraryDuplicateGroups(): Promise<LibraryDuplicateGroupsResponse> {
+  return requestJson<LibraryDuplicateGroupsResponse>("/library/duplicates", {
+    headers: libraryHeaders(),
+  });
+}
+
+export async function archiveLibraryDuplicateGroups(
+  payload?: { file_sha256?: string }
+): Promise<LibraryDuplicateCleanupResponse> {
+  return requestJson<LibraryDuplicateCleanupResponse>("/library/duplicates/archive", {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify(payload ?? {}),
   });
 }
 
