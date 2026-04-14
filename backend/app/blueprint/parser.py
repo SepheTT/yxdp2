@@ -41,6 +41,10 @@ def _parse_facts(raw: dict | None) -> tuple[list[str], list[str]]:
 
 def _parse_clinical_line(raw: dict) -> ClinicalLineIR:
     """Parse a single clinical_line dict into ClinicalLineIR."""
+    if not isinstance(raw, dict):
+        raise BlueprintParseError(
+            f"clinical_lines entry must be a mapping, got {type(raw).__name__}: {raw!r}"
+        )
     name = str(raw.get("name", "")).strip()
     judge = str(raw.get("judge", "")).strip()
     if not name:

@@ -1443,11 +1443,17 @@ class _BlueprintCompileRequest(_BaseModel):
 
 
 @router.post("/blueprint/compile")
-def blueprint_compile(payload: _BlueprintCompileRequest):
+def blueprint_compile(
+    payload: _BlueprintCompileRequest,
+    current_user=Depends(require_role("member")),
+):
     """Compile a YAML clinical blueprint into a reasoning_schema.
 
     Stateless endpoint — does not write to DB. Returns the compiled
     schema, clinical_intent, logic_notes, and any warnings.
+
+    Hard failures (YAML parse error, schema validation error) return 422
+    so the caller cannot accidentally ship a malformed reasoning_schema.
     """
     from app.blueprint.parser import BlueprintParseError, parse_blueprint
     from app.blueprint.compiler import compile_blueprint
@@ -1466,7 +1472,14 @@ def blueprint_compile(payload: _BlueprintCompileRequest):
 
     validation_errors = validate_compiled_schema(result.reasoning_schema)
     if validation_errors:
-        result.warnings.extend(f"[validation] {e}" for e in validation_errors)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Compiled reasoning_schema failed validation",
+                "errors": validation_errors,
+                "warnings": result.warnings,
+            },
+        )
 
     return ok({
         "reasoning_schema": result.reasoning_schema,

@@ -1,15 +1,75 @@
-"""Validate compiled reasoning_schema structure."""
+"""Validate compiled reasoning_schema structure.
+
+Source of truth:
+- `_KNOWN_SEMANTIC_ROLES`: the full union of semantic_roles declared in the
+  active section preset(s). Currently mirrors `inpatient_cn_base_v1.json`.
+- `_VALID_FACT_PATHS`: the full set of dotted paths the runtime extractor
+  actually puts on state.patient_facts / clinical_decision_facts.
+
+Drift between these sets and the real preset / extractor is caught by
+`tests/unit/test_blueprint_compiler.py::TestMappingConsistency`.
+"""
 from __future__ import annotations
 
-_VALID_FACT_ROOTS = {"patient_facts", "clinical_facts"}
-
+# Mirrors chart_platform/presets/sections/inpatient_cn_base_v1.json
 _KNOWN_SEMANTIC_ROLES = frozenset({
-    "orders", "daily_progress_note", "medication_adjustment",
-    "discharge_summary", "nursing_note", "stroke_assessment",
-    "imaging_report", "consultation_note", "adverse_event_summary",
-    "lab_report", "diagnostic_report", "admission_record",
+    "cover_sheet", "administrative_summary",
+    "admission_record", "history_and_physical",
+    "initial_progress_note",
+    "daily_progress_note",
     "attending_round_note",
+    "discharge_summary",
+    "procedure_note",
+    "consent_form",
+    "diagnostic_report",
+    "identity_confirmation",
+    "nursing_note",
+    "orders",
 })
+
+# patient_facts keys produced by extract_patient_facts
+_PATIENT_FACTS_KEYS = frozenset({
+    "diagnoses", "medications", "medication_changes", "adverse_events",
+    "lab_results", "vitals", "procedures", "course_events",
+    "allergies", "comorbidities", "chief_complaint",
+    "discharge_medications", "followup_plan",
+    # Derived tail-of-extraction key, see extract_patient_facts.py end of node.
+    "medication_timeline",
+    "clinical_flags",
+})
+
+# clinical_facts.clinical_typing.* keys produced by _build_clinical_typing
+_CLINICAL_TYPING_KEYS = frozenset({
+    "primary_problem_tags", "acute_flags", "therapy_context",
+    "stroke_type", "af_present", "gi_bleeding_event", "infection_event",
+})
+
+# Top-level clinical_decision_facts keys (besides clinical_typing.*)
+_CLINICAL_FACTS_TOP_KEYS = frozenset({
+    "clinical_typing", "missing_critical_info",
+})
+
+
+def _is_valid_fact_path(path: str) -> bool:
+    if not path:
+        return False
+    parts = path.split(".")
+    if not parts:
+        return False
+    root = parts[0]
+    if root == "patient_facts":
+        # Any path under a known patient_facts key is accepted — nested shapes
+        # (e.g. medications[i].drug_name) are structured data, we only gate on
+        # the top-level key to avoid schema-micromanagement.
+        return len(parts) >= 2 and parts[1] in _PATIENT_FACTS_KEYS
+    if root == "clinical_facts":
+        if len(parts) < 2 or parts[1] not in _CLINICAL_FACTS_TOP_KEYS:
+            return False
+        if parts[1] == "clinical_typing":
+            # clinical_facts.clinical_typing.<key>
+            return len(parts) == 2 or (len(parts) >= 3 and parts[2] in _CLINICAL_TYPING_KEYS)
+        return True
+    return False
 
 
 def validate_compiled_schema(schema: dict) -> list[str]:
@@ -43,11 +103,10 @@ def validate_compiled_schema(schema: dict) -> list[str]:
                 if role not in _KNOWN_SEMANTIC_ROLES:
                     errors.append(f"unit '{uid}': unknown semantic_role '{role}'")
 
-        # Validate fact_selectors roots
+        # Validate fact_selectors full paths
         for sel in (unit.get("fact_selectors") or []):
             path = sel.get("path", "")
-            root = path.split(".")[0] if path else ""
-            if root not in _VALID_FACT_ROOTS:
-                errors.append(f"unit '{uid}': invalid fact root '{root}' in path '{path}'")
+            if not _is_valid_fact_path(path):
+                errors.append(f"unit '{uid}': unknown fact path '{path}'")
 
     return errors

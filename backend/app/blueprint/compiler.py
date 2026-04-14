@@ -40,28 +40,51 @@ def _make_unit_id(review_goal: str, line_name: str) -> str:
 def _compile_section_selectors(
     required: list[str], optional: list[str], warnings: list[str],
 ) -> list[dict]:
-    """Map Chinese section names → section_selectors with semantic_role values."""
-    selectors: list[dict] = []
+    """Map Chinese section names → one selector per role (role-wise AND).
 
-    req_roles: list[str] = []
+    Each required name becomes its own selector so the runtime can detect
+    when a specific role is missing and produce an insufficient outcome with
+    the originating Chinese name in its rationale. `display_name` carries the
+    author-visible label through to runtime diagnostics.
+    """
+    selectors: list[dict] = []
+    seen_required: set[str] = set()
     for name in required:
         role = SECTION_NAME_MAP.get(name)
-        if role:
-            req_roles.append(role)
-        else:
+        if not role:
             warnings.append(f"未映射的必看病历部分: '{name}'")
-    if req_roles:
-        selectors.append({"by": "semantic_role", "values": req_roles, "required": True})
+            continue
+        if role in seen_required:
+            # Two aliases mapping to the same role — keep the first selector,
+            # just note the extra display_name in warnings for transparency.
+            warnings.append(
+                f"必看病历部分 '{name}' 与此前条目共享角色 '{role}'，合并为同一 selector"
+            )
+            continue
+        seen_required.add(role)
+        selectors.append({
+            "by": "semantic_role",
+            "values": [role],
+            "required": True,
+            "display_name": name,
+        })
 
-    opt_roles: list[str] = []
+    seen_optional: set[str] = set()
     for name in optional:
         role = SECTION_NAME_MAP.get(name)
-        if role:
-            opt_roles.append(role)
-        else:
+        if not role:
             warnings.append(f"未映射的参考病历部分: '{name}'")
-    if opt_roles:
-        selectors.append({"by": "semantic_role", "values": opt_roles, "required": False})
+            continue
+        # Skip if same role is already required (required supersedes optional)
+        if role in seen_required or role in seen_optional:
+            continue
+        seen_optional.add(role)
+        selectors.append({
+            "by": "semantic_role",
+            "values": [role],
+            "required": False,
+            "display_name": name,
+        })
 
     return selectors
 

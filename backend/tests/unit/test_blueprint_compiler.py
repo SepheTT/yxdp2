@@ -117,6 +117,26 @@ class TestParser(unittest.TestCase):
         with self.assertRaises(BlueprintParseError):
             parse_blueprint("{{invalid yaml")
 
+    def test_parse_non_dict_clinical_line_raises_parse_error(self):
+        """clinical_lines 内非 dict 元素应抛 BlueprintParseError（不应冒泡成 AttributeError/500）。"""
+        yaml = """\
+review_goal: 测试
+clinical_lines:
+  - just-a-string
+"""
+        with self.assertRaises(BlueprintParseError):
+            parse_blueprint(yaml)
+
+    def test_parse_null_clinical_line_raises_parse_error(self):
+        """clinical_lines 内空项（null）同样应走 BlueprintParseError 通道。"""
+        yaml = """\
+review_goal: 测试
+clinical_lines:
+  -
+"""
+        with self.assertRaises(BlueprintParseError):
+            parse_blueprint(yaml)
+
 
 class TestCompiler(unittest.TestCase):
     """Test BlueprintIR → reasoning_schema compilation."""
@@ -162,14 +182,25 @@ class TestCompiler(unittest.TestCase):
         self.assertIn("CHA2DS2-VASc", unit0["policy_notes"])
 
     def test_section_selectors_mapped(self):
+        """每个 required role 独立一个 selector（role-wise AND），带 display_name。"""
         unit0 = self.result.reasoning_schema["reasoning_units"][0]
         selectors = unit0["section_selectors"]
-        self.assertTrue(len(selectors) >= 1)
-        req_sel = [s for s in selectors if s["required"]]
-        self.assertTrue(len(req_sel) >= 1)
-        roles = req_sel[0]["values"]
-        self.assertIn("orders", roles)
-        self.assertIn("daily_progress_note", roles)
+        req_sel = [s for s in selectors if s.get("required")]
+
+        # 医嘱单 → orders，病程记录 → daily_progress_note 必须各占一个 selector
+        req_roles = [s["values"][0] for s in req_sel]
+        self.assertIn("orders", req_roles)
+        self.assertIn("daily_progress_note", req_roles)
+
+        # 每个 required selector 只承载一个 role（role-wise AND）
+        for s in req_sel:
+            self.assertEqual(len(s["values"]), 1, f"required selector must carry one role, got {s}")
+
+        # display_name 必须带上原始中文名，方便 runtime 回溯给医生
+        orders_sel = [s for s in req_sel if s["values"] == ["orders"]][0]
+        self.assertEqual(orders_sel.get("display_name"), "医嘱单")
+        prog_sel = [s for s in req_sel if s["values"] == ["daily_progress_note"]][0]
+        self.assertEqual(prog_sel.get("display_name"), "病程记录")
 
     def test_fact_selectors_mapped(self):
         unit0 = self.result.reasoning_schema["reasoning_units"][0]
@@ -235,7 +266,7 @@ class TestValidator(unittest.TestCase):
             }]
         }
         errors = validate_compiled_schema(schema)
-        self.assertTrue(any("invalid fact root" in e for e in errors))
+        self.assertTrue(any("unknown fact path" in e for e in errors))
 
 
 class TestWarnings(unittest.TestCase):
@@ -266,6 +297,184 @@ clinical_lines:
         ir = parse_blueprint(yaml)
         result = compile_blueprint(ir)
         self.assertTrue(any("未映射" in w for w in result.warnings))
+
+
+class TestMappingConsistency(unittest.TestCase):
+    """Mappings must only reference identifiers the runtime actually produces.
+
+    Source of truth is the section preset + extractor schema, not the compiler.
+    """
+
+    def _load_preset_roles(self) -> set[str]:
+        import json
+        from pathlib import Path
+
+        preset = Path(__file__).resolve().parents[2] / (
+            "app/chart_platform/presets/sections/inpatient_cn_base_v1.json"
+        )
+        data = json.loads(preset.read_text(encoding="utf-8"))
+        roles: set[str] = set()
+        for sec in data.get("sections") or []:
+            for r in sec.get("semantic_roles") or []:
+                roles.add(str(r))
+        return roles
+
+    def test_section_name_map_values_are_real_preset_roles(self):
+        """SECTION_NAME_MAP 的右侧必须全部是真实 preset 的 semantic_role。"""
+        from app.blueprint.mappings import SECTION_NAME_MAP
+
+        preset_roles = self._load_preset_roles()
+        invented = set(SECTION_NAME_MAP.values()) - preset_roles
+        self.assertFalse(
+            invented,
+            f"SECTION_NAME_MAP 不能发明新 role 来倒逼 runtime 适配。phantom roles = {sorted(invented)}",
+        )
+
+    def test_phantom_section_names_removed(self):
+        """phantom role 对应的中文别名应被删除，不留 mapping 欺骗 compiler。"""
+        from app.blueprint.mappings import SECTION_NAME_MAP
+
+        for name in ("用药调整记录", "卒中评估", "会诊记录", "不良事件记录"):
+            self.assertNotIn(name, SECTION_NAME_MAP)
+
+    def test_imaging_and_lab_retargeted_to_diagnostic_report(self):
+        """影像报告/检验报告在当前 preset 里都归在 diagnostic_report。"""
+        from app.blueprint.mappings import SECTION_NAME_MAP
+
+        self.assertEqual(SECTION_NAME_MAP.get("影像报告"), "diagnostic_report")
+        self.assertEqual(SECTION_NAME_MAP.get("检验报告"), "diagnostic_report")
+
+    def test_fact_name_map_has_no_phantom_paths(self):
+        """FACT_NAME_MAP 不能指向 extractor 当前不产出的 path。"""
+        from app.blueprint.mappings import FACT_NAME_MAP
+
+        for bad_name in ("出院计划", "并发症"):
+            self.assertNotIn(bad_name, FACT_NAME_MAP)
+
+    def test_fact_name_map_keeps_real_paths(self):
+        from app.blueprint.mappings import FACT_NAME_MAP
+
+        self.assertEqual(FACT_NAME_MAP.get("用药时间线"), "patient_facts.medication_timeline")
+        self.assertEqual(FACT_NAME_MAP.get("用药清单"), "patient_facts.medications")
+        self.assertEqual(FACT_NAME_MAP.get("卒中分型"), "clinical_facts.clinical_typing.stroke_type")
+
+    def test_validator_role_set_matches_preset(self):
+        """validator 的已知 role 集必须覆盖 preset 真实输出的 role，不能 drift。"""
+        from app.blueprint.validator import _KNOWN_SEMANTIC_ROLES
+
+        preset_roles = self._load_preset_roles()
+        missing = preset_roles - set(_KNOWN_SEMANTIC_ROLES)
+        self.assertFalse(
+            missing,
+            f"validator 缺了 preset 里真实存在的 role: {sorted(missing)}",
+        )
+
+    def test_validator_rejects_unknown_full_fact_path(self):
+        """validator 必须校验完整 fact path，不是只看 root。"""
+        from app.blueprint.validator import validate_compiled_schema
+
+        schema = {
+            "reasoning_units": [{
+                "unit_id": "u1", "unit_name": "n",
+                "checkpoints": [{"id": "c1"}],
+                "fact_selectors": [
+                    {"path": "patient_facts.this_key_does_not_exist", "alias": "x"},
+                ],
+            }]
+        }
+        errors = validate_compiled_schema(schema)
+        self.assertTrue(
+            any("this_key_does_not_exist" in e or "unknown fact path" in e for e in errors),
+            f"未知 patient_facts.<key> 必须被 validator 挡下，实际 errors={errors}",
+        )
+
+    def test_validator_accepts_known_full_fact_paths(self):
+        """真实 extractor 产出的 fact path 要能通过 validator。"""
+        from app.blueprint.validator import validate_compiled_schema
+
+        schema = {
+            "reasoning_units": [{
+                "unit_id": "u1", "unit_name": "n",
+                "checkpoints": [{"id": "c1"}],
+                "fact_selectors": [
+                    {"path": "patient_facts.medication_timeline", "alias": "t"},
+                    {"path": "patient_facts.discharge_medications", "alias": "dm"},
+                    {"path": "clinical_facts.clinical_typing.stroke_type", "alias": "st"},
+                ],
+            }]
+        }
+        errors = validate_compiled_schema(schema)
+        self.assertEqual(errors, [])
+
+
+class TestBlueprintCompileEndpoint(unittest.TestCase):
+    """API-layer tests for POST /api/v1/chart-studio/blueprint/compile."""
+
+    def setUp(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.api.v1.chart_studio import router as chart_studio_router
+        from app.api.deps import get_current_user, get_db
+        from app.schemas.auth import CurrentUser
+
+        self.app = FastAPI()
+        self.app.include_router(chart_studio_router, prefix="/api/v1")
+        self.client = TestClient(self.app, raise_server_exceptions=False)
+
+        self._member = CurrentUser(
+            user_id="member-1", role="member", display_name="Member",
+            auth_method="test", department=None, is_department_head=False,
+        )
+        self._viewer = CurrentUser(
+            user_id="viewer-1", role="viewer", display_name="Viewer",
+            auth_method="test", department=None, is_department_head=False,
+        )
+        self.app.dependency_overrides[get_db] = lambda: None
+
+    def _authed(self):
+        from app.api.deps import get_current_user
+        self.app.dependency_overrides[get_current_user] = lambda: self._member
+
+    def tearDown(self):
+        self.app.dependency_overrides.clear()
+
+    def test_viewer_role_rejected_with_403(self):
+        """require_role('member') 应挂在路由上：viewer 身份必须被 403 拒绝。"""
+        from app.api.deps import get_current_user
+        self.app.dependency_overrides[get_current_user] = lambda: self._viewer
+        resp = self.client.post(
+            "/api/v1/chart-studio/blueprint/compile",
+            json={"blueprint_yaml": "review_goal: x\nclinical_lines:\n  - name: n\n    judge: j"},
+        )
+        self.assertEqual(resp.status_code, 403, f"expected 403, got {resp.status_code}: {resp.text[:200]}")
+
+    def test_malformed_clinical_line_returns_422(self):
+        """parser 层 BlueprintParseError 应落到 422。"""
+        self._authed()
+        resp = self.client.post(
+            "/api/v1/chart-studio/blueprint/compile",
+            json={"blueprint_yaml": "review_goal: x\nclinical_lines:\n  - just-a-string"},
+        )
+        self.assertEqual(resp.status_code, 422, f"got {resp.status_code}: {resp.text[:200]}")
+
+    def test_duplicate_unit_id_fails_compilation_with_422(self):
+        """validator 硬错（重复 unit_id）应返 422，不应降级成 warning + 200。"""
+        self._authed()
+        yaml = """\
+review_goal: 测试
+clinical_lines:
+  - name: 同名线
+    judge: 判断 A
+  - name: 同名线
+    judge: 判断 B
+"""
+        resp = self.client.post(
+            "/api/v1/chart-studio/blueprint/compile",
+            json={"blueprint_yaml": yaml},
+        )
+        self.assertEqual(resp.status_code, 422, f"got {resp.status_code}: {resp.text[:200]}")
+        self.assertIn("duplicate", resp.text.lower())
 
 
 if __name__ == "__main__":
