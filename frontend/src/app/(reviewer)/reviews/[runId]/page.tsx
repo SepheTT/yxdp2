@@ -183,6 +183,48 @@ function stableEvidenceSourceKind(
   return null;
 }
 
+function evidenceSourceBadgeVariant(
+  sourceKind: "kb" | "case" | null,
+): "info" | "success" | "secondary" {
+  if (sourceKind === "kb") {
+    return "info";
+  }
+  if (sourceKind === "case") {
+    return "success";
+  }
+  return "secondary";
+}
+
+function evidenceActionCopy(
+  evidence: FindingItem["evidence"][number],
+): { label: string; helper: string; disabled: boolean } {
+  const sourceKind = stableEvidenceSourceKind(evidence);
+  const canOpenKbChunk = sourceKind === "kb" && !!evidence.source_id && !!evidence.source_chunk_id;
+  const canOpenCaseSource = sourceKind === "case" && !!evidence.source_id;
+
+  if (canOpenKbChunk) {
+    return {
+      label: "查看证据片段",
+      helper: evidence.page_no ? `可继续查看原始 PDF，第 ${evidence.page_no} 页起。` : "可继续查看原始 PDF。",
+      disabled: false,
+    };
+  }
+
+  if (canOpenCaseSource) {
+    return {
+      label: evidence.page_no ? "打开原文" : "从第 1 页打开",
+      helper: evidence.page_no ? `默认跳到第 ${evidence.page_no} 页。` : "缺少稳定页码，将从第 1 页开始。",
+      disabled: false,
+    };
+  }
+
+  return {
+    label: "暂不可预览",
+    helper: "历史记录未保留可预览定位信息。",
+    disabled: true,
+  };
+}
+
 function findingVerdictText(
   findingType: string,
   medicationName?: string | null,
@@ -453,7 +495,88 @@ function EvidenceTableBlock({
 
   return (
     <>
-      <div className="overflow-x-auto rounded-lg border border-border-faint">
+      <div className="space-y-3 md:hidden">
+        {evidence.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary/30 px-4 py-6 text-center text-sm text-muted-foreground">
+            无证据
+          </div>
+        ) : (
+          evidence.map((ev) => {
+            const sourceKind = stableEvidenceSourceKind(ev);
+            const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
+            const canOpenCaseSource = sourceKind === "case" && !!ev.source_id;
+            const action = evidenceActionCopy(ev);
+
+            return (
+              <div key={ev.evidence_id} className="rounded-lg border border-border-faint bg-card px-4 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-2">
+                    <Badge variant={evidenceSourceBadgeVariant(sourceKind)}>
+                      {sourceScopeLabel(sourceKind ?? ev.source_scope)}
+                    </Badge>
+                    <div className="text-sm font-medium text-foreground">{ev.doc_title || "未命名文档"}</div>
+                  </div>
+                  <div className="text-right text-badge text-muted-foreground">
+                    <div>{ev.doc_version ? `版本 ${ev.doc_version}` : "未标版本"}</div>
+                    <div>{ev.page_no ? `第 ${ev.page_no} 页` : "页码缺失"}</div>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Badge variant="outline">段落 {ev.paragraph_id || "-"}</Badge>
+                  <Badge variant="outline">分数 {formatScore(ev.retrieval_score)}</Badge>
+                </div>
+
+                <div className="mt-3 rounded-lg border border-border-faint bg-secondary/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                  {normalizeQuote(ev.quote_text) || "-"}
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {canOpenKbChunk ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-center"
+                      onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
+                    >
+                      <BookText className="mr-2 size-4" />
+                      {action.label}
+                    </Button>
+                  ) : null}
+
+                  {!canOpenKbChunk && canOpenCaseSource ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-center"
+                      onClick={() => setSelectedCaseSource({
+                        sourceId: ev.source_id || "",
+                        initialPage: ev.page_no ?? 1,
+                        docTitle: ev.doc_title,
+                      })}
+                    >
+                      <FileText className="mr-2 size-4" />
+                      {action.label}
+                    </Button>
+                  ) : null}
+
+                  {action.disabled ? (
+                    <div className="rounded-md border border-dashed border-border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                      {action.helper}
+                    </div>
+                  ) : (
+                    <div className="text-xs leading-5 text-muted-foreground">{action.helper}</div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-lg border border-border-faint md:block">
         <Table className="text-xs">
           <TableHeader>
             <TableRow>
@@ -464,7 +587,7 @@ function EvidenceTableBlock({
               <TableHead className="w-[100px]">段落</TableHead>
               <TableHead>引用</TableHead>
               <TableHead className="w-[100px]">分数</TableHead>
-              <TableHead className="w-[140px]">操作</TableHead>
+              <TableHead className="w-[220px]">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -479,50 +602,66 @@ function EvidenceTableBlock({
                 const sourceKind = stableEvidenceSourceKind(ev);
                 const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
                 const canOpenCaseSource = sourceKind === "case" && !!ev.source_id;
+                const action = evidenceActionCopy(ev);
 
                 return (
                   <TableRow key={ev.evidence_id}>
-                    <TableCell>{sourceScopeLabel(sourceKind ?? ev.source_scope)}</TableCell>
-                    <TableCell>{ev.doc_title}</TableCell>
+                    <TableCell>
+                      <Badge variant={evidenceSourceBadgeVariant(sourceKind)}>
+                        {sourceScopeLabel(sourceKind ?? ev.source_scope)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <div className="font-medium text-foreground">{ev.doc_title || "-"}</div>
+                        {ev.source_id ? (
+                          <div className="text-badge text-muted-foreground">ID: {ev.source_id}</div>
+                        ) : null}
+                      </div>
+                    </TableCell>
                     <TableCell>{ev.doc_version || "-"}</TableCell>
                     <TableCell>{ev.page_no ?? "-"}</TableCell>
                     <TableCell>{ev.paragraph_id || "-"}</TableCell>
                     <TableCell>
-                      <span className="block whitespace-pre-wrap break-words">
+                      <span className="block max-w-[460px] whitespace-pre-wrap break-words leading-5">
                         {normalizeQuote(ev.quote_text) || "-"}
                       </span>
                     </TableCell>
                     <TableCell>{formatScore(ev.retrieval_score)}</TableCell>
                     <TableCell>
-                      {canOpenKbChunk ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
-                        >
-                          <BookText className="mr-2 size-4" />
-                          查看证据片段
-                        </Button>
-                      ) : null}
-                      {!canOpenKbChunk && canOpenCaseSource ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setSelectedCaseSource({
-                            sourceId: ev.source_id || "",
-                            initialPage: ev.page_no ?? 1,
-                            docTitle: ev.doc_title,
-                          })}
-                        >
-                          <FileText className="mr-2 size-4" />
-                          打开原文
-                        </Button>
-                      ) : null}
-                      {!canOpenKbChunk && !canOpenCaseSource ? (
-                        <span className="text-muted-foreground">-</span>
-                      ) : null}
+                      <div className="space-y-2">
+                        {canOpenKbChunk ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-center"
+                            onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
+                          >
+                            <BookText className="mr-2 size-4" />
+                            {action.label}
+                          </Button>
+                        ) : null}
+                        {!canOpenKbChunk && canOpenCaseSource ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-center"
+                            onClick={() => setSelectedCaseSource({
+                              sourceId: ev.source_id || "",
+                              initialPage: ev.page_no ?? 1,
+                              docTitle: ev.doc_title,
+                            })}
+                          >
+                            <FileText className="mr-2 size-4" />
+                            {action.label}
+                          </Button>
+                        ) : null}
+                        <div className="text-badge leading-5 text-muted-foreground">
+                          {action.helper}
+                        </div>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

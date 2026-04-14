@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, BookText, FileText, Loader2 } from "lucide-react";
+import { AlertCircle, BookText, Copy, FileText } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   ApiRequestError,
@@ -125,14 +126,41 @@ export function KbEvidenceChunkPreviewDialog({
               <DialogDescription>查看本次 review 真正引用到的持久化知识库片段。</DialogDescription>
             </DialogHeader>
 
-            <div className="flex items-center justify-between gap-3 border-b border-border-faint px-6 py-3">
-              <div className="text-xs text-muted-foreground">{previewMetaLine(preview)}</div>
-              {preview?.original_preview_available ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setSourceDialogOpen(true)}>
-                  <FileText className="mr-2 size-4" />
-                  查看原始 PDF
-                </Button>
-              ) : null}
+            <div className="flex flex-col gap-3 border-b border-border-faint px-6 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info">知识库证据</Badge>
+                <span className="text-xs text-muted-foreground">{previewMetaLine(preview)}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {preview?.original_preview_available ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setSourceDialogOpen(true)}>
+                    <FileText className="mr-2 size-4" />
+                    查看原始 PDF
+                  </Button>
+                ) : (
+                  <div className="text-xs text-muted-foreground">
+                    当前只保留了文本证据预览，未提供可打开的原始 PDF。
+                  </div>
+                )}
+                {preview?.chunk_text ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(preview.chunk_text);
+                        toast.success("已复制完整片段");
+                      } catch {
+                        toast.error("复制失败");
+                      }
+                    }}
+                  >
+                    <Copy className="mr-2 size-4" />
+                    复制片段
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
             <div className="flex-1 px-6 py-4">
@@ -162,6 +190,10 @@ export function KbEvidenceChunkPreviewDialog({
 
               {state === "ready" && preview ? (
                 <div className="space-y-4">
+                  <div className="rounded-lg border border-info-border bg-info-bg px-4 py-3 text-sm leading-6 text-info-fg">
+                    上方是本条 finding 实际展示给 reviewer 的引用文本；下方是系统持久化保存的完整 chunk，用来帮助你核对该引用是否来自正确的知识库段落。
+                  </div>
+
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
                       <div className="text-badge text-muted-foreground">来源</div>
