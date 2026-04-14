@@ -275,7 +275,42 @@ def execute_review_unit_standalone(
     if short_circuit:
         return [], pc_outcomes, []
 
-    section_texts, section_ids = _select_sections(unit, section_files, role_map)
+    section_texts, section_ids, missing_required_roles = _select_sections(
+        unit, section_files, role_map,
+    )
+
+    # --- Phase E: required section roles must all be covered (role-wise AND) ---
+    # Configuration errors (unknown role) are caught at compile time by the
+    # validator; here we treat a missing role as "信息不足" — the doctor's
+    # blueprint asked for this material, but the uploaded chart doesn't have
+    # it. Emit insufficient outcomes for every checkpoint and skip the LLM.
+    if missing_required_roles:
+        insufficient_outcomes: list[dict] = []
+        missing_labels = [
+            f"{m['display_name']}({m['semantic_role']})"
+            for m in missing_required_roles
+        ]
+        rationale = "缺少必看病历类别，无法判断：" + "、".join(missing_labels)
+        missing_flat = [
+            f"section:{m['semantic_role']}:{m['display_name']}"
+            for m in missing_required_roles
+        ]
+        for cp in (checkpoints or [{"id": "", "check": ""}]):
+            insufficient_outcomes.append(emit_outcome(
+                unit=unit, checkpoint=cp,
+                raw_result="insufficient",
+                status="insufficient",
+                source="completion_policy",
+                rationale=rationale,
+                selected_section_ids=section_ids,
+                missing_required_inputs=missing_flat,
+            ))
+        logger.info(
+            "  [%s] skipped LLM: missing required section roles %s",
+            unit_name[:10], missing_labels,
+        )
+        return [], insufficient_outcomes, []
+
     fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
     unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
@@ -439,7 +474,9 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 return unit_findings, None, checkpoint_outcomes, unit_llm_events
             else:
                 # Summary/education units — compute section/fact data locally
-                _sec_texts, _sec_ids = _select_sections(unit, section_files, role_map)
+                # Summary/education units don't gate on missing required roles —
+                # they're generative and best-effort on whatever sections exist.
+                _sec_texts, _sec_ids, _ = _select_sections(unit, section_files, role_map)
                 _fact_data, _, _ = _select_facts(unit, patient_facts, clinical_facts)
                 _fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
                 unit_llm_events_local: list[dict] = []
@@ -554,15 +591,30 @@ def _build_section_type_to_roles(section_schema: dict) -> dict[str, list[str]]:
     return mapping
 
 
-def _select_sections(unit: dict, section_files: list[dict], role_map: dict[str, list[str]]) -> tuple[str, list[str]]:
+def _select_sections(
+    unit: dict,
+    section_files: list[dict],
+    role_map: dict[str, list[str]],
+) -> tuple[str, list[str], list[dict]]:
     """Select document section texts matching unit's section_selectors.
 
-    Returns (concatenated_text, section_ids) where section_ids are like
-    ["orders#0", "daily_progress_note#3"] for input provenance tracking.
+    Each per-role selector with `required: true` is treated as an independent
+    must-have input (role-wise AND, Phase E). If no available section covers a
+    required role, it is reported in the third element of the return so the
+    caller can surface an `insufficient` outcome with both `semantic_role`
+    and the blueprint author's original `display_name`.
+
+    Returns:
+        (concatenated_text, section_ids, missing_required_roles)
+        where missing_required_roles is a list of
+        ``{"semantic_role": str, "display_name": str}`` dicts — empty when all
+        required roles were covered.
     """
     selectors = unit.get("section_selectors") or []
     wanted_roles: set[str] = set()
     wanted_types: set[str] = set()
+    # Track each required selector so we can report per-role misses back up.
+    required_descriptors: list[tuple[str, str]] = []  # (role, display_name)
 
     for sel in selectors:
         if not isinstance(sel, dict):
@@ -571,14 +623,40 @@ def _select_sections(unit: dict, section_files: list[dict], role_map: dict[str, 
         values = sel.get("values") or []
         if by == "semantic_role":
             wanted_roles.update(str(v) for v in values)
+            if sel.get("required"):
+                display = str(sel.get("display_name") or (values[0] if values else ""))
+                for v in values:
+                    required_descriptors.append((str(v), display))
         elif by == "section_type":
             wanted_types.update(str(v) for v in values)
 
-    # If wanting roles, resolve which section_types have those roles
+    # Which section_types satisfy each required role? Compute once.
+    role_to_types: dict[str, set[str]] = {}
     if wanted_roles:
         for sec_type, roles in role_map.items():
-            if any(r in wanted_roles for r in roles):
-                wanted_types.add(sec_type)
+            for r in roles:
+                if r in wanted_roles:
+                    role_to_types.setdefault(r, set()).add(sec_type)
+                    wanted_types.add(sec_type)
+
+    present_types: set[str] = {
+        str(sec.get("section_type") or "")
+        for sec in section_files
+        if str(sec.get("text") or "").strip()
+    }
+
+    missing_required_roles: list[dict] = []
+    seen_missing: set[str] = set()
+    for role, display in required_descriptors:
+        if role in seen_missing:
+            continue
+        candidate_types = role_to_types.get(role, set())
+        if not candidate_types or not (candidate_types & present_types):
+            missing_required_roles.append({
+                "semantic_role": role,
+                "display_name": display,
+            })
+            seen_missing.add(role)
 
     if not wanted_types:
         # No selectors — use all sections (truncated)
@@ -595,7 +673,7 @@ def _select_sections(unit: dict, section_files: list[dict], role_map: dict[str, 
             parts.append(f"【{sec_type}】\n{text}")
             ids.append(f"{sec_type}#{idx}")
             total += len(text)
-        return "\n\n".join(parts), ids
+        return "\n\n".join(parts), ids, missing_required_roles
 
     matched_texts: list[str] = []
     matched_ids: list[str] = []
@@ -619,7 +697,7 @@ def _select_sections(unit: dict, section_files: list[dict], role_map: dict[str, 
             matched_ids.append(f"{sec_type}#{idx}")
             total_chars += len(text)
 
-    return "\n\n".join(matched_texts), matched_ids
+    return "\n\n".join(matched_texts), matched_ids, missing_required_roles
 
 
 def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> tuple[str, list[str], list[str]]:

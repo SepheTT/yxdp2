@@ -1432,3 +1432,60 @@ def dry_run_unit(
         "llm_events": unit_llm_events,
         "duration_ms": duration_ms,
     })
+
+
+# ---------------------------------------------------------------------------
+# Phase E: Blueprint compile (stateless, no DB write)
+# ---------------------------------------------------------------------------
+
+class _BlueprintCompileRequest(_BaseModel):
+    blueprint_yaml: str
+
+
+@router.post("/blueprint/compile")
+def blueprint_compile(
+    payload: _BlueprintCompileRequest,
+    current_user=Depends(require_role("member")),
+):
+    """Compile a YAML clinical blueprint into a reasoning_schema.
+
+    Stateless endpoint — does not write to DB. Returns the compiled
+    schema, clinical_intent, logic_notes, and any warnings.
+
+    Hard failures (YAML parse error, schema validation error) return 422
+    so the caller cannot accidentally ship a malformed reasoning_schema.
+    """
+    from app.blueprint.parser import BlueprintParseError, parse_blueprint
+    from app.blueprint.compiler import compile_blueprint
+    from app.blueprint.validator import validate_compiled_schema
+
+    yaml_text = payload.blueprint_yaml.strip()
+    if not yaml_text:
+        raise HTTPException(status_code=400, detail="blueprint_yaml is required")
+
+    try:
+        ir = parse_blueprint(yaml_text)
+    except BlueprintParseError as exc:
+        raise HTTPException(status_code=422, detail=f"Blueprint parse error: {exc}")
+
+    result = compile_blueprint(ir)
+
+    validation_errors = validate_compiled_schema(result.reasoning_schema)
+    if validation_errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Compiled reasoning_schema failed validation",
+                "errors": validation_errors,
+                "warnings": result.warnings,
+            },
+        )
+
+    return ok({
+        "reasoning_schema": result.reasoning_schema,
+        "clinical_intent": result.clinical_intent,
+        "logic_notes": result.logic_notes,
+        "warnings": result.warnings,
+        "unit_count": result.unit_count,
+        "checkpoint_count": result.checkpoint_count,
+    })
