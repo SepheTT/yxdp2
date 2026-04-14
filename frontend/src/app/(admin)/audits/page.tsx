@@ -753,7 +753,7 @@ function DocumentAccessAuditTab() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="document-access-audit-tab">
       <div className="flex flex-wrap gap-2 items-end">
         <div>
           <label className="text-badge text-muted-foreground mb-1 block">来源</label>
@@ -780,7 +780,13 @@ function DocumentAccessAuditTab() {
         </div>
         <div>
           <label className="text-badge text-muted-foreground mb-1 block">Run ID</label>
-          <Input placeholder="run-..." className="w-40" value={runId} onChange={(e) => setRunId(e.target.value)} />
+          <Input
+            data-testid="document-access-run-id-input"
+            placeholder="run-..."
+            className="w-40"
+            value={runId}
+            onChange={(e) => setRunId(e.target.value)}
+          />
         </div>
         <div>
           <label className="text-badge text-muted-foreground mb-1 block">用户 ID</label>
@@ -798,7 +804,7 @@ function DocumentAccessAuditTab() {
           <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
           <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         </div>
-        <Button size="sm" disabled={loading} onClick={() => void load(1)}>
+        <Button data-testid="document-access-query-button" size="sm" disabled={loading} onClick={() => void load(1)}>
           {loading && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}查询
         </Button>
         <Button
@@ -823,7 +829,7 @@ function DocumentAccessAuditTab() {
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table className="min-w-[1200px]">
+            <Table data-testid="document-access-audit-table" className="min-w-[1200px]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[160px]">时间</TableHead>
@@ -979,7 +985,7 @@ export default function AuditsPage(): JSX.Element {
                 <TabsTrigger value="review">技能分析</TabsTrigger>
                 <TabsTrigger value="general">通用任务</TabsTrigger>
                 <TabsTrigger value="mcp">MCP 调用</TabsTrigger>
-                <TabsTrigger value="document-access">原文访问</TabsTrigger>
+                <TabsTrigger data-testid="document-access-tab-trigger" value="document-access">原文访问</TabsTrigger>
               </TabsList>
               <TabsContent value="review" className="mt-4">
                 <ReviewAuditTab />
