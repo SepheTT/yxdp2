@@ -28,13 +28,43 @@ def _slugify(text: str, max_len: int = 40) -> str:
     return slug
 
 
-def _make_unit_id(review_goal: str, line_name: str) -> str:
-    """Generate a deterministic unit_id from review goal + line name."""
-    base = f"{_slugify(review_goal)}_{_slugify(line_name)}"
-    if len(base) > 60:
-        suffix = hashlib.md5(base.encode()).hexdigest()[:6]
-        base = base[:53] + "_" + suffix
-    return base
+def _make_unit_id(review_goal: str, line_name: str, *, disambiguate: bool = False) -> str:
+    """Generate a deterministic unit_id from review goal + line name.
+
+    The snapshot differ (`diff_reasoning_schemas`) matches units by id, so
+    stability across blueprint edits matters. Two orthogonal sources of
+    collision:
+
+    1. `_slugify` maps multiple inputs to the same slug — 'A/B', 'A-B',
+       'A B' all collapse to 'a_b'. Callers that see this within a single
+       blueprint pass `disambiguate=True`; we then derive the suffix from
+       the *raw* goal + name so aliased names still differ.
+
+    2. Length — if `{goal_slug}_{name_slug}` exceeds 60 chars we MUST
+       truncate, and a plain truncate would collapse distinct long names.
+       The pre-patch code handled this by tacking a 6-char md5(slug) onto
+       the truncated form; we keep that exact shape so unit_ids for long
+       non-colliding names stay identical to older snapshots.
+    """
+    slug = f"{_slugify(review_goal)}_{_slugify(line_name)}"
+
+    if disambiguate:
+        # Slug-level collision detected by caller — use raw-text hash so
+        # visually distinct names that share a slug end up with different ids.
+        raw_key = f"{review_goal}\x00{line_name}".encode()
+        suffix = hashlib.md5(raw_key).hexdigest()[:4]
+        base = f"{slug}_{suffix}"
+        if len(base) > 60:
+            base = slug[:55] + "_" + suffix
+        return base
+
+    # No slug collision. Preserve pre-patch shape exactly: short slugs pass
+    # through unchanged; long slugs get truncated with a 6-char hash of the
+    # full slug appended so distinct long names don't collapse on truncation.
+    if len(slug) > 60:
+        suffix = hashlib.md5(slug.encode()).hexdigest()[:6]
+        return f"{slug[:53]}_{suffix}"
+    return slug
 
 
 def _compile_section_selectors(
@@ -114,32 +144,152 @@ def _compile_fact_selectors(
     return selectors
 
 
-def _compile_preconditions(applies_when: list[str], warnings: list[str]) -> list[dict]:
+# Known condition phrases → fact-flag precondition. Keys MUST be normalized
+# (see _normalize_condition_text), so storage form is the canonical form.
+CONDITION_MAP: dict[str, dict] = {
+    "出现真实消化道出血或其他实质性出血": {
+        "type": "fact_flag",
+        "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+        "operator": "truthy",
+        "on_high_confidence_fail": "na",
+        "on_low_confidence_fail": "skipped",
+        "reason_code": "no_material_bleeding_signal",
+    },
+    "存在消化道出血或实质性出血": {
+        "type": "fact_flag",
+        "path": "clinical_facts.clinical_typing.gi_bleeding_event",
+        "operator": "truthy",
+        "on_high_confidence_fail": "na",
+        "on_low_confidence_fail": "skipped",
+        "reason_code": "no_material_bleeding_signal",
+    },
+    "确诊房颤": {
+        "type": "fact_flag",
+        "path": "clinical_facts.clinical_typing.af_present",
+        "operator": "equals",
+        "value": "yes",
+        "on_high_confidence_fail": "na",
+        "on_low_confidence_fail": "skipped",
+        "reason_code": "no_af",
+    },
+}
+
+# Operators the runtime precondition checker supports — keep in sync with
+# run_reasoning_units._check_precondition.
+_SUPPORTED_OPS = frozenset({"truthy", "equals", "not_equals", "contains"})
+_VALUE_REQUIRED_OPS = frozenset({"equals", "not_equals", "contains"})
+
+# on_*_confidence_fail is piped straight into emit_outcome(status=…) at
+# runtime; unknown values get coerced to 'error', which mis-surfaces a
+# precondition miss as an execution failure. Only outcome statuses that
+# describe "this unit is not applicable in this case" make sense here.
+_FAIL_MODE_VALUES = frozenset({"na", "skipped", "insufficient"})
+
+
+def _normalize_condition_text(text: str) -> str:
+    """Canonicalize a natural-language applies_when phrase for dictionary lookup.
+
+    Strips whitespace and common punctuation so trivial author edits
+    (trailing 。, a stray space) don't silently drop the precondition.
+    """
+    # All whitespace (incl. CJK full-width) → none; common punctuation → none
+    cleaned = re.sub(r"[\s\u3000]+", "", text)
+    cleaned = re.sub(r"[。，,.;:、!！?？\"'“”‘’()（）\[\]【】·]+", "", cleaned)
+    return cleaned.strip()
+
+
+def _compile_structured_precondition(
+    raw: dict, warnings: list[str],
+) -> dict | None:
+    """Validate and normalize a structured applies_when entry."""
+    from .validator import _is_valid_fact_path
+
+    path = str(raw.get("path") or "").strip()
+    op = str(raw.get("op") or raw.get("operator") or "").strip()
+
+    if not path:
+        warnings.append(f"结构化 applies_when 缺少 'path' 字段：{raw!r}（跳过）")
+        return None
+    if not op:
+        warnings.append(f"结构化 applies_when 缺少 'op' 字段：{raw!r}（跳过）")
+        return None
+    if op not in _SUPPORTED_OPS:
+        warnings.append(
+            f"结构化 applies_when op='{op}' 不支持（目前支持 {sorted(_SUPPORTED_OPS)}，跳过）"
+        )
+        return None
+    if not _is_valid_fact_path(path):
+        warnings.append(
+            f"结构化 applies_when path='{path}' 不在已知 fact 白名单里（跳过）"
+        )
+        return None
+
+    # Value-based ops without an explicit value silently compare against ""
+    # at runtime (_check_precondition falls back to pc.get("value", "")), and
+    # `contains ""` matches any non-empty fact — making what looks like a
+    # narrowly-gated unit fire unconditionally. Reject at compile time.
+    if op in _VALUE_REQUIRED_OPS and "value" not in raw:
+        warnings.append(
+            f"结构化 applies_when op='{op}' 需要显式 'value' 字段（跳过）"
+        )
+        return None
+
+    def _coerce_fail_mode(key: str, default: str) -> str:
+        raw_val = raw.get(key)
+        if raw_val is None:
+            return default
+        val = str(raw_val).strip()
+        if val in _FAIL_MODE_VALUES:
+            return val
+        warnings.append(
+            f"结构化 applies_when {key}='{val}' 不在允许集 {sorted(_FAIL_MODE_VALUES)} 内，"
+            f"回退为默认 '{default}'"
+        )
+        return default
+
+    pc: dict = {
+        "type": "fact_flag",
+        "path": path,
+        "operator": op,
+        "on_high_confidence_fail": _coerce_fail_mode("on_high_confidence_fail", "na"),
+        "on_low_confidence_fail": _coerce_fail_mode("on_low_confidence_fail", "skipped"),
+        "reason_code": str(raw.get("reason_code") or "precondition_not_met"),
+    }
+    if op in _VALUE_REQUIRED_OPS:
+        pc["value"] = raw["value"]
+    return pc
+
+
+def _compile_preconditions(applies_when: list, warnings: list[str]) -> list[dict]:
     """Compile applies_when conditions into Phase C precondition format.
 
-    Currently supports a limited set of patterns; unrecognised conditions
-    produce a warning and are skipped.
+    Each entry is either:
+      - dict → structured form, validated against the supported operator set
+        and the fact-path whitelist.
+      - str → natural language, normalized (whitespace/punctuation stripped)
+        then matched against CONDITION_MAP.
+
+    Unrecognised entries warn and are skipped (the clinical line still
+    compiles; its precondition just isn't enforced).
     """
     preconditions: list[dict] = []
 
-    # Known condition patterns → fact path + operator
-    CONDITION_MAP = {
-        "出现真实消化道出血或其他实质性出血": {
-            "type": "fact_flag",
-            "path": "clinical_facts.clinical_typing.gi_bleeding_event",
-            "operator": "truthy",
-            "on_high_confidence_fail": "na",
-            "on_low_confidence_fail": "skipped",
-            "reason_code": "no_material_bleeding_signal",
-        },
-    }
-
     for cond in applies_when:
-        mapped = CONDITION_MAP.get(cond)
+        if isinstance(cond, dict):
+            compiled = _compile_structured_precondition(cond, warnings)
+            if compiled:
+                preconditions.append(compiled)
+            continue
+
+        key = _normalize_condition_text(str(cond))
+        mapped = CONDITION_MAP.get(key)
         if mapped:
             preconditions.append(dict(mapped))
         else:
-            warnings.append(f"未映射的 applies_when 条件: '{cond}'（将跳过 precondition 编译）")
+            warnings.append(
+                f"未映射的 applies_when 条件: '{cond}'（将跳过 precondition 编译；"
+                f"可改用结构化写法 {{path, op, value?}}）"
+            )
 
     return preconditions
 
@@ -184,9 +334,11 @@ def _compile_unit(
     review_goal: str,
     unit_idx: int,
     warnings: list[str],
+    *,
+    disambiguate: bool = False,
 ) -> dict:
     """Compile a single ClinicalLineIR into a reasoning_unit dict."""
-    unit_id = _make_unit_id(review_goal, line.name)
+    unit_id = _make_unit_id(review_goal, line.name, disambiguate=disambiguate)
     checkpoint_id = f"CL-{unit_idx + 1:02d}"
 
     unit: dict = {
@@ -230,8 +382,15 @@ def compile_blueprint(ir: BlueprintIR) -> CompileResult:
     warnings: list[str] = []
     units: list[dict] = []
 
+    # Detect slug collisions up front so only the conflicting lines carry a
+    # disambiguating hash; otherwise snapshot diffs across versions that
+    # didn't touch the blueprint would see every unit as removed+added.
+    slugs = [_slugify(line.name) for line in ir.clinical_lines]
+    colliding_slugs = {s for s in slugs if slugs.count(s) > 1}
+
     for idx, line in enumerate(ir.clinical_lines):
-        unit = _compile_unit(line, ir.review_goal, idx, warnings)
+        needs_disambig = slugs[idx] in colliding_slugs
+        unit = _compile_unit(line, ir.review_goal, idx, warnings, disambiguate=needs_disambig)
         units.append(unit)
 
     reasoning_schema = {"reasoning_units": units}

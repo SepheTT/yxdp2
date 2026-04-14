@@ -6,6 +6,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  formatMissingSectionLabel,
+  parseMissingRequiredInputs,
+} from "@/lib/missing-required-inputs";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
@@ -172,11 +176,21 @@ function OutcomeRow({ outcome: o, llmEvents }: { outcome: CheckpointOutcome; llm
             {o.selected_fact_paths.length > 0 && (
               <div>facts: {o.selected_fact_paths.map((p) => `${p} ✓`).join(", ")}</div>
             )}
-            {o.missing_required_inputs.length > 0 && (
-              <div className="text-orange-600">
-                ⚠️ missing: {o.missing_required_inputs.join(", ")}
-              </div>
-            )}
+            {o.missing_required_inputs.length > 0 && (() => {
+              const { sections, others } = parseMissingRequiredInputs(o.missing_required_inputs);
+              return (
+                <div className="space-y-0.5 text-orange-600">
+                  {sections.length > 0 && (
+                    <div>
+                      ⚠️ 缺少必看病历类别：{sections.map(formatMissingSectionLabel).join("、")}
+                    </div>
+                  )}
+                  {others.length > 0 && (
+                    <div>⚠️ missing: {others.join(", ")}</div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 
