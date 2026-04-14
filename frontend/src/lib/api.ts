@@ -1200,8 +1200,10 @@ export async function getReviewKbEvidenceChunkPreview(
 
 const REVIEW_DOCUMENT_SOURCE_META_CACHE_LIMIT = 128;
 const reviewDocumentSourceMetaCache = new Map<string, ReviewDocumentSourceMeta>();
+let reviewDocumentSourceMetaCacheGeneration = 0;
 
 export function clearReviewDocumentSourceMetaCache(): void {
+  reviewDocumentSourceMetaCacheGeneration += 1;
   reviewDocumentSourceMetaCache.clear();
 }
 
@@ -1262,6 +1264,7 @@ export async function getReviewDocumentSourceMeta(
 ): Promise<ReviewDocumentSourceMeta> {
   const path = buildReviewDocumentSourceMetaPath(runId, sourceKind, sourceId, pageNo);
   const cacheKey = buildReviewDocumentSourceMetaCacheKey(runId, sourceKind, sourceId);
+  const cacheGeneration = reviewDocumentSourceMetaCacheGeneration;
   const cached = getCachedReviewDocumentSourceMeta(cacheKey);
 
   const headers: Record<string, string> = {
@@ -1300,7 +1303,9 @@ export async function getReviewDocumentSourceMeta(
       const message = retryPayload.error?.message || raw.detail || fallback;
       throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
     }
-    setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
+    if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
+      setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
+    }
     return retryPayload.data;
   }
 
@@ -1317,7 +1322,9 @@ export async function getReviewDocumentSourceMeta(
     throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
   }
 
-  setCachedReviewDocumentSourceMeta(cacheKey, payload.data);
+  if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
+    setCachedReviewDocumentSourceMeta(cacheKey, payload.data);
+  }
   return payload.data;
 }
 

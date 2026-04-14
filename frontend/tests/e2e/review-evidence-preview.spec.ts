@@ -378,6 +378,109 @@ test.describe("review evidence preview", () => {
     expect(metaCallCount).toBeGreaterThanOrEqual(2);
   });
 
+  test("reuses cached meta etag across different evidence for the same source file", async ({ page }) => {
+    const runId = "review-preview-same-source";
+    const sourceId = "case-file-shared";
+    const firstEvidenceId = "ev-case-shared-1";
+    const secondEvidenceId = "ev-case-shared-2";
+    const detail = buildReviewDetail(runId, [
+      {
+        evidence_id: firstEvidenceId,
+        doc_title: "共享病历原文.pdf",
+        doc_version: null,
+        page_no: 4,
+        paragraph_id: "case-shared-4",
+        quote_text: "第一条证据定位到第 4 页。",
+        source_scope: "case",
+        source_kind: "case",
+        source_id: sourceId,
+        source_chunk_id: null,
+        retrieval_score: 0.88,
+      },
+      {
+        evidence_id: secondEvidenceId,
+        doc_title: "共享病历原文.pdf",
+        doc_version: null,
+        page_no: 9,
+        paragraph_id: "case-shared-9",
+        quote_text: "第二条证据定位到第 9 页。",
+        source_scope: "case",
+        source_kind: "case",
+        source_id: sourceId,
+        source_chunk_id: null,
+        retrieval_score: 0.85,
+      },
+    ]);
+    const etag = "\"case-shared-source-pdf\"";
+    const meta: ReviewDocumentSourceMetaFixture = {
+      source_kind: "case",
+      source_id: sourceId,
+      original_name: "共享病历原文.pdf",
+      content_type: "application/pdf",
+      preview_supported: "pdf",
+      etag,
+      content_length: validPdfBuffer.byteLength,
+    };
+
+    await mockApiCors(page);
+    await mockAuthMe(page);
+    await mockReviewDetail(page, runId, detail);
+
+    let metaCallCount = 0;
+    let secondRequestIfNoneMatch: string | null = null;
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
+      metaCallCount += 1;
+      const requestHeaders = route.request().headers();
+      if (metaCallCount === 1) {
+        expect(new URL(route.request().url()).searchParams.get("page_no")).toBe("4");
+        expect(requestHeaders["if-none-match"]).toBeUndefined();
+        await fulfillJson(route, 200, envelope(meta));
+        return;
+      }
+
+      secondRequestIfNoneMatch = requestHeaders["if-none-match"] ?? null;
+      expect(new URL(route.request().url()).searchParams.get("page_no")).toBe("9");
+      await route.fulfill({
+        status: 304,
+        headers: {
+          ...corsHeaders,
+          ETag: etag,
+          "Cache-Control": "private, no-cache",
+        },
+      });
+    });
+    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": "attachment; filename*=UTF-8''%E5%85%B1%E4%BA%AB%E7%97%85%E5%8E%86%E5%8E%9F%E6%96%87.pdf",
+          "Cache-Control": "private, no-cache",
+          ETag: etag,
+        },
+        body: validPdfBuffer,
+      });
+    });
+
+    await page.goto(`/reviews/${runId}`);
+    await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
+    await page.getByRole("button", { name: /展开结论 1/ }).click();
+
+    await page.getByTestId(`review-evidence-action-${firstEvidenceId}`).last().click();
+    await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
+    await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("document-source-preview-dialog")).not.toBeVisible();
+
+    await page.getByTestId(`review-evidence-action-${secondEvidenceId}`).last().click();
+    await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
+    await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+
+    expect(metaCallCount).toBe(2);
+    expect(secondRequestIfNoneMatch).toBe(etag);
+  });
+
   test("shows disabled helper for historical evidence without stable source fields", async ({ page }) => {
     const runId = "review-preview-history";
     const evidenceId = "ev-history-1";
