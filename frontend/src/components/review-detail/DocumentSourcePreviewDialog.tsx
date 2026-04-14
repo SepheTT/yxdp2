@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Document, Page, pdfjs } from "react-pdf";
+import dynamic from "next/dynamic";
 import { AlertCircle, CornerDownRight, Download, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,7 +27,13 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 
-pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
+const PdfPageViewer = dynamic(
+  () =>
+    import("@/components/review-detail/PdfPageViewer").then(
+      (module) => module.PdfPageViewer,
+    ),
+  { ssr: false },
+);
 
 type DocumentSourcePreviewDialogProps = {
   open: boolean;
@@ -70,6 +76,7 @@ export function DocumentSourcePreviewDialog({
   const [pageNumber, setPageNumber] = useState(Math.max(1, initialPage ?? 1));
   const [pageInput, setPageInput] = useState(String(Math.max(1, initialPage ?? 1)));
   const [numPages, setNumPages] = useState<number | null>(null);
+  const [pdfObjectUrl, setPdfObjectUrl] = useState<string | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [pageWidth, setPageWidth] = useState<number>(720);
   const preferredPage = Math.max(1, initialPage ?? 1);
@@ -78,7 +85,7 @@ export function DocumentSourcePreviewDialog({
     if (!sourceKind || !sourceId) return "";
     return getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId);
   }, [runId, sourceKind, sourceId]);
-  const documentOptions = useMemo(() => ({ httpHeaders: userHeaders() }), []);
+  const documentHeaders = useMemo(() => userHeaders(), []);
 
   useEffect(() => {
     setPageNumber(Math.max(1, initialPage ?? 1));
@@ -95,6 +102,12 @@ export function DocumentSourcePreviewDialog({
       setState("idle");
       setErrorText(null);
       setNumPages(null);
+      setPdfObjectUrl((current) => {
+        if (current) {
+          URL.revokeObjectURL(current);
+        }
+        return null;
+      });
       return;
     }
 
@@ -127,6 +140,54 @@ export function DocumentSourcePreviewDialog({
   }, [open, runId, sourceKind, sourceId]);
 
   useEffect(() => {
+    if (!(open && state === "ready" && meta?.preview_supported === "pdf" && sourceKind && sourceId)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    setPdfObjectUrl((current) => {
+      if (current) {
+        URL.revokeObjectURL(current);
+      }
+      return null;
+    });
+
+    void fetch(downloadUrl, { headers: userHeaders() })
+      .then(async (response) => {
+        if (!response.ok) {
+          if (response.status === 404) {
+            throw new ApiRequestError(404, "原文已不可用");
+          }
+          throw new ApiRequestError(response.status, "加载原文失败");
+        }
+        const blob = await response.blob();
+        if (cancelled) {
+          return;
+        }
+        const nextUrl = URL.createObjectURL(blob);
+        setPdfObjectUrl(nextUrl);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        setPdfObjectUrl(null);
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setState("not_found");
+          setErrorText("原文已不可用");
+          return;
+        }
+        setState("render_error");
+        setErrorText(error instanceof Error ? error.message : "该原文无法正常显示");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [downloadUrl, meta?.preview_supported, open, runId, sourceId, sourceKind, state]);
+
+  useEffect(() => {
     if (!open || !viewportRef.current) return;
     const element = viewportRef.current;
     const updateWidth = () => {
@@ -151,16 +212,6 @@ export function DocumentSourcePreviewDialog({
     }
   }
 
-  function handleDocumentLoadSuccess({ numPages: loadedPages }: { numPages: number }) {
-    setNumPages(loadedPages);
-    setPageNumber((current) => Math.min(Math.max(current, 1), loadedPages));
-  }
-
-  function handleDocumentLoadError() {
-    setState("render_error");
-    setErrorText("该原文无法正常显示");
-  }
-
   function handleJumpToPage() {
     const raw = Number.parseInt(pageInput, 10);
     if (Number.isNaN(raw) || raw < 1) {
@@ -174,7 +225,7 @@ export function DocumentSourcePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[min(96vw,1100px)] p-0">
+      <DialogContent data-testid="document-source-preview-dialog" className="max-w-[min(96vw,1100px)] p-0">
         <div className="flex max-h-[88vh] flex-col">
           <DialogHeader className="border-b border-border-faint px-6 py-4">
             <DialogTitle className="flex items-center gap-2">
@@ -228,6 +279,7 @@ export function DocumentSourcePreviewDialog({
                   </Button>
                   <div className="flex items-center gap-2">
                     <Input
+                      data-testid="document-source-page-input"
                       inputMode="numeric"
                       pattern="[0-9]*"
                       value={pageInput}
@@ -241,7 +293,7 @@ export function DocumentSourcePreviewDialog({
                       className="h-9 w-20"
                       aria-label="跳转页码"
                     />
-                    <Button type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
+                    <Button data-testid="document-source-jump-button" type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
                       <CornerDownRight className="mr-2 size-4" />
                       跳转
                     </Button>
@@ -258,7 +310,7 @@ export function DocumentSourcePreviewDialog({
                   ) : null}
                 </div>
               ) : null}
-              <Button type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
+              <Button data-testid="document-source-download-button" type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
                 {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
                 下载原文件
               </Button>
@@ -312,22 +364,15 @@ export function DocumentSourcePreviewDialog({
             {state === "ready" && meta?.preview_supported === "pdf" ? (
               <ScrollArea className="h-[calc(88vh-180px)] rounded-lg border border-border-faint bg-secondary/30">
                 <div className="flex justify-center px-3 py-4">
-                  <Document
-                    file={downloadUrl}
-                    options={documentOptions}
-                    loading={<Skeleton className="h-[520px] w-full rounded-lg" />}
-                    onLoadSuccess={handleDocumentLoadSuccess}
-                    onLoadError={handleDocumentLoadError}
-                    error=""
-                  >
-                    <Page
-                      key={`${sourceKind}-${sourceId}-${pageNumber}`}
+                  {pdfObjectUrl ? (
+                    <PdfPageViewer
+                      objectUrl={pdfObjectUrl}
                       pageNumber={pageNumber}
-                      width={pageWidth}
-                      renderAnnotationLayer={false}
-                      renderTextLayer={false}
+                      title={meta?.original_name || docTitle || "PDF 原文预览"}
                     />
-                  </Document>
+                  ) : (
+                    <Skeleton className="h-[520px] w-full rounded-lg" />
+                  )}
                 </div>
               </ScrollArea>
             ) : null}

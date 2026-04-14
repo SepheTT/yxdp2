@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { AlertCircle, BookText, Copy, FileText } from "lucide-react";
 import { toast } from "sonner";
 
@@ -22,7 +23,14 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { DocumentSourcePreviewDialog } from "@/components/review-detail/DocumentSourcePreviewDialog";
+
+const DocumentSourcePreviewDialog = dynamic(
+  () =>
+    import("@/components/review-detail/DocumentSourcePreviewDialog").then(
+      (module) => module.DocumentSourcePreviewDialog,
+    ),
+  { ssr: false },
+);
 
 type KbEvidenceChunkPreviewDialogProps = {
   open: boolean;
@@ -116,7 +124,7 @@ export function KbEvidenceChunkPreviewDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-[min(92vw,900px)] p-0">
+        <DialogContent data-testid="kb-evidence-preview-dialog" className="max-w-[min(92vw,900px)] p-0">
           <div className="flex max-h-[85vh] flex-col">
             <DialogHeader className="border-b border-border-faint px-6 py-4">
               <DialogTitle className="flex items-center gap-2">
@@ -133,7 +141,7 @@ export function KbEvidenceChunkPreviewDialog({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {preview?.original_preview_available ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => setSourceDialogOpen(true)}>
+                  <Button data-testid="kb-evidence-open-source-button" type="button" variant="outline" size="sm" onClick={() => setSourceDialogOpen(true)}>
                     <FileText className="mr-2 size-4" />
                     查看原始 PDF
                   </Button>
@@ -144,6 +152,7 @@ export function KbEvidenceChunkPreviewDialog({
                 )}
                 {preview?.chunk_text ? (
                   <Button
+                    data-testid="kb-evidence-copy-chunk-button"
                     type="button"
                     variant="ghost"
                     size="sm"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import {
   type DoctorReportItem,
@@ -13,8 +14,6 @@ import {
   setReviewVisibility,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { DocumentSourcePreviewDialog } from "@/components/review-detail/DocumentSourcePreviewDialog";
-import { KbEvidenceChunkPreviewDialog } from "@/components/review-detail/KbEvidenceChunkPreviewDialog";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { Header } from "@/components/layout/header";
@@ -44,6 +43,22 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const DocumentSourcePreviewDialog = dynamic(
+  () =>
+    import("@/components/review-detail/DocumentSourcePreviewDialog").then(
+      (module) => module.DocumentSourcePreviewDialog,
+    ),
+  { ssr: false },
+);
+
+const KbEvidenceChunkPreviewDialog = dynamic(
+  () =>
+    import("@/components/review-detail/KbEvidenceChunkPreviewDialog").then(
+      (module) => module.KbEvidenceChunkPreviewDialog,
+    ),
+  { ssr: false },
+);
 
 const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
 const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
@@ -538,6 +553,7 @@ function EvidenceTableBlock({
                       variant="outline"
                       size="sm"
                       className="w-full justify-center"
+                      data-testid={`review-evidence-action-${ev.evidence_id}`}
                       onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
                     >
                       <BookText className="mr-2 size-4" />
@@ -551,9 +567,10 @@ function EvidenceTableBlock({
                       variant="outline"
                       size="sm"
                       className="w-full justify-center"
+                      data-testid={`review-evidence-action-${ev.evidence_id}`}
                       onClick={() => setSelectedCaseSource({
                         sourceId: ev.source_id || "",
-                        initialPage: ev.page_no ?? 1,
+                        initialPage: ev.page_no ?? null,
                         docTitle: ev.doc_title,
                       })}
                     >
@@ -563,7 +580,10 @@ function EvidenceTableBlock({
                   ) : null}
 
                   {action.disabled ? (
-                    <div className="rounded-md border border-dashed border-border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                    <div
+                      data-testid={`review-evidence-action-disabled-${ev.evidence_id}`}
+                      className="rounded-md border border-dashed border-border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                    >
                       {action.helper}
                     </div>
                   ) : (
@@ -636,6 +656,7 @@ function EvidenceTableBlock({
                             variant="outline"
                             size="sm"
                             className="w-full justify-center"
+                            data-testid={`review-evidence-action-${ev.evidence_id}`}
                             onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
                           >
                             <BookText className="mr-2 size-4" />
@@ -648,9 +669,10 @@ function EvidenceTableBlock({
                             variant="outline"
                             size="sm"
                             className="w-full justify-center"
+                            data-testid={`review-evidence-action-${ev.evidence_id}`}
                             onClick={() => setSelectedCaseSource({
                               sourceId: ev.source_id || "",
-                              initialPage: ev.page_no ?? 1,
+                              initialPage: ev.page_no ?? null,
                               docTitle: ev.doc_title,
                             })}
                           >
@@ -693,7 +715,7 @@ function EvidenceTableBlock({
         runId={runId}
         sourceKind="case"
         sourceId={selectedCaseSource?.sourceId ?? null}
-        initialPage={selectedCaseSource?.initialPage ?? 1}
+        initialPage={selectedCaseSource?.initialPage ?? null}
         docTitle={selectedCaseSource?.docTitle}
       />
     </>
