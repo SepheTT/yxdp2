@@ -1266,11 +1266,11 @@ def _ensure_review_case(
         ),
     )
 
-    for file_id in payload.file_ids:
+    for index, file_id in enumerate(payload.file_ids, start=1):
         execute(
             conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, file_order, created_at) VALUES (%s, %s, %s, %s, %s)",
+            (str(uuid.uuid4()), case_id, file_id, index, now),
         )
 
     return case_id, 1
@@ -1718,10 +1718,13 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
     case_files = fetch_all(
         conn,
         """
-        SELECT f.*
+        SELECT
+          f.*,
+          rcf.file_order
         FROM review_case_files rcf
         JOIN files f ON f.file_id = rcf.file_id
         WHERE rcf.case_id = %s
+        ORDER BY COALESCE(rcf.file_order, 2147483647) ASC, rcf.created_at ASC, rcf.case_file_id ASC
         """,
         (run["case_id"],),
     )

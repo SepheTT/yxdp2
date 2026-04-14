@@ -102,6 +102,9 @@ export type EvidenceItem = {
   paragraph_id?: string | null;
   quote_text: string;
   source_scope?: "kb" | "case" | string | null;
+  source_kind?: "kb" | "case" | string | null;
+  source_id?: string | null;
+  source_chunk_id?: string | null;
   retrieval_score?: number | null;
 };
 
@@ -198,6 +201,30 @@ export type ReviewDetail = {
   platform_document_outputs?: PlatformDocumentOutput[] | null;
   trace?: Record<string, unknown> | null;
   trace_version?: string | null;
+};
+
+export type ReviewKbEvidenceChunkPreview = {
+  evidence_id: string;
+  source_kind: "kb";
+  source_id: string;
+  source_chunk_id: string;
+  doc_title: string;
+  doc_version?: string | null;
+  page_no?: number | null;
+  paragraph_id?: string | null;
+  quote_text?: string | null;
+  chunk_text: string;
+  original_preview_available: boolean;
+};
+
+export type ReviewDocumentSourceMeta = {
+  source_kind: "kb" | "case";
+  source_id: string;
+  original_name: string;
+  content_type: string;
+  preview_supported: "pdf" | "download";
+  etag: string;
+  content_length?: number | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -1128,6 +1155,72 @@ export async function listReviews(query: ReviewQuery): Promise<ReviewListRespons
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
   return requestJson<ReviewDetail>(`/reviews/${runId}`);
+}
+
+export async function getReviewKbEvidenceChunkPreview(
+  runId: string,
+  evidenceId: string,
+): Promise<ReviewKbEvidenceChunkPreview> {
+  return requestJson<ReviewKbEvidenceChunkPreview>(
+    `/reviews/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`,
+  );
+}
+
+export async function getReviewDocumentSourceMeta(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+): Promise<ReviewDocumentSourceMeta> {
+  return requestJson<ReviewDocumentSourceMeta>(
+    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+  );
+}
+
+export function getReviewDocumentSourceDownloadUrl(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+): string {
+  return `${API_BASE}/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/download`;
+}
+
+export async function downloadReviewDocumentSource(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+): Promise<void> {
+  const response = await fetch(
+    getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId),
+    { headers: userHeaders() },
+  );
+  if (!response.ok) {
+    let detail = "下载失败";
+    try {
+      const body = await response.json();
+      detail = body?.data?.detail || body?.detail || detail;
+    } catch {
+      // ignore json parse errors for binary endpoints
+    }
+    throw new ApiRequestError(response.status, detail);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  let filename = "document";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    filename = decodeURIComponent(starMatch[1]);
+  } else {
+    const basicMatch = disposition.match(/filename=\"?([^\";]+)\"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {

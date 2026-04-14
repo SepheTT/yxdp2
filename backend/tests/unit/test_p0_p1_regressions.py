@@ -472,6 +472,7 @@ class P0P1RegressionTests(unittest.TestCase):
             {
                 "chunk_id": "kb-1",
                 "_evidence_source": "kb",
+                "doc_id": "doc-kb-1",
                 "doc_title": "卒中指南",
                 "paragraph_id": "g1",
                 "page_no": 3,
@@ -481,6 +482,7 @@ class P0P1RegressionTests(unittest.TestCase):
             {
                 "chunk_id": "case-1",
                 "_evidence_source": "case",
+                "file_id": "file-case-1",
                 "doc_title": "病历记录",
                 "paragraph_id": "c1",
                 "page_no": 1,
@@ -490,7 +492,19 @@ class P0P1RegressionTests(unittest.TestCase):
         ]
         bound = bind_evidence(finding, evidence_chunks)
         scopes = [str(item.get("source_scope") or "").lower() for item in bound]
+        case_item = next((item for item in bound if str(item.get("source_scope") or "").lower() == "case"), None)
+        kb_item = next((item for item in bound if str(item.get("source_scope") or "").lower() == "kb"), None)
         self.assertIn("case", scopes)
+        self.assertIsNotNone(case_item)
+        self.assertIsNotNone(kb_item)
+        assert case_item is not None
+        assert kb_item is not None
+        self.assertEqual(case_item.get("source_kind"), "case")
+        self.assertEqual(case_item.get("source_id"), "file-case-1")
+        self.assertIsNone(case_item.get("source_chunk_id"))
+        self.assertEqual(kb_item.get("source_kind"), "kb")
+        self.assertEqual(kb_item.get("source_id"), "doc-kb-1")
+        self.assertEqual(kb_item.get("source_chunk_id"), "kb-1")
 
     @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_overall_risk_clamped_by_findings_max(self, mock_llm_generate_report) -> None:

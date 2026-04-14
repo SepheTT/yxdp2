@@ -25,6 +25,8 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
             chunks=[
                 {
                     "chunk_id": "case_0",
+                    "file_id": "file-1",
+                    "doc_title": "case-a.pdf",
                     "page_no": 1,
                     "paragraph_id": "p1_1",
                     "text": "阿司匹林 100mg qd",
@@ -39,7 +41,42 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
         self.assertEqual(payload[0]["case_id"], "case-1")
         self.assertEqual(payload[0]["case_version"], 3)
         self.assertEqual(payload[0]["run_id"], "run-1")
+        self.assertEqual(payload[0]["file_id"], "file-1")
+        self.assertEqual(payload[0]["doc_title"], "case-a.pdf")
         mock_upsert_semantic.assert_called_once()
+
+    def test_chunk_and_index_preserves_case_file_metadata(self) -> None:
+        from app.graph.nodes.chunk_and_index import chunk_and_index
+
+        state = {
+            "parsed_pages": [
+                {
+                    "file_id": "file-1",
+                    "file_name": "case-a.pdf",
+                    "file_order": 1,
+                    "page_no": 2,
+                    "global_page_no": 5,
+                    "text": "第一页段落。\n\n第二段落。",
+                    "source": "text_layer",
+                }
+            ],
+            "patient_context": {"manual_notes": "人工备注"},
+            "flags": {"insufficient_info": False, "blocked": False},
+        }
+
+        out = chunk_and_index(state)
+
+        physical_chunk = next(item for item in out["chunks"] if item.get("paragraph_id") != "manual_notes")
+        manual_chunk = next(item for item in out["chunks"] if item.get("paragraph_id") == "manual_notes")
+
+        self.assertEqual(physical_chunk["file_id"], "file-1")
+        self.assertEqual(physical_chunk["file_name"], "case-a.pdf")
+        self.assertEqual(physical_chunk["file_order"], 1)
+        self.assertEqual(physical_chunk["page_no"], 2)
+        self.assertEqual(physical_chunk["global_page_no"], 5)
+        self.assertEqual(physical_chunk["doc_title"], "case-a.pdf")
+        self.assertIsNone(manual_chunk["page_no"])
+        self.assertIsNone(manual_chunk["global_page_no"])
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])

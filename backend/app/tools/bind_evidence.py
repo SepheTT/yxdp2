@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -99,6 +100,33 @@ def _chunk_priority(chunk: dict, medication: str, fallback_rank: int) -> float:
 
 def _chunk_source(item: dict) -> str:
     return str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+
+
+def _resolve_source_reference(chunk: dict) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Return reviewer preview identifiers carried by the selected evidence chunk.
+
+    Step 2b only auto-populates KB evidence. Case file provenance is added later
+    once multi-file case chunks carry stable file-level identifiers.
+    """
+    source = _chunk_source(chunk)
+    source_kind = chunk.get("source_kind")
+    source_id = chunk.get("source_id")
+    source_chunk_id = chunk.get("source_chunk_id")
+
+    if source == "kb":
+        source_kind = str(source_kind or "kb")
+        source_id = str(source_id or chunk.get("doc_id") or "") or None
+        source_chunk_id = str(source_chunk_id or chunk.get("chunk_id") or "") or None
+    elif source == "case":
+        source_kind = str(source_kind or "case")
+        source_id = str(source_id or chunk.get("file_id") or "") or None
+        source_chunk_id = None
+
+    return (
+        str(source_kind).strip() or None if source_kind is not None else None,
+        str(source_id).strip() or None if source_id is not None else None,
+        str(source_chunk_id).strip() or None if source_chunk_id is not None else None,
+    )
 
 
 def _select_chunks(
@@ -218,6 +246,7 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
     for idx, chunk in enumerate(selected):
         raw_score = chunk.get("_priority")
         score = float(raw_score) if isinstance(raw_score, (int, float)) else max(0.0, 0.9 - idx * 0.08)
+        source_kind, source_id, source_chunk_id = _resolve_source_reference(chunk)
         bound.append(
             {
                 "evidence_id": f"_tmp_{idx}",
@@ -228,6 +257,9 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
                 "quote_text": str(chunk.get("_quote_text") or _normalize_text(chunk.get("text", "")))[:320],
                 "retrieval_score": round(score, 4),
                 "source_scope": chunk.get("_evidence_source") or chunk.get("source_scope") or "unknown",
+                "source_kind": source_kind,
+                "source_id": source_id,
+                "source_chunk_id": source_chunk_id,
             }
         )
     return bound

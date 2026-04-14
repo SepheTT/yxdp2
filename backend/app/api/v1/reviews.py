@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import secrets
-from typing import Optional
+from pathlib import Path
+from typing import Literal, Optional
+import urllib.parse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from pydantic import BaseModel
 
@@ -25,8 +27,33 @@ from app.services.review_service import (
     list_reviews,
     retry_review,
 )
+from app.services.review_evidence_preview_service import (
+    ReviewEvidencePreviewError,
+    etag_matches,
+    record_review_document_access,
+    resolve_review_document_source,
+    resolve_review_kb_evidence_chunk,
+)
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
+
+
+def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+def _build_download_disposition(original_name: str) -> str:
+    suffix = Path(original_name).suffix or ""
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        ascii_fallback = f"document{suffix}"
+    encoded_name = urllib.parse.quote(original_name)
+    return (
+        f'attachment; filename="{ascii_fallback}"; '
+        f"filename*=UTF-8''{encoded_name}"
+    )
 
 
 def _rt_get(runtime_options, key: str):
@@ -188,6 +215,144 @@ def get_review_job_detail(
     if not detail:
         raise HTTPException(status_code=404, detail="run not found")
     return ok(detail)
+
+
+@router.get("/{run_id}/evidence-links/{evidence_id}/kb-chunk-preview")
+def get_review_kb_evidence_chunk_preview(
+    run_id: str,
+    evidence_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        data = resolve_review_kb_evidence_chunk(
+            conn,
+            run_id=run_id,
+            evidence_id=evidence_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        evidence_id=evidence_id,
+        source_kind="kb",
+        source_id=str(data["source_id"]),
+        source_chunk_id=str(data["source_chunk_id"]),
+        access_type="kb_chunk",
+    )
+    return ok(data)
+
+
+@router.get("/{run_id}/document-sources/{source_kind}/{source_id}/meta")
+def get_review_document_source_meta(
+    run_id: str,
+    source_kind: Literal["kb", "case"],
+    source_id: str,
+    request: Request,
+    if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        resolved = resolve_review_document_source(
+            conn,
+            run_id=run_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    headers = {
+        "ETag": str(resolved["etag"]),
+        "Cache-Control": "private, no-cache",
+    }
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        source_kind=source_kind,
+        source_id=source_id,
+        access_type="meta",
+    )
+    if etag_matches(if_none_match, str(resolved["etag"])):
+        return Response(status_code=304, headers=headers)
+
+    payload = {
+        "source_kind": resolved["source_kind"],
+        "source_id": resolved["source_id"],
+        "original_name": resolved["original_name"],
+        "content_type": resolved["content_type"],
+        "preview_supported": resolved["preview_supported"],
+        "etag": resolved["etag"],
+        "content_length": resolved["content_length"],
+    }
+    return JSONResponse(content=ok(payload), headers=headers)
+
+
+@router.get("/{run_id}/document-sources/{source_kind}/{source_id}/download")
+def download_review_document_source(
+    run_id: str,
+    source_kind: Literal["kb", "case"],
+    source_id: str,
+    request: Request,
+    if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        resolved = resolve_review_document_source(
+            conn,
+            run_id=run_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    headers = {
+        "Cache-Control": "private, no-cache",
+        "ETag": str(resolved["etag"]),
+        "Content-Disposition": _build_download_disposition(str(resolved["original_name"])),
+    }
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        source_kind=source_kind,
+        source_id=source_id,
+        access_type="download",
+    )
+    if etag_matches(if_none_match, str(resolved["etag"])):
+        return Response(status_code=304, headers=headers)
+
+    return FileResponse(
+        path=str(resolved["stored_path"]),
+        media_type=str(resolved["content_type"]),
+        headers=headers,
+    )
 
 
 @router.get("/{run_id}/export")

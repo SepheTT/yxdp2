@@ -86,6 +86,9 @@ class EvidenceItem(BaseModel):
     paragraph_id: Optional[str] = None
     quote_text: str
     source_scope: Optional[str] = None
+    source_kind: Optional[str] = None
+    source_id: Optional[str] = None
+    source_chunk_id: Optional[str] = None
     retrieval_score: Optional[float] = None
 
 

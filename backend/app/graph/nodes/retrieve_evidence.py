@@ -421,6 +421,8 @@ def _build_mock_case_hits(case_chunks: list[dict[str, Any]], *, doc_title: str) 
         hits.append(
             {
                 "chunk_id": str(chunk.get("chunk_id") or f"mock-case-{index + 1}"),
+                "file_id": chunk.get("file_id"),
+                "file_order": chunk.get("file_order"),
                 "page_no": _safe_int(chunk.get("page_no"), index + 1),
                 "paragraph_id": str(
                     chunk.get("paragraph_id")
@@ -428,7 +430,7 @@ def _build_mock_case_hits(case_chunks: list[dict[str, Any]], *, doc_title: str) 
                     or f"mock-paragraph-{index + 1}"
                 ),
                 "text": text[:1600],
-                "doc_title": str(chunk.get("doc_title") or doc_title),
+                "doc_title": str(chunk.get("doc_title") or chunk.get("file_name") or doc_title),
                 "source_scope": "case",
                 "_evidence_source": "case",
                 "retrieval_score": max(0.1, 0.92 - index * 0.04),

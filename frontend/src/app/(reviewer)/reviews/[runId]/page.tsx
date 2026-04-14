@@ -13,6 +13,8 @@ import {
   setReviewVisibility,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { DocumentSourcePreviewDialog } from "@/components/review-detail/DocumentSourcePreviewDialog";
+import { KbEvidenceChunkPreviewDialog } from "@/components/review-detail/KbEvidenceChunkPreviewDialog";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { Header } from "@/components/layout/header";
@@ -33,6 +35,7 @@ import {
   CheckCircle2,
   ChevronDown,
   FileDown,
+  FileText,
   Info,
   Lock,
   RotateCcw,
@@ -168,6 +171,16 @@ function sourceScopeLabel(value?: string | null): string {
     return "文档";
   }
   return "未标注";
+}
+
+function stableEvidenceSourceKind(
+  evidence: FindingItem["evidence"][number],
+): "kb" | "case" | null {
+  const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
+  if (raw === "kb" || raw === "case") {
+    return raw;
+  }
+  return null;
 }
 
 function findingVerdictText(
@@ -422,51 +435,129 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
 }
 
 function EvidenceTableBlock({
+  runId,
   evidence,
 }: {
+  runId: string;
   evidence: FindingItem["evidence"];
 }) {
+  const [selectedKbEvidence, setSelectedKbEvidence] = useState<{
+    evidenceId: string;
+    docTitle?: string | null;
+  } | null>(null);
+  const [selectedCaseSource, setSelectedCaseSource] = useState<{
+    sourceId: string;
+    initialPage?: number | null;
+    docTitle?: string | null;
+  } | null>(null);
+
   return (
-    <div className="overflow-x-auto rounded-lg border border-border-faint">
-      <Table className="text-xs">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-[90px]">来源</TableHead>
-            <TableHead className="w-[200px]">文档</TableHead>
-            <TableHead className="w-[120px]">版本</TableHead>
-            <TableHead className="w-[80px]">页码</TableHead>
-            <TableHead className="w-[100px]">段落</TableHead>
-            <TableHead>引用</TableHead>
-            <TableHead className="w-[100px]">分数</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {evidence.length === 0 ? (
+    <>
+      <div className="overflow-x-auto rounded-lg border border-border-faint">
+        <Table className="text-xs">
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={7} className="text-center text-muted-foreground">
-                无证据
-              </TableCell>
+              <TableHead className="w-[90px]">来源</TableHead>
+              <TableHead className="w-[200px]">文档</TableHead>
+              <TableHead className="w-[120px]">版本</TableHead>
+              <TableHead className="w-[80px]">页码</TableHead>
+              <TableHead className="w-[100px]">段落</TableHead>
+              <TableHead>引用</TableHead>
+              <TableHead className="w-[100px]">分数</TableHead>
+              <TableHead className="w-[140px]">操作</TableHead>
             </TableRow>
-          ) : (
-            evidence.map((ev) => (
-              <TableRow key={ev.evidence_id}>
-                <TableCell>{sourceScopeLabel(ev.source_scope)}</TableCell>
-                <TableCell>{ev.doc_title}</TableCell>
-                <TableCell>{ev.doc_version}</TableCell>
-                <TableCell>{ev.page_no}</TableCell>
-                <TableCell>{ev.paragraph_id}</TableCell>
-                <TableCell>
-                  <span className="block whitespace-pre-wrap break-words">
-                    {normalizeQuote(ev.quote_text)}
-                  </span>
+          </TableHeader>
+          <TableBody>
+            {evidence.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                  无证据
                 </TableCell>
-                <TableCell>{formatScore(ev.retrieval_score)}</TableCell>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-    </div>
+            ) : (
+              evidence.map((ev) => {
+                const sourceKind = stableEvidenceSourceKind(ev);
+                const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
+                const canOpenCaseSource = sourceKind === "case" && !!ev.source_id;
+
+                return (
+                  <TableRow key={ev.evidence_id}>
+                    <TableCell>{sourceScopeLabel(sourceKind ?? ev.source_scope)}</TableCell>
+                    <TableCell>{ev.doc_title}</TableCell>
+                    <TableCell>{ev.doc_version || "-"}</TableCell>
+                    <TableCell>{ev.page_no ?? "-"}</TableCell>
+                    <TableCell>{ev.paragraph_id || "-"}</TableCell>
+                    <TableCell>
+                      <span className="block whitespace-pre-wrap break-words">
+                        {normalizeQuote(ev.quote_text) || "-"}
+                      </span>
+                    </TableCell>
+                    <TableCell>{formatScore(ev.retrieval_score)}</TableCell>
+                    <TableCell>
+                      {canOpenKbChunk ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
+                        >
+                          <BookText className="mr-2 size-4" />
+                          查看证据片段
+                        </Button>
+                      ) : null}
+                      {!canOpenKbChunk && canOpenCaseSource ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSelectedCaseSource({
+                            sourceId: ev.source_id || "",
+                            initialPage: ev.page_no ?? 1,
+                            docTitle: ev.doc_title,
+                          })}
+                        >
+                          <FileText className="mr-2 size-4" />
+                          打开原文
+                        </Button>
+                      ) : null}
+                      {!canOpenKbChunk && !canOpenCaseSource ? (
+                        <span className="text-muted-foreground">-</span>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <KbEvidenceChunkPreviewDialog
+        open={selectedKbEvidence !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSelectedKbEvidence(null);
+          }
+        }}
+        runId={runId}
+        evidenceId={selectedKbEvidence?.evidenceId ?? null}
+        docTitle={selectedKbEvidence?.docTitle}
+      />
+
+      <DocumentSourcePreviewDialog
+        open={selectedCaseSource !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSelectedCaseSource(null);
+          }
+        }}
+        runId={runId}
+        sourceKind="case"
+        sourceId={selectedCaseSource?.sourceId ?? null}
+        initialPage={selectedCaseSource?.initialPage ?? 1}
+        docTitle={selectedCaseSource?.docTitle}
+      />
+    </>
   );
 }
 
@@ -581,9 +672,11 @@ function DoctorReportIssueCard({
 }
 
 function StructuredFindingCard({
+  runId,
   finding,
   index,
 }: {
+  runId: string;
   finding: FindingItem;
   index: number;
 }) {
@@ -595,8 +688,9 @@ function StructuredFindingCard({
   const citationText = (Array.isArray(finding.citation_summary) ? finding.citation_summary : []).join("；") || "-";
   const summary = findingVerdictText(finding.finding_type, finding.medication_name, finding.conclusion_text);
   const allEvidence = Array.isArray(finding.evidence) ? finding.evidence : [];
-  const caseEvidence = allEvidence.filter((ev) => ev.source_scope === "case");
-  const kbEvidence = allEvidence.filter((ev) => ev.source_scope !== "case");
+  const caseEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === "case");
+  const kbEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === "kb");
+  const otherEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === null);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -682,20 +776,27 @@ function StructuredFindingCard({
             </div>
 
             {caseEvidence.length > 0 && (
-              <DetailBulletList
-                title="病历证据"
-                items={caseEvidence.map((ev) => `[${ev.doc_title || "病历"}] ${normalizeQuote(ev.quote_text)}`)}
-              />
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">病历证据明细</div>
+                <EvidenceTableBlock runId={runId} evidence={caseEvidence} />
+              </div>
             )}
 
             {kbEvidence.length > 0 && (
               <div className="space-y-2">
                 <div className="text-sm font-medium text-foreground">指南证据明细</div>
-                <EvidenceTableBlock evidence={kbEvidence} />
+                <EvidenceTableBlock runId={runId} evidence={kbEvidence} />
               </div>
             )}
 
-            {caseEvidence.length === 0 && kbEvidence.length === 0 && (
+            {otherEvidence.length > 0 && (
+              <DetailBulletList
+                title="其他证据"
+                items={otherEvidence.map((ev) => `[${ev.doc_title || "未标注文档"}] ${normalizeQuote(ev.quote_text)}`)}
+              />
+            )}
+
+            {caseEvidence.length === 0 && kbEvidence.length === 0 && otherEvidence.length === 0 && (
               <div className="text-xs text-muted-foreground px-1">无证据</div>
             )}
           </div>
@@ -1222,6 +1323,7 @@ export default function ReviewDetailPage(): JSX.Element {
                           {findings.map((finding, index) => (
                             <StructuredFindingCard
                               key={finding.finding_id}
+                              runId={runId}
                               finding={finding}
                               index={index}
                             />

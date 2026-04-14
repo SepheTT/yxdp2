@@ -3,6 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "postinstall": "node scripts/copy-pdf-worker.mjs",
+    "predev": "node scripts/copy-pdf-worker.mjs",
+    "predev:clean": "node scripts/copy-pdf-worker.mjs",
+    "prebuild": "node scripts/copy-pdf-worker.mjs",
     "dev": "rm -rf .next .next-dev && NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
     "dev:clean": "rm -rf .next .next-dev && NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
     "build": "rm -rf .next .next-build && NEXT_DIST_DIR=.next-build next build",
@@ -57,6 +61,7 @@
     "react-dom": "18.3.1",
     "react-hook-form": "^7.71.2",
     "react-markdown": "^9.1.0",
+    "react-pdf": "^10.4.1",
     "remark-gfm": "^4.0.1",
     "shiki": "^4.0.1",
     "sonner": "^2.0.7",
