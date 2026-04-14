@@ -355,7 +355,10 @@ def record_review_document_access(
     source_chunk_id: Optional[str] = None,
     requested_page_no: Optional[int] = None,
 ) -> None:
+    savepoint_name = f"review_document_access_log_{uuid.uuid4().hex}"
+    savepoint_ident = f'"{savepoint_name}"'
     try:
+        execute(conn, f"SAVEPOINT {savepoint_ident}")
         execute(
             conn,
             """
@@ -380,7 +383,41 @@ def record_review_document_access(
                 utc_now_iso(),
             ),
         )
+        execute(conn, f"RELEASE SAVEPOINT {savepoint_ident}")
     except Exception:
+        try:
+            execute(conn, f"ROLLBACK TO SAVEPOINT {savepoint_ident}")
+        except Exception:
+            logger.warning(
+                "review_document_access_audit_rollback_failed",
+                extra={
+                    "run_id": run_id,
+                    "user_id": user_id,
+                    "source_kind": source_kind,
+                    "source_id": source_id,
+                    "source_chunk_id": source_chunk_id,
+                    "requested_page_no": requested_page_no,
+                    "access_type": access_type,
+                },
+                exc_info=True,
+            )
+        finally:
+            try:
+                execute(conn, f"RELEASE SAVEPOINT {savepoint_ident}")
+            except Exception:
+                logger.warning(
+                    "review_document_access_audit_release_failed",
+                    extra={
+                        "run_id": run_id,
+                        "user_id": user_id,
+                        "source_kind": source_kind,
+                        "source_id": source_id,
+                        "source_chunk_id": source_chunk_id,
+                        "requested_page_no": requested_page_no,
+                        "access_type": access_type,
+                    },
+                    exc_info=True,
+                )
         logger.warning(
             "review_document_access_audit_failed",
             extra={

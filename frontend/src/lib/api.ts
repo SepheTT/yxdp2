@@ -1198,7 +1198,49 @@ export async function getReviewKbEvidenceChunkPreview(
   );
 }
 
+const REVIEW_DOCUMENT_SOURCE_META_CACHE_LIMIT = 128;
 const reviewDocumentSourceMetaCache = new Map<string, ReviewDocumentSourceMeta>();
+
+export function clearReviewDocumentSourceMetaCache(): void {
+  reviewDocumentSourceMetaCache.clear();
+}
+
+function buildReviewDocumentSourceMetaCacheKey(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+): string {
+  return [getUserId() || "anonymous", runId, sourceKind, sourceId].join("::");
+}
+
+function getCachedReviewDocumentSourceMeta(
+  cacheKey: string,
+): ReviewDocumentSourceMeta | undefined {
+  const cached = reviewDocumentSourceMetaCache.get(cacheKey);
+  if (!cached) {
+    return undefined;
+  }
+  reviewDocumentSourceMetaCache.delete(cacheKey);
+  reviewDocumentSourceMetaCache.set(cacheKey, cached);
+  return cached;
+}
+
+function setCachedReviewDocumentSourceMeta(
+  cacheKey: string,
+  value: ReviewDocumentSourceMeta,
+): void {
+  if (reviewDocumentSourceMetaCache.has(cacheKey)) {
+    reviewDocumentSourceMetaCache.delete(cacheKey);
+  }
+  reviewDocumentSourceMetaCache.set(cacheKey, value);
+  while (reviewDocumentSourceMetaCache.size > REVIEW_DOCUMENT_SOURCE_META_CACHE_LIMIT) {
+    const oldestKey = reviewDocumentSourceMetaCache.keys().next().value;
+    if (!oldestKey) {
+      break;
+    }
+    reviewDocumentSourceMetaCache.delete(oldestKey);
+  }
+}
 
 function buildReviewDocumentSourceMetaPath(
   runId: string,
@@ -1219,7 +1261,8 @@ export async function getReviewDocumentSourceMeta(
   pageNo?: number | null,
 ): Promise<ReviewDocumentSourceMeta> {
   const path = buildReviewDocumentSourceMetaPath(runId, sourceKind, sourceId, pageNo);
-  const cached = reviewDocumentSourceMetaCache.get(path);
+  const cacheKey = buildReviewDocumentSourceMetaCacheKey(runId, sourceKind, sourceId);
+  const cached = getCachedReviewDocumentSourceMeta(cacheKey);
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -1247,6 +1290,7 @@ export async function getReviewDocumentSourceMeta(
       cache: "reload",
     });
     if (!retryResponse.ok) {
+      reviewDocumentSourceMetaCache.delete(cacheKey);
       throw await buildApiError(retryResponse);
     }
     const retryPayload = (await retryResponse.json()) as ApiEnvelope<ReviewDocumentSourceMeta>;
@@ -1256,11 +1300,12 @@ export async function getReviewDocumentSourceMeta(
       const message = retryPayload.error?.message || raw.detail || fallback;
       throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
     }
-    reviewDocumentSourceMetaCache.set(path, retryPayload.data);
+    setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
     return retryPayload.data;
   }
 
   if (!response.ok) {
+    reviewDocumentSourceMetaCache.delete(cacheKey);
     throw await buildApiError(response);
   }
 
@@ -1272,7 +1317,7 @@ export async function getReviewDocumentSourceMeta(
     throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
   }
 
-  reviewDocumentSourceMetaCache.set(path, payload.data);
+  setCachedReviewDocumentSourceMeta(cacheKey, payload.data);
   return payload.data;
 }
 

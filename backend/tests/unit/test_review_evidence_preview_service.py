@@ -207,8 +207,10 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
             requested_page_no=12,
         )
 
-        sql = mock_execute.call_args.args[1]
-        params = mock_execute.call_args.args[2]
+        self.assertEqual(len(mock_execute.call_args_list), 3)
+        self.assertIn("SAVEPOINT", mock_execute.call_args_list[0].args[1])
+        sql = mock_execute.call_args_list[1].args[1]
+        params = mock_execute.call_args_list[1].args[2]
         self.assertIn("INSERT INTO review_document_access_log", sql)
         self.assertEqual(params[1], "run-1")
         self.assertEqual(params[2], "viewer-1")
@@ -217,11 +219,23 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(params[8], "kb-chunk-1")
         self.assertEqual(params[9], 12)
         self.assertEqual(params[10], "kb_chunk")
+        self.assertIn("RELEASE SAVEPOINT", mock_execute.call_args_list[2].args[1])
 
     @patch("app.services.review_evidence_preview_service.logger")
-    @patch("app.services.review_evidence_preview_service.execute", side_effect=RuntimeError("db unavailable"))
-    def test_record_review_document_access_swallows_write_errors(self, _mock_execute, mock_logger) -> None:
+    @patch("app.services.review_evidence_preview_service.execute")
+    def test_record_review_document_access_rolls_back_failed_savepoint_and_logs_warning(
+        self,
+        mock_execute,
+        mock_logger,
+    ) -> None:
         from app.services.review_evidence_preview_service import record_review_document_access
+
+        def execute_side_effect(_conn, sql, _params=()):
+            if "INSERT INTO review_document_access_log" in sql:
+                raise RuntimeError("db unavailable")
+            return None
+
+        mock_execute.side_effect = execute_side_effect
 
         record_review_document_access(
             MagicMock(),
@@ -232,6 +246,12 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
             access_type="download",
         )
 
+        sql_sequence = [call.args[1] for call in mock_execute.call_args_list]
+        self.assertEqual(len(sql_sequence), 4)
+        self.assertIn("SAVEPOINT", sql_sequence[0])
+        self.assertIn("INSERT INTO review_document_access_log", sql_sequence[1])
+        self.assertIn("ROLLBACK TO SAVEPOINT", sql_sequence[2])
+        self.assertIn("RELEASE SAVEPOINT", sql_sequence[3])
         mock_logger.warning.assert_called_once()
 
 

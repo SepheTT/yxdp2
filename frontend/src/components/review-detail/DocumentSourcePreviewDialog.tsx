@@ -82,8 +82,8 @@ export function DocumentSourcePreviewDialog({
 
   const downloadUrl = useMemo(() => {
     if (!sourceKind || !sourceId) return "";
-    return getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId, preferredPage);
-  }, [preferredPage, runId, sourceKind, sourceId]);
+    return getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId);
+  }, [runId, sourceKind, sourceId]);
   const documentHeaders = useMemo(() => userHeaders(), []);
 
   useEffect(() => {
@@ -206,7 +206,7 @@ export function DocumentSourcePreviewDialog({
               <span className="text-xs text-muted-foreground">
                 {meta ? `${meta.preview_supported === "pdf" ? "PDF 在线预览" : "仅支持下载查看"}` : "正在加载元信息"}
               </span>
-              {sourceKind === "case" && !initialPage ? (
+              {!initialPage && (sourceKind === "case" || sourceKind === "kb") ? (
                 <span className="text-xs text-muted-foreground">缺少稳定页码，默认从第 1 页开始。</span>
               ) : null}
             </div>
@@ -322,7 +322,7 @@ export function DocumentSourcePreviewDialog({
               <ScrollArea className="h-[calc(88vh-180px)] rounded-lg border border-border-faint bg-secondary/30">
                 <div className="flex justify-center px-3 py-4">
                   <PdfPageViewer
-                    key={`${downloadUrl}-${meta?.etag ?? "preview"}`}
+                    key={`${sourceKind ?? "source"}-${sourceId ?? "id"}-${meta?.etag ?? "preview"}`}
                     url={downloadUrl}
                     headers={documentHeaders}
                     pageNumber={pageNumber}

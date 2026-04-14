@@ -416,7 +416,7 @@ test.describe("review evidence preview", () => {
         evidence_id: evidenceId,
         doc_title: "旧版围手术期指南.pdf",
         doc_version: "legacy",
-        page_no: 6,
+        page_no: null,
         paragraph_id: "legacy-kb-6",
         quote_text: "历史数据缺少稳定 chunk_id，但仍保留了 doc_id。",
         source_scope: "kb",
@@ -464,6 +464,7 @@ test.describe("review evidence preview", () => {
     await page.getByTestId(`review-evidence-action-${evidenceId}`).last().click();
     await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
     await expect(page.getByText("知识文档原文预览")).toBeVisible();
+    await expect(page.getByText("缺少稳定页码，默认从第 1 页开始。")).toBeVisible();
     await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
   });
 
