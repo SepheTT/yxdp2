@@ -792,6 +792,38 @@ export type AuditQuery = {
   page_size?: number;
 };
 
+export type DocumentAccessAuditItem = {
+  access_id: string;
+  run_id: string;
+  user_id: string;
+  user_display_name?: string | null;
+  client_ip?: string | null;
+  user_agent?: string | null;
+  evidence_id?: string | null;
+  source_kind: "kb" | "case";
+  source_id: string;
+  source_chunk_id?: string | null;
+  requested_page_no?: number | null;
+  access_type: "kb_chunk" | "meta" | "download";
+  created_at: string;
+  run_status?: string | null;
+  case_id?: string | null;
+  source_name?: string | null;
+  source_file_size_bytes?: number | null;
+};
+
+export type DocumentAccessAuditQuery = {
+  run_id?: string;
+  user_id?: string;
+  source_kind?: "kb" | "case";
+  source_id?: string;
+  access_type?: "kb_chunk" | "meta" | "download";
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+};
+
 // In Docker, SSR runs inside the frontend container where "localhost" doesn't reach
 // the backend container. API_INTERNAL_URL (non-public, runtime env) provides the
 // container-network address (e.g. http://backend:8000/api/v1) for server-side fetches.
@@ -2428,6 +2460,12 @@ export async function listGeneralTaskAudits(
   query?: { status?: string; skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
 ): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
+}
+
+export async function listDocumentAccessAudits(
+  query?: DocumentAccessAuditQuery
+): Promise<{ items: DocumentAccessAuditItem[]; total: number; page: number; page_size: number }> {
+  return requestJson(withQuery("/audits/document-access", query ?? {}));
 }
 
 // --- Nanobot Config ---

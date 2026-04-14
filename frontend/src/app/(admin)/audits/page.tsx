@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { ChevronRight, Loader2 } from "lucide-react";
 import {
   AuditItem,
+  DocumentAccessAuditItem,
   McpAuditItem,
   GeneralTaskAuditItem,
   GeneralTaskDetail,
@@ -39,6 +40,7 @@ import {
   SkillItem,
   getGeneralTask,
   listAudits,
+  listDocumentAccessAudits,
   listMcpAudits,
   listGeneralTaskAudits,
   listSkills,
@@ -67,6 +69,13 @@ function fmt(raw: string | null | undefined): string {
 function shortId(id: string | null | undefined, len = 8): string {
   if (!id) return "-";
   return id.length > len ? id.slice(0, len) + "..." : id;
+}
+
+function fmtBytes(raw: number | null | undefined): string {
+  if (raw == null || Number.isNaN(raw)) return "-";
+  if (raw < 1024) return `${raw} B`;
+  if (raw < 1024 * 1024) return `${(raw / 1024).toFixed(1)} KB`;
+  return `${(raw / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function StatusBadge({ value }: { value: string }) {
@@ -689,6 +698,229 @@ function GeneralTaskAuditDetail({
   );
 }
 
+// ─── Document Access Audit Tab ──────────────────────────────────────
+
+function DocumentAccessAuditTab() {
+  const [items, setItems] = useState<DocumentAccessAuditItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [sourceKind, setSourceKind] = useState("");
+  const [accessType, setAccessType] = useState("");
+  const [runId, setRunId] = useState("");
+  const [userId, setUserId] = useState("");
+  const [sourceId, setSourceId] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const pageSize = 30;
+
+  const load = useCallback(async (p = page) => {
+    setLoading(true);
+    try {
+      const result = await listDocumentAccessAudits({
+        run_id: runId || undefined,
+        user_id: userId || undefined,
+        source_kind: (sourceKind as "kb" | "case") || undefined,
+        source_id: sourceId || undefined,
+        access_type: (accessType as "kb_chunk" | "meta" | "download") || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        page: p,
+        page_size: pageSize,
+      });
+      setItems(result.items ?? []);
+      setTotal(result.total ?? 0);
+      setPage(result.page ?? p);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "加载原文访问日志失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [accessType, dateFrom, dateTo, page, runId, sourceId, sourceKind, userId]);
+
+  useEffect(() => { void load(1); }, []);
+
+  const accessBadgeVariant: Record<DocumentAccessAuditItem["access_type"], "secondary" | "info" | "outline"> = {
+    kb_chunk: "info",
+    meta: "secondary",
+    download: "outline",
+  };
+
+  const accessLabel: Record<DocumentAccessAuditItem["access_type"], string> = {
+    kb_chunk: "片段预览",
+    meta: "元信息",
+    download: "原文下载/预览",
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 items-end">
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">来源</label>
+          <Select value={sourceKind || ALL} onValueChange={(v) => setSourceKind(v === ALL ? "" : v)}>
+            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>全部</SelectItem>
+              <SelectItem value="kb">KB</SelectItem>
+              <SelectItem value="case">Case</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">访问类型</label>
+          <Select value={accessType || ALL} onValueChange={(v) => setAccessType(v === ALL ? "" : v)}>
+            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>全部</SelectItem>
+              <SelectItem value="kb_chunk">片段预览</SelectItem>
+              <SelectItem value="meta">元信息</SelectItem>
+              <SelectItem value="download">原文下载/预览</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">Run ID</label>
+          <Input placeholder="run-..." className="w-40" value={runId} onChange={(e) => setRunId(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">用户 ID</label>
+          <Input placeholder="user-..." className="w-40" value={userId} onChange={(e) => setUserId(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">原文 ID</label>
+          <Input placeholder="doc/file id" className="w-40" value={sourceId} onChange={(e) => setSourceId(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
+          <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
+          <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+        </div>
+        <Button size="sm" disabled={loading} onClick={() => void load(1)}>
+          {loading && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}查询
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setSourceKind("");
+            setAccessType("");
+            setRunId("");
+            setUserId("");
+            setSourceId("");
+            setDateFrom("");
+            setDateTo("");
+          }}
+        >
+          重置
+        </Button>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[1200px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[160px]">时间</TableHead>
+                  <TableHead className="w-[140px]">访问类型</TableHead>
+                  <TableHead className="w-[150px]">来源</TableHead>
+                  <TableHead className="w-[260px]">原文</TableHead>
+                  <TableHead className="w-[150px]">运行</TableHead>
+                  <TableHead className="w-[160px]">用户</TableHead>
+                  <TableHead className="w-[150px]">定位</TableHead>
+                  <TableHead className="w-[200px]">客户端</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.length === 0 ? (
+                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无原文访问记录</TableCell></TableRow>
+                ) : items.map((row) => (
+                  <TableRow key={row.access_id}>
+                    <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
+                    <TableCell>
+                      <Badge variant={accessBadgeVariant[row.access_type]}>
+                        {accessLabel[row.access_type]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <Badge variant={row.source_kind === "kb" ? "info" : "secondary"}>
+                          {row.source_kind === "kb" ? "KB 文档" : "Case 文档"}
+                        </Badge>
+                        <div className="font-mono text-[11px] text-muted-foreground" title={row.evidence_id || ""}>
+                          evidence {shortId(row.evidence_id, 12)}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <div className="text-sm font-medium text-foreground">{row.source_name || "-"}</div>
+                        <div className="font-mono text-[11px] text-muted-foreground" title={row.source_id}>
+                          {row.source_id}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          大小 {fmtBytes(row.source_file_size_bytes)}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <Link href={`/reviews/${row.run_id}`} className="font-mono text-xs text-primary hover:underline" title={row.run_id}>
+                          {shortId(row.run_id, 12)}
+                        </Link>
+                        {row.run_status ? <StatusBadge value={row.run_status} /> : null}
+                        <div className="text-[11px] text-muted-foreground" title={row.case_id || ""}>
+                          case {shortId(row.case_id, 12)}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <div className="text-sm text-foreground">{row.user_display_name || "-"}</div>
+                        <div className="font-mono text-[11px] text-muted-foreground" title={row.user_id}>
+                          {row.user_id}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1 text-xs text-muted-foreground">
+                        <div>
+                          {row.requested_page_no != null
+                            ? `页码 ${row.requested_page_no}`
+                            : row.access_type === "kb_chunk"
+                              ? "片段预览"
+                              : "无固定页码"}
+                        </div>
+                        <div className="font-mono" title={row.source_chunk_id || ""}>
+                          chunk {shortId(row.source_chunk_id, 12)}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1 text-xs text-muted-foreground">
+                        <div>{row.client_ip || "-"}</div>
+                        <div className="max-w-[190px] truncate" title={row.user_agent || ""}>
+                          {row.user_agent || "-"}
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <Pagination page={page} total={total} pageSize={pageSize} onChange={(p) => void load(p)} />
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── Page ──────────────────────────────────────────────────────────
 
 export default function AuditsPage(): JSX.Element {
@@ -703,16 +935,16 @@ export default function AuditsPage(): JSX.Element {
               <div className="space-y-2">
                 <h1 className="text-section-heading text-foreground">运行审计</h1>
                 <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
-                  集中查看技能分析、通用任务和 MCP 调用的运行记录。
+                  集中查看技能分析、通用任务、MCP 调用和原文访问记录。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">技能分析 / 通用任务 / MCP 三类日志统一查看</Badge>
-                <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能和工具名筛选</Badge>
+                <Badge variant="secondary" className="bg-background/80">技能分析 / 通用任务 / MCP / 原文访问四类日志统一查看</Badge>
+                <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能、工具名与原文来源筛选</Badge>
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-badge tracking-wide text-muted-foreground">技能分析</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Evidence Audit</div>
@@ -728,13 +960,18 @@ export default function AuditsPage(): JSX.Element {
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Tool Access</div>
                 <div className="mt-1 text-badge text-muted-foreground">观察工具调用状态、来源技能和平台信息。</div>
               </div>
+              <div className="rounded-2xl border border-info-border/60 bg-info-bg/60 px-4 py-4 shadow-sm">
+                <div className="text-badge tracking-wide text-muted-foreground">原文访问</div>
+                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Document Access</div>
+                <div className="mt-1 text-badge text-muted-foreground">追踪谁在什么时间查看了哪份 KB 或 case 原文。</div>
+              </div>
             </div>
           </div>
         </section>
 
         <PageSectionCard
           title="审计视图"
-          description="按运行类型切换不同审计表格，并查看各类任务的详细记录。"
+          description="按运行类型切换不同审计表格，并查看各类任务与原文访问的详细记录。"
         >
           <div className="px-6 py-5">
             <Tabs defaultValue="review">
@@ -742,6 +979,7 @@ export default function AuditsPage(): JSX.Element {
                 <TabsTrigger value="review">技能分析</TabsTrigger>
                 <TabsTrigger value="general">通用任务</TabsTrigger>
                 <TabsTrigger value="mcp">MCP 调用</TabsTrigger>
+                <TabsTrigger value="document-access">原文访问</TabsTrigger>
               </TabsList>
               <TabsContent value="review" className="mt-4">
                 <ReviewAuditTab />
@@ -751,6 +989,9 @@ export default function AuditsPage(): JSX.Element {
               </TabsContent>
               <TabsContent value="mcp" className="mt-4">
                 <McpAuditTab />
+              </TabsContent>
+              <TabsContent value="document-access" className="mt-4">
+                <DocumentAccessAuditTab />
               </TabsContent>
             </Tabs>
           </div>
