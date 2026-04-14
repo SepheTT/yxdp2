@@ -168,6 +168,7 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
                 "case_id": chunk.get("case_id"),
                 "case_version": chunk.get("case_version"),
                 "doc_id": chunk.get("doc_id"),
+                "file_id": chunk.get("file_id"),
                 "text": str(chunk.get("text") or "")[:1200],
             }
             points.append(
@@ -338,6 +339,7 @@ def search_semantic_remote(
                 "case_id": chunk_payload.get("case_id"),
                 "case_version": chunk_payload.get("case_version"),
                 "doc_id": chunk_payload.get("doc_id"),
+                "file_id": chunk_payload.get("file_id"),
                 "doc_title": chunk_payload.get("doc_title"),
                 "doc_version": chunk_payload.get("doc_version"),
                 "page_no": chunk_payload.get("page_no"),

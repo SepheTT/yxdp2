@@ -102,6 +102,9 @@ export type EvidenceItem = {
   paragraph_id?: string | null;
   quote_text: string;
   source_scope?: "kb" | "case" | string | null;
+  source_kind?: "kb" | "case" | string | null;
+  source_id?: string | null;
+  source_chunk_id?: string | null;
   retrieval_score?: number | null;
 };
 
@@ -198,6 +201,30 @@ export type ReviewDetail = {
   platform_document_outputs?: PlatformDocumentOutput[] | null;
   trace?: Record<string, unknown> | null;
   trace_version?: string | null;
+};
+
+export type ReviewKbEvidenceChunkPreview = {
+  evidence_id: string;
+  source_kind: "kb";
+  source_id: string;
+  source_chunk_id: string;
+  doc_title: string;
+  doc_version?: string | null;
+  page_no?: number | null;
+  paragraph_id?: string | null;
+  quote_text?: string | null;
+  chunk_text: string;
+  original_preview_available: boolean;
+};
+
+export type ReviewDocumentSourceMeta = {
+  source_kind: "kb" | "case";
+  source_id: string;
+  original_name: string;
+  content_type: string;
+  preview_supported: "pdf" | "download";
+  etag: string;
+  content_length?: number | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -765,6 +792,38 @@ export type AuditQuery = {
   page_size?: number;
 };
 
+export type DocumentAccessAuditItem = {
+  access_id: string;
+  run_id: string;
+  user_id: string;
+  user_display_name?: string | null;
+  client_ip?: string | null;
+  user_agent?: string | null;
+  evidence_id?: string | null;
+  source_kind: "kb" | "case";
+  source_id: string;
+  source_chunk_id?: string | null;
+  requested_page_no?: number | null;
+  access_type: "kb_chunk" | "meta" | "download";
+  created_at: string;
+  run_status?: string | null;
+  case_id?: string | null;
+  source_name?: string | null;
+  source_file_size_bytes?: number | null;
+};
+
+export type DocumentAccessAuditQuery = {
+  run_id?: string;
+  user_id?: string;
+  source_kind?: "kb" | "case";
+  source_id?: string;
+  access_type?: "kb_chunk" | "meta" | "download";
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+};
+
 // In Docker, SSR runs inside the frontend container where "localhost" doesn't reach
 // the backend container. API_INTERNAL_URL (non-public, runtime env) provides the
 // container-network address (e.g. http://backend:8000/api/v1) for server-side fetches.
@@ -1128,6 +1187,197 @@ export async function listReviews(query: ReviewQuery): Promise<ReviewListRespons
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
   return requestJson<ReviewDetail>(`/reviews/${runId}`);
+}
+
+export async function getReviewKbEvidenceChunkPreview(
+  runId: string,
+  evidenceId: string,
+): Promise<ReviewKbEvidenceChunkPreview> {
+  return requestJson<ReviewKbEvidenceChunkPreview>(
+    `/reviews/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`,
+  );
+}
+
+const REVIEW_DOCUMENT_SOURCE_META_CACHE_LIMIT = 128;
+const reviewDocumentSourceMetaCache = new Map<string, ReviewDocumentSourceMeta>();
+let reviewDocumentSourceMetaCacheGeneration = 0;
+
+export function clearReviewDocumentSourceMetaCache(): void {
+  reviewDocumentSourceMetaCacheGeneration += 1;
+  reviewDocumentSourceMetaCache.clear();
+}
+
+function buildReviewDocumentSourceMetaCacheKey(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+): string {
+  return [getUserId() || "anonymous", runId, sourceKind, sourceId].join("::");
+}
+
+function getCachedReviewDocumentSourceMeta(
+  cacheKey: string,
+): ReviewDocumentSourceMeta | undefined {
+  const cached = reviewDocumentSourceMetaCache.get(cacheKey);
+  if (!cached) {
+    return undefined;
+  }
+  reviewDocumentSourceMetaCache.delete(cacheKey);
+  reviewDocumentSourceMetaCache.set(cacheKey, cached);
+  return cached;
+}
+
+function setCachedReviewDocumentSourceMeta(
+  cacheKey: string,
+  value: ReviewDocumentSourceMeta,
+): void {
+  if (reviewDocumentSourceMetaCache.has(cacheKey)) {
+    reviewDocumentSourceMetaCache.delete(cacheKey);
+  }
+  reviewDocumentSourceMetaCache.set(cacheKey, value);
+  while (reviewDocumentSourceMetaCache.size > REVIEW_DOCUMENT_SOURCE_META_CACHE_LIMIT) {
+    const oldestKey = reviewDocumentSourceMetaCache.keys().next().value;
+    if (!oldestKey) {
+      break;
+    }
+    reviewDocumentSourceMetaCache.delete(oldestKey);
+  }
+}
+
+function buildReviewDocumentSourceMetaPath(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+  pageNo?: number | null,
+): string {
+  return withQuery(
+    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+    pageNo ? { page_no: pageNo } : {},
+  );
+}
+
+export async function getReviewDocumentSourceMeta(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+  pageNo?: number | null,
+): Promise<ReviewDocumentSourceMeta> {
+  const path = buildReviewDocumentSourceMetaPath(runId, sourceKind, sourceId, pageNo);
+  const cacheKey = buildReviewDocumentSourceMetaCacheKey(runId, sourceKind, sourceId);
+  const cacheGeneration = reviewDocumentSourceMetaCacheGeneration;
+  const cached = getCachedReviewDocumentSourceMeta(cacheKey);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...userHeaders(),
+  };
+  if (cached?.etag) {
+    headers["If-None-Match"] = cached.etag;
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers,
+    cache: "no-cache",
+  });
+
+  if (response.status === 304 && cached) {
+    return cached;
+  }
+
+  if (response.status === 304) {
+    const retryResponse = await fetch(`${API_BASE}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...userHeaders(),
+      },
+      cache: "reload",
+    });
+    if (!retryResponse.ok) {
+      reviewDocumentSourceMetaCache.delete(cacheKey);
+      throw await buildApiError(retryResponse);
+    }
+    const retryPayload = (await retryResponse.json()) as ApiEnvelope<ReviewDocumentSourceMeta>;
+    if (!retryPayload.success || !retryPayload.data) {
+      const fallback = retryResponse.statusText || "request failed";
+      const raw = getApiErrorInfo(retryPayload);
+      const message = retryPayload.error?.message || raw.detail || fallback;
+      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
+    }
+    if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
+      setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
+    }
+    return retryPayload.data;
+  }
+
+  if (!response.ok) {
+    reviewDocumentSourceMetaCache.delete(cacheKey);
+    throw await buildApiError(response);
+  }
+
+  const payload = (await response.json()) as ApiEnvelope<ReviewDocumentSourceMeta>;
+  if (!payload.success || !payload.data) {
+    const fallback = response.statusText || "request failed";
+    const raw = getApiErrorInfo(payload);
+    const message = payload.error?.message || raw.detail || fallback;
+    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+  }
+
+  if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
+    setCachedReviewDocumentSourceMeta(cacheKey, payload.data);
+  }
+  return payload.data;
+}
+
+export function getReviewDocumentSourceDownloadUrl(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+  pageNo?: number | null,
+): string {
+  return `${API_BASE}${withQuery(
+    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
+    pageNo ? { page_no: pageNo } : {},
+  )}`;
+}
+
+export async function downloadReviewDocumentSource(
+  runId: string,
+  sourceKind: "kb" | "case",
+  sourceId: string,
+  pageNo?: number | null,
+): Promise<void> {
+  const response = await fetch(
+    getReviewDocumentSourceDownloadUrl(runId, sourceKind, sourceId, pageNo),
+    { headers: userHeaders(), cache: "no-store" },
+  );
+  if (!response.ok) {
+    let detail = "下载失败";
+    try {
+      const body = await response.json();
+      detail = body?.data?.detail || body?.detail || detail;
+    } catch {
+      // ignore json parse errors for binary endpoints
+    }
+    throw new ApiRequestError(response.status, detail);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  let filename = "document";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    filename = decodeURIComponent(starMatch[1]);
+  } else {
+    const basicMatch = disposition.match(/filename=\"?([^\";]+)\"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
@@ -2335,6 +2585,12 @@ export async function listGeneralTaskAudits(
   query?: { status?: string; skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
 ): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
+}
+
+export async function listDocumentAccessAudits(
+  query?: DocumentAccessAuditQuery
+): Promise<{ items: DocumentAccessAuditItem[]; total: number; page: number; page_size: number }> {
+  return requestJson(withQuery("/audits/document-access", query ?? {}));
 }
 
 // --- Nanobot Config ---

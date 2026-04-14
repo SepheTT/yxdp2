@@ -40,7 +40,19 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
             entry["_rrf"] = float(entry.get("_rrf", 0.0)) + rrf_weight / float(rank + 1)
 
             # Fill missing text/metadata from either side.
-            for field in ("text", "doc_title", "doc_version", "page_no", "paragraph_id", "source_scope", "doc_id", "run_id", "case_id", "case_version"):
+            for field in (
+                "text",
+                "doc_title",
+                "doc_version",
+                "page_no",
+                "paragraph_id",
+                "source_scope",
+                "doc_id",
+                "file_id",
+                "run_id",
+                "case_id",
+                "case_version",
+            ):
                 if entry.get(field) in {None, ""} and item.get(field) not in {None, ""}:
                     entry[field] = item.get(field)
             merged[str(chunk_id)] = entry
@@ -110,10 +122,11 @@ def index_case_chunks(
                 "case_id": case_key or None,
                 "case_version": normalized_case_version,
                 "doc_id": None,
-                "doc_title": doc_title,
+                "doc_title": chunk.get("doc_title") or doc_title,
                 "doc_version": "uploaded",
                 "page_no": chunk.get("page_no"),
                 "paragraph_id": chunk.get("paragraph_id"),
+                "file_id": chunk.get("file_id"),
                 "text": text,
             }
         )

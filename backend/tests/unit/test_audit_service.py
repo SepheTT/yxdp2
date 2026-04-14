@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from app.services.audit_service import list_general_task_audits
+from app.services.audit_service import (
+    list_general_task_audits,
+    list_review_document_access_audits,
+)
 
 
 class AuditServiceTests(unittest.TestCase):
@@ -47,6 +50,64 @@ class AuditServiceTests(unittest.TestCase):
         self.assertIn("gr.skill_version_id", query_sql)
         self.assertEqual(query_params, ("skill-1", "ver-2", 10, 10))
         self.assertEqual(result["items"][0]["skill_version_id"], "ver-2")
+
+    @patch("app.services.audit_service.fetch_all")
+    @patch("app.services.audit_service.fetch_one")
+    def test_list_review_document_access_audits_filters_and_enriches_source_name(
+        self,
+        mock_fetch_one,
+        mock_fetch_all,
+    ):
+        conn = object()
+        mock_fetch_one.return_value = {"cnt": 1}
+        mock_fetch_all.return_value = [{
+            "access_id": "acc-1",
+            "run_id": "run-1",
+            "user_id": "admin-1",
+            "user_display_name": "Admin",
+            "client_ip": "127.0.0.1",
+            "user_agent": "pytest",
+            "evidence_id": "ev-1",
+            "source_kind": "kb",
+            "source_id": "doc-1",
+            "source_chunk_id": "chunk-9",
+            "requested_page_no": None,
+            "access_type": "download",
+            "created_at": "2026-04-14T09:00:00+00:00",
+            "run_status": "success",
+            "case_id": "case-1",
+            "source_name": "药学指南.pdf",
+            "source_file_size_bytes": 4096,
+        }]
+
+        result = list_review_document_access_audits(
+            conn,
+            run_id="run-1",
+            user_id="admin-1",
+            source_kind="kb",
+            source_id="doc-1",
+            access_type="download",
+            page=2,
+            page_size=10,
+        )
+
+        count_sql = mock_fetch_one.call_args.args[1]
+        count_params = mock_fetch_one.call_args.args[2]
+        self.assertIn("FROM review_document_access_log rdal", count_sql)
+        self.assertIn("rdal.run_id = %s", count_sql)
+        self.assertIn("rdal.user_id = %s", count_sql)
+        self.assertIn("rdal.source_kind = %s", count_sql)
+        self.assertIn("rdal.source_id = %s", count_sql)
+        self.assertIn("rdal.access_type = %s", count_sql)
+        self.assertEqual(count_params, ("run-1", "admin-1", "kb", "doc-1", "download"))
+
+        query_sql = mock_fetch_all.call_args.args[1]
+        query_params = mock_fetch_all.call_args.args[2]
+        self.assertIn("LEFT JOIN kb_documents kd", query_sql)
+        self.assertIn("COALESCE(case_file.original_name, kb_file.original_name, kd.doc_title) AS source_name", query_sql)
+        self.assertEqual(query_params, ("run-1", "admin-1", "kb", "doc-1", "download", 10, 10))
+        self.assertEqual(result["items"][0]["source_name"], "药学指南.pdf")
+        self.assertEqual(result["items"][0]["source_chunk_id"], "chunk-9")
 
 
 if __name__ == "__main__":

@@ -304,7 +304,9 @@ review_case_files = Table(
     Column("case_file_id", String, primary_key=True),
     Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
     Column("file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("file_order", Integer),
     Column("created_at", String, nullable=False),
+    Index("idx_review_case_files_case_file", "case_id", "file_id"),
 )
 
 review_runs = Table(
@@ -464,10 +466,19 @@ evidence_links = Table(
     Column("paragraph_id", String),
     Column("quote_text", Text),
     Column("source_scope", String),
+    Column("source_kind", String),
+    Column("source_id", String),
+    Column("source_chunk_id", String),
     Column("retrieval_score", Float),
     Column("is_cross_domain", Boolean, server_default="false"),
     Column("created_at", String, nullable=False),
     Index("idx_evidence_links_finding_id", "finding_id"),
+    Index(
+        "idx_evidence_links_source_ref",
+        "source_kind",
+        "source_id",
+        postgresql_where=text("source_id IS NOT NULL"),
+    ),
 )
 
 audit_runs = Table(
@@ -487,6 +498,25 @@ audit_runs = Table(
     Column("error_type", String),
     Column("created_at", String, nullable=False),
     Index("idx_audit_runs_run_id", "run_id"),
+)
+
+review_document_access_log = Table(
+    "review_document_access_log",
+    metadata,
+    Column("access_id", String, primary_key=True),
+    Column("run_id", String, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("client_ip", String),
+    Column("user_agent", Text),
+    Column("evidence_id", String),
+    Column("source_kind", String, nullable=False),
+    Column("source_id", String, nullable=False),
+    Column("source_chunk_id", String),
+    Column("requested_page_no", Integer),
+    Column("access_type", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_review_doc_access_run_created", "run_id", "created_at"),
+    Index("idx_review_doc_access_source_created", "source_kind", "source_id", "created_at"),
 )
 
 sandbox_runs = Table(
@@ -988,6 +1018,47 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS is_cross_domain BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_kind TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_id TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_chunk_id TEXT",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_links_source_ref
+           ON evidence_links (source_kind, source_id)
+           WHERE source_id IS NOT NULL""",
+        "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
+        """WITH ranked_case_files AS (
+               SELECT
+                   case_file_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY case_id
+                       ORDER BY created_at ASC, case_file_id ASC
+                   ) AS normalized_order
+               FROM review_case_files
+           )
+           UPDATE review_case_files rcf
+           SET file_order = ranked_case_files.normalized_order
+           FROM ranked_case_files
+           WHERE rcf.case_file_id = ranked_case_files.case_file_id
+             AND rcf.file_order IS NULL""",
+        """CREATE INDEX IF NOT EXISTS idx_review_case_files_case_file
+           ON review_case_files (case_id, file_id)""",
+        """CREATE TABLE IF NOT EXISTS review_document_access_log (
+           access_id TEXT PRIMARY KEY,
+           run_id TEXT NOT NULL,
+           user_id TEXT NOT NULL,
+           client_ip TEXT NULL,
+           user_agent TEXT NULL,
+           evidence_id TEXT NULL,
+           source_kind TEXT NOT NULL,
+           source_id TEXT NOT NULL,
+           source_chunk_id TEXT NULL,
+           requested_page_no INTEGER NULL,
+           access_type TEXT NOT NULL,
+           created_at TEXT NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_review_doc_access_run_created
+           ON review_document_access_log (run_id, created_at)""",
+        """CREATE INDEX IF NOT EXISTS idx_review_doc_access_source_created
+           ON review_document_access_log (source_kind, source_id, created_at)""",
         "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",

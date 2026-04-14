@@ -341,6 +341,7 @@ def search_retrieval_chunks_fts(
                 "case_id": row.get("case_id"),
                 "case_version": row.get("case_version"),
                 "doc_id": row.get("doc_id"),
+                "file_id": row.get("file_id"),
                 "doc_title": row.get("doc_title") or ("uploaded_case" if source_scope == "case" else "unknown"),
                 "doc_version": row.get("doc_version") or ("uploaded" if source_scope == "case" else "unknown"),
                 "page_no": row.get("page_no"),

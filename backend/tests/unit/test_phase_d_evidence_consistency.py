@@ -579,6 +579,9 @@ class TestWorkflowEvidenceIdPersistence(unittest.TestCase):
                             "paragraph_id": "p1",
                             "quote_text": "q1",
                             "source_scope": "kb",
+                            "source_kind": "kb",
+                            "source_id": "doc-kb-1",
+                            "source_chunk_id": "kb-chunk-1",
                             "retrieval_score": 0.8,
                         },
                         {
@@ -602,15 +605,19 @@ class TestWorkflowEvidenceIdPersistence(unittest.TestCase):
         workflow._persist_findings(state)
 
         evidence_ids: list[str] = []
+        evidence_params: list[tuple] = []
         for call in mock_execute.call_args_list:
             sql = str(call.args[1] if len(call.args) > 1 else "")
             if "INSERT INTO evidence_links" not in sql:
                 continue
             params = call.args[2] if len(call.args) > 2 else ()
             evidence_ids.append(str(params[0]))
+            evidence_params.append(tuple(params))
 
         self.assertEqual(evidence_ids, ["run-x::fid-1::1", "run-x::fid-1::2"])
         self.assertEqual(len(set(evidence_ids)), 2)
+        self.assertEqual(evidence_params[0][8:11], ("kb", "doc-kb-1", "kb-chunk-1"))
+        self.assertEqual(evidence_params[1][8:11], (None, None, None))
 
 
 class TestDualSourceEvidenceGate(unittest.TestCase):

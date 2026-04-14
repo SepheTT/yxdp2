@@ -554,6 +554,67 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         self.assertIn("good text", result["parsed_text"])
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_multi_file_parse_preserves_file_metadata_and_file_local_page_numbers(self, mock_router):
+        from app.graph.nodes.parse_pdf import parse_pdf
+
+        mock_router.side_effect = [
+            _make_parse_result(
+                text="file a",
+                pages=[
+                    {"page_no": 1, "text": "A-1", "source": "text_layer"},
+                    {"page_no": 2, "text": "A-2", "source": "text_layer"},
+                ],
+                total_pages=2,
+            ),
+            _make_parse_result(
+                text="file b",
+                pages=[
+                    {"page_no": 1, "text": "B-1", "source": "ocr"},
+                ],
+                total_pages=1,
+            ),
+        ]
+        state = self._make_state(files=[
+            {"file_id": "file-a", "file_order": 1, "stored_path": "/tmp/a.pdf", "original_name": "a.pdf"},
+            {"file_id": "file-b", "file_order": 2, "stored_path": "/tmp/b.pdf", "original_name": "b.pdf"},
+        ])
+
+        result = parse_pdf(state)
+
+        self.assertEqual(
+            result["parsed_pages"],
+            [
+                {
+                    "file_id": "file-a",
+                    "file_order": 1,
+                    "page_no": 1,
+                    "global_page_no": 1,
+                    "text": "A-1",
+                    "source": "text_layer",
+                    "file_name": "a.pdf",
+                },
+                {
+                    "file_id": "file-a",
+                    "file_order": 1,
+                    "page_no": 2,
+                    "global_page_no": 2,
+                    "text": "A-2",
+                    "source": "text_layer",
+                    "file_name": "a.pdf",
+                },
+                {
+                    "file_id": "file-b",
+                    "file_order": 2,
+                    "page_no": 1,
+                    "global_page_no": 3,
+                    "text": "B-1",
+                    "source": "ocr",
+                    "file_name": "b.pdf",
+                },
+            ],
+        )
+
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
     def test_single_file_failed_writes_error_not_warning(self, mock_router):
         """Single file review that fails → error (all files empty)."""
         from app.graph.nodes.parse_pdf import parse_pdf

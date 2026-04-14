@@ -388,6 +388,12 @@ type ReviewKbEvidenceChunkPreview = {
 };
 ```
 
+补充规则：
+
+- `original_preview_available` 的定义必须与 `meta` 接口保持一致：
+  - `original_preview_available := (resolve_review_document_source(...).preview_supported == "pdf")`
+- 前端不得自行根据 `content_type`、`source_kind` 或“文件是否存在”重新推导该字段
+
 ### 6.3 reviewer 原文元数据对象
 
 前后端统一返回：
@@ -492,7 +498,14 @@ LIMIT 1
 
 - 这是 KB 线 reviewer 体验的主接口
 - 返回的 `chunk_text` 必须是持久化 chunk 内容
+- `chunk_text` 按 `kb_chunks.chunk_text` 原样返回，不做服务端截断
+- 若单 chunk 文本超过 `64KB`，由前端折叠展示，不由后端裁剪
 - 不使用 `doc_title + page_no` 弱匹配
+- `original_preview_available` 必须复用与 `meta` 接口相同的后端判定：
+  - `original_preview_available := (preview_supported == "pdf")`
+- 若 `source_chunk_id` 指向的 chunk 行已被删除：
+  - 返回 `404`
+  - 不做模糊回退
 
 ### 7.3 新增 reviewer 原文元数据接口
 
@@ -539,6 +552,14 @@ LIMIT 1
 - 该接口必须是轻量 metadata 查询
 - 不返回文件 body
 - 前端先调它决定走 PDF 预览还是下载降级
+- `etag` 必须与 `download` 接口保持一致
+- 允许客户端带 `If-None-Match`
+  - 服务端在完成 ACL 校验后，若 ETag 未变化，可返回 `304`
+- `etag` 公式写死为：
+  - `ETag = "\"{source_kind}-{source_id}-{file_sha256[:12]}\""`
+- 若 `files.file_sha256` 为空：
+  - fallback 为 `ETag = "\"{source_kind}-{source_id}-{sha256(f'{stored_path}:{stat.st_mtime_ns}:{stat.st_size}')[:12]}\""`
+- 严禁使用仅由 `{source_kind}:{source_id}` 直接拼接得到的弱 ETag
 
 ### 7.4 新增 reviewer 原文下载接口
 
@@ -557,9 +578,8 @@ LIMIT 1
 - Header：
   - `Content-Type`
   - `Content-Disposition`
-  - `Cache-Control: private, max-age=300`
+  - `Cache-Control: private, no-cache`
   - `ETag`
-  - `X-Preview-Supported: pdf | download`
   - 中文文件名继续使用 RFC 5987 `filename*`
 
 #### Range / 大文件要求
@@ -567,6 +587,13 @@ LIMIT 1
 - 保持 `FileResponse` 的字节范围能力
 - 前端通过 URL 直连时可利用 Range 请求
 - 不要在后端再套一层把文件整读进内存
+- 允许客户端带 `If-None-Match`
+  - 服务端在完成 ACL 校验与物理文件存在性校验后，若 ETag 未变化，返回 `304 Not Modified`
+  - `304` 响应仍应保留 `ETag` 与 `Cache-Control` 等关键 header
+- `download` 接口与 `meta` 接口的条件请求行为必须一致
+- `download` 返回的 `ETag` 必须与 `meta` 接口完全一致
+- 选择 `private, no-cache` 而不是 `max-age=300`
+  - 目标是把“原文被替换/删除后前端仍继续使用旧缓存”的窗口降到最小
 
 #### 错误响应
 
@@ -604,6 +631,23 @@ def resolve_review_document_source(
 ) -> dict:
     ...
 ```
+
+`resolve_review_document_source()` 还必须返回：
+
+- `file_sha256`
+- `etag`
+
+其中：
+
+- `preview_supported` 的定义：
+  - `content_type == "application/pdf"` 时为 `pdf`
+  - 其他情况为 `download`
+- `etag` 计算公式：
+  - 首选：`"\"{source_kind}-{source_id}-{file_sha256[:12]}\""`
+  - fallback：`"\"{source_kind}-{source_id}-{sha256(f'{stored_path}:{stat.st_mtime_ns}:{stat.st_size}')[:12]}\""`
+- 本仓库当前 `files.file_sha256` 为 `NOT NULL`
+  - 因此主路径应始终命中 `file_sha256`
+  - fallback 仅保留为防御性说明，不应成为常态实现路径
 
 ### 7.6 原文 ACL 查询路径与索引
 
@@ -701,6 +745,9 @@ LIMIT 1
   - `source_id = doc_id`
   - `source_chunk_id = chunk_id`
 - review detail 返回结构要把这三个字段带出
+- 同步要求：
+  - `audit_runs.retrieval_trace_json` 中的 KB hit 继续保留 `doc_id + chunk_id`
+  - 不允许在 trace 归一化或压缩时丢掉 `chunk_id`
 
 这一阶段的独立验收标准：
 
@@ -721,6 +768,10 @@ LIMIT 1
    - `original_name`
    - `stored_path`
    - `file_order`
+   - 说明：
+     - `state["files"]` 已存在
+     - Step 3 的工作是在现有条目中补上 `file_id / file_order` 等字段
+     - **不要**另起一个新的 state 字段名
 2. `parse_pdf` 生成的 `state["parsed_pages"]` 保留：
    - `file_id`
    - `file_name`
@@ -758,20 +809,45 @@ LIMIT 1
 
 ### 7.10 审计与加固项
 
-以下属于推荐一并完成的工程加固，默认纳入本轮实现；若时间不足，可放同系列 follow-up PR，但不应改变主接口契约：
+本期**做最小 DDL 版本**，不是只留 hook。
 
-- reviewer 成功访问 `kb-chunk-preview` / `meta` / `download` 时写一条最小审计记录
-  - 推荐字段：
-    - `access_id`
-    - `run_id`
-    - `user_id`
-    - `evidence_id`
-    - `source_kind`
-    - `source_id`
-    - `source_chunk_id`
-    - `requested_page_no`
-    - `access_type`（`kb_chunk | meta | download`）
-    - `created_at`
+新增表：
+
+- `review_document_access_log`
+
+最小字段骨架：
+
+- `access_id TEXT PRIMARY KEY`
+- `run_id TEXT NOT NULL`
+- `user_id TEXT NOT NULL`
+- `client_ip TEXT NULL`
+- `user_agent TEXT NULL`
+- `evidence_id TEXT NULL`
+- `source_kind TEXT NOT NULL`
+- `source_id TEXT NOT NULL`
+- `source_chunk_id TEXT NULL`
+- `requested_page_no INTEGER NULL`
+- `access_type TEXT NOT NULL`
+  - 允许值：`kb_chunk | meta | download`
+- `created_at TEXT NOT NULL`
+  - 存 ISO8601 UTC 字符串
+  - 与当前仓库中 `audit_runs` / `mcp_audit_log` 的 `created_at` 风格保持一致
+
+最小索引：
+
+- `idx_review_doc_access_run_created(run_id, created_at)`
+- `idx_review_doc_access_source_created(source_kind, source_id, created_at)`
+
+写入规则：
+
+- reviewer 成功访问 `kb-chunk-preview` / `meta` / `download` 时写一条审计记录
+- 失败请求不强制写表，但允许写结构化日志
+
+保留策略：
+
+- 本期不实现应用层 purge job
+- 保留期 `>= 365 天`
+- 若部署侧已有统一审计保留策略，两者取较长者
 
 ---
 
@@ -818,6 +894,9 @@ LIMIT 1
 - error 态
 - chunk 文本可滚动
 - 明确区分“引用摘录”与“完整 chunk”
+- `kb-chunk-preview` 返回 `404` 时，错误态文案固定为：
+  - `该证据片段已不可用`
+- 不把“chunk 丢失”和“无权限”混成同一个提示
 
 ### 8.3 reviewer PDF 预览基础设施
 
@@ -830,9 +909,16 @@ worker 决策：
 - 使用本地 worker，不走 CDN
 - 目标静态路径固定为：
   - `frontend/public/pdfjs/pdf.worker.min.mjs`
-- 若仓库当前没有复制流程：
-  - 新增一个轻量 copy script
-  - 在 `npm install` / `npm run build` / `npm run dev` 前保证 worker 存在
+- worker 同步机制写死为：
+  - 新增 `frontend/scripts/copy-pdf-worker.mjs`
+  - 在 `frontend/package.json` 中新增：
+    - `postinstall: node scripts/copy-pdf-worker.mjs`
+    - `predev: node scripts/copy-pdf-worker.mjs`
+    - `prebuild: node scripts/copy-pdf-worker.mjs`
+- `copy-pdf-worker.mjs` 必须通过：
+  - `require.resolve("pdfjs-dist/build/pdf.worker.min.mjs")`
+  - 定位源文件
+- 禁止硬编码 `node_modules/pdfjs-dist/...` 路径
 
 渲染方式：
 
@@ -863,6 +949,17 @@ worker 决策：
 - 若服务端返回 `404`：
   - 显示“原文已不可用”
   - 提供关闭按钮
+- 若 `react-pdf` 加载失败（包括 0 字节、损坏文件、伪 PDF、编码异常等所有非 404 parse 错误）：
+  - 显示“该原文无法正常显示”
+  - 提供“下载原文件”降级按钮
+
+导航规则：
+
+- 从 `KbEvidenceChunkPreviewDialog` 进入原始 PDF 时：
+  - 视为“第二步”
+  - 关闭 PDF 弹窗后回到 chunk 预览弹窗
+- 不要求实现 modal-over-modal 叠层
+- 但无论采用覆盖式还是双层式实现，关闭 PDF 后都必须保留 chunk 预览上下文
 
 基本交互：
 
@@ -1166,7 +1263,8 @@ export function buildReviewDocumentSourceDownloadUrl(
 - `frontend/src/components/review-detail/KbEvidenceChunkPreviewDialog.tsx`
 - `frontend/src/components/review-detail/DocumentSourcePreviewDialog.tsx`
 - `frontend/public/pdfjs/pdf.worker.min.mjs`
-- 若需要复制脚本：`frontend/scripts/copy-pdf-worker.mjs` 或等价构建脚本
+- `frontend/scripts/copy-pdf-worker.mjs`
+- `frontend/package.json`
 
 ---
 
@@ -1189,21 +1287,29 @@ export function buildReviewDocumentSourceDownloadUrl(
 - [ ] `kb-chunk-preview`：KB 成功
 - [ ] `kb-chunk-preview`：evidence 不属于该 run -> `404`
 - [ ] `kb-chunk-preview`：非 KB evidence -> `404`
+- [ ] `kb-chunk-preview`：`source_chunk_id` 指向已删除 chunk -> `404`
 - [ ] review-scope `meta`：KB 成功
 - [ ] review-scope `meta`：case 成功
+- [ ] review-scope `meta`：磁盘文件缺失 -> `404`
+- [ ] review-scope `meta`：合法 `If-None-Match` 且 ETag 未变 -> `304`
 - [ ] review-scope `download`：KB 成功
 - [ ] review-scope `download`：case 成功
+- [ ] review-scope `download`：合法 `If-None-Match` 且 ETag 未变 -> `304`
 - [ ] review-scope 访问：越权 `403`
 - [ ] review-scope 访问：source 不属于该 run -> `404`
 - [ ] review-scope 访问：非法 `source_kind` -> `422`
 - [ ] review-scope 访问：磁盘文件缺失 -> `404`
 - [ ] `download` 响应带 `Cache-Control` 与 `ETag`
+- [ ] `meta/download` 的 `ETag` 公式使用 `file_sha256` 或 fallback hash，而不是 `{kind}:{id}` 弱拼接
 - [ ] 多文件 case 时 evidence 命中正确 `file_id`
 - [ ] 老 evidence 无 `source_id/source_chunk_id` 时不会触发 fallback
+- [ ] `audit_runs.retrieval_trace_json` 中 KB hit 保留 `chunk_id`
+- [ ] `review_document_access_log` 建表与索引成功
 
 ### 11.2 前端单测
 
 - [ ] `KbEvidenceChunkPreviewDialog` loading / error / success 三态
+- [ ] `kb-chunk-preview` 返回 `404` 时显示“该证据片段已不可用”
 - [ ] `DocumentSourcePreviewDialog` loading / error / unsupported / PDF 四态
 - [ ] case PDF 打开后跳到 `initialPage`
 - [ ] KB PDF 能正常打开
@@ -1212,6 +1318,8 @@ export function buildReviewDocumentSourceDownloadUrl(
 - [ ] 缺少 `source_kind/source_id` 时 case 不渲染“打开原文”
 - [ ] 非 PDF 时展示下载降级
 - [ ] 服务端 `404` 时显示“原文已不可用”
+- [ ] `react-pdf` parse 失败时显示“该原文无法正常显示”并保留下载按钮
+- [ ] 从 KB chunk 预览进入 PDF 后，关闭 PDF 会回到 chunk 预览
 
 ### 11.3 手工验收
 
