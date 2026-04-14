@@ -21,6 +21,22 @@ def _as_list(val) -> list[str]:
     return [str(val)]
 
 
+def _as_applies_when(val) -> list:
+    """applies_when is special: list items may be strings (legacy NL) or
+    dicts (structured form). Keep dicts intact; everything else falls through
+    to str so the compiler can still route it through the NL dictionary.
+    """
+    if val is None:
+        return []
+    if isinstance(val, dict):
+        return [val]
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        return [v if isinstance(v, dict) else str(v) for v in val]
+    return [str(val)]
+
+
 def _parse_sections(raw: dict | None) -> tuple[list[str], list[str]]:
     """Parse '需要看的病历部分' block → (required, optional)."""
     if not raw or not isinstance(raw, dict):
@@ -58,7 +74,7 @@ def _parse_clinical_line(raw: dict) -> ClinicalLineIR:
     return ClinicalLineIR(
         name=name,
         judge=judge,
-        applies_when=_as_list(raw.get("applies_when")),
+        applies_when=_as_applies_when(raw.get("applies_when")),
         pass_when=_as_list(raw.get("pass_when")),
         needs_plan_when=_as_list(raw.get("needs_plan_when")),
         issue_when=_as_list(raw.get("issue_when")),
