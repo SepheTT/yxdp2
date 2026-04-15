@@ -101,13 +101,13 @@ export function WorkflowRuntimeSheet({
           >
             <div className="h-1.5 w-14 rounded-full bg-muted-foreground/35" />
           </div>
-          <SheetHeader className="shrink-0 border-b border-border-faint px-6 py-5">
-            <SheetTitle>运行调试</SheetTitle>
+          <SheetHeader className="shrink-0 border-b border-border-faint px-5 py-4">
+            <SheetTitle>运行回看</SheetTitle>
             <SheetDescription>
-              这里专门回看当前选中版本的历史运行，把轨迹覆盖到画布上；关闭后会回到纯编辑态。
+              这里可以查看当前选中版本的历史运行，并把执行状态同步到画布上；关闭后会回到编辑状态。
             </SheetDescription>
           </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
             <WorkflowRunOverlayPanel
               recentWorkflowRuns={recentWorkflowRuns}
               recentRunsLoading={recentRunsLoading}

@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_current_user, get_db, get_user_id
 
 from app.core.config import get_settings
+from app.core.storage import FileResolverError, StorageKeyError, require_local_path, resolve_file_reference_path
 from app.services.visibility_policy import visibility_where_for_files
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
@@ -67,6 +68,22 @@ from app.services.general_run_event_service import list_general_run_events
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
+
+
+def _display_name_for_file_row(file_row: dict) -> str:
+    original_name = str(file_row.get("original_name") or "").strip()
+    if original_name:
+        return original_name
+
+    storage_key = str(file_row.get("storage_key") or "").strip()
+    if storage_key:
+        return Path(storage_key).name
+
+    stored_path = str(file_row.get("stored_path") or "").strip()
+    if stored_path:
+        return stored_path.replace("\\", "/").rsplit("/", 1)[-1]
+
+    return "file"
 
 
 def _parse_iso_datetime(value: str | None) -> Optional[datetime]:
@@ -671,11 +688,21 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
     - PDF: must wait for KB worker (is_searchable=TRUE) for complete content.
     - Non-PDF: inline_context is sufficient (秒 ready).
     """
-    file_row = fetch_one(conn, "SELECT stored_path, inline_context FROM files WHERE file_id = %s", (file_id,))
+    file_row = fetch_one(
+        conn,
+        "SELECT original_name, storage_backend, storage_key, stored_path, inline_context FROM files WHERE file_id = %s",
+        (file_id,),
+    )
     if not file_row:
         return {"file_id": file_id, "parse_status": "no_doc", "is_ready": False, "progress": 0}
 
-    is_pdf = (file_row.get("stored_path") or "").lower().endswith(".pdf")
+    file_name_hint = str(
+        file_row.get("original_name")
+        or file_row.get("storage_key")
+        or file_row.get("stored_path")
+        or ""
+    ).lower()
+    is_pdf = file_name_hint.endswith(".pdf")
     has_inline = bool((file_row.get("inline_context") or "").strip())
 
     doc = fetch_one(conn,
@@ -745,7 +772,7 @@ def get_chat_file_parse_status(file_id: str, user_id: str = Depends(get_user_id)
         return _get_file_parse_status(conn, file_id)
 
 
-def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
+def _read_file_content(file_ref: str | dict, file_id: str | None = None) -> str:
     """Read file content as text.
 
     Priority:
@@ -763,8 +790,11 @@ def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
         except Exception:
             pass
 
-    from app.core.config import normalize_stored_path
-    p = Path(normalize_stored_path(stored_path))
+    try:
+        p = resolve_file_reference_path(file_ref)
+    except (FileNotFoundError, FileResolverError, StorageKeyError) as exc:
+        logger.warning("Failed to resolve chat file reference for inline content read", exc_info=exc)
+        return ""
     if not p.exists():
         return ""
 
@@ -785,7 +815,7 @@ def _read_file_content(stored_path: str, file_id: str | None = None) -> str:
     # 3. Non-PDF: extract_inline_context (fast)
     from app.services.ingest_service import extract_inline_context
     try:
-        result = extract_inline_context(stored_path)
+        result = extract_inline_context(p)
         if result and result.strip():
             return result
     except Exception:
@@ -802,7 +832,7 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
-        f"""SELECT f.file_id, f.original_name, f.stored_path, f.inline_context,
+        f"""SELECT f.file_id, f.original_name, f.storage_backend, f.storage_key, f.stored_path, f.inline_context,
                    EXISTS(
                        SELECT 1 FROM kb_documents kd
                        WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
@@ -826,7 +856,7 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin:
     placeholders = ",".join(["%s"] * len(file_ids))
     rows = fetch_all(
         conn,
-        f"""SELECT f.file_id, f.original_name, f.stored_path, f.inline_context,
+        f"""SELECT f.file_id, f.original_name, f.storage_backend, f.storage_key, f.stored_path, f.inline_context,
                    f.visibility_scope, f.owner_user_id,
                    EXISTS(
                        SELECT 1 FROM kb_documents kd
@@ -901,14 +931,20 @@ def _materialize_snapshots(
                 "origin": origin,
             })
             continue
-        _is_pdf = (row.get("stored_path") or "").lower().endswith(".pdf")
+        file_name = str(
+            row.get("original_name")
+            or row.get("storage_key")
+            or row.get("stored_path")
+            or ""
+        )
+        _is_pdf = Path(file_name).suffix.lower() == ".pdf"
         if _is_pdf and not row.get("is_searchable"):
             # PDF not yet ready: don't inject partial inline_context
             content = "[PDF 正在后台解析中，暂不可用于问答]"
         elif not row.get("is_searchable") and row.get("inline_context"):
             content = row["inline_context"]
         else:
-            content = _read_file_content(row["stored_path"], file_id=fid)
+            content = _read_file_content(row, file_id=fid)
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"
         remaining = _CHAT_MAX_ATTACHMENT_CHARS - total_chars
@@ -1182,7 +1218,6 @@ def api_download_session_upload(
     import urllib.parse as _urlparse
     from pathlib import Path
     from fastapi.responses import FileResponse
-    from app.core.config import normalize_stored_path
 
     with get_conn() as conn:
         _require_session_access(
@@ -1195,18 +1230,21 @@ def api_download_session_upload(
             _raise_session_upload_not_found()
         file_row = fetch_one(
             conn,
-            "SELECT original_name, stored_path FROM files WHERE file_id = %s",
+            "SELECT original_name, storage_backend, storage_key, stored_path FROM files WHERE file_id = %s",
             (file_id,),
         )
     if not file_row:
         _raise_session_upload_not_found()
 
-    stored_path = normalize_stored_path(file_row.get("stored_path") or "")
-    file_path = Path(stored_path)
-    if not file_path.is_file():
+    try:
+        file_path = require_local_path(file_row)
+    except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Failed to resolve session upload file", exc_info=exc)
+        _raise_session_upload_not_found()
+    if not file_path.exists():
         _raise_session_upload_not_found()
 
-    original_name = file_row.get("original_name") or "file"
+    original_name = _display_name_for_file_row(file_row)
     content_type = _mimetypes.guess_type(original_name)[0] or "application/octet-stream"
 
     # RFC 5987 Content-Disposition

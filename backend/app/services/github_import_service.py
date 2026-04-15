@@ -6,6 +6,7 @@ bundle detection, compatibility scanning, and the full import pipeline.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import re
@@ -37,6 +38,141 @@ from app.services.compatibility_scanner import (
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 
 logger = logging.getLogger(__name__)
+
+
+def _persist_skill_md_file_entry(conn, *, content: str, uploaded_by: str) -> dict[str, str]:
+    """Store imported SKILL.md under managed storage and return file identity + path."""
+    from app.core.storage import (
+        STORAGE_BACKEND_LOCAL,
+        STORAGE_STATUS_AVAILABLE,
+        build_file_storage_key,
+        get_storage,
+    )
+
+    original_name = "SKILL.md"
+    payload = content.encode("utf-8")
+    content_sha = hashlib.sha256(payload).hexdigest()
+    storage = get_storage()
+    existing = fetch_one(
+        conn,
+        """
+        SELECT file_id, storage_key, stored_path, lifecycle_status
+        FROM files
+        WHERE file_sha256 = %s
+          AND visibility_scope = 'system'
+          AND owner_user_id = 'system'
+          AND source_channel = 'skill_md'
+          AND lifecycle_status IN ('active', 'archived')
+        ORDER BY created_at DESC, file_id DESC
+        LIMIT 1
+        """,
+        (content_sha,),
+    ) or {}
+    now = utc_now_iso()
+    existing_file_id = str(existing.get("file_id") or "").strip()
+    existing_status = str(existing.get("lifecycle_status") or "active").strip().lower()
+
+    def _reactivate_existing_if_needed() -> None:
+        if not existing_file_id or existing_status == "active":
+            return
+        reactivated_key = existing_key or build_file_storage_key("skill-imports", existing_file_id, original_name)
+        saved_key = storage.save(reactivated_key, payload)
+        reactivated_path = storage.local_path(saved_key)
+        execute(
+            conn,
+            """
+            UPDATE files
+            SET lifecycle_status = 'active',
+                storage_backend = %s,
+                storage_key = %s,
+                stored_path = %s,
+                file_sha256 = %s,
+                file_size_bytes = %s,
+                storage_status = %s,
+                storage_last_checked_at = %s
+            WHERE file_id = %s
+            """,
+            (
+                STORAGE_BACKEND_LOCAL,
+                saved_key,
+                str(reactivated_path),
+                content_sha,
+                len(payload),
+                STORAGE_STATUS_AVAILABLE,
+                now,
+                existing_file_id,
+            ),
+        )
+
+    existing_key = str(existing.get("storage_key") or "").strip()
+    if existing_key:
+        try:
+            existing_path = storage.local_path(existing_key)
+            if existing_path.is_file():
+                _reactivate_existing_if_needed()
+                refreshed_path = storage.local_path(existing_key) if existing_status == "active" else storage.local_path(existing_key or build_file_storage_key("skill-imports", existing_file_id, original_name))
+                return {
+                    "file_id": existing_file_id,
+                    "stored_path": str(refreshed_path),
+                }
+        except Exception:
+            pass
+    existing_path_raw = str(existing.get("stored_path") or "").strip()
+    if existing_path_raw:
+        existing_path = Path(existing_path_raw)
+        if existing_path.is_file():
+            _reactivate_existing_if_needed()
+            if existing_status != "active":
+                reactivated_key = existing_key or build_file_storage_key("skill-imports", existing_file_id, original_name)
+                existing_path = storage.local_path(reactivated_key)
+            return {
+                "file_id": existing_file_id,
+                "stored_path": str(existing_path),
+            }
+
+    file_id = str(uuid.uuid4())
+    storage_key = build_file_storage_key("skill-imports", file_id, original_name)
+    saved_key = storage.save(storage_key, payload)
+    final_path = storage.local_path(saved_key)
+
+    execute(
+        conn,
+        """
+        INSERT INTO files(
+            file_id, original_name, stored_path, file_sha256, file_size_bytes,
+            uploaded_by, created_at,
+            storage_backend, storage_key, storage_status,
+            visibility_scope, owner_user_id,
+            source_channel, lifecycle_status
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            file_id,
+            original_name,
+            str(final_path),
+            content_sha,
+            len(payload),
+            uploaded_by or "system",
+            now,
+            STORAGE_BACKEND_LOCAL,
+            saved_key,
+            STORAGE_STATUS_AVAILABLE,
+            "system",
+            "system",
+            "skill_md",
+            "active",
+        ),
+    )
+    return {
+        "file_id": file_id,
+        "stored_path": str(final_path),
+    }
+
+
+def _persist_skill_md_file(conn, *, content: str, uploaded_by: str) -> str:
+    """Store imported SKILL.md under managed storage and register a files row."""
+    return _persist_skill_md_file_entry(conn, content=content, uploaded_by=uploaded_by)["stored_path"]
 
 
 def _build_scan_kwargs(meta: dict) -> dict:
@@ -998,13 +1134,10 @@ def import_skill_from_github(
             ),
         )
 
-        # B2: Save SKILL.md for export round-trip
-        settings = get_settings()
-        md_file_id = str(uuid.uuid4())
-        md_stored_path = settings.uploads_dir / f"{md_file_id}.md"
-        from app.core.storage import get_storage
-        get_storage().save(str(md_stored_path), content.encode("utf-8"))
-        skill_md_path = str(md_stored_path)
+        # B2: Save SKILL.md for export round-trip under managed file storage.
+        skill_md_file = _persist_skill_md_file_entry(conn, content=content, uploaded_by=user_id or "admin")
+        skill_md_path = skill_md_file["stored_path"]
+        skill_md_file_id = skill_md_file["file_id"]
 
         # B3: INSERT skill_version
         bundle_root = str(tmp_dir) if tmp_dir else None
@@ -1062,14 +1195,14 @@ def import_skill_from_github(
                 rule_templates_json, risk_mapping_rules_json,
                 compiled_dsl_json, validation_result, validation_messages_json,
                 is_published, release_note,
-                pack_format, skill_md_path,
+                pack_format, skill_md_path, skill_md_file_id,
                 runtime_mode, execution_protocol, agent_policy_json, runtime_status,
                 package_id,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -1086,6 +1219,7 @@ def import_skill_from_github(
                 None,
                 pack_format,
                 skill_md_path,
+                skill_md_file_id,
                 effective_mode,
                 execution_protocol,
                 dumps_json(agent_policy),
@@ -1357,13 +1491,14 @@ def refresh_from_source(
 
     # DB write
     try:
-        # Save SKILL.md for export round-trip
-        settings = get_settings()
-        md_file_id = str(uuid.uuid4())
-        md_stored_path = settings.uploads_dir / f"{md_file_id}.md"
-        from app.core.storage import get_storage
-        get_storage().save(str(md_stored_path), content.encode("utf-8"))
-        skill_md_path = str(md_stored_path)
+        # Save SKILL.md for export round-trip under managed file storage.
+        skill_md_file = _persist_skill_md_file_entry(
+            conn,
+            content=content,
+            uploaded_by=str(listing.get("publisher_id") or "system"),
+        )
+        skill_md_path = skill_md_file["stored_path"]
+        skill_md_file_id = skill_md_file["file_id"]
 
         bundle_root = str(tmp_dir) if tmp_dir else None
         bundle_status = "staging" if is_bundle else None
@@ -1420,14 +1555,14 @@ def refresh_from_source(
                 rule_templates_json, risk_mapping_rules_json,
                 compiled_dsl_json, validation_result, validation_messages_json,
                 is_published, release_note,
-                pack_format, skill_md_path,
+                pack_format, skill_md_path, skill_md_file_id,
                 runtime_mode, execution_protocol, agent_policy_json, runtime_status,
                 package_id,
                 bundle_root_path, source_ref,
                 compatibility_status, compatibility_report_json,
                 origin_listing_id, bundle_status,
                 created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 version_id, skill_id, version_label,
                 str(meta.get("description", "")),
@@ -1444,6 +1579,7 @@ def refresh_from_source(
                 None,
                 pack_format,
                 skill_md_path,
+                skill_md_file_id,
                 effective_mode,
                 execution_protocol,
                 dumps_json(agent_policy),

@@ -354,7 +354,7 @@ def download_review_document_source(
         return Response(status_code=304, headers=headers)
 
     return FileResponse(
-        path=str(resolved["stored_path"]),
+        path=str(resolved["resolved_path"]),
         media_type=str(resolved["content_type"]),
         headers=headers,
     )

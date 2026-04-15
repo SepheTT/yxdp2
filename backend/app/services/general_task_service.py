@@ -24,6 +24,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
@@ -613,28 +614,72 @@ def _resolve_runtime_files(
     is_admin: bool = False,
 ) -> list[dict]:
     """Resolve runtime file IDs to file metadata with access check."""
-    if not file_ids:
-        return []
+    rows, _warnings = _resolve_runtime_files_with_warnings(
+        conn,
+        file_ids,
+        user_id,
+        is_admin=is_admin,
+    )
+    return rows
 
-    from app.core.config import normalize_stored_path
+
+def _resolve_runtime_files_with_warnings(
+    conn: Any,
+    file_ids: list[str],
+    user_id: str,
+    *,
+    is_admin: bool = False,
+) -> tuple[list[dict], list[str]]:
+    """Resolve runtime file IDs and return non-fatal diagnostics for skipped rows."""
+    if not file_ids:
+        return [], []
+
     from app.services.visibility_policy import visibility_where_for_files
     placeholders = ", ".join(["%s"] * len(file_ids))
     vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="")
     rows = fetch_all(conn, f"""
-        SELECT file_id, stored_path, original_name
+        SELECT file_id, stored_path, storage_backend, storage_key, original_name
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
           AND {vis_sql}
     """, tuple(file_ids) + tuple(vis_params))
-    normalized_rows = {
-        row["file_id"]: {**dict(row), "stored_path": normalize_stored_path(row["stored_path"])}
-        for row in rows
-    }
-    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows]
-    if missing_file_ids:
+    normalized_rows: dict[str, dict[str, Any]] = {}
+    resolution_errors: dict[str, str] = {}
+    warning_messages: list[str] = []
+    for row in rows:
+        file_id = str(row.get("file_id") or "")
+        file_row = dict(row)
+        try:
+            file_row["stored_path"] = str(require_local_path(file_row))
+        except FileResolverError as exc:
+            resolution_errors[file_id] = str(exc)
+            continue
+        normalized_rows[file_id] = file_row
+
+    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows and file_id not in resolution_errors]
+    if resolution_errors and normalized_rows:
+        warning_messages.extend(
+            f"runtime_file_skipped:{file_id}({error})"
+            for file_id, error in resolution_errors.items()
+        )
+        logger.warning(
+            "Skipping unavailable runtime files during resolution: %s",
+            ", ".join(f"{file_id}({error})" for file_id, error in resolution_errors.items()),
+        )
+    if missing_file_ids and normalized_rows:
+        warning_messages.extend(f"runtime_file_missing:{file_id}" for file_id in missing_file_ids)
+        logger.warning(
+            "Skipping runtime file_ids that were not found or not visible: %s",
+            ", ".join(missing_file_ids),
+        )
+
+    if not normalized_rows and resolution_errors:
+        first_file_id, first_error = next(iter(resolution_errors.items()))
+        raise ValueError(f"file_id unavailable: {first_file_id} ({first_error})")
+    if not normalized_rows and missing_file_ids:
         raise ValueError(f"file_id not found: {missing_file_ids[0]}")
-    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows]
+    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows], warning_messages
 
 
 def run_skill_sync(
@@ -693,13 +738,25 @@ def run_skill_sync(
             selected_collection_ids=explicit_kb_scope["collection_ids"],
         )
         runtime_files: list[dict] = []
+        runtime_file_warnings: list[str] = []
         if runtime_file_ids:
-            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                conn,
+                runtime_file_ids,
+                user_id,
+                is_admin=is_admin,
+            )
 
     # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
     if runtime_mode != "deep_agent":
+        runtime_file_warnings = []
         if runtime_file_ids:
-            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                conn,
+                runtime_file_ids,
+                user_id,
+                is_admin=is_admin,
+            )
         else:
             runtime_files = []
 
@@ -953,6 +1010,7 @@ def run_skill_sync(
             result = _execute_default(
                 version,
                 input_text,
+                conn=conn,
                 tools=runtime_tools,
                 tool_executors=runtime_executors,
                 linearrag_trace=lr_trace,
@@ -966,7 +1024,8 @@ def run_skill_sync(
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
-        warnings = result.get("warnings", [])
+        warnings = list(result.get("warnings", []) or [])
+        warnings.extend(runtime_file_warnings)
         workflow_trace_json = None
         if runtime_mode == "workflow":
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
@@ -2054,7 +2113,8 @@ def _build_skill_runtime_tools(
     ref_files = fetch_all(
         conn,
         """
-        SELECT f.file_id, f.original_name, f.stored_path, f.file_size_bytes, d.doc_id, f.folder_id
+        SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
+               f.file_size_bytes, d.doc_id, f.folder_id
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         JOIN files f ON f.file_id = d.source_file_id
@@ -2112,9 +2172,8 @@ def _build_skill_runtime_tools(
                     ensure_ascii=False,
                 )
             from app.services.ingest_service import extract_inline_context
-            from app.core.config import normalize_stored_path
 
-            stored = normalize_stored_path(match["stored_path"])
+            stored = require_local_path(match)
             content = extract_inline_context(stored, max_chars=16000)
             if not content:
                 return _json.dumps(
@@ -2317,7 +2376,13 @@ def _build_skill_runtime_tools(
             # for non-PDF use extract_inline_context as before.
             for rf in runtime_files:
                 if rf["file_id"] == fid:
-                    _suffix = Path(rf["stored_path"]).suffix.lower()
+                    file_name = str(
+                        rf.get("original_name")
+                        or rf.get("storage_key")
+                        or rf.get("stored_path")
+                        or ""
+                    )
+                    _suffix = Path(file_name).suffix.lower()
                     if _suffix == ".pdf":
                         # PDF: only read stored inline_context, never re-trigger OCR
                         _ic_row = fetch_one(conn,
@@ -2329,8 +2394,20 @@ def _build_skill_runtime_tools(
                             "content": _ic,
                         }, ensure_ascii=False)
                     else:
+                        try:
+                            resolved_path = (
+                                str(require_local_path(rf))
+                                if (rf.get("storage_key") or rf.get("storage_backend"))
+                                else str(rf.get("stored_path") or "")
+                            )
+                        except FileResolverError as exc:
+                            return _json.dumps({
+                                "error": "文件不可读",
+                                "code": resolver_error_code(exc) or "FILE_RESOLUTION_FAILED",
+                                "file_id": fid,
+                            }, ensure_ascii=False)
                         from app.services.ingest_service import extract_inline_context
-                        text = extract_inline_context(rf["stored_path"], max_chars=_CONTENT_LIMIT)
+                        text = extract_inline_context(Path(resolved_path), max_chars=_CONTENT_LIMIT)
                         return _json.dumps({
                             "file_id": fid,
                             "source": "inline_extract",
@@ -2566,6 +2643,7 @@ def _execute_default(
     version: dict,
     input_text: str,
     *,
+    conn: Any | None = None,
     tools: list[dict[str, Any]] | None = None,
     tool_executors: dict[str, Any] | None = None,
     linearrag_trace: list[dict] | None = None,
@@ -2577,7 +2655,7 @@ def _execute_default(
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     tool_names = frozenset(t["function"]["name"] for t in (tools or []))
-    system_prompt = _build_system_prompt(version, available_tools=tool_names)
+    system_prompt = _build_system_prompt(version, conn=conn, available_tools=tool_names)
     if file_role_context:
         system_prompt += "\n" + file_role_context
     # Sample data goes into user message to prevent elevation to system instructions
@@ -2866,7 +2944,7 @@ def _execute_deep_agent(
         except (ValueError, TypeError):
             pass
 
-    system_prompt = _build_system_prompt(version, available_tools=frozenset())
+    system_prompt = _build_system_prompt(version, conn=conn, available_tools=frozenset())
     if file_role_context:
         system_prompt += "\n" + file_role_context
     llm_config = _extract_model_config(version)
@@ -3046,6 +3124,24 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 except (ValueError, TypeError):
                     runtime_file_ids = []
 
+            runtime_files: list[dict[str, Any]] = []
+            runtime_file_warnings: list[str] = []
+            resolved_runtime_file_ids = list(runtime_file_ids)
+            if runtime_file_ids:
+                try:
+                    runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                        conn,
+                        runtime_file_ids,
+                        task_user,
+                        is_admin=task_is_admin,
+                    )
+                    resolved_runtime_file_ids = [str(row.get("file_id") or "") for row in runtime_files if str(row.get("file_id") or "")]
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Failed to resolve runtime files for background run_id=%s: %s", run_id, exc)
+                    runtime_file_warnings = [f"runtime_file_resolution_failed:{exc}"]
+                    runtime_files = []
+                    resolved_runtime_file_ids = []
+
             if runtime_mode == "workflow":
                 workflow_definition = loads_json(version.get("compiled_dsl_json"), {})
                 result = _execute_workflow(
@@ -3056,20 +3152,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     is_admin=task_is_admin,
                     parent_run_id=run_id,
                     safe_mode=bool(payload.get("safe_mode", False)),
-                    runtime_file_ids=runtime_file_ids,
+                    runtime_file_ids=resolved_runtime_file_ids,
                     progress_callback=_progress_callback,
                 )
             elif runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
-                # Resolve runtime files from input_files_json (file IDs stored at queue time)
-                runtime_files = []
-                if runtime_file_ids:
-                    try:
-                        runtime_files = _resolve_runtime_files(
-                                conn, runtime_file_ids, task_user, is_admin=task_is_admin,
-                            )
-                    except (ValueError, TypeError):
-                        pass
                 result = _execute_deep_agent(
                     run_id,
                     version,
@@ -3086,10 +3173,15 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                     conn,
                     task_skill_id,
+                    runtime_files=runtime_files,
+                    user_id=task_user,
+                    is_admin=task_is_admin,
+                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
                 )
                 result = _execute_default(
                     version,
                     user_message,
+                    conn=conn,
                     tools=runtime_tools,
                     tool_executors=runtime_executors,
                     linearrag_trace=lr_trace,
@@ -3101,7 +3193,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
-            warnings = result.get("warnings", [])
+            warnings = list(result.get("warnings", []) or [])
+            warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = "success" if result.get("status") != "failed" else "failed"
             unified_trace = build_general_run_trace_payload(
@@ -3206,11 +3299,12 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 def _build_system_prompt(
     version: dict,
     *,
+    conn: Any | None = None,
     available_tools: frozenset[str] = frozenset(),
 ) -> str:
     """Build system prompt from skill version metadata.
 
-    Priority: logic_notes → skill_md_path file → clinical_intent → fallback.
+    Priority: logic_notes → skill_md_file_id file → skill_md_path file → clinical_intent → fallback.
     Then append pattern-based soft hints if declared_patterns is non-empty (opt-in).
     """
     # Prompt editor stores template in logic_notes
@@ -3218,14 +3312,17 @@ def _build_system_prompt(
     if logic_notes and logic_notes.strip():
         base = logic_notes.strip()
     else:
-        # Try reading SKILL.md file
-        md_path_str = version.get("skill_md_path")
-        if md_path_str:
-            content = _read_skill_md_safe(md_path_str)
-            if content:
-                base = content
-            else:
-                base = None
+        content = None
+        if conn is not None and version.get("skill_md_file_id"):
+            content = _read_skill_md_file_safe(conn, str(version["skill_md_file_id"]))
+
+        if not content:
+            md_path_str = version.get("skill_md_path")
+            if md_path_str:
+                content = _read_skill_md_safe(md_path_str)
+
+        if content:
+            base = content
         else:
             base = None
 
@@ -3244,6 +3341,30 @@ def _build_system_prompt(
             base += "\n\n" + instruction
 
     return base
+
+
+def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
+    """Read skill markdown through the files table to avoid path-only coupling."""
+    try:
+        row = fetch_one(
+            conn,
+            """
+            SELECT file_id, storage_backend, storage_key, stored_path
+            FROM files
+            WHERE file_id = %s
+              AND lifecycle_status = 'active'
+            """,
+            (file_id,),
+        )
+        if not row:
+            return None
+        path = require_local_path(row)
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+        return text if text.strip() else None
+    except Exception:
+        return None
 
 
 def _get_declared_patterns(version: dict) -> list[str]:
@@ -3377,6 +3498,8 @@ def _build_file_role_context(
                d.doc_id,
                COALESCE(f.original_name, d.doc_title, d.doc_id) AS display_name,
                f.stored_path,
+               f.storage_backend,
+               f.storage_key,
                f.folder_id,
                lf.folder_name
         FROM skill_kb_bindings skb
@@ -3479,10 +3602,8 @@ def _build_file_role_context(
         from app.services.ingest_service import extract_inline_context
 
         for r in sample_files:
-            stored = r.get("stored_path")
-            if not stored:
-                continue
             try:
+                stored = require_local_path(r)
                 content = extract_inline_context(stored, max_chars=4000)
                 if content:
                     name = r["display_name"]

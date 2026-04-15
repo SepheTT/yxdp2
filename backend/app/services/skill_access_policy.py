@@ -16,6 +16,7 @@ HIDDEN_SKILL_FIELDS = [
     "output_schema_json",
     "agent_policy_json",
     "skill_md_path",
+    "skill_md_file_id",
     "validation_messages_json",
     "bundle_root_path",
 ]

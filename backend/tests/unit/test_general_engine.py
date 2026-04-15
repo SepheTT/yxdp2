@@ -169,6 +169,21 @@ class TestGetTask(_GeneralTestBase):
 class TestBuildSystemPrompt(unittest.TestCase):
     """T-G9, T-G10: _build_system_prompt logic."""
 
+    @patch("app.services.general_task_service._read_skill_md_file_safe")
+    def test_build_system_prompt_prefers_skill_md_file_id(self, mock_read):
+        """Storage-backed markdown should beat clinical_intent fallback."""
+        from app.services.general_task_service import _build_system_prompt
+
+        mock_read.return_value = "# Prompt from file"
+        version = {
+            "clinical_intent": "You are a pharmacy assistant.",
+            "skill_md_file_id": "file-skill-md-1",
+            "skill_md_path": "/tmp/legacy.md",
+        }
+        result = _build_system_prompt(version, conn=MagicMock())
+        self.assertEqual(result, "# Prompt from file")
+        mock_read.assert_called_once()
+
     def test_build_system_prompt_from_clinical_intent(self):
         """T-G9: version has clinical_intent -> uses it."""
         from app.services.general_task_service import _build_system_prompt
@@ -232,6 +247,80 @@ class TestDefaultToolLoop(unittest.TestCase):
         self.assertIn("query_data_table", executors)
         self.assertIn("search_skill_kb", executors)
         self.assertEqual(lr_trace, [])
+
+    @patch("app.services.general_task_service.require_local_path", return_value=Path("/resolved/case.pdf"))
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
+    @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
+    def test_read_uploaded_file_treats_storage_key_pdf_as_pdf(
+        self,
+        _mock_bound,
+        _mock_tables,
+        mock_fetch_one,
+        mock_require_local_path,
+    ):
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        conn = MagicMock()
+        mock_fetch_one.side_effect = [
+            None,
+            {"inline_context": "cached pdf text"},
+        ]
+
+        with patch("app.services.ingest_service.extract_inline_context") as mock_extract:
+            _, executors, _ = _build_skill_runtime_tools(
+                conn,
+                "skill-1",
+                runtime_files=[{
+                    "file_id": "f1",
+                    "original_name": None,
+                    "storage_backend": "local",
+                    "storage_key": "uploads/case.pdf",
+                    "stored_path": None,
+                }],
+            )
+            result = json.loads(executors["read_uploaded_file"]({"file_id": "f1"}))
+
+        self.assertEqual(result["source"], "inline_stored")
+        self.assertEqual(result["content"], "cached pdf text")
+        mock_require_local_path.assert_not_called()
+        mock_extract.assert_not_called()
+
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
+    @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
+    def test_read_uploaded_file_returns_structured_error_when_non_pdf_is_strict_incompatible(
+        self,
+        _mock_bound,
+        _mock_tables,
+        mock_fetch_one,
+    ):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        conn = MagicMock()
+        mock_fetch_one.return_value = None
+
+        with patch(
+            "app.services.general_task_service.require_local_path",
+            side_effect=FileResolverError("STRICT_MODE_REQUIRES_STORAGE_KEY"),
+        ):
+            _, executors, _ = _build_skill_runtime_tools(
+                conn,
+                "skill-1",
+                runtime_files=[{
+                    "file_id": "f2",
+                    "original_name": "notes.txt",
+                    "storage_backend": "local",
+                    "storage_key": None,
+                    "stored_path": "/old/storage/uploads/notes.txt",
+                }],
+            )
+            result = json.loads(executors["read_uploaded_file"]({"file_id": "f2"}))
+
+        self.assertEqual(result["error"], "文件不可读")
+        self.assertEqual(result["code"], "STRICT_MODE_REQUIRES_STORAGE_KEY")
+        self.assertEqual(result["file_id"], "f2")
 
     def test_execute_default_tool_loop_preserves_tool_results_for_final_answer(self):
         from app.services.general_task_service import _execute_default

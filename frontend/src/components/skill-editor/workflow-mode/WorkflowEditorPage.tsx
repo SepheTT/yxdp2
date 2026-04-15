@@ -344,23 +344,6 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     isEditMode,
   });
   const studioReturnHref = normalizeStudioReturnHref(returnTo);
-  const createEntryTitle = !isEditMode
-    ? createScope === "system"
-      ? "当前按系统 workflow 起草"
-      : "当前按个人 workflow 起草"
-    : null;
-  const createEntryDescription = !isEditMode
-    ? createScope === "system"
-      ? "系统 workflow 会直接使用 system 子 Skill 目录，适合沉淀给全体成员复用的流程。"
-      : "个人 workflow 可以引用自己、已安装和 system 技能，适合先快速试做一版再逐步发布。"
-    : null;
-  const createEntryHint = !isEditMode
-    ? entrySource === "studio"
-      ? "这次是从创作中心入口进入的，下面的创建范围和子 Skill 目录已经按当前入口预设好了。"
-      : entrySource === "studio-empty"
-        ? "当前从空状态快捷入口进入，可以直接起草第一条 workflow。"
-        : null
-    : null;
 
   const {
     applyVersion,
@@ -532,17 +515,17 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   );
   const saveHint = currentValidationError || (
     editingNonWorkflowSeed && !hasSkillNameChange
-      ? "当前版本不是 workflow。先添加至少一个 workflow 步骤后，才能保存为新版本。"
+      ? "当前版本不是流程版本。先添加至少一个流程步骤后，才能保存为新版本。"
       : null
   );
   const publishHint = !selectedVersionId
-    ? "先保存一个 workflow 版本，再执行发布。"
+    ? "先保存一个流程版本，再执行发布。"
     : currentValidationError
       ? currentValidationError
       : publishBlockedByUnsavedChanges
         ? "当前草稿还有未保存修改，请先保存成新版本，再发布刚保存的版本。"
         : selectedVersion?.runtime_mode !== "workflow"
-          ? "当前选中的版本不是 workflow，不能直接发布为 workflow 版本。"
+          ? "当前选中的版本不是流程版本，不能直接发布为流程版本。"
           : null;
   const latestPublishedRunHref = isEditMode && skillId && latestPublishedVersion
     ? withStudioReturnTo(
@@ -554,17 +537,17 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     ? `运行最新发布版本 (${latestPublishedVersion.version_label})`
     : "运行最新发布版本";
   const latestPublishedRunHint = !isEditMode
-    ? "保存并创建 workflow 后，才能进入运行页。"
+    ? "保存并创建流程后，才能进入运行页。"
     : !latestPublishedVersion
-      ? "还没有已发布版本。请先保存并发布一个 workflow 版本。"
+      ? "还没有已发布版本。请先保存并发布一个流程版本。"
       : latestPublishedVersion.skill_version_id !== selectedVersionId
         ? `运行的是最新发布版本 ${latestPublishedVersion.version_label}，不是当前查看的版本。`
         : `运行最新发布版本 ${latestPublishedVersion.version_label}。`;
   const runtimePanelDisabled = !selectedVersionId || selectedVersion?.runtime_mode !== "workflow";
   const runtimePanelHint = !selectedVersionId
-    ? "先切到一个 workflow 版本，才能查看这版的历史运行。"
+    ? "先切到一个流程版本，才能查看这版的历史运行。"
     : selectedVersion?.runtime_mode !== "workflow"
-      ? "当前选中的版本不是 workflow，不能查看 workflow 调试覆盖层。"
+      ? "当前选中的版本不是流程版本，不能查看流程调试覆盖层。"
       : "查看当前选中版本的历史运行，并把轨迹覆盖到画布。";
   const {
     pushSnapshot: pushHistorySnapshot,
@@ -735,7 +718,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         <Header breadcrumbs={[{ label: "创作中心", href: studioReturnHref }, { label: "流程编辑器" }]} />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-3 text-center">
-            <p className="text-lg font-medium text-foreground">{error || "Skill 不存在或无权访问"}</p>
+            <p className="text-lg font-medium text-foreground">{error || "技能不存在或无权访问"}</p>
             <Link href={studioReturnHref}>
               <Button variant="outline">返回创作中心</Button>
             </Link>
@@ -753,26 +736,15 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           { label: "流程编辑器", href: hasUnsavedDraftChanges ? undefined : "/skill-studio/flow" },
           ...(isEditMode && skill ? [{ label: skill.skill_name }] : []),
         ]}
-      >
-        <div className="ml-auto">
-          <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"}>
-            {hasUnsavedDraftChanges ? "有未保存修改" : "已同步"}
-          </Badge>
-        </div>
-      </Header>
-      <Main fixed className="gap-4">
+      />
+      <Main fixed className="max-w-none gap-3 px-4 py-4 xl:px-6 xl:py-4">
         <WorkflowToolbar
-          studioReturnHref={studioReturnHref}
           isEditMode={isEditMode}
           isAdmin={isAdmin}
           skillName={skillName}
           onSkillNameChange={setSkillName}
           createScope={createScope}
           onCreateScopeChange={setCreateScope}
-          workflowIntent={workflowIntent}
-          onWorkflowIntentChange={setWorkflowIntent}
-          skillCode={skill?.skill_code}
-          visibilityLabel={isEditMode ? describeVisibility(skill?.visibility_scope) : createScope === "system" ? "系统" : "个人"}
           selectedVersionId={selectedVersionId}
           versions={versions}
           onVersionChange={requestVersionSwitch}
@@ -808,10 +780,10 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         {unsupportedReason ? (
           <Alert variant="destructive" className="shrink-0">
             <GitBranch className="h-4 w-4" />
-            <AlertTitle>当前版本超出 beta 编辑器能力</AlertTitle>
+            <AlertTitle>当前版本超出当前编辑器能力</AlertTitle>
             <AlertDescription>
               <p>{unsupportedReason}</p>
-              <p>现在可以直接切到 Raw DSL 模式继续编辑、保存和发布，不需要再停在只读状态。</p>
+              <p>现在可以直接切到原始 DSL 模式继续编辑、保存和发布，不需要再停在只读状态。</p>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -819,31 +791,20 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         {selectedVersion && selectedVersion.runtime_mode !== "workflow" ? (
           <Alert className="shrink-0">
             <Boxes className="h-4 w-4" />
-            <AlertTitle>当前选中版本不是 workflow</AlertTitle>
+            <AlertTitle>当前选中版本不是流程版本</AlertTitle>
             <AlertDescription>
               <p>
                 现在选中的是
                 <code className="mx-1 rounded bg-muted px-1.5 py-0.5 text-xs">{selectedVersion.runtime_mode ?? "default"}</code>
-                版本。先添加至少一个 workflow 步骤后，才会以新版本形式保存，不会直接覆盖当前非 workflow 版本。
+                版本。先添加至少一个流程步骤后，才会以新版本形式保存，不会直接覆盖当前非流程版本。
               </p>
             </AlertDescription>
           </Alert>
         ) : null}
 
-        {!isEditMode && createEntryTitle && createEntryDescription ? (
-          <Alert className="shrink-0">
-            <Boxes className="h-4 w-4" />
-            <AlertTitle>{createEntryTitle}</AlertTitle>
-            <AlertDescription>
-              <p>{createEntryDescription}</p>
-              {createEntryHint ? <p>{createEntryHint}</p> : null}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        <section className="grid min-h-0 flex-1 gap-4" style={workspaceGridStyle}>
+        <section className="grid min-h-0 flex-1 gap-3" style={workspaceGridStyle}>
           {showCatalogPanel ? (
-            <div className="h-full min-h-0 overflow-hidden">
+            <div className="h-full min-h-0 overflow-y-auto">
               <WorkflowNodePanel
                 collapsed={catalogPanelCollapsed}
                 onCollapsedChange={setCatalogPanelCollapsed}
@@ -889,8 +850,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 {unsupportedReason ? (
                   <div className="flex h-full min-h-[320px] flex-col justify-center gap-4 overflow-y-auto rounded-[12px] border border-dashed border-warning-border bg-warning-bg/40 px-6 py-6 text-sm leading-6 text-warning-fg">
                     <div className="space-y-2 text-left">
-                      <p className="font-medium text-foreground">Raw DSL 模式</p>
-                      <p>当前版本的 DSL 超出了 beta 画布支持范围，但你仍然可以直接编辑底层 JSON 并继续保存。</p>
+                      <p className="font-medium text-foreground">原始 DSL 模式</p>
+                      <p>当前版本的 DSL 超出了当前画布支持范围，但你仍然可以直接编辑底层 JSON 并继续保存。</p>
                     </div>
                     {/* Live diagnostics card */}
                     {rawWorkflowDiagnostics ? (
@@ -902,9 +863,9 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                           <span className="font-medium">DSL 结构概览</span>
                           <span>节点: {rawWorkflowDiagnostics.nodeCount}</span>
                           <span>边: {rawWorkflowDiagnostics.edgeCount}</span>
-                          <span>start: {rawWorkflowDiagnostics.startNodes.length}</span>
-                          <span>end: {rawWorkflowDiagnostics.endNodes.length}</span>
-                          <span>condition: {rawWorkflowDiagnostics.conditionNodes.length}</span>
+                          <span>入口: {rawWorkflowDiagnostics.startNodes.length}</span>
+                          <span>出口: {rawWorkflowDiagnostics.endNodes.length}</span>
+                          <span>条件: {rawWorkflowDiagnostics.conditionNodes.length}</span>
                         </div>
                         {rawWorkflowDiagnostics.blockers.length > 0 ? (
                           <div className="space-y-1.5">
@@ -926,7 +887,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                               可切换
                             </Badge>
                             <span className="text-success-fg font-medium">
-                              当前 DSL 符合 beta 画布结构，可以切回画布模式
+                              当前 DSL 符合当前画布结构，可以切回画布模式
                             </span>
                           </div>
                         )}
@@ -988,12 +949,12 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       )}>
                         {rawWorkflowDiagnostics.blockers.length > 0
                           ? `DSL 结构有效，但不满足画布模式要求: ${rawWorkflowDiagnostics.blockers.join("；")}`
-                          : "当前 Raw DSL 完全符合 beta 画布结构，可以保存或一键切回画布模式。"
+                          : "当前原始 DSL 完全符合当前画布结构，可以保存或一键切回画布模式。"
                         }
                       </div>
                     ) : !rawWorkflowValidationError ? (
                       <div className="rounded-lg border border-success-border/70 bg-success-bg/40 px-4 py-3 text-xs text-success-fg">
-                        当前 Raw DSL 已通过基础结构校验，可以继续保存。
+                        当前原始 DSL 已通过基础结构校验，可以继续保存。
                       </div>
                     ) : null}
                   </div>
@@ -1001,8 +962,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                   <>
                     {!isEditMode && totalSkillSteps === 0 && !conditionDraft ? (
                       <div className="mb-4 rounded-[12px] border border-dashed border-border-faint bg-secondary px-5 py-4 text-sm text-muted-foreground">
-                        <p>从左侧拖入子 Skill 开始编排，或直接点击画布里的“添加主流程步骤”。</p>
-                        <p className="mt-2">首次保存前只保留必要控件；选中节点后右侧 quick edit 会自动出现。</p>
+                        <p>从左侧拖入子技能开始编排，或直接点击画布里的“添加主流程步骤”。</p>
+                        <p className="mt-2">首次保存前只保留必要控件；选中节点后右侧快捷编辑会自动出现。</p>
                       </div>
                     ) : null}
                     <WorkflowCanvas
@@ -1113,7 +1074,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           {showPropertyPanel ? (
             <div
               className={cn(
-                "min-h-0",
+                "h-full min-h-0",
                 propertyPanelCollapsed ? "overflow-hidden" : "overflow-y-auto",
               )}
             >
@@ -1356,8 +1317,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
             <AlertDialogTitle>切换版本会丢失当前未保存的编排修改</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingVersion
-                ? `当前草稿里还有未保存的 workflow 改动。继续切到 ${pendingVersion.version_label} 后，当前编辑区的修改会被放弃。`
-                : "当前草稿里还有未保存的 workflow 改动，继续切换会放弃这些修改。"}
+                ? `当前草稿里还有未保存的流程改动。继续切到 ${pendingVersion.version_label} 后，当前编辑区的修改会被放弃。`
+                : "当前草稿里还有未保存的流程改动，继续切换会放弃这些修改。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1372,7 +1333,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>离开编辑器会丢失当前未保存的 workflow 修改</AlertDialogTitle>
+            <AlertDialogTitle>离开编辑器会丢失当前未保存的流程修改</AlertDialogTitle>
             <AlertDialogDescription>
               当前草稿里还有未保存的改动。如果现在返回创作中心，这些修改不会自动保留。
             </AlertDialogDescription>

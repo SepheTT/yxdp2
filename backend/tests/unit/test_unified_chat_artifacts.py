@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import unittest
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
@@ -552,6 +553,86 @@ class TestSessionUploadDownload(unittest.TestCase):
                 chat_api.api_download_session_upload("s1", "file-x", self._user())
         self.assertEqual(cm.exception.status_code, 404)
         self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_masks_malformed_storage_key_as_404(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+        from app.core.storage import StorageKeyError
+
+        conn = MagicMock()
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+             patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+             patch.object(
+                 chat_api,
+                 "fetch_one",
+                 return_value={
+                     "original_name": "demo.pdf",
+                     "storage_backend": "local",
+                     "storage_key": "../escape.pdf",
+                     "stored_path": None,
+                 },
+             ), \
+             patch.object(
+                 chat_api,
+                 "require_local_path",
+                 side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL"),
+             ):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api.api_download_session_upload("s1", "file-x", self._user())
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_uses_storage_key_suffix_when_name_missing(self):
+        from app.api.v1 import chat as chat_api
+        from fastapi.responses import FileResponse
+
+        conn = MagicMock()
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp_dir:
+            file_path = Path(tmp_dir) / "file-x.pdf"
+            file_path.write_bytes(b"%PDF-1.4 test")
+
+            with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+                 patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+                 patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+                 patch.object(
+                     chat_api,
+                     "fetch_one",
+                     return_value={
+                         "original_name": None,
+                         "storage_backend": "local",
+                         "storage_key": "uploads/file-x.pdf",
+                         "stored_path": None,
+                     },
+                 ), \
+                 patch.object(chat_api, "require_local_path", return_value=file_path):
+                response = chat_api.api_download_session_upload("s1", "file-x", self._user())
+
+        self.assertIsInstance(response, FileResponse)
+        self.assertEqual(response.media_type, "application/pdf")
+        cd = response.headers.get("Content-Disposition", "")
+        self.assertIn('filename="file-x.pdf"', cd)
+        self.assertIn("filename*=UTF-8''file-x.pdf", cd)
+
+
+class TestReadFileContent(unittest.TestCase):
+    def test_malformed_storage_key_returns_empty_string_and_logs_warning(self):
+        from app.api.v1 import chat as chat_api
+        from app.core.storage import StorageKeyError
+
+        with patch.object(
+            chat_api,
+            "resolve_file_reference_path",
+            side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL"),
+        ), patch.object(chat_api, "logger") as mock_logger:
+            result = chat_api._read_file_content(
+                {"storage_backend": "local", "storage_key": "../escape.pdf"},
+            )
+
+        self.assertEqual(result, "")
+        mock_logger.warning.assert_called_once()
 
 
 if __name__ == "__main__":

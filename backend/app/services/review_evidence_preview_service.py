@@ -5,10 +5,10 @@ import logging
 import mimetypes
 import uuid
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Mapping, Optional
 
-from app.core.config import normalize_stored_path
 from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.storage import StorageKeyError, require_local_path
 from app.services.review_access_policy import check_review_read_access
 
 logger = logging.getLogger(__name__)
@@ -76,25 +76,45 @@ def _preview_supported(content_type: str) -> Literal["pdf", "download"]:
     return "pdf" if content_type == "application/pdf" else "download"
 
 
+def _file_name_for_preview(file_row: Mapping[str, Any]) -> str:
+    original_name = str(file_row.get("original_name") or "").strip()
+    if original_name:
+        return original_name
+
+    storage_key = str(file_row.get("storage_key") or "").strip()
+    if storage_key:
+        return Path(storage_key).name
+
+    stored_path = str(file_row.get("stored_path") or "").strip()
+    if stored_path:
+        return stored_path.replace("\\", "/").rsplit("/", 1)[-1]
+
+    return "document"
+
+
 def _compute_etag(
     *,
     source_kind: str,
     source_id: str,
-    stored_path: str,
+    resolved_path: str,
     file_sha256: Optional[str],
 ) -> str:
     normalized_sha = str(file_sha256 or "").strip()
     if normalized_sha:
         token = normalized_sha[:12]
     else:
-        stat = Path(stored_path).stat()
-        raw = f"{stored_path}:{stat.st_mtime_ns}:{stat.st_size}".encode("utf-8")
+        stat = Path(resolved_path).stat()
+        raw = f"{resolved_path}:{stat.st_mtime_ns}:{stat.st_size}".encode("utf-8")
         token = hashlib.sha256(raw).hexdigest()[:12]
     return f"\"{source_kind}-{source_id}-{token}\""
 
 
-def _require_existing_file(stored_path: str) -> Path:
-    file_path = Path(normalize_stored_path(stored_path))
+def _require_existing_file(file_row: Mapping[str, Any]) -> Path:
+    try:
+        file_path = require_local_path(file_row)
+    except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        logger.warning("Failed to resolve review evidence source file", exc_info=exc)
+        raise ReviewEvidencePreviewNotFound("source_file_missing")
     if not file_path.exists():
         raise ReviewEvidencePreviewNotFound("source_file_missing")
     return file_path
@@ -128,6 +148,8 @@ def _resolve_kb_source_file(
         """
         SELECT
           f.file_id,
+          f.storage_backend,
+          f.storage_key,
           f.stored_path,
           f.original_name,
           f.file_sha256,
@@ -144,20 +166,20 @@ def _resolve_kb_source_file(
             return None
         raise ReviewEvidencePreviewNotFound("source_not_found")
 
-    if not file_row.get("stored_path"):
+    if not file_row.get("stored_path") and not file_row.get("storage_key"):
         if allow_missing:
             return None
         raise ReviewEvidencePreviewNotFound("source_not_found")
 
     try:
-        file_path = _require_existing_file(str(file_row["stored_path"]))
+        file_path = _require_existing_file(file_row)
     except ReviewEvidencePreviewNotFound:
         if allow_missing:
             return None
         raise
 
     resolved = dict(file_row)
-    resolved["stored_path"] = str(file_path)
+    resolved["resolved_path"] = str(file_path)
     return resolved
 
 
@@ -172,6 +194,8 @@ def _resolve_case_source_file(
         """
         SELECT
           f.file_id,
+          f.storage_backend,
+          f.storage_key,
           f.stored_path,
           f.original_name,
           f.file_sha256,
@@ -185,12 +209,12 @@ def _resolve_case_source_file(
         """,
         (run_id, source_id),
     )
-    if not file_row or not file_row.get("stored_path"):
+    if not file_row or (not file_row.get("stored_path") and not file_row.get("storage_key")):
         raise ReviewEvidencePreviewNotFound("source_not_found")
 
-    file_path = _require_existing_file(str(file_row["stored_path"]))
+    file_path = _require_existing_file(file_row)
     resolved = dict(file_row)
-    resolved["stored_path"] = str(file_path)
+    resolved["resolved_path"] = str(file_path)
     return resolved
 
 
@@ -221,14 +245,14 @@ def resolve_review_document_source(
     else:
         file_row = _resolve_case_source_file(conn, run_id=run_id, source_id=source_id)
 
-    original_name = str(file_row.get("original_name") or "document")
-    stored_path = str(file_row["stored_path"])
+    original_name = _file_name_for_preview(file_row)
+    resolved_path = str(file_row["resolved_path"])
     content_type = _guess_content_type(original_name)
-    content_length = int(file_row.get("file_size_bytes") or Path(stored_path).stat().st_size)
+    content_length = int(file_row.get("file_size_bytes") or Path(resolved_path).stat().st_size)
     etag = _compute_etag(
         source_kind=source_kind,
         source_id=source_id,
-        stored_path=stored_path,
+        resolved_path=resolved_path,
         file_sha256=file_row.get("file_sha256"),
     )
 
@@ -237,7 +261,7 @@ def resolve_review_document_source(
         "source_id": source_id,
         "file_id": file_row.get("file_id"),
         "original_name": original_name,
-        "stored_path": stored_path,
+        "resolved_path": resolved_path,
         "content_type": content_type,
         "preview_supported": _preview_supported(content_type),
         "etag": etag,
@@ -323,7 +347,7 @@ def resolve_review_kb_evidence_chunk(
         allow_missing=True,
     )
     if source_info:
-        content_type = _guess_content_type(str(source_info.get("original_name") or "document"))
+        content_type = _guess_content_type(_file_name_for_preview(source_info))
         original_preview_available = _preview_supported(content_type) == "pdf"
 
     return {

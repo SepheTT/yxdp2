@@ -585,7 +585,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         <Header
           breadcrumbs={[
             { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-            { label: "Prompt 编辑" },
+            { label: "提示词编辑器" },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
@@ -601,12 +601,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         <Header
           breadcrumbs={[
             { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-            { label: "Prompt 编辑" },
+            { label: "提示词编辑器" },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-2 text-center">
-            <p className="text-lg text-foreground">{error || "Skill 不存在"}</p>
+            <p className="text-lg text-foreground">{error || "技能不存在"}</p>
             <Link href={backHref} className="text-sm text-info-fg hover:underline">
               返回上一级
             </Link>
@@ -623,7 +623,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <Header
         breadcrumbs={[
           { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-          { label: "Prompt 编辑" },
+          { label: "提示词编辑器" },
         ]}
       />
       <Main fixed className="gap-6">
@@ -632,7 +632,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="bg-background">
-                  Prompt Studio
+                  提示词编辑器
                 </Badge>
                 <Badge
                   variant={skill.execution_profile === "medical_strict" ? "destructive" : "secondary"}
@@ -658,7 +658,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   {skill.skill_name}
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  聚合 Prompt、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
+                  聚合提示词、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
                 </p>
               </div>
             </div>
@@ -727,7 +727,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
               <div className="p-4">
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
-                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="prompt">提示词</TabsTrigger>
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
@@ -749,7 +749,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         <Textarea
                           className="resize-none text-sm"
                           rows={2}
-                          placeholder="描述此 Skill 的临床用途..."
+                          placeholder="描述此技能的临床用途..."
                           value={draft.clinical_intent ?? ""}
                           onChange={(e) =>
                             dispatch({
@@ -1051,12 +1051,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
-                    <CardTitle className="text-sm">Skill 基础信息</CardTitle>
+                    <CardTitle className="text-sm">技能基础信息</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="editor-skill-scope" className="text-xs font-medium text-muted-foreground">
-                        Skill Scope
+                        技能范围
                       </Label>
                       <Select
                         value={skillScope}
@@ -1070,15 +1070,15 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="case">case</SelectItem>
-                          <SelectItem value="general">general</SelectItem>
+                          <SelectItem value="case">病例</SelectItem>
+                          <SelectItem value="general">通用</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
                     <div className="space-y-1.5">
                       <Label htmlFor="editor-capability-type" className="text-xs font-medium text-muted-foreground">
-                        Capability Type
+                        能力类型
                       </Label>
                       <Input
                         id="editor-capability-type"
@@ -1119,7 +1119,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
-                    <CardTitle className="text-sm">Launch Contract</CardTitle>
+                    <CardTitle className="text-sm">启动入口</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <LaunchContractPanel
@@ -1136,7 +1136,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
-                    <CardTitle className="text-sm">Skill Config</CardTitle>
+                    <CardTitle className="text-sm">技能配置</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <SkillConfigPanel
@@ -1283,9 +1283,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>切换版本会丢失当前未保存的 Prompt 修改</AlertDialogTitle>
+            <AlertDialogTitle>切换版本会丢失当前未保存的提示词修改</AlertDialogTitle>
             <AlertDialogDescription>
-              当前编辑区里还有未保存的 Prompt、字段或运行时修改。继续切换版本后，这些改动会被放弃。
+              当前编辑区里还有未保存的提示词、字段或运行时修改。继续切换版本后，这些改动会被放弃。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1305,9 +1305,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>离开编辑器会丢失当前未保存的 Prompt 修改</AlertDialogTitle>
+            <AlertDialogTitle>离开编辑器会丢失当前未保存的提示词修改</AlertDialogTitle>
             <AlertDialogDescription>
-              当前编辑区里还有未保存的 Prompt、字段或运行时修改。如果现在离开，这些内容不会自动保留。
+              当前编辑区里还有未保存的提示词、字段或运行时修改。如果现在离开，这些内容不会自动保留。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

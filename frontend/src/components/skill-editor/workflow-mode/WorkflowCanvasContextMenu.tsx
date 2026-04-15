@@ -131,7 +131,7 @@ export function WorkflowCanvasContextMenu({
               编辑
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSwapConditionBranches}>
-              交换 YES / NO
+              交换是 / 否分支
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-danger-fg focus:text-danger-fg" onSelect={onRemoveCondition}>

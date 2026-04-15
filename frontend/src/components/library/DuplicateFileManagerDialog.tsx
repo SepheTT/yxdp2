@@ -256,7 +256,7 @@ export default function DuplicateFileManagerDialog({
                                   可检索
                                 </Badge>
                               ) : null}
-                              {!file.stored_file_exists ? (
+                              {file.stored_file_exists === false ? (
                                 <Badge variant="outline" className="h-5 border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-700">
                                   本地文件缺失
                                 </Badge>

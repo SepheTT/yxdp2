@@ -169,6 +169,11 @@ export function SandboxGatePanel({
                 模式：{latestRun.run_mode}
               </span>
             </div>
+            {!latestRun.test_file_id ? (
+              <div className="text-xs text-muted-foreground">
+                来源：系统 auto-pass（无真实测试文件）
+              </div>
+            ) : null}
             {latestRun.response && (
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div className="rounded border bg-background px-2 py-1.5">

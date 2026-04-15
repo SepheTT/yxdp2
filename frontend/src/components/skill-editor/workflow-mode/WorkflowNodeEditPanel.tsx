@@ -118,7 +118,7 @@ export function WorkflowNodeEditPanel({
   return (
     <div
       className={cn(
-        "absolute right-0 top-0 bottom-0 z-20 w-[380px] border-l border-border-faint bg-card shadow-lg transition-transform duration-200",
+        "absolute right-0 top-0 bottom-0 z-20 w-[360px] border-l border-border-faint bg-card shadow-md transition-transform duration-200",
         open ? "translate-x-0" : "translate-x-full",
       )}
       data-testid="workflow-node-edit-panel"
@@ -133,13 +133,13 @@ export function WorkflowNodeEditPanel({
       }}
     >
       <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-center justify-between border-b border-border-faint px-4 py-3">
-          <span className="text-sm font-medium text-foreground">
-            {selectedCanvasTarget?.kind === "main-step" ? `Step ${selectedCanvasTarget.index + 1}` : null}
-            {selectedCanvasTarget?.kind === "branch-step" ? `${selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} ${selectedCanvasTarget.index + 1}` : null}
+        <div className="flex shrink-0 items-center justify-between border-b border-border-faint px-3 py-2.5">
+          <span className="text-[13px] font-medium text-foreground">
+            {selectedCanvasTarget?.kind === "main-step" ? `步骤 ${selectedCanvasTarget.index + 1}` : null}
+            {selectedCanvasTarget?.kind === "branch-step" ? `${selectedCanvasTarget.branch === "yes" ? "是分支" : "否分支"} ${selectedCanvasTarget.index + 1}` : null}
             {selectedCanvasTarget?.kind === "condition" ? "条件节点" : null}
-            {selectedCanvasTarget?.kind === "start" ? "Start" : null}
-            {selectedCanvasTarget?.kind === "end" ? "End" : null}
+            {selectedCanvasTarget?.kind === "start" ? "开始" : null}
+            {selectedCanvasTarget?.kind === "end" ? "结束" : null}
             {!selectedCanvasTarget ? "节点编辑" : null}
           </span>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
@@ -147,10 +147,10 @@ export function WorkflowNodeEditPanel({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {selectedCanvasTarget?.kind === "main-step" ? (
             <WorkflowStepCard
-              label={`Step ${selectedCanvasTarget.index + 1}`}
+              label={`步骤 ${selectedCanvasTarget.index + 1}`}
               step={selectedCanvasTarget.step}
               index={selectedCanvasTarget.index}
               total={steps.length}
@@ -165,8 +165,8 @@ export function WorkflowNodeEditPanel({
               detailLevel="quick"
               onOpenFullDetail={() => onOpenFullDetail(selectedCanvasTarget.step.nodeId)}
               overflowActions={conditionDraft ? [
-                { key: "to-yes", label: "送到 YES", onClick: () => onRequestMoveMainStepToBranch("yes", selectedCanvasTarget.index), disabled: steps.length <= 1 },
-                { key: "to-no", label: "送到 NO", onClick: () => onRequestMoveMainStepToBranch("no", selectedCanvasTarget.index), disabled: steps.length <= 1 },
+                { key: "to-yes", label: "送到是分支", onClick: () => onRequestMoveMainStepToBranch("yes", selectedCanvasTarget.index), disabled: steps.length <= 1 },
+                { key: "to-no", label: "送到否分支", onClick: () => onRequestMoveMainStepToBranch("no", selectedCanvasTarget.index), disabled: steps.length <= 1 },
               ] : undefined}
               onUpdate={(patch) => onUpdateStep(selectedCanvasTarget.index, patch)}
               onInsertAfter={() => onInsertStepAfter(selectedCanvasTarget.index)}
@@ -179,7 +179,7 @@ export function WorkflowNodeEditPanel({
 
           {selectedCanvasTarget?.kind === "branch-step" ? (
             <WorkflowStepCard
-              label={`${selectedCanvasTarget.branch === "yes" ? "YES" : "NO"} ${selectedCanvasTarget.index + 1}`}
+              label={`${selectedCanvasTarget.branch === "yes" ? "是分支" : "否分支"} ${selectedCanvasTarget.index + 1}`}
               step={selectedCanvasTarget.step}
               index={selectedCanvasTarget.index}
               total={(selectedCanvasTarget.branch === "yes" ? conditionDraft?.yesSteps : conditionDraft?.noSteps)?.length ?? 0}
@@ -195,7 +195,7 @@ export function WorkflowNodeEditPanel({
               onOpenFullDetail={() => onOpenFullDetail(selectedCanvasTarget.step.nodeId)}
               overflowActions={[
                 { key: "to-main", label: "送回主流程", onClick: () => onRequestMoveBranchStepToMain(selectedCanvasTarget.branch, selectedCanvasTarget.index) },
-                { key: "to-other", label: `送到${selectedCanvasTarget.branch === "yes" ? "NO" : "YES"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index) },
+                { key: "to-other", label: `送到${selectedCanvasTarget.branch === "yes" ? "否分支" : "是分支"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(selectedCanvasTarget.branch, selectedCanvasTarget.index) },
               ]}
               onUpdate={(patch) => onUpdateBranchStep(selectedCanvasTarget.branch, selectedCanvasTarget.index, patch)}
               onInsertAfter={() => onInsertBranchStepAfter(selectedCanvasTarget.branch, selectedCanvasTarget.index)}
@@ -224,15 +224,15 @@ export function WorkflowNodeEditPanel({
           ) : null}
 
           {selectedCanvasTarget?.kind === "start" ? (
-            <div className="rounded-xl border border-border-faint bg-secondary px-4 py-4 text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">Start 节点</p>
-              <p className="mt-2">代表 workflow 的原始输入。主流程从这里开始。</p>
+            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
+              <p className="font-medium text-foreground">开始节点</p>
+              <p className="mt-2">代表流程的原始输入。主流程从这里开始。</p>
             </div>
           ) : null}
 
           {selectedCanvasTarget?.kind === "end" ? (
-            <div className="rounded-xl border border-border-faint bg-secondary px-4 py-4 text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">End 节点</p>
+            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
+              <p className="font-medium text-foreground">结束节点</p>
               <p className="mt-2">当前流程的出口。</p>
             </div>
           ) : null}

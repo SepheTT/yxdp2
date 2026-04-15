@@ -409,6 +409,7 @@ class TestCloneVersionWithOverlay(unittest.TestCase):
             # Runtime capabilities (should be preserved)
             "pack_format": "zip",
             "skill_md_path": "/path/to/skill.md",
+            "skill_md_file_id": "file-skill-md-1",
             "runtime_mode": "agent",
             "agent_policy_json": '{"tool_names": ["search"]}',
             "runtime_status": "ready",
@@ -449,14 +450,15 @@ class TestCloneVersionWithOverlay(unittest.TestCase):
         # Runtime preserved
         self.assertEqual(params[15], "zip")       # pack_format
         self.assertEqual(params[16], "/path/to/skill.md")  # skill_md_path
-        self.assertEqual(params[17], "agent")      # runtime_mode
-        self.assertEqual(params[21], "/bundles/sk-1")  # bundle_root_path
+        self.assertEqual(params[17], "file-skill-md-1")  # skill_md_file_id
+        self.assertEqual(params[18], "agent")      # runtime_mode
+        self.assertEqual(params[23], "/bundles/sk-1")  # bundle_root_path
 
         # Provenance cleared
-        self.assertIsNone(params[23])  # origin_listing_id
-        self.assertIsNone(params[24])  # source_ref
-        self.assertIsNone(params[25])  # bundle_status
-        self.assertIsNone(params[26])  # compatibility_status
+        self.assertIsNone(params[25])  # origin_listing_id
+        self.assertIsNone(params[26])  # source_ref
+        self.assertIsNone(params[27])  # bundle_status
+        self.assertIsNone(params[28])  # compatibility_status
 
     @patch(f"{_MODULE}.fetch_one")
     def test_raises_on_missing_source(self, mock_fetch_one):

@@ -495,14 +495,30 @@ class TestBoundFilesSnapshot(unittest.TestCase):
         from app.services.general_agent_runtime_service import freeze_bound_files_snapshot
 
         files = [
-            {"file_id": "f1", "stored_path": "/a/b.pdf", "file_sha256": "abc123", "original_name": "test.pdf"},
-            {"file_id": "f2", "stored_path": "/a/c.xlsx", "file_sha256": "def456", "original_name": "data.xlsx"},
+            {
+                "file_id": "f1",
+                "stored_path": "/a/b.pdf",
+                "storage_backend": "local",
+                "storage_key": "uploads/f1.pdf",
+                "file_sha256": "abc123",
+                "original_name": "test.pdf",
+            },
+            {
+                "file_id": "f2",
+                "stored_path": "/a/c.xlsx",
+                "storage_backend": "local",
+                "storage_key": "uploads/f2.xlsx",
+                "file_sha256": "def456",
+                "original_name": "data.xlsx",
+            },
         ]
         snapshot = freeze_bound_files_snapshot(files)
         parsed = json.loads(snapshot)
         self.assertEqual(len(parsed), 2)
         self.assertEqual(parsed[0]["file_id"], "f1")
         self.assertEqual(parsed[0]["stored_path"], "/a/b.pdf")
+        self.assertEqual(parsed[0]["storage_backend"], "local")
+        self.assertEqual(parsed[0]["storage_key"], "uploads/f1.pdf")
         self.assertEqual(parsed[0]["file_sha256"], "abc123")
         self.assertEqual(parsed[0]["original_name"], "test.pdf")
 
@@ -584,6 +600,74 @@ class TestStagedDirManagement(unittest.TestCase):
                 self.assertEqual(staged_files[0].name, "evil.txt")
                 # Should be strictly inside the staged input dir
                 self.assertTrue(staged_files[0].resolve().is_relative_to(input_dir.resolve()))
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_stage_input_files_prefers_storage_key_resolution(self):
+        """Storage-aware snapshots should stage from resolver output, not stale stored_path."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "source.txt"
+            src_file.write_text("from-storage-key")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"), \
+                 patch(f"{_AGENT_SVC}.require_local_path", return_value=src_file) as mock_require:
+                bound_files = [
+                    {
+                        "file_id": "f1",
+                        "stored_path": "/stale/legacy/path/source.txt",
+                        "storage_backend": "local",
+                        "storage_key": "uploads/f1.txt",
+                        "file_sha256": "abc",
+                        "original_name": "input.txt",
+                    },
+                ]
+                input_dir = stage_input_files("run-storage-key", bound_files)
+
+                staged_files = list(input_dir.iterdir())
+                self.assertEqual(len(staged_files), 1)
+                self.assertEqual(staged_files[0].read_text(), "from-storage-key")
+                mock_require.assert_called_once()
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_stage_input_files_strict_skips_legacy_fallback_when_resolver_rejects(self):
+        from app.core.storage import FileResolverError
+        from app.services.general_agent_runtime_service import (
+            _collect_stage_file_warnings,
+            _iter_promptable_files,
+            stage_input_files,
+        )
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "legacy.txt"
+            src_file.write_text("legacy-data")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"), \
+                 patch(f"{_AGENT_SVC}.require_local_path", side_effect=FileResolverError("STRICT_MODE_REQUIRES_STORAGE_KEY")), \
+                 patch(f"{_AGENT_SVC}.get_settings", return_value=MagicMock(file_resolver_mode="strict")):
+                bound_files = [
+                    {
+                        "file_id": "f-strict",
+                        "stored_path": str(src_file),
+                        "storage_backend": "local",
+                        "storage_key": None,
+                        "file_sha256": "abc",
+                        "original_name": "legacy.txt",
+                    },
+                ]
+                input_dir = stage_input_files("run-strict-skip", bound_files)
+
+                self.assertEqual(list(input_dir.iterdir()), [])
+                self.assertEqual(bound_files[0]["_stage_error"], "STRICT_MODE_REQUIRES_STORAGE_KEY")
+                self.assertEqual(
+                    _collect_stage_file_warnings(bound_files, label="bound"),
+                    ["bound_file_skipped:f-strict(STRICT_MODE_REQUIRES_STORAGE_KEY)"],
+                )
+                self.assertEqual(_iter_promptable_files(bound_files), [])
         finally:
             shutil.rmtree(tmpdir)
 
@@ -1050,17 +1134,89 @@ class TestToolRuntimeRunner(unittest.TestCase):
             pptx_path = Path(tmpdir) / "history.pptx"
             _make_fake_pptx(pptx_path, slide_count=22)
 
-            strategy = _infer_tool_runtime_strategy(
-                user_input="Create /output/history-deck.html from this HTML presentation request",
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
-                version_meta={"bundle_root_path": str(root)},
-            )
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.get_settings",
+                return_value=MagicMock(
+                    storage_root=str(Path(tmpdir)),
+                    sandbox_staged_dir=str(Path(tmpdir) / "sandbox"),
+                ),
+            ):
+                strategy = _infer_tool_runtime_strategy(
+                    user_input="Create /output/history-deck.html from this HTML presentation request",
+                    runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
+                    version_meta={"bundle_root_path": str(root)},
+                )
 
         self.assertTrue(strategy["constrained_html_mode"])
         self.assertEqual(strategy["source_name"], "history.pptx")
         self.assertEqual(strategy["source_slide_count"], 22)
         self.assertEqual(strategy["expected_output_path"], "/output/history-deck.html")
         self.assertEqual(strategy["theme"], "clean tech")
+
+    @patch("app.services.deep_agent_tool_runtime_service.require_local_path")
+    def test_infer_tool_runtime_strategy_accepts_storage_backed_runtime_file(self, mock_require_local_path):
+        from app.services.deep_agent_tool_runtime_service import _infer_tool_runtime_strategy
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "bundle"
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+            pptx_path = Path(tmpdir) / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=18)
+            mock_require_local_path.return_value = pptx_path
+
+            strategy = _infer_tool_runtime_strategy(
+                user_input="Create /output/history-deck.html from this HTML presentation request",
+                runtime_files=[{
+                    "storage_backend": "local",
+                    "storage_key": "uploads/history.pptx",
+                    "stored_path": "/old/storage/uploads/history.pptx",
+                    "original_name": "history.pptx",
+                }],
+                version_meta={"bundle_root_path": str(root)},
+            )
+
+        self.assertTrue(strategy["constrained_html_mode"])
+        self.assertEqual(strategy["source_slide_count"], 18)
+        mock_require_local_path.assert_called_once()
+
+    def test_resolve_runtime_file_path_rejects_non_storage_rows_without_runtime_path(self):
+        from app.services.deep_agent_tool_runtime_service import _resolve_runtime_file_path
+
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_file_path(
+                {
+                    "stored_path": "/tmp/legacy-only.pptx",
+                    "original_name": "legacy-only.pptx",
+                }
+            )
+
+        self.assertIn("runtime_path", str(ctx.exception))
+
+    def test_resolve_runtime_file_path_rejects_absolute_paths_outside_managed_roots(self):
+        from app.services.deep_agent_tool_runtime_service import _resolve_runtime_file_path
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            storage_root = root / "storage"
+            sandbox_root = root / "sandbox"
+            outside_file = root / "outside.txt"
+            storage_root.mkdir()
+            sandbox_root.mkdir()
+            outside_file.write_text("x", encoding="utf-8")
+
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.get_settings",
+                return_value=MagicMock(
+                    storage_root=str(storage_root),
+                    sandbox_staged_dir=str(sandbox_root),
+                ),
+            ):
+                with self.assertRaises(ValueError) as ctx:
+                    _resolve_runtime_file_path({"runtime_path": str(outside_file)})
+
+        self.assertIn("outside managed storage", str(ctx.exception))
 
     @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
     def test_tool_runtime_prompt_includes_constrained_html_section(self, _mock_pkgs):
@@ -1125,6 +1281,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1192,6 +1349,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1266,6 +1424,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1332,6 +1491,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1476,6 +1636,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1552,6 +1713,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1649,6 +1811,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1717,7 +1880,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1764,6 +1927,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1848,7 +2012,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1893,6 +2057,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1991,7 +2156,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 9},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -2031,6 +2196,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -2099,6 +2265,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -2196,6 +2363,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -2247,7 +2415,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -2926,6 +3094,39 @@ class TestWarningsPersistence(unittest.TestCase):
         self.assertTrue(len(update_calls) >= 1)
         self.assertTrue(any("warnings_json" in c[0][1] for c in update_calls))
 
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "artifacts": [], "warnings": ["tool_warning"]})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    @patch(f"{_SVC}._resolve_runtime_files_with_warnings", return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]))
+    def test_sync_run_surfaces_runtime_file_warnings(
+        self,
+        mock_resolve_runtime_files,
+        mock_build_tools,
+        mock_execute_default,
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "logic_notes": "prompt",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+        }
+
+        result = run_skill_sync(
+            conn,
+            skill_id="sk-1",
+            version=version,
+            input_text="test",
+            runtime_file_ids=["good-file", "bad-file"],
+        )
+
+        self.assertIn("tool_warning", result["warnings"])
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", result["warnings"])
+
     def test_get_general_task_reads_warnings(self):
         """get_general_task() parses warnings_json from DB row."""
         from app.services.general_task_service import get_general_task
@@ -2964,6 +3165,111 @@ class TestWarningsPersistence(unittest.TestCase):
             result = get_general_task(mock_conn, "r1")
 
         self.assertEqual(result["warnings"], [])
+
+    @patch(f"{_SVC}.build_general_run_trace_payload", return_value={})
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_conn")
+    @patch(f"{_SVC}._enrich_version_with_skill_metadata", side_effect=lambda conn, version, skill_id=None: version)
+    @patch(
+        f"{_SVC}._resolve_runtime_files_with_warnings",
+        return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]),
+    )
+    @patch(
+        f"{_SVC}._execute_workflow",
+        return_value={"output": "ok", "status": "success", "warnings": ["workflow_warning"], "workflow_trace": []},
+    )
+    def test_background_workflow_persists_runtime_file_warnings(
+        self,
+        mock_execute_workflow,
+        mock_resolve_runtime_files,
+        mock_enrich,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_execute,
+        mock_append_event,
+        mock_build_trace,
+    ):
+        from app.services.general_task_service import _run_task
+
+        conn = _mock_conn()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        mock_get_conn.return_value = ctx
+        mock_fetch_one.return_value = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": json.dumps(["good-file", "bad-file"]),
+            "user_id": "u1",
+            "caller_is_admin": 0,
+            "file_role_context_snapshot": "",
+        }
+        version = {
+            "skill_id": "sk-1",
+            "runtime_mode": "workflow",
+            "compiled_dsl_json": "{}",
+        }
+
+        _run_task("run-1", {"input_text": "hello", "safe_mode": False}, version)
+
+        self.assertEqual(mock_execute_workflow.call_args.kwargs["runtime_file_ids"], ["good-file"])
+        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        warnings_json = update_calls[-1].args[2][9]
+        self.assertIn("workflow_warning", json.loads(warnings_json))
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
+
+    @patch(f"{_SVC}.build_general_run_trace_payload", return_value={})
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_conn")
+    @patch(f"{_SVC}._enrich_version_with_skill_metadata", side_effect=lambda conn, version, skill_id=None: version)
+    @patch(
+        f"{_SVC}._resolve_runtime_files_with_warnings",
+        return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]),
+    )
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "status": "success", "warnings": ["tool_warning"]})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, []))
+    def test_background_default_persists_runtime_file_warnings(
+        self,
+        mock_build_tools,
+        mock_execute_default,
+        mock_resolve_runtime_files,
+        mock_enrich,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_execute,
+        mock_append_event,
+        mock_build_trace,
+    ):
+        from app.services.general_task_service import _run_task
+
+        conn = _mock_conn()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        mock_get_conn.return_value = ctx
+        mock_fetch_one.return_value = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": json.dumps(["good-file", "bad-file"]),
+            "user_id": "u1",
+            "caller_is_admin": 0,
+            "file_role_context_snapshot": "",
+        }
+        version = {
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "compiled_dsl_json": None,
+        }
+
+        _run_task("run-2", {"input_text": "hello", "options": {}}, version)
+
+        self.assertEqual(mock_build_tools.call_args.kwargs["runtime_files"], [{"file_id": "good-file", "stored_path": "/tmp/good.txt"}])
+        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        warnings_json = update_calls[-1].args[2][9]
+        self.assertIn("tool_warning", json.loads(warnings_json))
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
 
 
 # ─── 15. Caller identity propagation ─────────────────────────────────
@@ -3518,6 +3824,17 @@ class TestToHostPath(unittest.TestCase):
 class TestRuntimeFilesStaging(unittest.TestCase):
     """Tests for runtime_files parameter in stage_input_files."""
 
+    def test_runtime_input_display_name_falls_back_to_storage_key(self):
+        from app.services.general_agent_runtime_service import _runtime_input_display_name
+
+        name = _runtime_input_display_name({
+            "storage_key": "uploads/runtime/report.pdf",
+            "stored_path": None,
+            "original_name": None,
+        })
+
+        self.assertEqual(name, "report.pdf")
+
     def test_runtime_files_staged_alongside_bound(self):
         """Runtime files are copied to the same input dir as bound files."""
         from app.services.general_agent_runtime_service import stage_input_files
@@ -3594,6 +3911,43 @@ class TestRuntimeFilesStaging(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir)
 
+    def test_export_parsed_text_for_pdfs_prefers_storage_key_suffix(self):
+        """PDF sidecar export should still trigger when only storage_key carries the suffix."""
+        from app.services.general_agent_runtime_service import _export_parsed_text_for_pdfs
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            staged_dir = Path(tmpdir)
+            runtime_files = [
+                {
+                    "file_id": "f1",
+                    "stored_path": "/tmp/runtime-upload.bin",
+                    "storage_key": "uploads/f1.pdf",
+                    "original_name": None,
+                    "_staged_name": "report.bin",
+                },
+            ]
+            mock_conn = MagicMock()
+            mock_ctx = MagicMock()
+            mock_ctx.__enter__.return_value = mock_conn
+            mock_ctx.__exit__.return_value = False
+
+            with patch("app.core.database.get_conn", return_value=mock_ctx), \
+                 patch("app.core.database.fetch_one", return_value={"doc_id": "doc-1"}), \
+                 patch(
+                     "app.core.database.fetch_all",
+                     return_value=[{"page_no": 1, "chunk_text": "PDF page text"}],
+                 ), \
+                 patch("app.services.general_task_service._clean_ocr_html", side_effect=lambda text: text):
+                _export_parsed_text_for_pdfs(staged_dir, runtime_files)
+
+            parsed_path = staged_dir / "report.parsed.txt"
+            self.assertTrue(parsed_path.exists())
+            self.assertIn("<<<PAGE 1>>>", parsed_path.read_text(encoding="utf-8"))
+            self.assertIn("PDF page text", parsed_path.read_text(encoding="utf-8"))
+        finally:
+            shutil.rmtree(tmpdir)
+
 
 # ─── _resolve_runtime_files tests ────────────────────────────────────
 
@@ -3608,7 +3962,7 @@ class TestResolveRuntimeFiles(unittest.TestCase):
             {"file_id": "f1", "stored_path": "/old/storage/uploads/a.csv", "original_name": "a.csv"},
         ]
 
-        with patch("app.core.config.normalize_stored_path", side_effect=lambda p: p.replace("/old/storage", "/new/storage")):
+        with patch("app.core.storage.normalize_stored_path", side_effect=lambda p: p.replace("/old/storage", "/new/storage")):
             result = _resolve_runtime_files(MagicMock(), ["f1"], "user1")
 
         self.assertEqual(len(result), 1)
@@ -3647,6 +4001,101 @@ class TestResolveRuntimeFiles(unittest.TestCase):
             _resolve_runtime_files(MagicMock(), ["missing-file"], "user1")
 
         self.assertIn("file_id not found: missing-file", str(ctx.exception))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_unavailable_file_raises_clear_error(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+        mock_require_local_path.side_effect = FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_files(MagicMock(), ["virtual-file"], "user1")
+
+        self.assertIn("file_id unavailable: virtual-file", str(ctx.exception))
+        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", str(ctx.exception))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_skips_unavailable_file_when_others_are_usable(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "good-file",
+                "stored_path": "/old/storage/uploads/good.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/good.txt",
+                "original_name": "good.txt",
+            },
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+
+        def _fake_require_local_path(file_row):
+            if file_row["file_id"] == "virtual-file":
+                raise FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+            return Path("/resolved/good.txt")
+
+        mock_require_local_path.side_effect = _fake_require_local_path
+
+        with self.assertLogs("app.services.general_task_service", level="WARNING") as logs:
+            result = _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
+
+        self.assertEqual([item["file_id"] for item in result], ["good-file"])
+        self.assertEqual(result[0]["stored_path"], "/resolved/good.txt")
+        self.assertTrue(any("virtual-file" in line for line in logs.output))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_with_warnings_returns_skipped_diagnostics(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files_with_warnings
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "good-file",
+                "stored_path": "/old/storage/uploads/good.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/good.txt",
+                "original_name": "good.txt",
+            },
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+
+        def _fake_require_local_path(file_row):
+            if file_row["file_id"] == "virtual-file":
+                raise FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+            return Path("/resolved/good.txt")
+
+        mock_require_local_path.side_effect = _fake_require_local_path
+
+        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
+
+        self.assertEqual([item["file_id"] for item in rows], ["good-file"])
+        self.assertIn("runtime_file_skipped:virtual-file(VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT)", warnings)
 
 
 # ─── 22. Phase 0: ReAct loop + DeepAgentError ──────────────────────────

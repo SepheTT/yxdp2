@@ -107,5 +107,10 @@ def execute(conn, query: str, params: tuple[Any, ...] = ()) -> None:
     conn.execute(query, params)
 
 
-def executemany(conn, query: str, params: list[tuple[Any, ...]]) -> None:
-    conn.executemany(query, params)
+def executemany(conn, query: str, params: list[tuple[Any, ...]]) -> int:
+    with conn.cursor() as cur:
+        cur.executemany(query, params)
+        try:
+            return int(cur.rowcount or 0)
+        except Exception:
+            return 0

@@ -71,12 +71,17 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
     return result
 
 
-async def index_kb_document(ctx: dict[str, Any], doc_id: str, stored_path: str = "") -> dict[str, Any]:
+async def index_kb_document(
+    ctx: dict[str, Any],
+    doc_id: str,
+    stored_path: str = "",
+    storage_key: str = "",
+) -> dict[str, Any]:
     """Drain handler for legacy KB index jobs still on the default queue.
 
-    During migration, old jobs may still be queued with the (doc_id, stored_path)
-    signature on the default queue. This handler delegates to the new kb_worker
-    implementation (which only needs doc_id).
+    During migration, old jobs may still be queued with legacy payloads
+    such as (doc_id, stored_path). This handler delegates to the new kb_worker
+    implementation, which only needs doc_id.
     """
     from app.kb_worker import index_kb_document as _new_index
     return await _new_index(ctx, doc_id)

@@ -1,23 +1,27 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_db
 from app.core.database import fetch_one
+from app.core.storage import StorageKeyError
 from app.schemas.common import ok
 from app.schemas.sandbox import SandboxRunRequest
 from app.services.sandbox_service import run_sandbox
 
 router = APIRouter(prefix="/sandbox", tags=["sandbox"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/runs")
 def create_sandbox_run(payload: SandboxRunRequest, conn=Depends(get_db)):
     try:
         result = run_sandbox(conn, payload.model_dump())
-    except ValueError as exc:
+    except (ValueError, FileNotFoundError, StorageKeyError) as exc:
+        logger.warning("Failed to create sandbox run", exc_info=exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return ok(result)

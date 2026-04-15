@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_all, utc_now_iso
+from app.core.storage import resolve_file_reference_path
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,10 @@ def _sanitize_headers(raw_headers: list[str]) -> list[str]:
             seen[key] = 1
             unique_headers.append(header)
     return unique_headers
+
+
+def _resolve_import_path(file_ref: str | dict[str, Any]) -> Path:
+    return resolve_file_reference_path(file_ref)
 
 
 def _import_single_table(
@@ -142,12 +147,12 @@ def import_csv_as_table(
     conn: Any,
     skill_id: str,
     file_id: str,
-    stored_path: str,
+    stored_path: str | dict[str, Any],
     original_name: str,
     *,
     owner_user_id: str = "default",
 ) -> list[dict[str, Any]]:
-    path = Path(stored_path)
+    path = _resolve_import_path(stored_path)
     delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
 
     with open(path, newline="", encoding="utf-8-sig") as handle:
@@ -182,14 +187,14 @@ def import_excel_as_table(
     conn: Any,
     skill_id: str,
     file_id: str,
-    stored_path: str,
+    stored_path: str | dict[str, Any],
     original_name: str,
     *,
     owner_user_id: str = "default",
 ) -> list[dict[str, Any]]:
     from openpyxl import load_workbook
 
-    workbook = load_workbook(str(stored_path), read_only=True, data_only=True)
+    workbook = load_workbook(str(_resolve_import_path(stored_path)), read_only=True, data_only=True)
     results: list[dict[str, Any]] = []
     try:
         for index, worksheet in enumerate(workbook.worksheets):

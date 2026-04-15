@@ -16,7 +16,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { AlertTriangle, Boxes, CircleCheckBig, CircleSlash, CircleX, GitBranch, Loader2, Play, Plus, RotateCcw, X } from "lucide-react";
+import { Boxes, CircleCheckBig, CircleSlash, CircleX, GitBranch, Loader2, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { WorkflowTraceStep } from "@/lib/api";
@@ -190,11 +190,54 @@ function toCatalogSeed(skill: CanvasCatalogSkill): Partial<WorkflowStepDraft> {
 }
 
 function getStepCanvasSubtitle(step: WorkflowStepDraft): string {
-  const parts = [step.inputMode === "template" ? "模板输入" : "prev_output"];
+  const parts = [step.inputMode === "template" ? "按模板组织内容" : "直接使用上一步结果"];
   if (step.outputKey.trim()) {
-    parts.push(`变量 ${step.outputKey.trim()}`);
+    parts.push(`结果 ${step.outputKey.trim()}`);
   }
   return parts.join(" · ");
+}
+
+function getNodeToneLabel(tone: DisplayCanvasNodeData["tone"]): string {
+  switch (tone) {
+    case "start":
+      return "开始";
+    case "skill":
+      return "子技能";
+    case "condition":
+      return "条件";
+    case "end":
+      return "结束";
+    default:
+      return "节点";
+  }
+}
+
+function getNodeToneVariant(
+  tone: DisplayCanvasNodeData["tone"],
+): "success" | "secondary" | "info" | "warning" {
+  switch (tone) {
+    case "start":
+      return "success";
+    case "condition":
+      return "info";
+    case "end":
+      return "warning";
+    default:
+      return "secondary";
+  }
+}
+
+function getNodeFeedbackSummary(data: DisplayCanvasNodeData): {
+  label: string;
+  variant: "danger" | "warning";
+} | null {
+  if (data.issueCount) {
+    return { label: `待补齐 ${data.issueCount}`, variant: "danger" };
+  }
+  if (data.warningCount) {
+    return { label: `提醒 ${data.warningCount}`, variant: "warning" };
+  }
+  return null;
 }
 
 function getRuntimeVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
@@ -302,8 +345,8 @@ function getPositionedGraph(
   const startX = 40;
   nodes.push(createNode(START_NODE_ID, { x: startX, y: CANVAS_MAIN_Y }, {
     kind: "display",
-    label: "Start",
-    subtitle: "工作流输入",
+    label: "开始",
+    subtitle: "流程输入",
     tone: "start",
     onInsertAfter: () => callbacks.onAddMainStep?.(),
     dragCatalogSkill: callbacks.draggedCatalogSkill,
@@ -364,12 +407,12 @@ function getPositionedGraph(
         ...(condition && steps.length > 1 ? [
           {
             id: `move-main-yes-${index}`,
-            label: "送到 YES",
+            label: "送到是分支",
             onClick: () => callbacks.onMoveMainStepToBranch?.("yes", index),
           },
           {
             id: `move-main-no-${index}`,
-            label: "送到 NO",
+            label: "送到否分支",
             onClick: () => callbacks.onMoveMainStepToBranch?.("no", index),
           },
         ] : []),
@@ -438,7 +481,7 @@ function getPositionedGraph(
     }
     nodes.push(createNode(END_NODE_ID, { x: currentX, y: CANVAS_MAIN_Y }, {
       kind: "display",
-      label: "End",
+      label: "结束",
       subtitle: steps.length > 0 ? "主流程结束" : "等待编排",
       tone: "end",
     }));
@@ -480,38 +523,38 @@ function getPositionedGraph(
     issueCount: conditionFeedback?.issueCount ?? 0,
     warningCount: conditionFeedback?.warningCount ?? 0,
     actions: [
-      {
-        id: "condition-add-yes",
-        label: "YES 加一步",
-        onClick: () => callbacks.onAddBranchStep?.("yes"),
-      },
-      {
-        id: "condition-add-no",
-        label: "NO 加一步",
-        onClick: () => callbacks.onAddBranchStep?.("no"),
-      },
-      {
-        id: "condition-copy-yes-to-no",
-        label: "YES 复制到 NO",
-        onClick: () => callbacks.onCopyBranchToOther?.("yes"),
-      },
-      {
-        id: "condition-copy-no-to-yes",
-        label: "NO 复制到 YES",
-        onClick: () => callbacks.onCopyBranchToOther?.("no"),
-      },
-      {
-        id: "condition-clear-yes",
-        label: "清空 YES",
-        tone: "danger",
-        onClick: () => callbacks.onClearBranch?.("yes"),
-      },
-      {
-        id: "condition-clear-no",
-        label: "清空 NO",
-        tone: "danger",
-        onClick: () => callbacks.onClearBranch?.("no"),
-      },
+        {
+          id: "condition-add-yes",
+          label: "是分支加一步",
+          onClick: () => callbacks.onAddBranchStep?.("yes"),
+        },
+        {
+          id: "condition-add-no",
+          label: "否分支加一步",
+          onClick: () => callbacks.onAddBranchStep?.("no"),
+        },
+        {
+          id: "condition-copy-yes-to-no",
+          label: "是分支复制到否分支",
+          onClick: () => callbacks.onCopyBranchToOther?.("yes"),
+        },
+        {
+          id: "condition-copy-no-to-yes",
+          label: "否分支复制到是分支",
+          onClick: () => callbacks.onCopyBranchToOther?.("no"),
+        },
+        {
+          id: "condition-clear-yes",
+          label: "清空是分支",
+          tone: "danger",
+          onClick: () => callbacks.onClearBranch?.("yes"),
+        },
+        {
+          id: "condition-clear-no",
+          label: "清空否分支",
+          tone: "danger",
+          onClick: () => callbacks.onClearBranch?.("no"),
+        },
       {
         id: "condition-swap",
         label: "交换分支",
@@ -530,7 +573,7 @@ function getPositionedGraph(
   const endX = currentX + CANVAS_X_GAP * (longestBranch + 1.35);
   nodes.push(createNode(END_NODE_ID, { x: endX, y: CANVAS_MAIN_Y }, {
     kind: "display",
-    label: "End",
+    label: "结束",
     subtitle: "分支汇总结束",
     tone: "end",
   }));
@@ -541,11 +584,11 @@ function getPositionedGraph(
     const actionId = "action_yes_terminal";
     nodes.push(createActionNode(actionId, { x: yesX, y: CANVAS_BRANCH_YES }, {
       kind: "action",
-      label: "YES 分支还没有步骤",
+      label: "是分支还没有步骤",
       actions: [
         {
           id: "append-yes-step",
-          label: "YES 加一步",
+          label: "是分支加一步",
           onClick: () => callbacks.onAddBranchStep?.("yes"),
         },
       ],
@@ -561,7 +604,7 @@ function getPositionedGraph(
       const feedback = nodeFeedback[step.nodeId];
       nodes.push(createNode(step.nodeId, { x: yesX, y: CANVAS_BRANCH_YES }, {
         kind: "display",
-        label: step.skillName || `YES ${index + 1}`,
+        label: step.skillName || `是分支 ${index + 1}`,
         subtitle: getStepCanvasSubtitle(step),
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
@@ -593,7 +636,7 @@ function getPositionedGraph(
           },
           {
             id: `move-yes-no-${index}`,
-            label: "送到 NO",
+            label: "送到否分支",
             onClick: () => callbacks.onMoveBranchStepToOtherBranch?.("yes", index),
           },
           {
@@ -613,7 +656,7 @@ function getPositionedGraph(
         const actionId = `action_yes_after_${condition.yesSteps[index - 1]!.nodeId}`;
         nodes.push(createActionNode(actionId, { x: yesX - CANVAS_X_GAP / 2, y: CANVAS_BRANCH_YES }, {
           kind: "action",
-          label: "在 YES 分支这里插入步骤",
+          label: "在是分支这里插入步骤",
           actions: [
             {
               id: `insert-yes-${index - 1}`,
@@ -635,11 +678,11 @@ function getPositionedGraph(
     const actionId = "action_yes_terminal";
     nodes.push(createActionNode(actionId, { x: yesX, y: CANVAS_BRANCH_YES }, {
       kind: "action",
-      label: "继续扩展 YES 分支",
+      label: "继续扩展是分支",
       actions: [
         {
           id: "append-yes-step",
-          label: "YES 加一步",
+          label: "是分支加一步",
           onClick: () => callbacks.onAddBranchStep?.("yes"),
         },
       ],
@@ -658,11 +701,11 @@ function getPositionedGraph(
     const actionId = "action_no_terminal";
     nodes.push(createActionNode(actionId, { x: noX, y: CANVAS_BRANCH_NO }, {
       kind: "action",
-      label: "NO 分支还没有步骤",
+      label: "否分支还没有步骤",
       actions: [
         {
           id: "append-no-step",
-          label: "NO 加一步",
+          label: "否分支加一步",
           onClick: () => callbacks.onAddBranchStep?.("no"),
         },
       ],
@@ -678,7 +721,7 @@ function getPositionedGraph(
       const feedback = nodeFeedback[step.nodeId];
       nodes.push(createNode(step.nodeId, { x: noX, y: CANVAS_BRANCH_NO }, {
         kind: "display",
-        label: step.skillName || `NO ${index + 1}`,
+        label: step.skillName || `否分支 ${index + 1}`,
         subtitle: getStepCanvasSubtitle(step),
         tone: "skill",
         issueCount: feedback?.issueCount ?? 0,
@@ -710,7 +753,7 @@ function getPositionedGraph(
           },
           {
             id: `move-no-yes-${index}`,
-            label: "送到 YES",
+            label: "送到是分支",
             onClick: () => callbacks.onMoveBranchStepToOtherBranch?.("no", index),
           },
           {
@@ -730,7 +773,7 @@ function getPositionedGraph(
         const actionId = `action_no_after_${condition.noSteps[index - 1]!.nodeId}`;
         nodes.push(createActionNode(actionId, { x: noX - CANVAS_X_GAP / 2, y: CANVAS_BRANCH_NO }, {
           kind: "action",
-          label: "在 NO 分支这里插入步骤",
+          label: "在否分支这里插入步骤",
           actions: [
             {
               id: `insert-no-${index - 1}`,
@@ -752,11 +795,11 @@ function getPositionedGraph(
     const actionId = "action_no_terminal";
     nodes.push(createActionNode(actionId, { x: noX, y: CANVAS_BRANCH_NO }, {
       kind: "action",
-      label: "继续扩展 NO 分支",
+      label: "继续扩展否分支",
       actions: [
         {
           id: "append-no-step",
-          label: "NO 加一步",
+          label: "否分支加一步",
           onClick: () => callbacks.onAddBranchStep?.("no"),
         },
       ],
@@ -842,10 +885,10 @@ function buildVisualSignature(graph: PositionedGraph): string {
 }
 
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
-  start: "border-success-border bg-success-bg text-success-fg",
-  skill: "border-border-faint bg-background text-foreground",
-  condition: "border-info-border bg-info-bg text-info-fg",
-  end: "border-warning-border bg-warning-bg text-warning-fg",
+  start: "border-emerald-200 bg-[linear-gradient(180deg,rgba(236,253,245,0.92),rgba(255,255,255,0.98))] text-foreground",
+  skill: "border-border-faint bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.96))] text-foreground",
+  condition: "border-sky-200 bg-[linear-gradient(180deg,rgba(239,246,255,0.94),rgba(255,255,255,0.98))] text-foreground",
+  end: "border-amber-200 bg-[linear-gradient(180deg,rgba(255,251,235,0.94),rgba(255,255,255,0.98))] text-foreground",
 };
 
 const FlowNodeCard = memo(function FlowNodeCard({
@@ -857,7 +900,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
     return null;
   }
 
-  const hasWarning = (data.tone === "skill" || data.tone === "condition") && Boolean(data.issueCount || data.warningCount);
+  const feedbackSummary = getNodeFeedbackSummary(data);
 
   return (
     <div
@@ -866,105 +909,91 @@ const FlowNodeCard = memo(function FlowNodeCard({
       aria-label={data.label}
       data-testid={`workflow-node-${id}`}
       className={cn(
-        "relative min-w-[170px] rounded-lg border px-4 py-3 shadow-sm transition-all duration-150",
+        "relative min-w-[168px] rounded-xl border px-3.5 py-3 shadow-sm transition-all duration-150",
         toneClasses[data.tone],
-        data.emphasis === "muted" ? "opacity-40 saturate-50" : "hover:shadow-md hover:border-border-faint",
-        selected && hasWarning
-          ? "ring-[3px] ring-amber-500/60 shadow-lg"
+        data.emphasis === "muted" ? "opacity-40 saturate-75" : "hover:-translate-y-0.5 hover:shadow-md",
+        selected && feedbackSummary
+          ? "ring-2 ring-amber-500/55 shadow-md"
           : selected
-            ? "ring-[3px] ring-primary/60 shadow-lg"
+            ? "ring-2 ring-primary/45 shadow-md"
             : data.runtime?.status === "running"
-              ? "ring-[3px] ring-success/50 animate-pulse"
+              ? "ring-2 ring-info/40 shadow-md"
               : data.runtime?.status === "success"
-                ? "ring-2 ring-success/40"
+                ? "ring-2 ring-success/30"
                 : (data.runtime?.status === "failed" || data.runtime?.status === "error")
-                  ? "ring-2 ring-danger/50"
+                  ? "ring-2 ring-danger/35"
                   : "ring-0",
       )}
     >
-      {/* Warning badge */}
-      {hasWarning ? (
-        <div
-          data-testid={`workflow-node-warning-${id}`}
-          className="absolute -top-1.5 -right-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-warning text-warning-foreground shadow-sm"
-          title={data.issueCount ? `待补齐 ${data.issueCount}` : `提醒 ${data.warningCount}`}
-        >
-          <AlertTriangle className="h-3 w-3" />
-        </div>
-      ) : null}
-
-      {/* "编辑中" indicator when selected */}
-      {selected ? (
-        <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary/80 px-2 py-0.5 text-[8px] font-medium text-primary-foreground shadow-sm">
-          编辑中
-        </div>
-      ) : null}
-      {data.tone === "start" ? <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-success" /> : null}
-      {data.tone === "end" ? <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-warning" /> : null}
+      {data.tone === "start" ? <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !border-0 !bg-success" /> : null}
+      {data.tone === "end" ? <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !border-0 !bg-warning" /> : null}
       {data.tone === "skill" ? (
         <>
-          <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-muted-foreground" />
-          <Handle type="source" position={Position.Right} className="!h-3 !w-3 !border-0 !bg-primary" />
+          <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !border-0 !bg-muted-foreground" />
+          <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !border-0 !bg-primary" />
         </>
       ) : null}
       {data.tone === "condition" ? (
         <>
-          <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-0 !bg-info" />
+          <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !border-0 !bg-info" />
           <Handle
             id="yes"
             type="source"
             position={Position.Right}
             style={{ top: "38%" }}
-            className="!h-3 !w-3 !border-0 !bg-success"
+            className="!h-2.5 !w-2.5 !border-0 !bg-success"
           />
-          <span className="pointer-events-none absolute right-[-38px] text-[10px] font-bold text-success" style={{ top: "calc(38% - 7px)" }}>
-            YES
+          <span className="pointer-events-none absolute right-[-24px] text-[10px] font-medium text-success-fg" style={{ top: "calc(38% - 7px)" }}>
+            是
           </span>
           <Handle
             id="no"
             type="source"
             position={Position.Right}
             style={{ top: "68%" }}
-            className="!h-3 !w-3 !border-0 !bg-warning"
+            className="!h-2.5 !w-2.5 !border-0 !bg-warning"
           />
-          <span className="pointer-events-none absolute right-[-30px] text-[10px] font-bold text-warning" style={{ top: "calc(68% - 7px)" }}>
-            NO
+          <span className="pointer-events-none absolute right-[-24px] text-[10px] font-medium text-warning-fg" style={{ top: "calc(68% - 7px)" }}>
+            否
           </span>
         </>
       ) : null}
 
-      <div className="flex items-start gap-2">
-        <div className="mt-0.5 shrink-0">
-          {data.tone === "start" ? <Play className="h-4 w-4" /> : null}
-          {data.tone === "skill" ? <Boxes className="h-4 w-4 text-muted-foreground" /> : null}
-          {data.tone === "condition" ? <GitBranch className="h-4 w-4" /> : null}
-          {data.tone === "end" ? <CircleSlash className="h-4 w-4" /> : null}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{data.label}</div>
-          {data.subtitle ? (
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">{data.subtitle}</div>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={getNodeToneVariant(data.tone)} className="h-5 rounded-md px-2 text-[10px]">
+            {getNodeToneLabel(data.tone)}
+          </Badge>
+          {feedbackSummary ? (
+            <Badge
+              data-testid={`workflow-node-warning-${id}`}
+              variant={feedbackSummary.variant}
+              className="h-5 rounded-md px-2 text-[10px]"
+              title={feedbackSummary.label}
+            >
+              {feedbackSummary.label}
+            </Badge>
           ) : null}
+        </div>
+
+        <div className="flex items-start gap-2">
+          <div className="mt-0.5 shrink-0 rounded-md border border-border-faint bg-background/70 p-1 text-muted-foreground">
+            {data.tone === "start" ? <Play className="h-3.5 w-3.5 text-success-fg" /> : null}
+            {data.tone === "skill" ? <Boxes className="h-3.5 w-3.5 text-muted-foreground" /> : null}
+            {data.tone === "condition" ? <GitBranch className="h-3.5 w-3.5 text-info-fg" /> : null}
+            {data.tone === "end" ? <CircleSlash className="h-3.5 w-3.5 text-warning-fg" /> : null}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold leading-5">{data.label}</div>
+            {data.subtitle ? (
+              <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">{data.subtitle}</div>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      {data.issueCount || data.warningCount ? (
-        <div className="mt-3 flex flex-wrap gap-1">
-          {data.issueCount ? (
-            <span className="rounded-full border border-danger-border bg-danger-bg px-2 py-0.5 text-[11px] font-medium text-danger-fg">
-              待补齐 {data.issueCount}
-            </span>
-          ) : null}
-          {data.warningCount ? (
-            <span className="rounded-full border border-warning-border bg-warning-bg px-2 py-0.5 text-[11px] font-medium text-warning-fg">
-              提醒 {data.warningCount}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
       {data.runtime ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {data.runtime.status === "running" ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-info-fg" />
           ) : data.runtime.status === "success" ? (
@@ -972,7 +1001,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
           ) : data.runtime.status === "failed" || data.runtime.status === "error" ? (
             <CircleX className="h-3.5 w-3.5 text-danger" />
           ) : null}
-          <Badge variant={getRuntimeVariant(data.runtime.status)}>
+          <Badge variant={getRuntimeVariant(data.runtime.status)} className="h-5 rounded-md px-2 text-[10px]">
             {data.runtime.label || getRuntimeLabel(data.runtime.status)}
           </Badge>
           {formatRuntimeDuration(data.runtime.durationMs) ? (
@@ -981,23 +1010,16 @@ const FlowNodeCard = memo(function FlowNodeCard({
             </span>
           ) : null}
           {data.runtime.current ? (
-            <span className="rounded-full border border-info-border bg-info-bg px-2 py-0.5 text-[11px] font-medium text-info-fg animate-pulse">
+            <span className="rounded-md border border-info-border bg-info-bg/70 px-2 py-0.5 text-[10px] font-medium text-info-fg">
               当前焦点
             </span>
           ) : null}
         </div>
       ) : null}
 
-      {data.tone === "end" ? (
-        <div className="mt-3 flex items-center gap-1 text-[11px] text-warning-fg">
-          <CircleCheckBig className="h-3.5 w-3.5" />
-          结束节点
-        </div>
-      ) : null}
-
       {data.tone !== "end" && data.onInsertAfter ? (
         <div
-          className="mt-3 flex items-center justify-center border-t border-border-faint pt-2"
+          className="mt-2.5 flex items-center justify-center"
           onDragOver={(event) => {
             if (!data.dragCatalogSkill || !data.onDropCatalogSkill) return;
             event.preventDefault();
@@ -1013,7 +1035,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
           <button
             type="button"
             aria-label={data.label ? `${data.label} 后插入步骤` : "后插入步骤"}
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border-faint text-muted-foreground transition-colors hover:border-info hover:bg-info-bg/40 hover:text-info-fg"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border-faint bg-background/80 text-muted-foreground transition-colors hover:border-info/70 hover:bg-info-bg/25 hover:text-info-fg"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -1044,9 +1066,9 @@ const FlowActionNode = memo(function FlowActionNode({
     <div
       className={cn(
         "flex items-center justify-center rounded-full border border-dashed transition-all duration-150",
-        dragOver ? "h-10 w-10 border-2 border-info bg-info-bg/50 shadow-lg scale-110" : "h-8 w-8",
-        data.emphasis === "muted" ? "opacity-35 saturate-50 border-border-faint bg-background" : "border-border-faint bg-background shadow-sm hover:border-info/50 hover:bg-info-bg/20 hover:shadow",
-        !dragOver && canDropCatalogSkill ? "border-info-border/70 animate-pulse" : "",
+        dragOver ? "h-9 w-9 border-2 border-info/60 bg-info-bg/40 shadow-md scale-105" : "h-7 w-7",
+        data.emphasis === "muted" ? "border-border-faint bg-background/80 opacity-35 saturate-50" : "border-border-faint bg-background/90 shadow-sm hover:border-info/40 hover:bg-info-bg/15 hover:shadow",
+        !dragOver && canDropCatalogSkill ? "border-info-border/60" : "",
       )}
       onDragOver={(event) => {
         if (!canDropCatalogSkill) return;
@@ -1248,7 +1270,7 @@ export function WorkflowCanvas({
             }
             if (condition && node.id === condition.nodeId && runtimeBranchTaken) {
               return {
-                label: runtimeBranchTaken === "yes" ? "走 YES" : "走 NO",
+                label: runtimeBranchTaken === "yes" ? "走是分支" : "走否分支",
                 status: "success",
               };
             }
@@ -1378,12 +1400,12 @@ export function WorkflowCanvas({
       },
       {
         mode: "yes" as const,
-        label: "YES",
+        label: "是分支",
         meta: getFocusControlMeta("yes", steps, condition, nodeFeedback),
       },
       {
         mode: "no" as const,
-        label: "NO",
+        label: "否分支",
         meta: getFocusControlMeta("no", steps, condition, nodeFeedback),
       },
     ] : []),
@@ -1415,37 +1437,36 @@ export function WorkflowCanvas({
 
   return (
     <div className="flex h-full flex-col gap-3" tabIndex={0} onKeyDown={handleCanvasKeyDown}>
-      <div className="shrink-0 flex flex-wrap items-center gap-2">
-        <Badge variant="outline">Start / End</Badge>
-        <Badge variant="secondary">Skill</Badge>
-        <Badge variant="info">Condition</Badge>
+      <div className="shrink-0 flex flex-wrap items-center gap-1.5 rounded-lg border border-border-faint bg-secondary/55 px-3 py-2">
+        <Badge variant="success" className="h-5 rounded-md px-2 text-[10px]">开始</Badge>
+        <Badge variant="secondary" className="h-5 rounded-md px-2 text-[10px]">子技能</Badge>
+        <Badge variant="info" className="h-5 rounded-md px-2 text-[10px]">条件</Badge>
+        <Badge variant="warning" className="h-5 rounded-md px-2 text-[10px]">结束</Badge>
         {focusState.label ? <Badge variant="info">{focusState.label}</Badge> : null}
         {runtimeOverlay ? (
           <>
             <Badge variant={getRuntimeVariant(runtimeOverlay.status)}>
-              运行覆盖层
+              运行回看
             </Badge>
             <Badge variant="outline">{runtimeOverlay.label}</Badge>
           </>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
           {draggedCatalogSkill ? <span>正在拖拽：{draggedCatalogSkill.skillName}</span> : null}
-          <span>点击节点会同步选中，并在右侧打开 quick edit。</span>
-          <span>点击连线可直接聚焦对应路径。</span>
-          <span>拖拽仅调整当前画布布局，不会写入 workflow 定义。</span>
+          <span>选中节点后，右侧会同步显示快捷编辑。</span>
           {runtimeOverlay && onClearRuntimeOverlay ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onClearRuntimeOverlay}>
+            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onClearRuntimeOverlay}>
               <X className="h-3.5 w-3.5" />
-              清除运行覆盖层
+              清除运行回看
             </Button>
           ) : null}
-          <Button type="button" variant="outline" size="sm" onClick={resetCanvasLayout}>
+          <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={resetCanvasLayout}>
             <RotateCcw className="h-3.5 w-3.5" />
             重置布局
           </Button>
         </div>
       </div>
-      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-border-faint bg-secondary/40 px-3 py-2">
         <span className="text-xs font-medium text-muted-foreground">路径聚焦</span>
         {focusControls.map((control) => (
           <Button
@@ -1453,7 +1474,7 @@ export function WorkflowCanvas({
             type="button"
             variant={focusMode === control.mode ? "secondary" : "ghost"}
             size="sm"
-            className="gap-2"
+            className="h-7 gap-1.5 px-2 text-xs"
             onClick={() => setFocusMode(control.mode)}
           >
             <span>{control.label}</span>
@@ -1469,14 +1490,14 @@ export function WorkflowCanvas({
         </span>
       </div>
       {focusPathLanes.length > 0 ? (
-        <div className="space-y-2 rounded-lg border border-border-faint bg-background px-3 py-3">
+        <div className="space-y-1.5 rounded-lg border border-border-faint bg-background/90 px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground">当前焦点路径</span>
             <span className="text-xs text-muted-foreground">点击任意节点可直接切换检查器目标</span>
           </div>
           {focusPathLanes.map((lane) => (
             <div key={lane.label} className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{lane.label}</Badge>
+              <Badge variant="outline" className="h-5 rounded-md px-2 text-[10px]">{lane.label}</Badge>
               {lane.nodes.map((node, index) => (
                 <div key={`${lane.label}-${node.id}`} className="flex items-center gap-2">
                   <Button
@@ -1484,7 +1505,7 @@ export function WorkflowCanvas({
                     variant={selectedNodeId === node.id ? "secondary" : "ghost"}
                     size="sm"
                     className={cn(
-                      "h-8 rounded-full px-3",
+                      "h-7 rounded-full px-2.5 text-xs",
                       node.tone === "start" ? "text-success-fg" : "",
                       node.tone === "condition" ? "text-info-fg" : "",
                       node.tone === "end" ? "text-warning-fg" : "",
@@ -1502,7 +1523,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-white">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))]">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1547,7 +1568,7 @@ export function WorkflowCanvas({
           <MiniMap
             pannable
             zoomable
-            className="!rounded-lg !border !border-border-faint !bg-background"
+            className="!rounded-lg !border !border-border-faint !bg-background/95 !shadow-sm"
             nodeColor={(node) => {
               if (node.type === "start") return "var(--success)";
               if (node.type === "condition") return "var(--info)";
@@ -1555,8 +1576,8 @@ export function WorkflowCanvas({
               return "var(--foreground)";
             }}
           />
-          <Controls className="!rounded-lg !border !border-border-faint !bg-background !shadow-sm" showInteractive={false} />
-          <Background gap={18} size={1} color="rgba(38,38,38,0.08)" />
+          <Controls className="!rounded-lg !border !border-border-faint !bg-background/95 !shadow-sm" showInteractive={false} />
+          <Background gap={20} size={1} color="rgba(148,163,184,0.14)" />
         </ReactFlow>
       </div>
     </div>

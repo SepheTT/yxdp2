@@ -108,7 +108,7 @@ export default function PromptNewPage() {
       return;
     }
     if (!draft.prompt_template.trim()) {
-      setError("请输入 Prompt 模板");
+      setError("请输入提示词模板");
       return;
     }
 
@@ -249,7 +249,7 @@ export default function PromptNewPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">
-                  Prompt Studio
+                  提示词编辑器
                 </Badge>
                 <Badge variant="secondary">
                   {skillScope === "general" ? "通用技能" : "病例技能"}
@@ -261,10 +261,10 @@ export default function PromptNewPage() {
 
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                  新建 Prompt 技能
+                  新建提示词技能
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  从零定义 Prompt 模板、输入字段与运行时配置。创建完成后会自动进入完整编辑器继续迭代。
+                  从零定义提示词模板、输入字段与运行时配置。创建完成后会自动进入完整编辑器继续迭代。
                 </p>
               </div>
             </div>
@@ -294,7 +294,7 @@ export default function PromptNewPage() {
               </div>
               <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
                 <Label htmlFor="new-skill-scope" className="text-badge font-medium tracking-wide text-muted-foreground">
-                  Skill Scope
+                  技能范围
                 </Label>
                 <div className="mt-2">
                   <Select value={skillScope} onValueChange={(value) => setSkillScope(value as SkillScope)}>
@@ -302,8 +302,8 @@ export default function PromptNewPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="general">general</SelectItem>
-                      <SelectItem value="case">case</SelectItem>
+                      <SelectItem value="general">通用</SelectItem>
+                      <SelectItem value="case">病例</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -313,7 +313,7 @@ export default function PromptNewPage() {
               </div>
               <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
                 <Label htmlFor="new-capability-type" className="text-badge font-medium tracking-wide text-muted-foreground">
-                  Capability Type
+                  能力类型
                 </Label>
                 <Input
                   id="new-capability-type"
@@ -384,7 +384,7 @@ export default function PromptNewPage() {
               <div className="p-4">
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
-                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="prompt">提示词</TabsTrigger>
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
@@ -610,9 +610,9 @@ export default function PromptNewPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>离开创建页会丢失当前未保存的 Prompt 草稿</AlertDialogTitle>
+            <AlertDialogTitle>离开创建页会丢失当前未保存的提示词草稿</AlertDialogTitle>
             <AlertDialogDescription>
-              当前草稿里还有未保存的名称、Prompt 或字段配置。如果现在离开，这些内容不会自动保留。
+              当前草稿里还有未保存的名称、提示词或字段配置。如果现在离开，这些内容不会自动保留。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

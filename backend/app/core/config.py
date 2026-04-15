@@ -42,6 +42,7 @@ class Settings:
     api_prefix: str
     repo_root: Path
     storage_root: Path
+    file_resolver_mode: str
     uploads_dir: Path
     parsed_dir: Path
     reports_dir: Path
@@ -250,7 +251,7 @@ def _auto_jwt_secret() -> str:
 
 
 @lru_cache(maxsize=1)
-def get_settings() -> Settings:
+def _get_settings_cached() -> Settings:
     repo_root = Path(__file__).resolve().parents[3]
     _load_env_file(repo_root / ".env")
     _load_env_file(repo_root / "backend" / ".env")
@@ -275,6 +276,12 @@ def get_settings() -> Settings:
 
     default_storage_root = repo_root / "storage"
     storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
+    file_resolver_mode = (os.getenv("FILE_RESOLVER_MODE", "legacy").strip().lower() or "legacy")
+    if file_resolver_mode not in {"legacy", "strict"}:
+        raise RuntimeError(
+            f"FILE_RESOLVER_MODE='{file_resolver_mode}' is not valid. "
+            "Must be 'legacy' or 'strict'."
+        )
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
@@ -284,6 +291,7 @@ def get_settings() -> Settings:
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
+        file_resolver_mode=file_resolver_mode,
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,
@@ -435,6 +443,25 @@ def get_settings() -> Settings:
     _validate_linearrag_general(s)
 
     return s
+
+
+def get_settings() -> Settings:
+    return _get_settings_cached()
+
+
+def reset_runtime_caches() -> None:
+    """Clear cached settings plus storage backends derived from those settings."""
+    try:
+        from app.core.storage import get_storage
+
+        get_storage.cache_clear()
+    except Exception:
+        # Avoid import-time loops or narrow bootstrap failures during cache reset.
+        pass
+    _get_settings_cached.cache_clear()
+
+
+get_settings.cache_clear = reset_runtime_caches  # type: ignore[assignment]
 
 
 def _validate_linearrag_general(s: "Settings") -> None:

@@ -607,7 +607,7 @@ function AICreatePageInner() {
       <Header
         breadcrumbs={[
           { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
-          { label: "AI 创建" },
+          { label: "AI 对话创建" },
         ]}
       />
       <section className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
@@ -618,7 +618,7 @@ function AICreatePageInner() {
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <h1 className="text-caption font-semibold text-foreground">
-                AI 对话创建技能
+                AI 对话创建
               </h1>
               <Badge variant="secondary" className="text-badge">
                 无状态对话
@@ -811,7 +811,7 @@ function AICreatePageInner() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>离开 AI 创建页？</AlertDialogTitle>
+            <AlertDialogTitle>离开 AI 对话创建页？</AlertDialogTitle>
             <AlertDialogDescription>
               当前页面里还有未保存的对话草稿、附件变更或内联编辑修改。现在离开会丢失这些本地状态。
             </AlertDialogDescription>
@@ -927,7 +927,7 @@ function ToolResultCard({
     switch (inv.toolName) {
       case "create_skill_from_chat": return "创建技能";
       case "preview_skill": return "预览技能";
-      case "test_skill_prompt": return "测试 Prompt";
+      case "test_skill_prompt": return "测试提示词";
       case "update_skill_prompt": return "更新技能";
       default: return inv.toolName;
     }
@@ -993,7 +993,7 @@ function ToolResultCard({
           )}
           {parsedResult.preview.prompt_preview && (
             <div className="text-badge text-muted-foreground">
-              <p className="font-medium text-foreground mb-0.5">Prompt 预览：</p>
+              <p className="font-medium text-foreground mb-0.5">提示词预览：</p>
               <p className="bg-card rounded-md px-2 py-1 font-mono">
                 {parsedResult.preview.prompt_preview}
               </p>

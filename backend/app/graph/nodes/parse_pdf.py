@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.parsing.pdf_router import parse_pdf_routed
+from app.core.storage import require_local_path
 from app.graph.state import GraphState
 
 
@@ -18,7 +19,7 @@ def parse_pdf(state: GraphState) -> GraphState:
     page_offset = 0
 
     for file_index, file_item in enumerate(files, start=1):
-        path = Path(file_item["stored_path"])
+        path = require_local_path(file_item)
         parsed = parse_pdf_routed(path, parse_strategy=strategy, vlm_page_limit_mode="truncate")
         if parsed.text:
             file_texts.append(parsed.text)

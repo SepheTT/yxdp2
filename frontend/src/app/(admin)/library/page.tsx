@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { FileStack, Files, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
+import { DatabaseZap, FileStack, Files, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -18,17 +18,35 @@ import FolderTree from "@/components/library/FolderTree";
 import DuplicateFileManagerDialog from "@/components/library/DuplicateFileManagerDialog";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
+import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
-import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
-import { getUserId } from "@/lib/api";
+import type {
+  LibraryFile,
+  LibraryFileCategory,
+  LibraryStorageIntegrityOverview,
+} from "@/lib/api";
+import { getLibraryFile, getLibraryStorageIntegrityOverview, getUserId } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import "./library.css";
+
+function formatStorageScanTime(value?: string | null): string {
+  if (!value) return "未扫描";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export default function LibraryPage() {
   const searchParams = useSearchParams();
   const searchParamString = searchParams.toString();
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "member";
+  const isAdmin = user?.role === "admin";
   const initialCategory = searchParams.get("category");
   const initialScope = searchParams.get("scope");
   const initialQuery = searchParams.get("q") ?? "";
@@ -46,6 +64,8 @@ export default function LibraryPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
+  const [storageManagerOpen, setStorageManagerOpen] = useState(false);
+  const [storageOverview, setStorageOverview] = useState<LibraryStorageIntegrityOverview | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -74,6 +94,24 @@ export default function LibraryPage() {
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin) {
+      setStorageOverview(null);
+      return;
+    }
+    let cancelled = false;
+    void getLibraryStorageIntegrityOverview()
+      .then((overview) => {
+        if (!cancelled) setStorageOverview(overview);
+      })
+      .catch(() => {
+        if (!cancelled) setStorageOverview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, refreshKey]);
+
   function handleFolderSelect(folderId: string | null, scope: string | null, ownerUserId?: string) {
     setSelectedFolderId(folderId);
     setSelectedScope(scope);
@@ -84,6 +122,24 @@ export default function LibraryPage() {
   function handleFileSelect(file: LibraryFile) {
     setSelectedFile(file);
   }
+
+  useEffect(() => {
+    const fileId = selectedFile?.file_id;
+    if (!fileId) return;
+    let cancelled = false;
+    void getLibraryFile(fileId)
+      .then((detail) => {
+        if (cancelled) return;
+        setSelectedFile((current) => (current?.file_id === fileId ? detail : current));
+      })
+      .catch(() => {
+        // Keep the lightweight row if detail hydration fails; download/preview
+        // endpoints still perform backend-side checks.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFile?.file_id]);
 
   function handleFileChanged() {
     setRefreshKey((k) => k + 1);
@@ -133,12 +189,8 @@ export default function LibraryPage() {
       <Main fixed className="max-w-none gap-5 px-6 py-5 xl:px-8 [&>*+*]:mt-5">
         <section className="library-hero">
           <div className="library-hero-copy">
-            <Badge variant="outline" className="library-hero-badge">Library Workspace</Badge>
             <div className="space-y-1">
               <h1 className="library-hero-title">文件库</h1>
-              <p className="library-hero-description">
-                以个人文件工作区的方式管理资料库上传、对话附件和 AI 生成产物。
-              </p>
             </div>
             <Tabs
               value={activeCategory}
@@ -170,9 +222,44 @@ export default function LibraryPage() {
                 {isForeignUserFolder ? <LockKeyhole className="h-4 w-4" /> : <UploadIcon className="h-4 w-4" />}
                 {scopeHint}
               </div>
+              {isAdmin && storageOverview ? (
+                <>
+                  <div className="library-chip">
+                    <DatabaseZap className="h-4 w-4" />
+                    本地源文件 {storageOverview.summary.available_files}/{storageOverview.summary.active_local_files}
+                  </div>
+                  <div className="library-chip">
+                    <Badge
+                      variant={storageOverview.summary.missing_files > 0 ? "warning" : "success"}
+                      className="h-5 px-1.5 py-0 text-[10px]"
+                    >
+                      缺失 {storageOverview.summary.missing_files}
+                    </Badge>
+                    <span>虚拟记录 {storageOverview.summary.virtual_files}</span>
+                  </div>
+                  {Number(storageOverview.latest_scan?.notes?.["strict_incompatible_rows"] ?? 0) > 0 ? (
+                    <div className="library-chip">
+                      strict 不兼容 {String(storageOverview.latest_scan?.notes?.["strict_incompatible_rows"] ?? 0)}
+                    </div>
+                  ) : null}
+                  <div className="library-chip">
+                    最近扫描: {formatStorageScanTime(storageOverview.latest_scan?.started_at)}
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
           <div className="library-hero-actions">
+            {isAdmin ? (
+              <Button
+                variant="outline"
+                className="h-10 px-4"
+                onClick={() => setStorageManagerOpen(true)}
+              >
+                <DatabaseZap className="mr-2 h-4 w-4" />
+                存储完整性
+              </Button>
+            ) : null}
             {canManage ? (
               <Button
                 variant="outline"
@@ -290,6 +377,16 @@ export default function LibraryPage() {
               onOpenChange={setDuplicateManagerOpen}
               onFilesArchived={handleFileChanged}
             />
+            {isAdmin ? (
+              <StorageIntegrityManagerDialog
+                open={storageManagerOpen}
+                onOpenChange={setStorageManagerOpen}
+                onScanComplete={() => {
+                  setRefreshKey((k) => k + 1);
+                  setSelectedFile(null);
+                }}
+              />
+            ) : null}
           </>
         ) : null}
       </Main>

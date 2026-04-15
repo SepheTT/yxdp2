@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -9,7 +10,12 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
-from app.core.storage import get_storage
+from app.core.storage import (
+    STORAGE_BACKEND_LOCAL,
+    STORAGE_STATUS_AVAILABLE,
+    build_file_storage_key,
+    get_storage,
+)
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.skill_config_service import (
     infer_skill_scope,
@@ -21,6 +27,8 @@ from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
+
+logger = logging.getLogger(__name__)
 
 
 REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
@@ -588,23 +596,27 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tu
 
     Returns (file_id, stored_path_str).
     """
-    settings = get_settings()
     file_id = str(uuid.uuid4())
-    suffix = Path(file_name).suffix or ".md"
-    stored_path = settings.uploads_dir / f"{file_id}{suffix}"
-    get_storage().save(str(stored_path), markdown_text.encode("utf-8"))
+    storage_key = build_file_storage_key("skill-imports", file_id, file_name or "import.md")
+    storage = get_storage()
+    storage.save(storage_key, markdown_text.encode("utf-8"))
+    stored_path = storage.local_path(storage_key)
     raw = markdown_text.encode("utf-8")
     execute(
         conn,
         """
-        INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at,
+        INSERT INTO files(file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+                          file_sha256, file_size_bytes, created_at,
                           visibility_scope, owner_user_id, source_channel, lifecycle_status)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             file_id,
             file_name,
             str(stored_path),
+            STORAGE_BACKEND_LOCAL,
+            storage_key,
+            STORAGE_STATUS_AVAILABLE,
             hashlib.sha256(raw).hexdigest(),
             len(raw),
             utc_now_iso(),
@@ -1418,7 +1430,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
 
     # Store full SKILL.md (with frontmatter, no truncation) — use raw_text for bit-for-bit round-trip
     full_content = raw_text or (parse_result.full_content if parse_result else content)
-    _, stored_path = _write_import_source_file(conn, file_name=file_name, markdown_text=full_content)
+    skill_md_file_id, stored_path = _write_import_source_file(conn, file_name=file_name, markdown_text=full_content)
 
     # Compute pattern metadata via unified helper
     from app.skills_runtime.skillmd_parser import normalize_skill_meta
@@ -1462,6 +1474,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         skill_id,
         overrides,
         stored_path,
+        skill_md_file_id,
         full_content,
         skill_meta=_skill_meta,
         package_id=package_id,
@@ -1531,13 +1544,14 @@ def _create_general_version(
     skill_id: str,
     overrides: dict,
     stored_path: str,
+    skill_md_file_id: str | None,
     full_content: str,
     *,
     skill_meta: dict | None = None,
     package_id: str | None = None,
     is_published: bool = True,
 ) -> str:
-    """Create skill_version for a general_flexible skill with pack_format and skill_md_path."""
+    """Create skill_version for a general_flexible skill with markdown round-trip metadata."""
     version_id = str(uuid.uuid4())
     version_label = str(
         overrides.get("version_label")
@@ -1561,8 +1575,9 @@ def _create_general_version(
           contraindication_notes, input_schema_json, output_schema_json, skill_config_json,
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
-          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json, package_id, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          pack_format, skill_md_path, skill_md_file_id,
+          runtime_mode, execution_protocol, agent_policy_json, package_id, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1583,6 +1598,7 @@ def _create_general_version(
             None,
             "skill_md",
             stored_path,
+            skill_md_file_id,
             runtime_mode,
             execution_protocol,
             agent_policy_json,
@@ -1695,13 +1711,13 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
     # Also store full SKILL.md (with frontmatter) for export round-trip
     if parse_result:
         full_md = raw_text or parse_result.full_content
-        _, stored_path = _write_import_source_file(
+        full_md_file_id, stored_path = _write_import_source_file(
             conn, file_name=f"full_{file_name}", markdown_text=full_md,
         )
         execute(
             conn,
-            "UPDATE skill_versions SET skill_md_path = %s, pack_format = 'skill_md' WHERE skill_version_id = %s",
-            (stored_path, version_id),
+            "UPDATE skill_versions SET skill_md_path = %s, skill_md_file_id = %s, pack_format = 'skill_md' WHERE skill_version_id = %s",
+            (stored_path, full_md_file_id, version_id),
         )
 
     auto_sandbox_passed = _create_auto_sandbox_run_for_import(
@@ -2258,13 +2274,19 @@ def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) ->
     if not version:
         raise ValueError("no published version found for export")
 
-    # Priority 1: skill_md_path original content (bit-for-bit round-trip)
+    # Priority 1: skill_md_file_id original content (storage-backed round-trip)
+    if version.get("skill_md_file_id"):
+        content = _read_skill_md_file_safe(conn, str(version["skill_md_file_id"]))
+        if content:
+            return content
+
+    # Priority 2: skill_md_path original content (legacy path-based round-trip)
     if version.get("skill_md_path"):
         content = _read_skill_md_safe(version["skill_md_path"])
         if content:
             return content
 
-    # Priority 2: reconstruct from DB metadata (fallback for legacy skills)
+    # Priority 3: reconstruct from DB metadata (fallback for legacy skills)
     import yaml as _yaml
     fm: dict[str, Any] = {
         "name": skill["skill_name"],
@@ -2311,6 +2333,32 @@ def _read_skill_md_safe(md_path_str: str) -> Optional[str]:
     except Exception:
         pass
     return None
+
+
+def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
+    """Read skill markdown via files table + resolver, falling back safely on failure."""
+    from app.core.storage import require_local_path
+
+    try:
+        row = fetch_one(
+            conn,
+            """
+            SELECT file_id, storage_backend, storage_key, stored_path
+            FROM files
+            WHERE file_id = %s
+              AND lifecycle_status = 'active'
+            """,
+            (file_id,),
+        )
+        if not row:
+            return None
+        path = require_local_path(row)
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+        return text if text.strip() else None
+    except Exception:
+        return None
 
 
 # ─── Listing-level publish/unpublish ────────────────────────────────
