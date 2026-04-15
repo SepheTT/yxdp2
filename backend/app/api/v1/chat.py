@@ -1447,6 +1447,7 @@ async def _handle_pinned_skill_turn(
     pinned_inputs: dict[str, str] | None,
     user_id: str,
     is_admin: bool,
+    runtime_file_ids: list[str] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
 
@@ -1608,6 +1609,7 @@ async def _handle_pinned_skill_turn(
                         input_text=input_text,
                         user_id=user_id,
                         is_admin=is_admin,
+                        runtime_file_ids=runtime_file_ids or None,
                         options_override=_opts,
                         run_id_override=run_id_override,
                     )
@@ -1813,6 +1815,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
     # ── Pinned skill session: dedicated executor ──────────────────
     if session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):
+        # Forward both uploaded and referenced file ids so the deep agent's
+        # /input directory reflects what the user attached in this turn.
+        pinned_runtime_file_ids = list(upload_ids) + list(ref_ids)
         return StreamingResponse(
             _handle_pinned_skill_turn(
                 session_id=session_id,
@@ -1821,6 +1826,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                 pinned_inputs=req.pinned_inputs,
                 user_id=user_id,
                 is_admin=(_user_role == "admin"),
+                runtime_file_ids=pinned_runtime_file_ids,
             ),
             headers=data_stream_headers(),
         )
