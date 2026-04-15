@@ -20,13 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-function formatSkillVersionLabel(skill: SkillItem | null | undefined): string | null {
-  if (!skill) return null;
-  if (skill.published_version) return `v${skill.published_version}`;
-  if (skill.current_version) return "草稿";
-  return null;
-}
-
 type SkillContextBadgeProps = {
   sessionId: string;
   session: ChatSession;
@@ -54,7 +47,6 @@ export function SkillContextBadge({
     return availableSkills.find((skill) => skill.skill_id === session.default_skill_id) ?? null;
   }, [availableSkills, session.default_skill_id]);
 
-  const currentVersionLabel = formatSkillVersionLabel(currentSkill);
   const hasDefaultSkill = !!session.default_skill_id;
   const isUnavailable = session.default_skill_status === "unavailable";
 
@@ -106,11 +98,6 @@ export function SkillContextBadge({
               ? session.default_skill_name || "默认技能"
               : "设置默认技能"}
           </span>
-          {currentVersionLabel ? (
-            <span className="hidden text-[11px] text-muted-foreground sm:inline">
-              {currentVersionLabel}
-            </span>
-          ) : null}
           {isUnavailable ? (
             <span className="hidden text-[11px] sm:inline">
               不可用
@@ -148,9 +135,6 @@ export function SkillContextBadge({
               >
                 <span className="min-w-0">
                   <span className="block truncate">{skill.skill_name}</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {formatSkillVersionLabel(skill) ?? "已发布"}
-                  </span>
                 </span>
                 {selected ? <Check className="size-4 shrink-0" /> : null}
               </DropdownMenuItem>
