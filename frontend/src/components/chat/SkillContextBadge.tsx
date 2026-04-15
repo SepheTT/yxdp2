@@ -20,6 +20,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+function formatSkillVersionLabel(skill: SkillItem | null | undefined): string | null {
+  if (!skill) return null;
+  if (skill.published_version) return `v${skill.published_version}`;
+  if (skill.current_version) return "草稿";
+  return null;
+}
+
 type SkillContextBadgeProps = {
   sessionId: string;
   session: ChatSession;
@@ -47,9 +54,7 @@ export function SkillContextBadge({
     return availableSkills.find((skill) => skill.skill_id === session.default_skill_id) ?? null;
   }, [availableSkills, session.default_skill_id]);
 
-  const currentVersionLabel = currentSkill?.current_version
-    ? `v${currentSkill.current_version}`
-    : null;
+  const currentVersionLabel = formatSkillVersionLabel(currentSkill);
   const hasDefaultSkill = !!session.default_skill_id;
   const isUnavailable = session.default_skill_status === "unavailable";
 
@@ -144,7 +149,7 @@ export function SkillContextBadge({
                 <span className="min-w-0">
                   <span className="block truncate">{skill.skill_name}</span>
                   <span className="block text-[11px] text-muted-foreground">
-                    {skill.current_version ? `v${skill.current_version}` : "已发布"}
+                    {formatSkillVersionLabel(skill) ?? "已发布"}
                   </span>
                 </span>
                 {selected ? <Check className="size-4 shrink-0" /> : null}
