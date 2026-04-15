@@ -212,11 +212,16 @@ export default function ChartSkillListPage() {
               >
                 <Card className="cursor-pointer transition-shadow hover:shadow-md">
                   <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-sm truncate">
-                        {skill.skill_name}
-                      </CardTitle>
-                      <div className="flex items-center gap-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <CardTitle
+                          className="truncate text-sm"
+                          title={skill.skill_name}
+                        >
+                          {skill.skill_name}
+                        </CardTitle>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
                         <Badge variant={skill.runtime_adapter === "clinical_event" ? "secondary" : "outline"}>
                           {skill.runtime_adapter === "clinical_event" ? "事件" : "病例"}
                         </Badge>
@@ -238,9 +243,13 @@ export default function ChartSkillListPage() {
                       </div>
                     </div>
                   </CardHeader>
-                  <CardContent className="text-badge text-muted-foreground space-y-1">
-                    <div>{skill.skill_code}</div>
-                    <div>
+                  <CardContent className="min-w-0 space-y-1 text-badge text-muted-foreground">
+                    <div className="truncate" title={skill.skill_code}>
+                      {skill.skill_code}
+                    </div>
+                    <div className="truncate" title={skill.published_version
+                      ? `已发布: ${skill.published_version}`
+                      : `最新: ${skill.current_version || "-"}`}>
                       {skill.published_version
                         ? `已发布: ${skill.published_version}`
                         : `最新: ${skill.current_version || "-"}`}
