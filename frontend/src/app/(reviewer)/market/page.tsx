@@ -14,7 +14,6 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -291,27 +290,24 @@ export default function MarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "技能市场" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-            <div className="space-y-3">
-              <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
-            </div>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6">
+            <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+              <div className="space-y-3">
+                <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
+              </div>
 
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <HeroMetricCard label="市场技能" value={listings.length} />
-              <HeroMetricCard label="我的安装" value={installs.length} />
-              <HeroMetricCard label="标签筛选" value={tag || "全部"} />
-              <HeroMetricCard label="操作方式" value="安装" tone="success" />
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <HeroMetricCard label="市场技能" value={listings.length} />
+                <HeroMetricCard label="我的安装" value={installs.length} />
+                <HeroMetricCard label="标签筛选" value={tag || "全部"} />
+                <HeroMetricCard label="操作方式" value="安装" tone="success" />
+              </div>
             </div>
           </div>
-        </section>
 
-        <PageSectionCard
-          title="技能市场"
-          description="浏览可安装技能，或查看自己已安装的市场技能。"
-        >
-          <div className="px-6 py-5">
+          <div className="border-t border-border-faint bg-background px-6 py-5">
             <Tabs defaultValue="browse" className="space-y-5">
               <TabsList>
                 <TabsTrigger value="browse">市场浏览</TabsTrigger>
@@ -391,7 +387,7 @@ export default function MarketPage(): JSX.Element {
               </TabsContent>
             </Tabs>
           </div>
-        </PageSectionCard>
+        </section>
       </Main>
     </>
   );
