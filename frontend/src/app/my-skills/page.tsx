@@ -11,6 +11,7 @@ import {
   listMyInstalls,
   setSkillVisibility,
   createChatSession,
+  resolvePinnedSession,
 } from "@/lib/api";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
@@ -491,13 +492,26 @@ function SkillActionArea({
   const hasMenu = Boolean(editHref || shareAction || supportsChatSession);
 
   if (mode === "workspace") {
-    const handleWorkspace = () => {
-      router.push(getSkillPrimaryRunHref(skillId, lc));
+    const handleWorkspaceChat = async () => {
+      setLoadingMode("chat");
+      try {
+        const { session_id } = await resolvePinnedSession(skillId);
+        router.push(`/chat/${session_id}`);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : `打开 ${skillName} 对话失败`);
+      } finally {
+        setLoadingMode(null);
+      }
     };
     return (
       <div className="flex shrink-0 items-center gap-2">
         {allowRun ? (
-          <Button size="sm" className="h-7 px-2.5 text-[11px]" disabled={archived} onClick={handleWorkspace}>
+          <Button
+            size="sm"
+            className="h-7 px-2.5 text-[11px]"
+            disabled={archived || loadingMode !== null}
+            onClick={() => void handleWorkspaceChat()}
+          >
             <Play className="mr-1 h-3 w-3" />
             运行
           </Button>
