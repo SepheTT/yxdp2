@@ -24,6 +24,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+
+const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 
 const PdfPageViewer = lazy(
   () =>
@@ -99,6 +102,12 @@ export function LibraryFilePreviewDialog({
     () => (file ? inferPreviewKind(file.original_name) : "unsupported"),
     [file],
   );
+  const isMarkdown = useMemo(() => {
+    if (!file) return false;
+    const lowered = file.original_name.toLowerCase();
+    const dot = lowered.lastIndexOf(".");
+    return dot >= 0 && MARKDOWN_EXTENSIONS.has(lowered.slice(dot));
+  }, [file]);
   const sourceFileKnownUnavailable = file?.stored_file_exists === false || !!file?.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
 
@@ -238,7 +247,7 @@ export function LibraryFilePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[min(96vw,1200px)] p-0">
+      <DialogContent className="w-[min(96vw,1200px)] max-w-[min(96vw,1200px)] sm:max-w-[min(96vw,1200px)] p-0">
         <div className="flex max-h-[88vh] flex-col">
           <DialogHeader className="border-b border-border-faint px-6 py-4 pr-12">
             <DialogTitle className="flex items-center gap-2">
@@ -358,16 +367,23 @@ export function LibraryFilePreviewDialog({
             ) : null}
 
             {state === "ready" && previewKind === "text" && textPreview ? (
-              <div className="overflow-hidden rounded-lg border border-border-faint bg-slate-50">
+              <div className="overflow-hidden rounded-lg border border-border-faint bg-white">
                 {textPreview.truncated ? (
-                  <div className="border-b border-border-faint px-4 py-2 text-xs text-muted-foreground">
+                  <div className="border-b border-border-faint bg-slate-50 px-4 py-2 text-xs text-muted-foreground">
                     文本较长，当前仅显示前 200 KB。
                   </div>
                 ) : null}
                 <div className="max-h-[68vh] overflow-auto p-4">
-                  <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-foreground">
-                    {textPreview.content}
-                  </pre>
+                  {isMarkdown ? (
+                    <MarkdownRenderer
+                      content={textPreview.content}
+                      className="prose prose-sm max-w-none text-sm"
+                    />
+                  ) : (
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-foreground">
+                      {textPreview.content}
+                    </pre>
+                  )}
                 </div>
               </div>
             ) : null}
