@@ -66,7 +66,7 @@ function NavBadge({ children }: { children: ReactNode }) {
 }
 
 function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }) {
-  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+  const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
 
   function handleLinkClick() {
     if (isMobile) {
@@ -75,6 +75,10 @@ function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }
     }
     if (item.collapseSidebarOnClick) {
       setOpen(false)
+      return
+    }
+    if (state === 'collapsed') {
+      setOpen(true)
     }
   }
 
@@ -159,6 +163,7 @@ function SidebarMenuCollapsedDropdown({
   item: NavCollapsible
   pathname: string
 }) {
+  const { setOpen } = useSidebar()
   return (
     <SidebarMenuItem>
       <DropdownMenu>
@@ -182,6 +187,7 @@ function SidebarMenuCollapsedDropdown({
             <DropdownMenuItem key={`${sub.title}-${sub.url}`} asChild>
               <Link
                 href={sub.url}
+                onClick={() => setOpen(true)}
                 className={`${checkIsActive(pathname, sub) ? 'bg-secondary' : ''}`}
               >
                 {sub.icon && <sub.icon />}
