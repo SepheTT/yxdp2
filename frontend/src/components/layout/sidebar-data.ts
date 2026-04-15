@@ -221,13 +221,8 @@ export function buildSidebarData(flags: {
     })
   }
 
-  // Member+ management items (visible to member and admin)
-  if (isMember && MEMBER_MGMT_ITEMS.length > 0) {
-    groups.push({
-      title: '审批',
-      items: [...MEMBER_MGMT_ITEMS],
-    })
-  }
+  // Approval sidebar group intentionally hidden — KB submissions can still be
+  // reached directly at /kb-submissions until the feature is re-enabled.
 
   // Admin management — no longer a sidebar group; entered via user menu → /platform-config
 
