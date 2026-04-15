@@ -58,7 +58,12 @@ def _format_size_label(size_bytes: int) -> str:
 
 def build_skill_output_summary(*, artifact_type: str, size_bytes: int) -> str:
     type_label = "HTML" if artifact_type == "html" else artifact_type.upper()
-    return f"[技能已生成 {type_label} 输出，约 {_format_size_label(size_bytes)}]"
+    size_label = _format_size_label(size_bytes)
+    return (
+        f"[技能已成功生成 {type_label} 产物（约 {size_label}），产物已直接展示给用户。"
+        "请在下一条消息中简要说明已完成，不要重复调用同一技能，也不要尝试输出产物内容——"
+        "UI 已经显示，重复调用只会浪费资源。]"
+    )
 
 
 def _filter_response_artifacts(
